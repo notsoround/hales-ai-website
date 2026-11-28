@@ -119,6 +119,10 @@
 /* ---------- Top-bar Notification Bubble & Opaque Noir Popover ---------- */
 .cc-app[data-entry=account] .nx-notif { position: relative; flex: none; margin-left: auto; }
 .cc-app[data-entry=account] .nx-notif + .cc-settings { margin-left: 0; }
+@media (max-width: 1023px) {
+  .cc-app[data-entry=account] .cc-top > .nx-notif { flex: none; }
+  .cc-app[data-entry=account] .cc-top .cc-account-identity { max-width: 100%; }
+}
 .cc-app[data-entry=account] .nx-notif-btn {
   position: relative; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
   border-radius: 999px; border: 1px solid var(--nx-hair); background: var(--nx-surface); color: var(--nx-ink-2);
