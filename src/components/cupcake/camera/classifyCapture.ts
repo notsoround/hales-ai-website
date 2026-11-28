@@ -1,11 +1,12 @@
 import type { CaptureKind } from '../accountMealPhotoHandoff';
 import { loadLooker } from './useCameraQuips';
 
-/** A price on a poster or a lottery ticket alone is not a receipt. */
+/** A price on a poster or a lottery ticket alone is not a receipt. A restaurant card slip often
+ * shows only Amount, Tip and Total, so those count as receipt words too. */
 export function receiptText(text: string) {
   if (/\b(powerball|mega millions|lottery ticket)\b/i.test(text)) return false;
   const money = /\b\d{1,6}[.,]\d{2}\b/.test(text);
-  const markers = text.match(/\b(sub[\s-]?total|total|receipt|sales tax|tax|cashier|tendered|change due|gratuity|amount paid|payment|balance due)\b/gi) || [];
+  const markers = text.match(/\b(sub[\s-]?total|total|receipt|sales tax|tax|cashier|tendered|change due|gratuity|amount paid|payment|balance due|tip|amount|approv(?:al|ed)|auth(?:orization)? code|visa|mastercard|amex|discover|server|table|guests?)\b/gi) || [];
   return money && (new Set(markers.map(word => word.toLowerCase())).size >= 2 ||
     /\b(grand total|amount paid|total due|sales receipt)\b/i.test(text));
 }

@@ -101,9 +101,9 @@ try {
         const classify=async()=>classifyCapture(new File([await new Promise(resolve=>canvas.toBlob(resolve))],'fixture.png',{type:'image/png'}),new AbortController().signal);
         const blank=await classify();
         ctx.font='310px Apple Color Emoji';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🍌',192,192);
-        return {food:await classify(),blank,ticket:receiptText('POWERBALL LOTTERY TICKET SUBTOTAL 2.00 TAX 0.00 TOTAL 2.00')};
+        return {food:await classify(),blank,ticket:receiptText('POWERBALL LOTTERY TICKET SUBTOTAL 2.00 TAX 0.00 TOTAL 2.00'),slip:receiptText('TABLE 12 SERVER 4\nVISA ****1234\nAMOUNT 42.18\nTIP ______\nTOTAL ______'),menu:receiptText('Burger 12.99\nFries 4.50\nShake 5.25')};
       });
-      assert.equal(guesses.blank,'other');assert.equal(guesses.ticket,false);assert.equal(guesses.food,'meal');
+      assert.equal(guesses.blank,'other');assert.equal(guesses.ticket,false);assert.equal(guesses.slip,true,'a restaurant card slip is a receipt');assert.equal(guesses.menu,false,'prices alone are not a receipt');assert.equal(guesses.food,'meal');
       assert.deepEqual(external,[]); assert.deepEqual(errors,[]);
       console.log(name+' passed local receipt OCR, meal recognition, unknown scene, account-isolated recovery, and cross-category routing');
     } finally {await browser.close();}

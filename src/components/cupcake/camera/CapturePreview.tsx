@@ -22,7 +22,9 @@ export function CapturePreview({ file, intent, onRetake, onChoose }: {
   file: File; intent: CaptureIntent; onRetake: () => void; onChoose: (kind: CaptureKind) => void;
 }) {
   const [scope] = useState(captureStorageScope), [url, setUrl] = useState('');
-  const [kind, setKind] = useState<CaptureKind>(intent === 'auto' ? 'other' : intent);
+  // From the Food button nothing is preselected: a photo the check could not place (or a check that
+  // timed out) must be chosen, so one tap on the main button never keeps a receipt on the device only.
+  const [kind, setKind] = useState<CaptureKind | null>(intent === 'auto' ? null : intent);
   const [checking, setChecking] = useState(intent === 'auto'), [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const chosen = useRef(false), busy = useRef(false);
@@ -30,7 +32,6 @@ export function CapturePreview({ file, intent, onRetake, onChoose }: {
   // With the Labs switch on, a confident guess from the Food button files itself after a short countdown.
   const autoFile = useLab('camera-autofile') && intent === 'auto';
   const [guess, setGuess] = useState<CaptureKind | null>(null), [left, setLeft] = useState(AUTO_FILE_SECONDS);
-  const [unsure, setUnsure] = useState(false);
   useEffect(() => {
     const image = URL.createObjectURL(file); setUrl(image);
     return () => URL.revokeObjectURL(image);
@@ -42,9 +43,8 @@ export function CapturePreview({ file, intent, onRetake, onChoose }: {
     void import('./classifyCapture').then(module => module.classifyCapture(file, abort.signal))
       .then(result => {
         if (abort.signal.aborted || chosen.current) return;
-        setKind(result);
+        if (result !== 'other') setKind(result);
         if (autoFile && result !== 'other') { setGuess(result); setLeft(AUTO_FILE_SECONDS); }
-        else if (autoFile) setUnsure(true);
       })
       .catch(() => undefined).finally(() => { clearTimeout(limit); if (!abort.signal.aborted) setChecking(false); });
     return () => { clearTimeout(limit); abort.abort(); };
@@ -57,9 +57,9 @@ export function CapturePreview({ file, intent, onRetake, onChoose }: {
     return () => window.clearTimeout(tick);
   }, [guess, left, saving]);
   const finishRef = useRef(finish); finishRef.current = finish;
-  const stopAuto = () => { chosen.current = true; setGuess(null); setUnsure(false); };
-  async function finish(target: CaptureKind = kind) {
-    if (busy.current) return;
+  const stopAuto = () => { chosen.current = true; setGuess(null); };
+  async function finish(target: CaptureKind | null = kind) {
+    if (busy.current || !target) return;
     busy.current = true; setSaving(true); setError(''); detect.current?.abort();
     try {
       if (target === 'other') await keepReviewPhoto(file, scope);
@@ -83,9 +83,9 @@ export function CapturePreview({ file, intent, onRetake, onChoose }: {
       {choices.map(value => <label key={value}><input type="radio" name="capture-kind" checked={kind === value}
         onChange={() => { stopAuto(); detect.current?.abort(); setChecking(false); setKind(value); }}/>{titles[value]}</label>)}
     </fieldset>
-    <p role="status">{checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : unsure ? `Couldn’t tell what this is. ${copy[kind]}` : copy[kind]}</p>
+    <p role="status">{checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : kind ? copy[kind] : 'Couldn’t tell what this is. Choose Meal, Receipt or Other.'}</p>
     {error && <p role="alert">{error}</p>}
     <div><button type="button" className="cc-secondary" disabled={saving} onClick={onRetake}>Retake</button>
-    <button type="button" className="cc-primary" disabled={saving} onClick={() => void finish(kind)}>{actions[kind]}</button></div>
+    <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind)}>{kind ? actions[kind] : 'Choose where it goes'}</button></div>
   </div>;
 }
