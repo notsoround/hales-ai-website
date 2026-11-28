@@ -100,7 +100,8 @@ try {
       // 4. When it cannot tell, it asks as before and files nothing.
       await choose(images.blank);
       await preview.getByText(/Couldn’t tell what this is/).waitFor({timeout:80000});
-      assert.equal(await preview.getByRole('radio',{name:'Other',exact:true}).isChecked(),true);
+      assert.equal(await preview.getByRole('radio',{name:'Other',exact:true}).isChecked(),false,'an unsure photo is not preselected as Other');
+      assert.equal(await preview.getByRole('button',{name:'Choose where it goes'}).isDisabled(),true,'the main button waits for a choice');
       await page.waitForTimeout(3500);
       assert.equal(await preview.count(),1,'an unsure photo is never filed by itself');
       assert.deepEqual(external,[]); assert.deepEqual(errors,[]);
