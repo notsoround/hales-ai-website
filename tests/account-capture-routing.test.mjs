@@ -58,6 +58,47 @@ try {
           return base(input,init);
         };
       });
+      const camera=page.getByRole('dialog',{name:'Camera',exact:true});
+      const nav=key=>page.locator('nav button[data-nav="'+key+'"]');
+      async function cancelFromHere() {
+        const from=page.url();
+        const historyLength=await page.evaluate(()=>history.length);
+        const bounds=await center.boundingBox();
+        assert.ok(bounds && bounds.width>=44 && bounds.height>=44,'center camera touch target');
+        assert.equal(await center.getAttribute('aria-label'),'Camera and food log');
+        await center.click();
+        await camera.getByRole('button',{name:'Close camera'}).click();
+        await camera.waitFor({state:'detached'});
+        assert.equal(page.url(),from,'Cancel keeps the exact source location');
+        assert.equal(await page.evaluate(()=>history.length),historyLength,'Camera did not add a Back entry');
+        assert.equal(await center.evaluate(button=>document.activeElement===button),true,'Focus returns to Camera');
+        assert.deepEqual(await page.evaluate(()=>window.capturePosts),[],'Cancel did not file a photo');
+      }
+      await cancelFromHere();
+      await nav('library').click();
+      const messages=page.getByRole('tab',{name:'Messages',exact:true});
+      await messages.click();
+      const messagesUrl=page.url();
+      await cancelFromHere();
+      assert.equal(await messages.getAttribute('aria-selected'),'true');
+      await nav('fitness').click();
+      await cancelFromHere();
+      await page.goBack();
+      assert.equal(page.url(),messagesUrl,'Back after Cancel returns directly to the previous Library subview');
+      await nav('chat').click();
+      const draft=page.getByRole('textbox',{name:/^Message /});
+      await draft.fill('Synthetic unsent message');
+      await cancelFromHere();
+      assert.equal(await draft.inputValue(),'Synthetic unsent message');
+      await center.click();
+      await camera.getByRole('button',{name:'Food log',exact:true}).click();
+      await page.getByRole('tab',{name:'Food log',exact:true}).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('tab'),'snap');
+      const plan=page.getByRole('tab',{name:'Meal plan',exact:true});
+      await plan.click();
+      await cancelFromHere();
+      assert.equal(await plan.getAttribute('aria-selected'),'true','Cancel keeps the Food subtab');
+      console.log(name+' passed five cancel origins, unchanged history, chat draft, camera target and explicit Food log');
       const source=await page.evaluate(()=>{
         const c=document.createElement('canvas'); c.width=800;c.height=900;
         const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,800,900);

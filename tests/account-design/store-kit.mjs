@@ -51,7 +51,7 @@ await c.exposeFunction('syntheticQuickChatServer',chatServer);
 // 1 Today
 await nav(p,'Today');await p.evaluate(()=>scrollTo(0,0));await shot(p,'01-today','Today: calorie dial, vitals strip, spend and macros (rich synthetic fixture)');
 // 2 Camera: the synthetic stream above, opened from the Food tab.
-await p.locator('.cc-nav').getByRole('button',{name:'Food',exact:true}).click();
+await p.locator('.cc-nav').getByRole('button',{name:'Camera and food log',exact:true}).click();
 await p.locator('dialog.cc-cam .cc-cam-controls').waitFor();await p.waitForTimeout(800);const harnessState=await p.locator('.cc-cam-panel').getAttribute('data-state');
 // The harness's own camera path is the fixture's audio-only getUserMedia (a generated tone, no video track), so the real
 // screen shows its "Camera off" placeholder (state=blocked). For the listing shot only, a canvas-drawn synthetic plate is

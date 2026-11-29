@@ -47,22 +47,19 @@ if(preview) { console.log('Synthetic receipt workspace: '+url('library')); } els
       await workspace.getByRole('button',{name:'Confirm selected match',exact:true}).click();
       await workspace.getByRole('link',{name:'Open matched bank purchase',exact:true}).waitFor();
       assert.deepEqual(await page.evaluate(()=>window.receiptNavFixture.confirms),['synthetic-b-1042']);
-      // The center camera is hosted in the Food log panel, including when the
-      // preceding URL identifies a receipt inside Library or Food's Receipts.
+      // Cancel leaves the original receipt and selected purchase exactly where they were.
       const camera = page.getByRole('dialog', {name:'Camera',exact:true});
       async function openCenterCamera() {
+        const source = page.url();
         await page.locator('nav button[data-nav="snap"]').click();
         await camera.waitFor({state:'visible'});
         assert.equal(await camera.evaluate(dialog=>dialog.closest('[hidden]')===null), true);
-        assert.equal(await page.getByRole('tab',{name:'Food log'}).getAttribute('aria-selected'),'true');
-        assert.equal(query().get('tab'),'snap');
-        for(const key of ['view','receipt','transaction','receiptTab']) assert.equal(query().has(key),false);
+        assert.equal(page.url(),source);
       }
       await openCenterCamera();
       await camera.getByRole('button',{name:'Close camera'}).click();
-      await page.goBack();
       await workspace.getByRole('link',{name:'Open matched bank purchase',exact:true}).waitFor();
-      assert.equal(page.url(),comparison,'Back restores the linked receipt and transaction');
+      assert.equal(page.url(),comparison,'Cancel preserves the linked receipt and transaction');
       await openCenterCamera();
       const encoded=await page.evaluate(()=>{
         const canvas=document.createElement('canvas');canvas.width=40;canvas.height=30;
@@ -109,9 +106,8 @@ if(preview) { console.log('Synthetic receipt workspace: '+url('library')); } els
       const purchaseUrl=page.url();
       await openCenterCamera();
       await camera.getByRole('button',{name:'Close camera'}).click();
-      await page.goBack();
       await reconcileCharge.waitFor();
-      assert.equal(page.url(),purchaseUrl,'Back restores a bank purchase opened without a receipt');
+      assert.equal(page.url(),purchaseUrl,'Cancel keeps a bank purchase opened without a receipt');
       assert.equal(await workspace.getByRole('link',{name:'Open matched receipt'}).count(),0);
       await reconcileCharge.click();
       await workspace.getByRole('link',{name:/Marina Market/}).click();

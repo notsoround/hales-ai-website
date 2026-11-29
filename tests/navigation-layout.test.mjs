@@ -147,6 +147,9 @@ try {
         await page.getByRole('button', {name: 'Sign in', exact: true}).click();
       }
       await button(page, 'Today').waitFor();
+      const cameraKey = button(page, account ? 'Camera and food log' : 'Food');
+      await cameraKey.waitFor();
+      assert.equal(await cameraKey.innerText(), 'Food');
       const labels = account ? ['Today', 'Library', 'Food', 'Fitness', 'Assistant'] : ['Today', 'Food', 'Library', 'Assistant'];
       assert.deepEqual(await nav(page).getByRole('button').allTextContents(), labels);
       for (const width of [320, 390, 430, 768, 1023, 1024, 1440]) await measure(page, width, labels.length, account);
@@ -202,6 +205,10 @@ try {
             assert.equal(await assistant.getAttribute('aria-controls'), 'cupcake-assistant');
             await assistant.click();
             await page.locator('#cupcake-assistant.is-panel').waitFor();
+            if (account && width === 390) {
+              const box = await cameraKey.boundingBox();
+              assert.ok(box.width >= 44 && box.height >= 44, 'Camera remains a full touch target inside Assistant');
+            }
             const underlying = label;
             await assertPalette(page, expected, underlying, true, account);
             // Phone panel covers the nav; Enter also verifies its native keyboard toggle.
