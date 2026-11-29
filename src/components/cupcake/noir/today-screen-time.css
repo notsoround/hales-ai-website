@@ -1,0 +1,40 @@
+.cc-app[data-entry=account] .nx-screen-time {
+  min-width: 0;
+  border-block-end: 1px solid var(--nx-hair);
+  color: var(--nx-ink);
+}
+.nx-screen-time summary, .nx-screen-time-empty {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 9px;
+  min-height: 52px;
+  padding: 5px 0;
+  box-sizing: border-box;
+}
+.nx-screen-time summary { cursor: pointer; list-style: none; }
+.nx-screen-time summary::-webkit-details-marker { display: none; }
+.nx-screen-time summary:focus-visible, .nx-screen-time-retry:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -2px; border-radius: 4px; }
+.nx-screen-time-icon { justify-self: center; color: var(--nx-ink-2); }
+.nx-screen-time strong { font-size: .9rem; font-weight: 550; }
+.nx-screen-time small { display: block; margin-top: 2px; color: var(--nx-ink-2); font-size: .75rem; line-height: 1.35; }
+.nx-screen-time-total { white-space: nowrap; font-size: 1.1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.nx-screen-time-chevron { color: var(--nx-ink-2); }
+.nx-screen-time[open] .nx-screen-time-chevron { transform: rotate(180deg); }
+.nx-screen-time-breakdown { padding: 0 0 12px 43px; }
+.nx-screen-time-breakdown ul { padding: 0; margin: 0; list-style: none; }
+.nx-screen-time-breakdown li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16px, .5fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.nx-screen-time-breakdown li b { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nx-screen-time-track { display: block; height: 3px; border-radius: 3px; background: var(--nx-hair); }
+.nx-screen-time-track i { display: block; height: 100%; border-radius: inherit; background: var(--nx-a); }
+.nx-screen-time-breakdown p { margin: 7px 0 0; font-size: .75rem; line-height: 1.45; color: var(--nx-ink-2); overflow-wrap: anywhere; }
+.nx-screen-time-breakdown p strong { font-size: inherit; }
+.nx-screen-time-retry { min-height: 44px; min-width: 44px; border: 0; background: transparent; color: var(--nx-a); font: inherit; cursor: pointer; }
