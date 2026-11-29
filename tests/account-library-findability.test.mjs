@@ -122,6 +122,10 @@ try {
     await page.goto(base + '/cupcake/account?tab=library&view=context&rich=1');
     await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
     await finder.waitFor();
+    const tabRects = await page.getByRole('tablist', {name: 'Library views'}).getByRole('tab').evaluateAll(tabs =>
+      tabs.map(tab => { const {left, right, height} = tab.getBoundingClientRect(); return {left, right, height}; }));
+    assert.equal(tabRects.length, 6);
+    assert.ok(tabRects.every(tab => tab.left >= 0 && tab.right <= width && tab.height >= 44), 'All six Library tabs are reachable without swiping');
     assert.equal(await page.locator('details.cc-library-archived').count(), 0);
     await noOverflow('Library'); await shot('library-search-and-recent-items');
 
