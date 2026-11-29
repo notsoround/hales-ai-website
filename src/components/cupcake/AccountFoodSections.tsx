@@ -7,6 +7,7 @@ import { AccountFoodPlan } from './AccountFoodPlan';
 import ReceiptWorkspace from './ReceiptWorkspace';
 import './account-food-plan.css';
 import { FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, pendingCaptureKind, RECEIPT_PHOTO_QUEUED } from './accountMealPhotoHandoff';
+import { RemoteMealReview } from './RemoteMealReview';
 import { LocalCapturePhotos } from './camera/LocalCapturePhotos';
 
 const OPEN_RECEIPTS_EVENT = 'cc-open-food-receipts';
@@ -121,6 +122,7 @@ function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpe
     <div className="space-y-4 nx-food-log-stack" id={`${id}-panel-log`} role="tabpanel" aria-labelledby={`${id}-log`} hidden={section !== 'log'}>{arrangeFoodLog(children, section === 'log')}</div>
     {planOpened && <div id={`${id}-panel-${section === 'groceries' ? 'groceries' : 'plan'}`} role="tabpanel" aria-labelledby={`${id}-${section === 'groceries' ? 'groceries' : 'plan'}`} hidden={section !== 'plan' && section !== 'groceries'}><AccountFoodPlan section={wide ? 'both' : section === 'groceries' ? 'groceries' : 'plan'} onPlan={() => choose('plan')} onGroceries={() => { choose('groceries'); focusTab('groceries'); }} onReceipts={() => { choose('receipts'); focusTab('receipts'); }}/></div>}
     {receiptsOpened && <div id={`${id}-panel-receipts`} role="tabpanel" aria-labelledby={`${id}-receipts`} hidden={section !== 'receipts'}><ReceiptWorkspace active={section === 'receipts'} /></div>}
+    <RemoteMealReview/>
     <LocalCapturePhotos/>
   </>;
 }

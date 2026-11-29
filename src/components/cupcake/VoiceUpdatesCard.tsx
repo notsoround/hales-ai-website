@@ -4,6 +4,7 @@ import { ACCOUNT_SESSIONS } from './accountMode';
 import { accountData } from './accountSession';
 import { notifyDataChanged, type DataArea } from './dataChanges';
 import { chicagoDate } from './exerciseApi';
+import { readLab } from './labsFlags';
 import { libraryRequest } from './library';
 import './noir/noir-plan.css';
 
@@ -11,7 +12,7 @@ type NutrientKey = 'calories' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g' | 
 type MealTotal = Partial<Record<NutrientKey, number>>;
 
 export type ExtractedUpdateItem =
-  | { kind: 'meal'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
+  | { kind: 'meal'; generateIllustration?: boolean; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
   | { kind: 'weight'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; weightLb: number }
   | { kind: 'exercise'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; minutes: number; kcal: number }
   | { kind: 'outcome'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; title: string; outcome: 'win' | 'loss'; note: string; date: string };
@@ -225,6 +226,7 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
     case 'meal':
       await libraryRequest({
         action: 'food_manual_log',
+        ...(item.generateIllustration ? {generateIllustration:true} : {}),
         dedupeKey: item.requestId,
         confirmConsumed: true,
         description: item.description,
@@ -324,14 +326,16 @@ export default function VoiceUpdatesCard({ transcriptText, onApplied }: { transc
         next.push(item);
         continue;
       }
+      const intent = item.kind === 'meal' && item.generateIllustration === undefined
+        ? {...item, generateIllustration:ACCOUNT_SESSIONS && readLab('custom-meal-illustrations')} : item;
       try {
-        const area = await applyItem(item);
+        const area = await applyItem(intent);
         changedAreas.add(area);
         okCount++;
         labels.push(itemSummary(item).badge);
         next.push({ ...item, applied: true, error: undefined });
       } catch (err) {
-        next.push({ ...item, error: err instanceof Error ? err.message : 'Could not save this update.' });
+        next.push({ ...intent, error: err instanceof Error ? err.message : 'Could not save this update.' });
       }
     }
 

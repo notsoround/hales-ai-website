@@ -104,6 +104,7 @@ try {
   await latest.getByText('Saved to your food log.').waitFor();
   let writes = (await requests(page)).filter(r => WRITES.has(r.action));
   assert.equal(writes.length, 1); assert.equal(writes[0].action, 'food_manual_log'); assert.equal(writes[0].description, 'Synthetic turkey sandwich and an apple'); assert.deepEqual(writes[0].total, { calories: 520, protein_g: 32 });
+  assert.equal(writes[0].generateIllustration,undefined, 'default saves leave paid artwork off');
 
   const groceries = page.getByRole('region', { name: 'Groceries preview' });
   assert.equal(await groceries.getByLabel('Grocery checklist').getByText('Bananas').count(), 0);
@@ -214,17 +215,20 @@ try {
   await voiceCard.getByText('0 g protein · 22 g carbs').waitFor();
   await voiceCard.getByText('Portion assumptions').click();
   await voiceCard.getByText('140–210 kcal estimated').waitFor();
+  await spoken.getByRole('switch',{name:'Generate illustrations for described meals'}).check();
   const estimates=await byAction('food_description_estimate');
+  assert.ok(estimates.every(req=>req.generateIllustration===undefined), 'opening or editing a preview cannot request artwork');
   assert.equal(estimates.length,2);
   assert.deepEqual(estimates.map(r=>r.description),['Something','One synthetic plum and a small yogurt']);
   assert.notEqual(estimates[0].request_id,estimates[1].request_id);
   assert.equal((await byAction('food_manual_log')).length,0);
   await spoken.evaluate(()=>{window.suggestFixture.loseMealAck=true;});
   await voiceCard.getByRole('button',{name:'Save meal',exact:true}).click();
+  await spoken.getByRole('switch',{name:'Generate illustrations for described meals'}).uncheck();
   await voiceCard.getByRole('button',{name:'Check meal save'}).click();
   await voiceCard.getByText('Saved to your food log · 180 kcal.').waitFor();
   const deliveries=await byAction('food_manual_log');
-  assert.equal(deliveries.length,2); assert.deepEqual(deliveries[1],deliveries[0]);
+  assert.equal(deliveries.length,2); assert.deepEqual(deliveries[1],deliveries[0]); assert.equal(deliveries[0].generateIllustration,true);
   assert.equal(deliveries[0].descriptionEstimateId,estimates[1].request_id);
   assert.deepEqual(deliveries[0].total,{protein_g:0});
   assert.equal(await spoken.evaluate(()=>window.suggestFixture.saved.meals.size),1);
@@ -241,6 +245,7 @@ try {
   await savedDialog.getByRole('button',{name:'Apply estimate'}).waitFor();
   assert.equal((await byAction('food_description_estimate_apply')).length,0);
   await savedDialog.getByRole('button',{name:'Apply estimate'}).click();
+  assert.equal((await byAction('food_description_estimate_apply'))[0].generateIllustration,undefined);
   await savedDialog.getByText('180 kcal',{exact:true}).waitFor();
   await savedDialog.getByText('Estimate details & sources').click();
   await savedDialog.getByText('Provided nutrition · protein').waitFor();
