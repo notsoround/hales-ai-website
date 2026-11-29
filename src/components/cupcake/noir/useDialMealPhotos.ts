@@ -7,6 +7,7 @@ type PhotoRead = { photo?: { dataUrl?: unknown } | null };
 const MAX_PHOTOS = 3;
 const MAX_THUMBNAIL_BYTES = 50 * 1024;
 const NO_PHOTOS: string[] = [];
+const NO_THUMBNAILS: ReadonlyMap<string, string> = new Map();
 
 function thumbnailUrl(value: unknown): string | null {
   const prefix = 'data:image/jpeg;base64,';
@@ -18,10 +19,6 @@ function thumbnailUrl(value: unknown): string | null {
 
 /** The authenticated account's last confirmed, photographed meals for this nutrition day. */
 export function useDialMealPhotos(history: NutritionHistory | null, day: string, enabled: boolean): string[] {
-  const { generation, identity } = useSyncExternalStore(subscribeSession, sessionSnapshot);
-  const [revision, setRevision] = useState(0);
-  // Attaching a different photo changes the image even if the meal ID stays the same.
-  useDataChanged(['food'], () => setRevision(value => value + 1));
   const candidates = useMemo(() => (history?.meals ?? [])
     .filter(meal => meal.id && meal.imageStored === true && /(?:Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt ?? '')
       && mealIsCounted(meal) && mealDay(meal) === day)
@@ -29,17 +26,26 @@ export function useDialMealPhotos(history: NutritionHistory | null, day: string,
     .sort((a, b) => b.eaten - a.eaten || a.id.localeCompare(b.id)), [history, day]);
   const selected = new Set<string>();
   const now = Date.now();
-  if (enabled && identity && validDay(day)) {
+  if (enabled && validDay(day)) {
     for (const meal of candidates) {
       if (meal.eaten <= now) selected.add(meal.id);
       if (selected.size === MAX_PHOTOS) break;
     }
   }
-  const selection = JSON.stringify([...selected]);
-  const confirmedEmpty = enabled && !!identity && !!history && selected.size === 0;
-  const scope = JSON.stringify([generation, identity?.account_id, day, revision]);
+  const photos = useMealThumbnails([...selected], enabled && !!history, day);
+  return useMemo(() => photos.size ? [...new Set(photos.values())] : NO_PHOTOS, [photos]);
+}
+
+/** Return only this session's JPEG previews, keyed by the meals they actually belong to. */
+export function useMealThumbnails(ids: string[], enabled: boolean, view: string): ReadonlyMap<string, string> {
+  const { generation, identity } = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  const [revision, setRevision] = useState(0);
+  useDataChanged(['food'], () => setRevision(value => value + 1));
+  const selection = JSON.stringify(enabled && identity ? ids : []);
+  const confirmedEmpty = enabled && !!identity && ids.length === 0;
+  const scope = JSON.stringify([generation, identity?.account_id, view, revision]);
   const cache = useRef({ scope, urls: new Map<string, string>() });
-  const [result, setResult] = useState<{ scope: string; selection: string; photos: string[] } | null>(null);
+  const [result, setResult] = useState<{ scope: string; selection: string; photos: Map<string, string> } | null>(null);
 
   useEffect(() => {
     if (cache.current.scope !== scope) {
@@ -68,14 +74,18 @@ export function useDialMealPhotos(history: NutritionHistory | null, day: string,
         return null; // Decoration is optional, including on servers without thumbnails.
       }
     }
-    void Promise.all(ids.map(read)).then(values => {
+    void Promise.all(ids.map(read)).then(() => {
       if (!controller.signal.aborted && sessionSnapshot().generation === generation) {
-        const photos = [...new Set(values.filter((value): value is string => !!value))];
+        const photos = new Map<string, string>();
+        for (const id of ids) {
+          const url = urls.get(id);
+          if (url) photos.set(id, url);
+        }
         setResult({ scope, selection, photos });
       }
     });
     return () => controller.abort();
   }, [generation, scope, selection, confirmedEmpty]);
 
-  return enabled && result?.scope === scope && result.selection === selection ? result.photos : NO_PHOTOS;
+  return enabled && identity && result?.scope === scope && result.selection === selection ? result.photos : NO_THUMBNAILS;
 }

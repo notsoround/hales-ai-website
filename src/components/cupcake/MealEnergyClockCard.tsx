@@ -1,0 +1,92 @@
+import { useId, useState } from 'react';
+import { ChevronRight, Clock3, Utensils } from 'lucide-react';
+import { elapsedLabel, mealTimeLabel } from './nutritionModel';
+import type { MealEnergyClock as ClockEstimate } from './mealEnergyClock';
+import { useMealThumbnails } from './noir/useDialMealPhotos';
+import './meal-energy-clock.css';
+
+const PAGE_SIZE = 4;
+function kcal(value: number) {
+  return value > 0 && value < 1 ? '<1' : Math.round(value).toLocaleString();
+}
+
+export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyComplete }: {
+  clock: ClockEstimate;
+  now: number;
+  onOpenMeal: (mealId: string) => void;
+  historyComplete: boolean;
+  activity: {
+    restingSource: 'scale' | 'weight' | null;
+    walkingStatus: 'available' | 'unavailable';
+    workoutStatus: 'available' | 'unavailable';
+    loading: boolean;
+  };
+}) {
+  const heading = useId();
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const visible = clock.rows.slice(0, limit);
+  const photoIds = visible.filter(({ meal, kcal }) => meal.imageStored && kcal !== null).map(({ meal }) => meal.id);
+  const photos = useMealThumbnails(photoIds, true, 'meal-energy-clock');
+  const balance = clock.remainingKcal;
+  const unknownMeals = clock.rows.filter(row => row.kcal === null).length;
+  const showBalance = balance !== null && clock.recentMealCount > unknownMeals && (balance > 0 || historyComplete);
+  let emptyMessage = '0 meals on the clock in the last 16 hours.';
+  if (!historyComplete || clock.partial) emptyMessage = 'No active meals in the available entries.';
+  else if (clock.recentMealCount > 0) emptyMessage = 'Estimated burn has covered the logged calories from these meals.';
+
+  return <section className="cc-card cc-meal-clock" aria-labelledby={heading}>
+    <header className="cc-meal-clock-heading">
+      <h3 id={heading}><Clock3 size={19} aria-hidden="true"/> Meal energy clock</h3>
+      <span>Last 16 hours</span>
+    </header>
+    {showBalance && <p className="cc-meal-clock-balance">
+      <span>{kcal(balance)} <small>kcal</small></span>
+      <span>Estimated balance of logged calories</span>
+    </p>}
+    {clock.rows.length ? <ul className="cc-meal-clock-list">
+      {visible.map(row => {
+        const { meal, remainingKcal } = row;
+        const photo = photos.get(meal.id);
+        const time = mealTimeLabel(meal.consumedAt, false);
+        return <li key={meal.id}>
+          <button type="button" className="cc-meal-clock-row" onClick={() => onOpenMeal(meal.id)}>
+            <span className="cc-meal-clock-photo" aria-hidden="true">
+              {photo ? <img src={photo} alt="" width="48" height="48" loading="lazy" decoding="async"/> : <Utensils size={18}/>}
+            </span>
+            <span className="cc-meal-clock-detail">
+              <strong>{meal.description || 'Logged meal'}</strong>
+              <span className="cc-meal-clock-meta"><time dateTime={meal.consumedAt ?? undefined}>{time}</time> · {elapsedLabel(now - row.at)} ago</span>
+              {row.kcal !== null && row.kcal > 0 && remainingKcal !== null ? <>
+                <span className="cc-meal-clock-track" aria-hidden="true"><span style={{ width: Math.min(100, Math.max(0, remainingKcal / row.kcal * 100)) + '%' }}/></span>
+                <span className="cc-meal-clock-caption">{kcal(remainingKcal)} of {kcal(row.kcal)} kcal remaining</span>
+              </> : <span className="cc-meal-clock-caption">{row.kcal === null ? 'Calories unknown · excluded from balance' : `${kcal(row.kcal)} kcal logged`}</span>}
+            </span>
+            <ChevronRight size={16} aria-hidden="true"/>
+          </button>
+        </li>;
+      })}
+    </ul> : <p className="cc-meal-clock-note">{emptyMessage}</p>}
+    {clock.rows.length > limit && <button type="button" className="cc-text-button cc-meal-clock-more" onClick={() => setLimit(current => current + PAGE_SIZE)}>Show more meals ({clock.rows.length - limit})</button>}
+    {activity.loading && <p className="cc-meal-clock-note" role="status">Checking activity estimates…</p>}
+    {!activity.loading && clock.baseline === 'unavailable' && clock.rows.length > 0 && <p className="cc-meal-clock-note">Add a daily expenditure estimate in Food settings to start the meters.</p>}
+    {!historyComplete && <p className="cc-meal-clock-note">Based on the meals loaded so far.</p>}
+    {historyComplete && clock.partial && !unknownMeals && clock.baseline !== 'unavailable' && <p className="cc-meal-clock-note">Partial estimate · some burn data is missing.</p>}
+    <details className="cc-meal-clock-method">
+      <summary>How the clock works</summary>
+      <p>Estimated burn is applied to logged calories in meal order, starting with the oldest. Meals with unknown calories don’t contribute to the balance. Meals leave this view after 16 hours or when their estimated balance reaches zero. Your food log keeps them.</p>
+      {clock.baseline === 'resting' && <>
+        <p>{activity.restingSource === 'scale'
+          ? 'Resting burn uses the basal metabolic rate from your recent scale check-in.'
+          : activity.restingSource === 'weight' ? 'Resting burn is estimated from your recent body weight.' : 'Resting burn accrues with time.'}
+          {' '}Only activity after a meal can reduce its balance. Workout minutes end at the logged time. Overlapping walking and workout minutes count once.</p>
+        {clock.walkingKcal > 0 && <p>Walking calories use the step-count change between timed phone readings, your weight and an assumed pace of 100 steps per minute.</p>}
+        {!activity.loading && <ul className="cc-meal-clock-sources">
+          <li>{activity.walkingStatus === 'unavailable' ? 'Timed walking data unavailable' : clock.walkingKcal > 0 ? `Estimated walking in this window · ${kcal(clock.walkingKcal)} kcal` : 'No additional timed walking calories in this window'}</li>
+          <li>{activity.workoutStatus === 'unavailable' ? 'Workout data unavailable' : clock.workoutKcal > 0 ? `Estimated workouts in this window · ${kcal(clock.workoutKcal)} kcal` : 'No additional workout calories in this window'}</li>
+        </ul>}
+      </>}
+      {clock.baseline === 'daily-total' && <p>Your daily expenditure estimate already includes activity. The clock spreads it across the day and counts it once.</p>}
+      <p>Digestion and the body’s fuel use follow their own timing. This meter tracks an energy estimate.</p>
+    </details>
+  </section>;
+}

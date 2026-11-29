@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, CalendarDays, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
 import { dayLabel, elapsedLabel, lastLoggedMeal, loggedMeals, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, signedCalories, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 import { ACCOUNT_SESSIONS } from './accountMode';
@@ -14,6 +14,10 @@ import { personalStorage } from './personalStorage';
 import './nutrition.css';
 import './noir/noir-plan.css';
 import { ProgressRing } from './design/Visuals';
+import { useLab } from './labsFlags';
+import { MealEnergyClock } from './MealEnergyClockCard';
+import { buildMealEnergyClock } from './mealEnergyClock';
+import { useMealClockActivity } from './useMealClockActivity';
 
 type ReceiptSummary = { id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
 const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
@@ -39,8 +43,33 @@ export type NutritionWorkspaceProps = CommonProps & { foodLogActive?: boolean; l
 
 function useNutritionClock(fixed?: Date) {
   const [clock, setClock] = useState(() => new Date());
-  useEffect(() => { if (fixed) return; const timer = window.setInterval(() => setClock(new Date()), 60000); return () => window.clearInterval(timer); }, [fixed]);
+  useEffect(() => {
+    if (fixed) return;
+    const update = () => { if (!document.hidden) setClock(new Date()); };
+    const timer = window.setInterval(update, 60000);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('pageshow', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('pageshow', update);
+    };
+  }, [fixed]);
   return fixed || clock;
+}
+
+function FoodMealClock({ history, settings, now, onOpenMeal }: {
+  history: NutritionHistory;
+  settings: NutritionSettings;
+  now: number;
+  onOpenMeal: CommonProps['onOpenMeal'];
+}) {
+  const activity = useMealClockActivity();
+  const clock = useMemo(() => buildMealEnergyClock({
+    meals: history.meals, settings, now,
+    restingKcalPerDay: activity.restingKcalPerDay, workouts: activity.workouts, walking: activity.walking,
+  }), [history.meals, settings, now, activity.restingKcalPerDay, activity.workouts, activity.walking]);
+  return <MealEnergyClock clock={clock} now={now} onOpenMeal={onOpenMeal} activity={activity} historyComplete={history.complete} />;
 }
 function Coverage({ history }: { history: NutritionHistory }) {
   const body = <div className="cc-nutrition-coverage">
@@ -245,7 +274,10 @@ function NutritionSettingsForm({ settings, onSave }: { settings: NutritionSettin
 
 export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTINGS, loading, error, onRetry, onOpenMeal, onBack, onOpenCapture, onSaveSettings, now: fixedNow, unmatchedReceiptsCount, onOpenReceipts, logControls, reviewQueue, reviewFirst, foodLogActive = true }: NutritionWorkspaceProps) {
   const now = useNutritionClock(fixedNow), today = nutritionDay(now);
-  const [anchor, setAnchor] = useState(today), [scale, setScale] = useState<NutritionScale>('day');
+  const [browsedDay, setBrowsedDay] = useState<string | null>(null), [scale, setScale] = useState<NutritionScale>('day');
+  const anchor = browsedDay ?? today;
+  const setAnchor = (day: string) => setBrowsedDay(day === today ? null : day);
+  const mealClockEnabled = useLab('meal-energy-clock');
   const [rangeView, setRangeView] = useState<'list' | 'calendar'>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches ? 'list' : 'calendar');
   const [fetchedUnmatched, setFetchedUnmatched] = useState(0);
   const refreshUnmatched = useCallback(async () => {
@@ -287,6 +319,8 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     ) : (
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}
+    {ACCOUNT_SESSIONS && mealClockEnabled && foodLogActive && anchor === today && scale === 'day' && history &&
+      <FoodMealClock history={history} settings={settings} now={now.getTime()} onOpenMeal={onOpenMeal} />}
     {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} />}
     {unmatchedCount > 0 && (
       <div className="nx-receipts-pill-row">

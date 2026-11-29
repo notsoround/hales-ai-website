@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { importCupcakeSource } from './cupcake-source-fixture.mjs';
+const { buildMealEnergyClock } = await importCupcakeSource('mealEnergyClock.ts');
+const { estimateExerciseBurn } = await importCupcakeSource('exerciseEstimate.ts');
+const HOUR = 3600000;
+const noon = Date.parse('2026-11-28T12:00:00-06:00');
+const settings = { calorieTarget: 1950, expenditureEstimate: null, effectiveFrom: null };
+const meal = (id, at, calories) => ({ id, description: id, source: 'manual-entry', logState: 'logged', countedInTotals: true, consumedAt: new Date(at).toISOString(), total: { calories } });
+const clock = (meals, now, extra = {}) => buildMealEnergyClock({ meals, settings, now, restingKcalPerDay: 2400, ...extra });
+const near = (n, expected) => assert.ok(typeof n === 'number' && Math.abs(n - expected) < 1e-7, `${n} should equal ${expected}`);
+
+test('anchors burn to the eaten time, links known meals oldest first, crosses midnight and never banks idle burn', () => {
+  const late = Date.parse('2026-11-27T23:00:00-06:00');
+  const meals = [meal('second', late + 2 * HOUR, 550), meal('first', late, 320), meal('older', late - 10 * HOUR, 100)];
+  const result = clock(meals, late + 3 * HOUR);
+  assert.deepEqual(result.rows.map(r => r.meal.id), ['first', 'second']);
+  near(result.rows[0].remainingKcal, 20); near(result.rows[1].remainingKcal, 550); near(result.remainingKcal, 570);
+  near(clock(meals, late + 4 * HOUR).rows[0].remainingKcal, 470);
+  near(clock([meal('just eaten', noon, 80)], noon).remainingKcal, 80);
+});
+
+test('expiry is a display rule, never a retroactive debit to a newer meal', () => {
+  const meals = [meal('large', noon, 2200), meal('late', noon + 15 * HOUR, 400)];
+  const before = clock(meals, noon + 16 * HOUR - 60000), after = clock(meals, noon + 16 * HOUR);
+  near(before.rows[1].remainingKcal, 400); near(after.rows[0].remainingKcal, 400);
+  near(clock(meals, noon + 17 * HOUR).remainingKcal, 300);
+  assert.deepEqual(clock(meals, noon + 31 * HOUR).rows, []);
+});
+
+test('allocates paired step intervals and logged workouts only in elapsed overlap; ignores replay and future movement', () => {
+  const m = meal('mid-walk', noon + HOUR / 2, 500);
+  const walking = [ { startAt: noon, endAt: noon + HOUR, kcal: 120 },
+    { startAt: noon, endAt: noon + HOUR, kcal: 120 },
+    { startAt: noon + HOUR, endAt: noon + 3 * HOUR, kcal: 500 } ];
+  const workout = { id: 'w1', at: noon + HOUR, minutes: 15, kcal: 80 };
+  const result = clock([m], noon + HOUR, { walking, workouts: [workout, workout, { ...workout, id:'overlap', kcal:50 }, { ...workout, id:'future', at: noon + 2 * HOUR }] });
+  near(result.remainingKcal, 500 - 50 - 30 - 80); near(result.walkingKcal, 90); near(result.workoutKcal, 80);
+  near(clock([meal('later', noon + 2 * HOUR, 110)], noon + 2 * HOUR, { walking }).remainingKcal, 110);
+});
+
+test('a photo lacking fiber still has known calories; an unknown-calorie receipt never drains or blocks later meals', () => {
+  const photo = { ...meal('plate', noon, 750), total: { calories: 750, fiber_g: null }, totalIsPartial: true };
+  const receipt = meal('receipt', noon + HOUR / 2, null), later = meal('later', noon + HOUR, 200);
+  const result = clock([photo, receipt, later], noon + 8 * HOUR);
+  assert.equal(result.partial, true); near(result.remainingKcal, 150);
+  assert.deepEqual(result.rows.map(row => row.meal.id), ['receipt', 'later']);
+  assert.equal(result.rows[0].remainingKcal, null); near(result.rows[1].remainingKcal, 150);
+  const plateOnly = clock([photo], noon + HOUR);
+  near(plateOnly.rows[0].remainingKcal, 650); assert.equal(plateOnly.partial, false);
+  const unknownOnly = clock([receipt], noon + HOUR);
+  assert.equal(unknownOnly.remainingKcal, null); assert.equal(unknownOnly.rows[0].kcal, null);
+  const covered = clock([photo, receipt], noon + 8 * HOUR);
+  near(covered.remainingKcal, 0); assert.equal(covered.partial, true);
+});
+
+test('the saved local MET workout contributes only its amount above resting', () => {
+  const workout = estimateExerciseBurn('walking 60 minutes', { weightKg: 80 });
+  assert.equal(workout.source, 'local-met'); near(workout.kcal, 200);
+  const result = clock([meal('lunch', noon, 500)], noon + HOUR, {
+    restingKcalPerDay: 80 * 24,
+    workouts: [{ id: 'walk', at: noon + HOUR, minutes: workout.minutes, kcal: workout.kcal }],
+  });
+  near(result.remainingKcal, 500 - 280);
+});
+
+test('total daily expenditure is all-in, dated and DST-aware, and a calorie target cannot drive burn', () => {
+  const dst = Date.parse('2026-11-01T00:00:00-05:00'), mealA = meal('fall', dst, 600);
+  const restingKcalPerDay = null;
+  const allIn = { ...settings, expenditureEstimate: 2500, effectiveFrom: '2026-11-01' };
+  const extra = { restingKcalPerDay, settings: allIn, walking: [{startAt:dst, endAt:dst+HOUR, kcal:120}], workouts:[{id:'gym',at:dst+HOUR,minutes:40,kcal:150}] };
+  const result = clock([mealA], dst + HOUR, extra);
+  assert.equal(result.baseline, 'daily-total'); near(result.remainingKcal, 500); near(result.walkingKcal, 0); near(result.workoutKcal, 0);
+  const empty = clock([mealA], dst + HOUR, {restingKcalPerDay});
+  assert.equal(empty.baseline, 'unavailable'); assert.equal(empty.remainingKcal, null);
+  const prior = clock([meal('prior day', dst - HOUR, 500)], dst + HOUR, { restingKcalPerDay, settings: allIn });
+  assert.equal(prior.baseline,'daily-total'); assert.equal(prior.rows[0].remainingKcal,null);
+  assert.equal(prior.remainingKcal, null); assert.equal(prior.partial, true);
+});
+
+test('honors logged meal identity, explicit eaten time and actual calories, filtering drafts, date-only and future', () => {
+  const a = meal('real', noon, 150);
+  const r = clock([a, a, {...a, id:'draft', countedInTotals:false}, {...a, id:'no time', consumedAt:'2026-11-28', sheetLoggedAt:'2026-11-28'}, meal('future', noon + 2*HOUR, 300)], noon + HOUR);
+  assert.equal(r.recentMealCount,1); near(r.remainingKcal,50);
+  const none = clock([a], noon + 2*HOUR);
+  assert.equal(none.rows.length,0); assert.equal(none.recentMealCount,1); near(none.remainingKcal,0);
+  assert.equal(clock([a], noon + 16*HOUR).recentMealCount,0);
+});
