@@ -48,6 +48,9 @@ try {
         { ...known, description: caption, consumedAt: ago(10), source: 'manual-entry', imageStored: false, illustrationRequested: true, total: { calories: 150 } },
         { ...unknown, description: 'Sunflower spread', consumedAt: ago(15), source: 'manual-entry', imageStored: false, total: { calories: null } });
     }
+    const pendingClock = mixed && new URLSearchParams(location.search).has('pendingClock');
+    if (pendingClock) meals[1].nutritionEstimateStatus='pending';
+    window.completeMealEstimate = () => Object.assign(meals[1],{total:{calories:105},nutritionEstimateStatus:'applied',descriptionEstimateId:'synthetic-estimate'});
     window.clockNutritionWrites = 0;
     const scale = { id: 'synthetic-weight', kind: 'measurement', weightLb: 176, measuredAt: ago(180), source: 'scale' };
     const target = new URLSearchParams(location.search).has('noTarget') ? null : 2200;
@@ -248,6 +251,17 @@ try {
     await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
     await card.locator('.cc-meal-clock-entry').filter({ hasText: 'Cinnamon pear' }).waitFor();
   }
+  for (const tab of ['snap','feed']) {
+    await page.goto(base + '/cupcake/account?tab='+tab+'&mixedClock=1&pendingClock=1');
+    await setLab(true);
+    await (tab==='snap' ? card.locator('.cc-meal-clock-heading') : page.locator('.cc-dial-clock-disclosure > summary')).click();
+    await page.getByText('Estimating calories',{exact:false}).first().waitFor();
+    await page.evaluate(()=>window.completeMealEstimate());
+    await page.clock.fastForward(3500);
+    await expectPrimary(tab==='snap'?foodFace:todayFace,2200-255);
+    assert.equal(await page.evaluate(()=>window.clockNutritionWrites),0);
+  }
+  console.log('Pending described meal settled on each open screen without navigation, manual application or a second save.');
   console.log('Mobile dark and desktop light clock disclosures, keyboard control, saved illustration and existing-meal nutrition review with zero writes passed.');
   console.log('Six overlapping meals, matching Today/Food dials, equal-share walking/workout updates, portion edit, preserved daily calories and Labs boundaries passed.');
 } finally {

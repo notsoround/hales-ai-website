@@ -323,6 +323,7 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
     if (route === 'data' && body?.action === 'phone_daily_list' && body.kind === 'usage' && response.status === 400 && result?.error === 'invalid_request') {
       throw new AccountRequestError('This server supports the earlier phone report format.', 'usage_filter_unsupported');
     }
+    if (response.status === 409 && result?.error === 'meal_calories_changed') throw new AccountRequestError('This meal’s calories changed.', 'meal_calories_changed');
     if (response.status === 409 && result?.error === 'persona_conflict') throw new AccountRequestError('Your assistant preferences changed elsewhere.', 'persona_conflict');
     if (response.status === 409 && result?.error === 'plan_conflict') throw new AccountRequestError('Your saved meal plan changed elsewhere. Your draft is kept; reload the saved version before saving.', 'plan_conflict');
     if (response.status === 503 && result?.error === 'health_intake_not_ready') throw new AccountRequestError('Apple Health connections are not available for this account yet. No upload has been confirmed.', 'health_intake_not_ready');
@@ -469,7 +470,7 @@ export async function accountControl<T>(route: 'password' | 'recovery/issue' | '
 
 // Match the reviewed backend boundary explicitly; never auto-admit new actions.
 const DATA_ACTIONS = new Set(('list search fetch projects analysis_list analysis_get decision_list '
-  + 'food_list food_get food_history food_photo food_photo_thumbnail food_meal_illustration food_review_list food_review_resolve food_settings_get food_settings_save food_manual_log food_portion_set food_description_estimate food_description_estimate_status food_description_estimate_apply '
+  + 'food_list food_get food_history food_photo food_photo_thumbnail food_meal_illustration food_review_list food_review_resolve food_settings_get food_settings_save food_manual_log food_portion_set food_description_estimate food_description_estimate_status food_description_estimate_apply food_calories_correct '
   + 'weight_list weight_get weight_add weight_correct glucose_add glucose_manual_list checkin_add checkin_list health_observation_get '
   + 'exercise_log exercise_list exercise_delete outcome_record outcome_list outcome_get body_checkin_upsert body_checkin_delete '
   + 'body_checkin_list body_assessment_get coach_plan_set coach_plan_get phone_daily_list steps_list steps_ingest '

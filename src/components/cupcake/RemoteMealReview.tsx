@@ -38,10 +38,11 @@ function Review({requestId}:{requestId:string}) {
     void load();
     return () => controller.abort();
   }, [requestId, revision]);
-  async function save({description,estimateId,generateIllustration}:MealReview & {generateIllustration?:true}) {
+  async function save({description,estimateId,autoApplyEstimate,generateIllustration}:MealReview & {generateIllustration?:true}) {
     const result = await accountData<{draft:Draft;mealId:string}>({
       action:'recap_meal_draft_save', requestId, description,
       ...(estimateId ? {descriptionEstimateId:estimateId} : {}),
+      ...(autoApplyEstimate ? {autoApplyEstimate} : {}),
       ...(generateIllustration ? {generateIllustration} : {}),
     });
     if (result.draft?.requestId !== requestId || result.draft.status !== 'saved' || !result.mealId ||

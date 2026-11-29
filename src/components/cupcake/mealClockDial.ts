@@ -28,7 +28,7 @@ export function mealClockBand(clock: MealEnergyClock) {
   const original = active.reduce((sum, row) => sum + row.kcal, 0);
   const fraction = original > 0 ? (clock.remainingKcal ?? 0) / original : 0;
   const preview = clock.rows.slice(-3).reverse().map(({ meal, kcal, remainingKcal }) => ({
-    id: meal.id, name: meal.description || 'Logged meal', caloriesKnown: kcal !== null, remaining: remainingKcal,
+    id: meal.id, name: meal.description || 'Logged meal', caloriesKnown: kcal !== null, estimating: meal.nutritionEstimateStatus==='pending', remaining: remainingKcal,
   }));
   return { preview, segments, count: active.length, remaining: clock.remainingKcal, partial: clock.partial, finish: clock.finish, fraction };
 }

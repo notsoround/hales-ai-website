@@ -16,14 +16,14 @@ const nutrients = [
   ['fiber_g', 'Fiber', 'g', 2000], ['sugar_g', 'Sugar', 'g', 2000],
 ] as const;
 type Nutrient = typeof nutrients[number][0];
-type Intent = { generateIllustration?: true; action: 'food_manual_log'; dedupeKey: string; confirmConsumed: true; description: string; consumedAt: string; source: 'manual-entry'; total: Partial<Record<Nutrient, number>> };
+type Intent = { autoApplyEstimate?: true; descriptionEstimateId?: string; generateIllustration?: true; action: 'food_manual_log'; dedupeKey: string; confirmConsumed: true; description: string; consumedAt: string; source: 'manual-entry'; total: Partial<Record<Nutrient, number>> };
 const recoveryKey = 'cupcake-manual-meal-intent-v1';
 function restoreIntent(): Intent | null {
   try {
     const intent = JSON.parse(personalStorage('sessionStorage').getItem(recoveryKey) || 'null') as Intent | null;
     if (!intent || intent.action !== 'food_manual_log' || intent.source !== 'manual-entry' || intent.confirmConsumed !== true || !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(intent.dedupeKey) || typeof intent.description !== 'string' || !intent.description.trim() || intent.description.length > 300 || typeof intent.consumedAt !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(intent.consumedAt) || !Number.isFinite(Date.parse(intent.consumedAt)) || !intent.total || typeof intent.total !== 'object' || Array.isArray(intent.total)) return null;
     if (Object.entries(intent.total).some(([key, value]) => !nutrients.some(([name, , , max]) => key === name && typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max))) return null;
-    return { action: 'food_manual_log', source: 'manual-entry', dedupeKey: intent.dedupeKey, confirmConsumed: true, description: intent.description, consumedAt: intent.consumedAt, total: intent.total, ...(intent.generateIllustration === true ? {generateIllustration:true} : {}) };
+    return { action: 'food_manual_log', source: 'manual-entry', dedupeKey: intent.dedupeKey, confirmConsumed: true, description: intent.description, consumedAt: intent.consumedAt, total: intent.total, ...(intent.autoApplyEstimate === true && typeof intent.descriptionEstimateId==='string' ? {autoApplyEstimate:true,descriptionEstimateId:intent.descriptionEstimateId} : {}), ...(intent.generateIllustration === true ? {generateIllustration:true} : {}) };
   } catch { return null; }
 }
 
@@ -55,7 +55,7 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
   const save = async () => {
     if (sending.current || (!intent && !valid)) return;
     sending.current = true; setBusy(true); setError(''); setNotice('');
-    const request: Intent = intent || { action: 'food_manual_log', ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}), dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt, source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])) };
+    const request: Intent = intent || { action: 'food_manual_log', ...(!values.calories?.trim() ? {autoApplyEstimate:true,descriptionEstimateId:crypto.randomUUID()} : {}), ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}), dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt, source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])) };
     try {
       // Save before sending: navigation or a lost response must not create a new intent.
       store.setItem(recoveryKey, JSON.stringify(request)); setIntent(request);
@@ -78,8 +78,8 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
     {!compact && <div><strong role="heading" aria-level={3}>Add a meal</strong><p className="cc-muted cc-small">Log what you ate. Enter nutrition only when you know it.</p></div>}
     {(!compact || intent) && <button ref={trigger} type="button" className="cc-primary" onClick={() => setOpen(true)}>{intent ? 'Resume meal save' : 'Add meal'}</button>}
     <MealDialog open={open} onClose={() => setOpen(false)} returnFocus={compact ? undefined : trigger} heading="Log a meal manually" closeLabel="Close manual meal">
-      {receipt ? <div className="cc-manual-receipt" role="status"><h3>Meal saved to your food log</h3><strong>{receipt.description}</strong><p>Eaten {new Date(receipt.consumedAt!).toLocaleString()}</p><p>Owner-entered nutrition. Blank values remain unknown.</p><small>Receipt: {receipt.id}</small><button type="button" className="cc-secondary" onClick={() => startNew(false)}>Add another meal</button></div> : <form className="cc-manual-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-        <p className="cc-muted">Your entry, with no photo estimate. Leave any nutrition you don’t know blank; unknown values are not zero.</p>
+      {receipt ? <div className="cc-manual-receipt" role="status"><h3>Meal saved to your food log</h3><strong>{receipt.description}</strong><p>Eaten {new Date(receipt.consumedAt!).toLocaleString()}</p><p>{receipt.nutritionEstimateStatus==='pending' ? 'Estimating calories for Today and Food.' : receipt.nutritionEstimateStatus==='applied' ? 'Your nutrition estimate is saved.' : receipt.nutritionEstimateStatus==='unavailable' ? 'Calorie estimate unavailable. You can edit calories in Food.' : 'Owner-entered nutrition. Blank values remain unknown.'}</p><small>Receipt: {receipt.id}</small><button type="button" className="cc-secondary" onClick={() => startNew(false)}>Add another meal</button></div> : <form className="cc-manual-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+        <p className="cc-muted">Describe the food and portion. Leave calories blank for an estimate, or enter your own.</p>
         {notice && <p role="status" className="cc-muted">{notice}</p>}
         <fieldset disabled={busy || !!intent} className="cc-manual-fields">
           <label>What did you eat?<textarea value={description} onChange={event => setDescription(event.target.value)} required maxLength={300} rows={2} placeholder="Meal and portions, in your own words"/></label>

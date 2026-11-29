@@ -51,15 +51,14 @@ try {
   await open(ids.missing);
   await dialog.getByText('Half a synthetic plum with yogurt').waitFor();
   assert.equal((await calls('food_description_estimate')).length,0);
-  assert.equal(await dialog.getByRole('button',{name:/Save/}).count(),0);
-  await dialog.getByRole('button',{name:'Estimate nutrition'}).click();
-  await dialog.getByText('190 kcal · Estimated').waitFor();
+  assert.equal(await dialog.getByRole('button',{name:'Save meal',exact:true}).count(),1);
   await dialog.getByRole('button',{name:'Save meal'}).click();
   await dialog.getByRole('button',{name:'Check meal save'}).click();
   await dialog.getByText('This meal is saved in Food.').waitFor();
   const attempts=await calls('recap_meal_draft_save');
   assert.equal(attempts.length,2);assert.deepEqual(attempts[0],attempts[1]);
   assert.equal(attempts[0].requestId,ids.missing);
+  assert.equal(attempts[0].autoApplyEstimate,true);assert.equal((await calls('food_description_estimate')).length,0);
   assert.ok(attempts[0].descriptionEstimateId);assert.ok(!('generateIllustration' in attempts[0]));
   assert.deepEqual([...new URL(page.url()).searchParams.keys()],['tab','mealDraft']);
   await page.reload();await dialog.getByText('This meal is saved in Food.').waitFor();
@@ -86,5 +85,5 @@ try {
   await open('00000000-0000-4000-8000-000000000005');await dialog.getByText(/couldn’t be opened in this account/).waitFor();
   assert.equal(await dialog.getByRole('button',{name:/Save/}).count(),0);assert.equal((await calls('recap_meal_draft_save')).length,0);
   await open('bad-id');await page.getByRole('tab',{name:'Food log'}).waitFor();assert.equal((await calls('recap_meal_draft_get')).length,0);
-  console.log('PASS: signed-in Food review, zero-cost open, reported amounts, edits, required estimate, idempotent Save recovery, saved/expired reopen, opaque URL, close and invalid link.');
+  console.log('PASS: signed-in Food review, zero-cost open, reported amounts, edits, one-tap estimate binding, idempotent Save recovery, saved/expired reopen, opaque URL, close and invalid link.');
 } finally {await browser?.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}

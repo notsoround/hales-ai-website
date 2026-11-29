@@ -49,7 +49,7 @@ export function MealClockDialSummary({ band, id, onOpen, href }: {
     <summary id={id} className="cc-clock-band-link" aria-label={description + duration}>{content}<ChevronDown size={14} aria-hidden="true"/></summary>
     <div className="cc-dial-clock-panel">
       {band.preview.length > 0 && <ul aria-label="Recent meals on the clock">{band.preview.map(row => <li key={row.id}>
-        <span>{row.name}</span><strong>{row.remaining !== null ? `~${row.remaining > 0 && row.remaining < 1 ? '<1' : Math.round(row.remaining).toLocaleString()} kcal` : row.caloriesKnown ? 'Burn unavailable' : 'Calories needed'}</strong>
+        <span>{row.name}</span><strong>{row.remaining !== null ? `~${row.remaining > 0 && row.remaining < 1 ? '<1' : Math.round(row.remaining).toLocaleString()} kcal` : row.caloriesKnown ? 'Burn unavailable' : row.estimating ? 'Estimating calories' : 'Calories needed'}</strong>
       </li>)}</ul>}
       {band.finish?.clipped && <p>16-hour view clears in {clockDuration(band.finish.inMs)}.</p>}
       <button type="button" className="cc-clock-band-link" onClick={onOpen}>Open meal clock in Food <ChevronRight size={14} aria-hidden="true"/></button>

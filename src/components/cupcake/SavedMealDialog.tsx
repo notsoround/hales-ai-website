@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import './noir/noir-pages.css';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { MealCaloriesEditor } from './MealCaloriesEditor';
 import { DescriptionNutrition } from './DescriptionNutrition';
-import { notifyDataChanged } from './dataChanges';
+import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { MealDialog } from './MealDialog';
 import type { FoodMeal } from './DashboardView';
 import { libraryRequest } from './library';
@@ -34,6 +35,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const currentMeal = meal?.id === mealId ? meal : null;
   const manual = currentMeal?.source === 'manual-entry' || !!currentMeal?.manualLoggedAt;
   const estimatedDescription = !!currentMeal?.descriptionEstimateId || currentMeal?.estimateSource==='AI description estimate';
+  const [editNotice,setEditNotice]=useState('');
+  useEffect(()=>{setEditNotice('');},[mealId]);
+  useDataChanged(['food'],()=>{ if(currentMeal?.nutritionEstimateStatus==='pending') setRetry(v=>v+1); });
   const analysis = currentMeal?.descriptionAnalysis;
   const reportedCalories = analysis?.reportedNutrients?.includes('calories') ?? false;
   const evidenceItems = analysis?.items ?? currentMeal?.items;
@@ -41,7 +45,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const logged = !!currentMeal && mealIsCounted(currentMeal);
   useEffect(() => {
     let current = true;
-    setMeal(null); setError('');
+    setMeal(previous=>previous?.id===mealId ? previous : null); setError('');
     if (legacy) setMeal({ ...legacy, consumedAt: legacy.consumedAt || undefined, status: 'ready' });
     else if (mealId) void libraryRequest<{ meal: FoodMeal }>({ action: 'food_get', mealId })
       .then(data => { if (current) setMeal({...historical,...data.meal,consumedAt:data.meal.consumedAt||historical?.consumedAt||undefined}); })
@@ -93,9 +97,15 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
       <div className="cc-meal-macros">
-        {[[manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g'], ...(manual ? [['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g']] : [])].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
+        {[[currentMeal.calorieSource==='user_corrected' ? 'Calories (edited)' : manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g'], ...(manual ? [['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g']] : [])].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
       </div>
-      {ACCOUNT_SESSIONS && manual && logged && !estimatedDescription && currentMeal.total?.calories==null && currentMeal.description && <DescriptionNutrition
+      {ACCOUNT_SESSIONS && currentMeal.source==='manual-entry' && logged && <MealCaloriesEditor key={'calories-'+currentMeal.id} meal={currentMeal}
+        onSaved={updated=>{ setMeal(previous=>previous?.id===updated.id ? {...previous,...updated} : previous);setEditNotice('Calories updated.');notifyDataChanged('food');onUpdated?.(); }}
+        onConflict={()=>{setEditNotice('This meal changed. Check the latest calories before editing again.');setRetry(v=>v+1);}}/>}
+      {editNotice && <p role="status" className="cc-small">{editNotice}</p>}
+      {currentMeal.nutritionEstimateStatus==='pending' && <p role="status" className="cc-small">Estimating calories. Today and Food will update automatically.</p>}
+      {currentMeal.nutritionEstimateStatus==='unavailable' && currentMeal.total?.calories==null && <p className="cc-small">Calorie estimate unavailable. You can enter the calories here.</p>}
+      {ACCOUNT_SESSIONS && manual && logged && !currentMeal.nutritionEstimateStatus && !estimatedDescription && currentMeal.total?.calories==null && currentMeal.description && <DescriptionNutrition
         key={currentMeal.id} seed={currentMeal.id} description={currentMeal.description} reported={currentMeal.total}
         onSave={async ({estimateId,generateIllustration})=>{
           if(!estimateId) throw Error('An estimate is required to update this meal.');

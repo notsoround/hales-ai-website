@@ -258,6 +258,13 @@ try {
   assert.equal((await byAction('food_manual_log')).length,2);
   assert.equal(await spoken.evaluate(()=>window.suggestFixture.describedMeal.total.protein_g),0);
   assert.equal(await spoken.evaluate(()=>window.suggestFixture.describedMeal.consumedAt),'2026-01-01T13:00:00Z');
+  await savedDialog.getByRole('button',{name:'Edit calories'}).click();
+  await savedDialog.getByLabel('Calories eaten (kcal)').fill('95');
+  await savedDialog.getByRole('button',{name:'Save calories'}).click();
+  await savedDialog.getByText('95 kcal',{exact:true}).waitFor();
+  await savedDialog.getByText('Calories (edited)',{exact:true}).waitFor();
+  assert.deepEqual((await byAction('food_calories_correct'))[0],{action:'food_calories_correct',mealId:'meal_synthetic_blank',calories:95,expectedCalories:180});
+  assert.equal((await byAction('food_manual_log')).length,2);
   assert.deepEqual(preview.errors,[]); await preview.context.close();
   console.log('PASS: synthetic spoken meal prompts for details, previews calories, preserves known zero, replays one save across Recap/chat, and attaches to the old meal in place');
 
