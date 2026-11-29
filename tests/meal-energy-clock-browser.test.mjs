@@ -173,6 +173,13 @@ try {
   await card.getByRole('button', { name: 'View meal in food history' }).click();
   const timeline = page.locator('.cc-nutrition-timeline');
   await page.waitForFunction(() => document.activeElement?.classList.contains('cc-nutrition-timeline'));
+  await page.waitForFunction(() => {
+    const heading = document.querySelector('.cc-nutrition-timeline h3');
+    const header = document.querySelector('.cc-top');
+    if (!heading || !header) return false;
+    const top = heading.getBoundingClientRect().top;
+    return top >= header.getBoundingClientRect().bottom && top < window.innerHeight / 3;
+  });
   assert.equal(await timeline.getByText('Outside the 16-hour view', { exact: true }).count(), 6);
   await timeline.getByRole('button', { name: /Blackberry tart.*190/ }).click();
   const saved = page.getByRole('dialog', { name: 'Meal details' });
