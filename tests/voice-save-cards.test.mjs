@@ -9,6 +9,12 @@ const request = voiceCardsRequest(short);
 assert.ok(request.startsWith(VOICE_INTRO));
 assert.ok(request.endsWith(short));
 assert.ok(request.length <= MAX_WRAPPED_INPUT);
+// Reviewing an old conversation keeps "just now" tied to its source, not today.
+const pastDay = voiceCardsRequest('You: I just ate synthetic oats.', '2026-01-04T18:10:00-06:00');
+assert.ok(pastDay.includes('Recorded conversation time: 2026-01-05T00:10:00.000Z.'));
+assert.ok(pastDay.includes('not the date this recap was opened'));
+assert.ok(voiceCardsRequest(short, 'invalid').includes('Recorded conversation time: unknown.'));
+assert.ok(VOICE_INTRO.includes('ask me when instead of creating a dated card'));
 
 // Too long: assistant lines are dropped first, the owner's lines are kept.
 const long = Array.from({ length: 40 }, (_, i) => `You: synthetic line ${i} ${'x'.repeat(20)}\nCupcake: ${'y'.repeat(60)}`).join('\n');

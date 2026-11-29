@@ -146,7 +146,7 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
             {recap && <ReadAloudButton key={call.id} text={recap} label="Listen to recap" deviceOnly />}
             {voiceCards && call.provenance?.attribution?.participantIdentity !== 'coach' && (() => {
               const spoken = phoneTranscriptForCards(detail.transcript || detail.text || '');
-              return spoken ? <VoiceSaveCards key={call.id} sessionId={`phone-${call.id}`} transcriptText={spoken} /> : null;
+              return spoken ? <VoiceSaveCards key={call.id} sessionId={`phone-${call.id}`} transcriptText={spoken} recordedAt={detail.provenance?.occurredAt || null} /> : null;
             })()}
             <button type="button" className="cc-text-button" onClick={() => openTranscript(call.id)}>
               {call.sourceApp === 'Cupcake phone transcript' ? 'Open full transcript' : 'Open original record'}
