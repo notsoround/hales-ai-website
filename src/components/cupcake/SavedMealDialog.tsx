@@ -97,9 +97,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       </div>
       {ACCOUNT_SESSIONS && manual && logged && !estimatedDescription && currentMeal.total?.calories==null && currentMeal.description && <DescriptionNutrition
         key={currentMeal.id} seed={currentMeal.id} description={currentMeal.description} reported={currentMeal.total}
-        onSave={async ({estimateId})=>{
+        onSave={async ({estimateId,generateIllustration})=>{
           if(!estimateId) throw Error('An estimate is required to update this meal.');
-          const result=await accountData<{meal:FoodMeal}>({action:'food_description_estimate_apply',mealId:currentMeal.id,request_id:estimateId});
+          const result=await accountData<{meal:FoodMeal}>({action:'food_description_estimate_apply',mealId:currentMeal.id,request_id:estimateId,...(generateIllustration ? {generateIllustration} : {})});
           if(result.meal?.id!==currentMeal.id || result.meal.descriptionEstimateId!==estimateId) throw Error('The saved estimate could not be confirmed.');
           setMeal(previous=>previous?.id===result.meal.id ? {...previous,...result.meal} : previous);
           notifyDataChanged('food'); onUpdated?.();

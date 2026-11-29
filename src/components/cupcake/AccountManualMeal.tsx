@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { libraryRequest } from './library';
 import { personalStorage } from './personalStorage';
 import { MealDialog } from './MealDialog';
+import { readLab } from './labsFlags';
 import { MealTimeInput } from './MealTimeInput';
 import { notifyDataChanged } from './dataChanges';
 import type { FoodMeal } from './DashboardView';
@@ -15,14 +16,14 @@ const nutrients = [
   ['fiber_g', 'Fiber', 'g', 2000], ['sugar_g', 'Sugar', 'g', 2000],
 ] as const;
 type Nutrient = typeof nutrients[number][0];
-type Intent = { action: 'food_manual_log'; dedupeKey: string; confirmConsumed: true; description: string; consumedAt: string; source: 'manual-entry'; total: Partial<Record<Nutrient, number>> };
+type Intent = { generateIllustration?: true; action: 'food_manual_log'; dedupeKey: string; confirmConsumed: true; description: string; consumedAt: string; source: 'manual-entry'; total: Partial<Record<Nutrient, number>> };
 const recoveryKey = 'cupcake-manual-meal-intent-v1';
 function restoreIntent(): Intent | null {
   try {
     const intent = JSON.parse(personalStorage('sessionStorage').getItem(recoveryKey) || 'null') as Intent | null;
     if (!intent || intent.action !== 'food_manual_log' || intent.source !== 'manual-entry' || intent.confirmConsumed !== true || !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(intent.dedupeKey) || typeof intent.description !== 'string' || !intent.description.trim() || intent.description.length > 300 || typeof intent.consumedAt !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(intent.consumedAt) || !Number.isFinite(Date.parse(intent.consumedAt)) || !intent.total || typeof intent.total !== 'object' || Array.isArray(intent.total)) return null;
     if (Object.entries(intent.total).some(([key, value]) => !nutrients.some(([name, , , max]) => key === name && typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max))) return null;
-    return { action: 'food_manual_log', source: 'manual-entry', dedupeKey: intent.dedupeKey, confirmConsumed: true, description: intent.description, consumedAt: intent.consumedAt, total: intent.total };
+    return { action: 'food_manual_log', source: 'manual-entry', dedupeKey: intent.dedupeKey, confirmConsumed: true, description: intent.description, consumedAt: intent.consumedAt, total: intent.total, ...(intent.generateIllustration === true ? {generateIllustration:true} : {}) };
   } catch { return null; }
 }
 
@@ -54,7 +55,7 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
   const save = async () => {
     if (sending.current || (!intent && !valid)) return;
     sending.current = true; setBusy(true); setError(''); setNotice('');
-    const request: Intent = intent || { action: 'food_manual_log', dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt, source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])) };
+    const request: Intent = intent || { action: 'food_manual_log', ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}), dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt, source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])) };
     try {
       // Save before sending: navigation or a lost response must not create a new intent.
       store.setItem(recoveryKey, JSON.stringify(request)); setIntent(request);

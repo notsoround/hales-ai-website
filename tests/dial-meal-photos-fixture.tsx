@@ -16,6 +16,7 @@ const root = createRoot(document.querySelector('main')!);
 const fixture = {
   render: (props: Props) => root.render(<Probe {...props} />),
   login: restoreSession,
+  custom: (on: boolean) => writeLab('custom-meal-illustrations', on),
   illustrate: (on: boolean) => writeLab('meal-illustrations', on),
   changed: notifyDataChanged,
   logout: () => invalidateSession('Synthetic sign-out', false),

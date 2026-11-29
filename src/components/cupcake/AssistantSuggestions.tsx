@@ -123,7 +123,7 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
   }, [proposal, needsLookup, waiting]);
   if (!proposal) return <li className="cc-suggestion" data-state="problem"><strong>Suggestion not shown</strong><p className="cc-muted cc-small">{suggestion.problem} Nothing was saved. Ask the assistant again with the details.</p></li>;
   const text = describe(proposal, target || (checked && blocked ? 'Record not found' : '')), edit = EDITS.has(proposal.type);
-  const confirmMeal = async ({description,estimateId}:MealReview) => {
+  const confirmMeal = async ({description,estimateId,generateIllustration}:MealReview) => {
     if(proposal.type!=='log_meal' || !hex) throw Error('Meal card is still loading.');
     // A "now" suggestion may be reopened after a lost response. Replay its original time and payload.
     const key = 'cupcake-pending-meal-'+hex;
@@ -131,15 +131,18 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
     const at = previousTime ? Date.parse(previousTime) : proposal.at;
     if (!Number.isFinite(at)) throw Error('The saved meal time could not be confirmed.');
     const body = {...requestFor({...proposal, description, at}, hex),
-      ...(estimateId ? {descriptionEstimateId:estimateId} : {})};
+      ...(estimateId ? {descriptionEstimateId:estimateId} : {}), ...(generateIllustration ? {generateIllustration} : {})};
     if (!previousTime) store.setItem(key,new Date(at).toISOString());
-    const result = await libraryRequest<{matchesRequest?:boolean;meal?:{id:string; descriptionEstimateId?:string; total?:{calories?:number|null}}}>(body);
+    const result = await libraryRequest<{matchesRequest?:boolean;meal?:{id:string; descriptionEstimateId?:string; total?:{calories?:number|null}};illustration?:{status:string}}>(body);
     if(result.matchesRequest!==true || !result.meal?.id || (body.descriptionEstimateId && result.meal.descriptionEstimateId!==body.descriptionEstimateId))
       throw Error('The saved result could not be confirmed. Check the meal in Food.');
     store.setItem(stateKey(hex),'saved');
     store.removeItem(key);
     const calories=result.meal.total?.calories;
-    setState('saved'); setMessage(estimateId && calories!=null ? `Saved to your food log · ${calories} kcal.` : 'Saved to your food log.');
+    const receipt = estimateId && calories!=null ? `Saved to your food log · ${calories} kcal.` : 'Saved to your food log.';
+    const art = result.illustration?.status;
+    const note = art === 'queued' ? ' Your meal illustration is being prepared.' : art === 'failed' || art === 'none' ? ' Meal illustration unavailable.' : '';
+    setState('saved'); setMessage(receipt + (generateIllustration ? note : ''));
     notifyDataChanged('food');
   };
   const confirm = async () => {
