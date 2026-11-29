@@ -4,6 +4,7 @@ import { HelpCircle, FileX, Hourglass, PhoneCall, PhoneMissed, Voicemail } from 
 import { callDuration, callOutcome, callOutcomeDetail, callOutcomeLabels, callSummaryState, savedCallRecap, type CallOutcome } from './phoneCallHistory';
 import { ReadAloudButton } from './ReadAloudButton';
 import { useLab } from './labsFlags';
+import MissedCallReview from './MissedCallReview';
 import VoiceSaveCards from './VoiceSaveCards';
 import { phoneTranscriptForCards } from './assistantActionsModel';
 
@@ -35,6 +36,8 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
   const [detail, setDetail] = useState<Conversation>();
   const [detailError, setDetailError] = useState('');
   const pageRequest = useRef(0), detailRequest = useRef(0);
+  const reviewEnabled = useLab('missed-call-review') && missed;
+  const [showArchive, setShowArchive] = useState(false);
   const voiceCards = useLab('voice-save-cards');
 
   const loadPage = useCallback(async (next?: string) => {
@@ -117,6 +120,8 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
         <button type="button" className="cc-text-button" aria-pressed={missed} onClick={() => showMissed(true)}>Missed calls</button>
       </div>
     </div>
+    {reviewEnabled && <><MissedCallReview onOpen={openTranscript}/><button type="button" className="cc-text-button" aria-expanded={showArchive} onClick={()=>setShowArchive(value=>!value)}>All missed call records</button></>}
+    <div hidden={reviewEnabled && !showArchive}>
     {calls.length > 0 && <p className="cc-muted cc-small">{calls.length} of {total} {missed ? 'confirmed missed calls with records' : 'saved calls'} · Central time</p>}
     {calls.map(call => {
       const expanded = selected === call.id;
@@ -160,5 +165,6 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
     {loading && <p role="status">Loading calls…</p>}
     {error && <p role="alert">{error}</p>}
     {!loading && (error || cursor) && <button type="button" className="cc-secondary" onClick={() => void loadPage(cursor)}>{error ? 'Retry calls' : 'Earlier calls'}</button>}
+    </div>
   </section>;
 }

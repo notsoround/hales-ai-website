@@ -16,6 +16,7 @@ const begins = new Map<string,PendingBegin>();
 let memoryScope = '';
 function scopeMemory() { const scope = personalNamespace(); if (scope !== memoryScope) { answers.clear(); begins.clear(); memoryScope = scope; } }
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('cupcake-account-session-change',()=>{answers.clear();begins.clear();memoryScope='';});
+export const callReviewDraftKey = 'cupcake-call-review-context';
 export const recoveryEvent = 'cupcake-quick-chat-recovery-changed';
 export const readChatStorage = (key:string) => {try{return personalStorage('sessionStorage').getItem(key)}catch{return null}};
 export const writeChatStorage = (key:string,value:string|null) => {try{if(value===null)personalStorage('sessionStorage').removeItem(key);else personalStorage('sessionStorage').setItem(key,value);return true}catch{return false}};
