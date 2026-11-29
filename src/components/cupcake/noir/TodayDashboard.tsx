@@ -31,6 +31,7 @@ import { commitmentActionKind, commitmentSuggestions, isCommitmentSatisfied, res
 import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
+import { TodayScreenTime } from './TodayScreenTime';
 import './noir-elevate.css';
 import './noir-recap.css';
 import './living-sky.css';
@@ -483,6 +484,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
             {stepsError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>
         )}
+        <TodayScreenTime refreshDay={nutritionDay(new Date(nowMs - 60_000))} />
         {spend && <div className="nx-spend" role="group" aria-label="Spent today">
           <button type="button" className="nx-spend-main" onClick={spend.onOpen} aria-label={`Spent today ${spend.amount !== null ? money(spend.amount) : 'not reported'}. ${spend.source ? spendSourceLabel(spend.source) : ''} Open bank purchases`}>
             <small>Spent today</small>
