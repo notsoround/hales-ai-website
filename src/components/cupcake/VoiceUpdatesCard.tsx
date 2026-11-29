@@ -226,6 +226,7 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
     case 'meal':
       await libraryRequest({
         action: 'food_manual_log',
+        ...(ACCOUNT_SESSIONS && item.total.calories==null ? {autoApplyEstimate:true,descriptionEstimateId:item.requestId} : {}),
         ...(item.generateIllustration ? {generateIllustration:true} : {}),
         dedupeKey: item.requestId,
         confirmConsumed: true,
