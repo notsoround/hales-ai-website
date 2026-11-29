@@ -15,3 +15,6 @@
 .cc-clock-band-link svg:last-child { color: var(--nx-a); }
 #meal-energy-clock { scroll-margin-top: 90px; }
 #meal-energy-clock:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  :root:has(#meal-energy-clock) { scroll-behavior: auto; }
+}

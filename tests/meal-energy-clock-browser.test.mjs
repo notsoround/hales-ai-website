@@ -30,10 +30,11 @@ try {
     const owner = 'acc_synthetic_a';
     localStorage.setItem('synthetic-account-server', owner);
     const now = Date.now(), ago = minutes => new Date(now - minutes * 60000).toISOString();
+    const historyOffset = new URLSearchParams(location.search).has('historyOnly') ? 24 * 60 : 0;
     const portions = [500, 260, 180, 210, 320, 190];
     const meals = ['Lentil bowl', 'Pear and yogurt', 'Tomato soup', 'Pita and hummus', 'Salmon and rice', 'Blackberry tart'].map((description, i) => ({
       id: 'meal_' + String(i + 1).padStart(32, '0'), description, source: 'account-photo-estimate',
-      consumedAt: ago(110 - i * 15), accountLoggedAt: ago(110 - i * 15), logDestination: 'account-local',
+      consumedAt: ago(historyOffset + 110 - i * 15), accountLoggedAt: ago(historyOffset + 110 - i * 15), logDestination: 'account-local',
       logState: 'logged', countedInTotals: true, imageStored: true, total: { calories: portions[i] },
       portion: { editable: true, fraction: 1, label: 'full', choices: [0.25, 0.5, 0.75, 1], adjusted: false },
     }));
@@ -109,6 +110,7 @@ try {
   await page.getByRole('button', { name: /^View meal clock/i }).click();
   await card.waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'meal-energy-clock' && !location.hash);
+  await card.getByText('Walking and workouts recorded after a meal can lower its estimated balance faster. Its 16-hour window stays fixed.', { exact: true }).waitFor();
   const older = card.getByRole('button', { name: /Lentil bowl/ });
   const more = card.getByRole('button', { name: /show more meals/i });
   if (await more.count()) await more.click();
@@ -165,6 +167,20 @@ try {
     return nodes.length === 6 && nodes.every(node => prior[node.dataset.mealId] - Number(node.dataset.remainingKcal) >= 19);
   }, beforeWorkout);
   await expectPrimary(todayFace, 1660);
+  // Aged-out meals are still reachable through the empty clock, with their logged calories intact.
+  await page.goto(base + '/cupcake/account?tab=snap&historyOnly=1');
+  await card.getByText('Blackberry tart · Outside the 16-hour view', { exact: true }).waitFor();
+  await card.getByRole('button', { name: 'View meal in food history' }).click();
+  const timeline = page.locator('.cc-nutrition-timeline');
+  await page.waitForFunction(() => document.activeElement?.classList.contains('cc-nutrition-timeline'));
+  assert.equal(await timeline.getByText('Outside the 16-hour view', { exact: true }).count(), 6);
+  await timeline.getByRole('button', { name: /Blackberry tart.*190/ }).click();
+  const saved = page.getByRole('dialog', { name: 'Meal details' });
+  await saved.getByRole('heading', { name: 'Blackberry tart' }).waitFor();
+  await saved.getByRole('button', { name: 'Close meal details' }).click();
+  await setLab(false);
+  await timeline.getByText('Outside the 16-hour view', { exact: true }).first().waitFor({state: 'detached'});
+  assert.equal(await timeline.getByRole('button', { name: /Blackberry tart.*190/ }).count(), 1);
   console.log('Six overlapping meals, matching Today/Food dials, equal-share walking/workout updates, portion edit, preserved daily calories and Labs boundaries passed.');
 } finally {
   await browser.close();

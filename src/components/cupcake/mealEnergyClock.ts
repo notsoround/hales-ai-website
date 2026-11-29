@@ -10,6 +10,7 @@ export type ClockWalking = { startAt: number; endAt: number; kcal: number };
 export type MealClockRow = { meal: FoodHistoryMeal; at: number; kcal: number | null; remainingKcal: number | null };
 export type MealEnergyClock = {
   rows: MealClockRow[]; recentMealCount: number; remainingKcal: number | null;
+  lastOutsideView: FoodHistoryMeal | null;
   baseline: 'resting' | 'daily-total' | 'unavailable'; partial: boolean;
   /** Net activity within the viewing window. Only burn after a meal affects its balance. */
   walkingKcal: number; workoutKcal: number;
@@ -22,12 +23,21 @@ export type MealClockInput = {
 type Balance = Omit<MealClockRow, 'remainingKcal'> & { low: number; high: number };
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
+function clockMealTime(meal: FoodHistoryMeal): number {
+  if (!meal.id || !mealIsCounted(meal) || !meal.consumedAt || !/(Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt)) return NaN;
+  return Date.parse(meal.consumedAt);
+}
+
+export function outsideMealClockView(meal: FoodHistoryMeal, now: number): boolean {
+  return clockMealTime(meal) <= now - MEAL_CLOCK_WINDOW_MS;
+}
+
 function timedMeals(meals: readonly FoodHistoryMeal[], now: number): Balance[] {
   const seen = new Set<string>();
   const balances: Balance[] = [];
   for (const meal of meals) {
-    if (!meal.id || seen.has(meal.id) || !mealIsCounted(meal) || !meal.consumedAt || !/(Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt)) continue;
-    const at = Date.parse(meal.consumedAt);
+    if (seen.has(meal.id)) continue;
+    const at = clockMealTime(meal);
     if (!Number.isFinite(at) || at > now) continue;
     seen.add(meal.id);
     const energy = meal.total?.calories;
@@ -81,6 +91,7 @@ export function buildMealEnergyClock({ meals, settings, now, restingKcalPerDay, 
   // History before the last empty window cannot affect today's queue. Earlier overlapping meals
   // must still absorb the burn while they were visible, even if they have since left the screen.
   let first = timed.length - recent.length;
+  const lastOutsideView = timed[first - 1]?.meal ?? null;
   while (first > 0 && first < timed.length && timed[first].at - timed[first - 1].at < MEAL_CLOCK_WINDOW_MS) first--;
   const connected = timed.slice(first);
   const start = Math.min(windowStart, connected[0]?.at ?? windowStart);
@@ -132,6 +143,6 @@ export function buildMealEnergyClock({ meals, settings, now, restingKcalPerDay, 
     rows.push({ meal: row.meal, at: row.at, kcal: row.kcal, remainingKcal });
   }
   const partial = rows.some(row => row.remainingKcal === null);
-  return { rows, recentMealCount: recent.length, remainingKcal: baseline === 'unavailable' || (recent.length > 0 && !resolved) ? null : knownTotal,
+  return { rows, lastOutsideView, recentMealCount: recent.length, remainingKcal: baseline === 'unavailable' || (recent.length > 0 && !resolved) ? null : knownTotal,
     baseline, partial, walkingKcal, workoutKcal };
 }

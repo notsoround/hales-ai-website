@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
-const { buildMealEnergyClock } = await importCupcakeSource('mealEnergyClock.ts');
+const { buildMealEnergyClock, outsideMealClockView } = await importCupcakeSource('mealEnergyClock.ts');
 const { estimateExerciseBurn } = await importCupcakeSource('exerciseEstimate.ts');
 const HOUR = 3600000;
 const noon = Date.parse('2026-11-28T12:00:00-06:00');
@@ -26,6 +26,24 @@ test('expiry is a display rule, never a retroactive debit to a newer meal', () =
   near(before.rows[1].remainingKcal, 350 + 50 / 60); near(after.rows[0].remainingKcal, 350);
   near(clock(meals, noon + 17 * HOUR).remainingKcal, 250);
   assert.deepEqual(clock(meals, noon + 31 * HOUR).rows, []);
+});
+
+test('marks retained history by elapsed time, independently of balance, and only for logged timestamps', () => {
+  const cutoff = noon - 16 * HOUR;
+  const old = meal('yesterday', cutoff - HOUR, 4000);
+  const exact = meal('on the cutoff', cutoff, null);
+  const used = meal('covered early', cutoff + 1, 1);
+  const future = meal('tomorrow', noon + HOUR, 100);
+  const untimed = { ...old, id: 'date only', sheetLoggedAt: '2026-11-27', consumedAt: '2026-11-27' };
+  const naive = { ...untimed, id: 'ambiguous time', consumedAt: '2026-11-27T06:00:00' };
+  const pending = { ...old, id: 'pending photo', countedInTotals: false };
+  for (const entry of [old, exact]) assert.equal(outsideMealClockView(entry, noon), true);
+  for (const entry of [used, future, untimed, naive, pending]) assert.equal(outsideMealClockView(entry, noon), false);
+  const clockNow = clock([future, pending, old, exact, used, naive, untimed], noon);
+  assert.equal(clockNow.lastOutsideView.id, exact.id);
+  assert.equal(clockNow.recentMealCount, 1);
+  assert.deepEqual(clockNow.rows, []);
+  assert.equal(clock([used], noon).lastOutsideView, null);
 });
 
 test('shares only subsequent burn one way, two ways and three ways as additional meals arrive', () => {

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ChevronRight, Clock3, Utensils } from 'lucide-react';
-import { elapsedLabel, mealTimeLabel } from './nutritionModel';
+import { elapsedLabel, mealTimeLabel, nutritionDay } from './nutritionModel';
 import type { MealEnergyClock as ClockEstimate } from './mealEnergyClock';
 import { useMealThumbnails } from './noir/useDialMealPhotos';
 import { mealDialColor } from './mealClockDial';
@@ -11,10 +11,11 @@ function kcal(value: number) {
   return value > 0 && value < 1 ? '<1' : Math.round(value).toLocaleString();
 }
 
-export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyComplete }: {
+export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete }: {
   clock: ClockEstimate;
   now: number;
   onOpenMeal: (mealId: string) => void;
+  onOpenHistory: (day: string) => void;
   historyComplete: boolean;
   activity: {
     restingSource: 'scale' | 'weight' | null;
@@ -31,7 +32,9 @@ export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyCompl
   const balance = clock.remainingKcal;
   const unknownMeals = clock.rows.filter(row => row.kcal === null).length;
   const showBalance = balance !== null && clock.recentMealCount > unknownMeals && (balance > 0 || historyComplete);
-  let emptyMessage = '0 meals on the clock in the last 16 hours.';
+  const olderMeal = clock.recentMealCount === 0 ? clock.lastOutsideView : null;
+  const olderDay = olderMeal?.consumedAt && nutritionDay(olderMeal.consumedAt);
+  let emptyMessage = 'No meals with a saved eating time in the last 16 hours.';
   if (!historyComplete || clock.partial) emptyMessage = 'No active meals in the available entries.';
   else if (clock.recentMealCount > 0) emptyMessage = 'Estimated burn has covered the logged calories from these meals.';
 
@@ -44,6 +47,11 @@ export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyCompl
       <span>{kcal(balance)} <small>kcal</small></span>
       <span>Estimated balance of logged calories</span>
     </p>}
+    {clock.rows.length > 0 && <p className="cc-meal-clock-note">{clock.baseline === 'resting'
+      ? 'Walking and workouts recorded after a meal can lower its estimated balance faster. Its 16-hour window stays fixed.'
+      : clock.baseline === 'daily-total'
+        ? 'Your daily estimate already includes activity. Each meal has a fixed 16-hour window.'
+        : 'Each meal has a fixed 16-hour window from the time you ate it.'}</p>}
     {clock.rows.length ? <ul className="cc-meal-clock-list">
       {visible.map(row => {
         const { meal, remainingKcal } = row;
@@ -67,6 +75,10 @@ export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyCompl
         </li>;
       })}
     </ul> : <p className="cc-meal-clock-note">{emptyMessage}</p>}
+    {olderMeal && olderDay && <div className="cc-meal-clock-note">
+      <p>{olderMeal.description || 'Logged meal'} · Outside the 16-hour view</p>
+      <button type="button" className="cc-text-button cc-meal-clock-more" onClick={() => onOpenHistory(olderDay)}>View meal in food history</button>
+    </div>}
     {clock.rows.length > limit && <button type="button" className="cc-text-button cc-meal-clock-more" onClick={() => setLimit(current => current + PAGE_SIZE)}>Show more meals ({clock.rows.length - limit})</button>}
     {activity.loading && <p className="cc-meal-clock-note" role="status">Checking activity estimates…</p>}
     {!activity.loading && clock.baseline === 'unavailable' && clock.rows.length > 0 && <p className="cc-meal-clock-note">Add a daily expenditure estimate in Food settings to start the meters.</p>}

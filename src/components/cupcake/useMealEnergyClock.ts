@@ -74,5 +74,5 @@ export function useMealEnergyClock(history: NutritionHistory | null | undefined,
     if (history.complete) return estimate;
     return { ...estimate, partial: true, remainingKcal: estimate.remainingKcal === 0 ? null : estimate.remainingKcal };
   }, [enabled, history, settings, now, activity]);
-  return { clock, activity };
+  return { clock, activity, optedIn };
 }
