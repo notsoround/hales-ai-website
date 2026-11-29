@@ -113,7 +113,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     </nav>
     {error ? <div role="alert"><p className="cc-error">{error}</p><button className="cc-secondary" onClick={() => setRetry(n => n + 1)}>Retry</button></div> : !currentMeal ? <p role="status">Loading saved meal…</p> : <>
       {ACCOUNT_SESSIONS && logged && manual && noPhoto && currentMeal.description &&
-        <SavedMealArtwork key={currentMeal.id} mealId={currentMeal.id} description={currentMeal.description} />}
+        <SavedMealArtwork key={'art-'+currentMeal.id} mealId={currentMeal.id} description={currentMeal.description} />}
       <h3>{currentMeal.description || 'Food photo'}</h3>
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
