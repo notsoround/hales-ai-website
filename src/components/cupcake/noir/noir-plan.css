@@ -138,14 +138,22 @@
 
 /* ---------- Household Pantry / Supply Loop ---------- */
 .cc-app[data-entry=account] .nx-pantry {
-  display: grid; gap: 12px; padding: 16px; border-radius: 20px;
-  background: var(--nx-surface); border: 1px solid var(--nx-hair); min-width: 0;
+  padding: 0 16px; border-radius: 20px; min-width: 0;
+  background: var(--nx-surface); border: 1px solid var(--nx-hair);
 }
-.cc-app[data-entry=account] .nx-pantry-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.cc-app[data-entry=account] .nx-pantry-head > div { display: grid; gap: 3px; min-width: 0; }
-.cc-app[data-entry=account] .nx-pantry-head h4 { display: inline-flex; align-items: center; gap: 7px; margin: 0; font: 500 15px/1.25 var(--nx-text); color: var(--nx-ink); }
-.cc-app[data-entry=account] .nx-pantry-head h4 svg { color: var(--nx-a); flex: none; }
-.cc-app[data-entry=account] .nx-pantry-head small { font: 400 12px/1.35 var(--nx-text); color: var(--nx-ink-3); }
+.cc-app[data-entry=account] .nx-pantry > summary {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; list-style: none;
+  cursor: pointer; color: var(--nx-ink);
+}
+.nx-pantry > summary::-webkit-details-marker { display: none; }
+.nx-pantry > summary strong { font: 500 15px/1.25 var(--nx-text); }
+.nx-pantry > summary small { margin-inline-start: auto; text-align: end; }
+.nx-pantry > summary svg { flex: none; }
+.nx-pantry[open] > summary svg:last-child { transform: rotate(180deg); }
+.nx-pantry > summary:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -2px; border-radius: 8px; }
+.nx-pantry-body { display: grid; gap: 12px; padding-block: 4px 16px; }
+.cc-app[data-entry=account] .nx-pantry-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cc-app[data-entry=account] .nx-pantry small { font: 400 12px/1.35 var(--nx-text); color: var(--nx-ink-2); }
 .cc-app[data-entry=account] .nx-pantry-receipts-link {
   position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px;
   border-radius: 99px; border: 1px solid var(--nx-hair); background: transparent;

@@ -272,7 +272,7 @@ export function FitnessWorkspace({
           onClick={() => setLogExerciseRequest(n => n + 1)}
         >
           <Dumbbell size={16} aria-hidden="true" />
-          <span>Log workout</span>
+          <span>Log exercise</span>
         </button>
       </header>
 

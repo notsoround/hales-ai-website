@@ -2380,14 +2380,14 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
     background-color: var(--nx-surface);
     border-color: var(--nx-hair)
 }
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .nx-pantry-head h4 {
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .nx-pantry > summary {
     color: var(--nx-ink)
 }
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .nx-pantry-head h4 svg {
-    color: var(--nx-a)
+:root[data-cc-scheme=light] .nx-pantry > summary:focus-visible {
+    outline-color: var(--nx-a)
 }
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .nx-pantry-head small {
-    color: var(--nx-ink-3)
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .nx-pantry small {
+    color: var(--nx-ink-2)
 }
 :root[data-cc-scheme=light] .cc-app[data-entry=account] .nx-pantry-receipts-link {
     border-color: var(--nx-hair);

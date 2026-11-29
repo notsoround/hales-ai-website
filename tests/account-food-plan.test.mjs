@@ -73,6 +73,17 @@ try {
   const shoppingPlan = { title: 'Synthetic weekly plan', meals: [{ name: 'Breakfast', items: ['Oats', 'Milk', 'Bananas', 'Bananas'], kcal: null, provenance: 'keep' }, { name: 'Dinner', items: ['Spinach', 'Milk — 2 litres'], kcal: 0 }], groceries: rawGroceries, custom: { original: true } };
   reset(shoppingPlan); const shopping = await open(), s = shopping.page; await tab(s, 'Groceries');
   await s.getByRole('checkbox', { name: 'Oats', exact: true }).waitFor();
+  const firstGroceryHeading = s.locator('.cc-grocery-checklist, .cc-shopping-builder').first().getByRole('heading');
+  assert.equal(await firstGroceryHeading.innerText(), 'Shopping checklist');
+  const pantry = s.locator('details.nx-pantry');
+  assert.equal(await pantry.evaluate(el => el.open), false);
+  await pantry.locator('summary').focus();
+  await s.keyboard.press('Enter');
+  await pantry.getByRole('textbox', { name: 'Add pantry staple' }).fill('Synthetic lentils');
+  await pantry.locator('summary').click();
+  await pantry.locator('summary').click();
+  assert.equal(await pantry.getByRole('textbox', { name: 'Add pantry staple' }).inputValue(), 'Synthetic lentils');
+  await pantry.locator('summary').click();
   assert.equal(await s.getByLabel('Grocery notes').count(), 0, 'the list is not shown twice: raw text stays folded beside a filled checklist');
   assert.equal(await s.getByRole('button', { name: 'Edit list as text', exact: true }).getAttribute('aria-expanded'), 'false');
   assert.deepEqual(await s.getByRole('list', { name: 'Shopping notes', exact: true }).getByRole('listitem').allTextContents(), ['Keep this note']);
