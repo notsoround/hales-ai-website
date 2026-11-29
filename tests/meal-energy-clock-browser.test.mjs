@@ -1,4 +1,4 @@
-// Exercise the signed-in Food page through its normal route, with a fictional account only.
+// Exercise Today and Food through their normal signed-in routes with a fictional account only.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -30,18 +30,29 @@ try {
     const owner = 'acc_synthetic_a';
     localStorage.setItem('synthetic-account-server', owner);
     const now = Date.now(), ago = minutes => new Date(now - minutes * 60000).toISOString();
-    const meals = ['Lentil bowl', 'Pear and yogurt'].map((description, i) => ({
+    const portions = [500, 260, 180, 210, 320, 190];
+    const meals = ['Lentil bowl', 'Pear and yogurt', 'Tomato soup', 'Pita and hummus', 'Salmon and rice', 'Blackberry tart'].map((description, i) => ({
       id: 'meal_' + String(i + 1).padStart(32, '0'), description, source: 'account-photo-estimate',
-      consumedAt: ago(i ? 30 : 90), accountLoggedAt: ago(i ? 30 : 90), logDestination: 'account-local',
-      logState: 'logged', countedInTotals: true, imageStored: true, total: { calories: i ? 210 : 500 },
+      consumedAt: ago(110 - i * 15), accountLoggedAt: ago(110 - i * 15), logDestination: 'account-local',
+      logState: 'logged', countedInTotals: true, imageStored: true, total: { calories: portions[i] },
+      portion: { editable: true, fraction: 1, label: 'full', choices: [0.25, 0.5, 0.75, 1], adjusted: false },
     }));
     const scale = { id: 'synthetic-weight', kind: 'measurement', weightLb: 176, measuredAt: ago(180), source: 'scale' };
-    window.syntheticWalk = { steps: 0, reads: 0 };
+    const target = new URLSearchParams(location.search).has('noTarget') ? null : 2200;
+    window.syntheticWalk = { steps: 0, reads: 0, workoutKcal: 0 };
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner) return;
-      if (body.action === 'food_history') return { meals, total: 2, pendingCount: 0, undatedLoggedCount: 0 };
+      if (body.action === 'food_history') return { meals, total: meals.length, pendingCount: 0, undatedLoggedCount: 0 };
+      if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: null, effectiveFrom: '2026-11-01' } };
       if (body.action === 'food_get') return { meal: meals.find(m => m.id === body.mealId) };
-      if (body.action === 'food_photo_thumbnail') {
+      if (body.action === 'food_portion_set') {
+        const i = meals.findIndex(meal => meal.id === body.mealId);
+        if (i < 0) throw Error('Unexpected synthetic meal');
+        meals[i].total.calories = portions[i] * body.fraction;
+        meals[i].portion = { ...meals[i].portion, fraction: body.fraction, adjusted: true };
+        return { meal: meals[i], unchanged: false };
+      }
+      if (body.action === 'food_photo_thumbnail' || body.action === 'food_photo') {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 12;
         const ctx = canvas.getContext('2d');
@@ -50,6 +61,10 @@ try {
         return { photo: { dataUrl: canvas.toDataURL('image/jpeg') } };
       }
       if (body.action === 'weight_list') return { latestMeasurement: scale, measurements: [scale], total: 1 };
+      if (body.action === 'exercise_list') return { entries: window.syntheticWalk.workoutKcal ? [{
+        id: 'exercise_synthetic', description: 'Indoor cycling', performedAt: ago(3),
+        minutes: 12, basis: 'local-met', kcal: window.syntheticWalk.workoutKcal, items: [],
+      }] : [] };
       if (body.action === 'steps_list' && body.includeA55Intervals) {
         window.syntheticWalk.reads++;
         return { entries: [], a55Intervals: [{ start: ago(20), end: ago(5), steps: window.syntheticWalk.steps }] };
@@ -61,28 +76,96 @@ try {
   const card = page.getByRole('region', { name: 'Meal energy clock' });
   assert.equal(await card.count(), 0);
   assert.equal(await page.evaluate(() => window.syntheticWalk.reads), 0);
-  await page.evaluate(async () => (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', true));
+  const foodFace = page.locator('.nx-food-hero-num'), todayFace = page.locator('.nx-md-face .nx-big');
+  const bands = page.locator('.cc-clock-band');
+  const segments = bands.locator('g[data-meal-id]');
+  const readBands = () => segments.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [
+    node.dataset.mealId, Number(node.dataset.remainingKcal),
+  ])));
+  const today = () => page.locator('nav button[data-nav="feed"]').click();
+  const setLab = enabled => page.evaluate(async mode => {
+    (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', mode);
+  }, enabled);
+  const waitForFoodCalories = expected => page.waitForFunction(value => document.querySelector('.nx-food-hero-num')?.textContent.trim() === value, expected);
+  const expectPrimary = async (locator, expected) => {
+    await locator.filter({ hasText: expected.toLocaleString('en-US') }).waitFor();
+    assert.equal((await locator.innerText()).replaceAll(',', '').trim(), String(expected));
+  };
+  await waitForFoodCalories('540');
+  assert.equal(await bands.count(), 0);
+  await today();
+  await expectPrimary(todayFace, 540);
+  assert.equal(await bands.count(), 0);
+  await setLab(true);
+  await segments.nth(5).waitFor();
+  for (const topic of ['Fasting', 'Glucose', 'Sleep']) {
+    await page.getByRole('tab', { name: new RegExp(topic, 'i') }).click();
+    assert.equal(await bands.count(), 0, topic + ' must retain its own dial');
+  }
+  await page.getByRole('tab', { name: /calories/i }).click();
+  await segments.nth(5).waitFor();
+  const onToday = await readBands();
+  assert.equal(Object.keys(onToday).length, 6, 'A distinct meter for each meal');
+  await page.getByRole('button', { name: /^View meal clock/i }).click();
   await card.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'meal-energy-clock' && !location.hash);
   const older = card.getByRole('button', { name: /Lentil bowl/ });
-  const newer = card.getByRole('button', { name: /Pear and yogurt/ });
+  const more = card.getByRole('button', { name: /show more meals/i });
+  if (await more.count()) await more.click();
   await older.waitFor();
-  await page.waitForFunction(() => document.querySelectorAll('.cc-meal-clock-list img').length === 2);
-  const balance = async row => Number((await row.innerText()).match(/([\d,]+) of [\d,]+ kcal/)[1].replaceAll(',', ''));
-  await page.waitForFunction(() => !!document.querySelector('.cc-meal-clock-track') && window.syntheticWalk.reads > 0);
-  const before = await balance(older);
-  assert.equal(await balance(newer), 210);
-  // The phone delivers a new reading. Advancing browser time lets the normal poll retrieve it.
+  await page.waitForFunction(() => document.querySelectorAll('.cc-meal-clock-list img').length === 6);
+  await segments.nth(5).waitFor();
+  const before = await readBands();
+  assert.deepEqual(Object.keys(before).sort(), Object.keys(onToday).sort());
+  for (const key of Object.keys(before)) assert.ok(Math.abs(onToday[key] - before[key]) <= 1, 'Both dials agree for ' + key);
+  await expectPrimary(foodFace, 540);
+  // The next scheduled read picks up walking that occurred while all six meals were active.
+  const reads = await page.evaluate(() => window.syntheticWalk.reads);
   await page.evaluate(() => { window.syntheticWalk.steps = 1200; });
   await page.clock.fastForward(5 * 60000);
-  await page.waitForFunction(() => window.syntheticWalk.reads >= 2);
+  await page.waitForFunction(prior => window.syntheticWalk.reads > prior, reads);
   await page.waitForFunction(previous => {
-    const label = document.querySelector('.cc-meal-clock-caption')?.textContent || '';
-    return Number.parseInt(label) < previous - 15;
+    const nodes = Array.from(document.querySelectorAll('.cc-clock-band g[data-meal-id]'));
+    return nodes.length === 6 && nodes.every(node => previous[node.dataset.mealId] - Number(node.dataset.remainingKcal) > 5);
   }, before);
-  assert.equal(await balance(newer), 210);
+  const afterWalk = await readBands();
+  const changes = Object.keys(before).map(key => before[key] - afterWalk[key]);
+  assert.ok(Math.max(...changes) - Math.min(...changes) <= 1.1, 'New burn is shared evenly across all active meals');
+  await expectPrimary(foodFace, 540);
   await older.click();
-  await page.getByRole('dialog').filter({ hasText: 'Lentil bowl' }).waitFor();
-  console.log('Meal clock off by default, both thumbnails, automatic walking update, oldest-first balance and original meal drill-down passed.');
+  const dialog = page.getByRole('dialog', { name: 'Meal details' }).filter({ hasText: 'Lentil bowl' });
+  await dialog.getByRole('button', { name: 'Half', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('dialog button[aria-label="Half"]')?.getAttribute('aria-pressed') === 'true');
+  await dialog.getByRole('button', { name: 'Close meal details' }).click();
+  await waitForFoodCalories('790');
+  await segments.nth(5).waitFor();
+  const afterEdit = await readBands();
+  const changedKey = Object.keys(before).sort()[0];
+  assert.ok(Math.abs(afterWalk[changedKey] - afterEdit[changedKey] - 250) <= 1, 'Portion edit adjusts the original meal');
+  await today();
+  await segments.nth(5).waitFor();
+  await expectPrimary(todayFace, 790);
+  const afterNavigation = await readBands();
+  assert.deepEqual(Object.keys(afterEdit).sort(), Object.keys(afterNavigation).sort());
+  for (const key of Object.keys(afterEdit)) assert.ok(Math.abs(afterEdit[key] - afterNavigation[key]) <= 1, 'Updated estimates agree for ' + key);
+  await setLab(false);
+  await bands.waitFor({ state: 'detached' });
+  await expectPrimary(todayFace, 790);
+  // A fresh fictional account session without a calorie goal shows intake itself.
+  await page.goto(base + '/cupcake/account?tab=feed&noTarget=1');
+  await expectPrimary(todayFace, 1660);
+  assert.equal(await page.locator('.nx-md-centre small').textContent(), 'Eaten today');
+  await setLab(true);
+  await segments.nth(5).waitFor();
+  const beforeWorkout = await readBands();
+  await page.evaluate(() => { window.syntheticWalk.workoutKcal = 120; });
+  await page.clock.fastForward(5 * 60000);
+  await page.waitForFunction(prior => {
+    const nodes = Array.from(document.querySelectorAll('.cc-clock-band g[data-meal-id]'));
+    return nodes.length === 6 && nodes.every(node => prior[node.dataset.mealId] - Number(node.dataset.remainingKcal) >= 19);
+  }, beforeWorkout);
+  await expectPrimary(todayFace, 1660);
+  console.log('Six overlapping meals, matching Today/Food dials, equal-share walking/workout updates, portion edit, preserved daily calories and Labs boundaries passed.');
 } finally {
   await browser.close();
   await server.close();

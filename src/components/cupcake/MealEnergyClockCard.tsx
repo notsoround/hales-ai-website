@@ -3,6 +3,7 @@ import { ChevronRight, Clock3, Utensils } from 'lucide-react';
 import { elapsedLabel, mealTimeLabel } from './nutritionModel';
 import type { MealEnergyClock as ClockEstimate } from './mealEnergyClock';
 import { useMealThumbnails } from './noir/useDialMealPhotos';
+import { mealDialColor } from './mealClockDial';
 import './meal-energy-clock.css';
 
 const PAGE_SIZE = 4;
@@ -34,7 +35,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyCompl
   if (!historyComplete || clock.partial) emptyMessage = 'No active meals in the available entries.';
   else if (clock.recentMealCount > 0) emptyMessage = 'Estimated burn has covered the logged calories from these meals.';
 
-  return <section className="cc-card cc-meal-clock" aria-labelledby={heading}>
+  return <section id="meal-energy-clock" tabIndex={-1} className="cc-card cc-meal-clock" aria-labelledby={heading}>
     <header className="cc-meal-clock-heading">
       <h3 id={heading}><Clock3 size={19} aria-hidden="true"/> Meal energy clock</h3>
       <span>Last 16 hours</span>
@@ -57,7 +58,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyCompl
               <strong>{meal.description || 'Logged meal'}</strong>
               <span className="cc-meal-clock-meta"><time dateTime={meal.consumedAt ?? undefined}>{time}</time> · {elapsedLabel(now - row.at)} ago</span>
               {row.kcal !== null && row.kcal > 0 && remainingKcal !== null ? <>
-                <span className="cc-meal-clock-track" aria-hidden="true"><span style={{ width: Math.min(100, Math.max(0, remainingKcal / row.kcal * 100)) + '%' }}/></span>
+                <span className="cc-meal-clock-track" aria-hidden="true"><span style={{ backgroundColor: mealDialColor(meal.id), width: Math.min(100, Math.max(0, remainingKcal / row.kcal * 100)) + '%' }}/></span>
                 <span className="cc-meal-clock-caption">{kcal(remainingKcal)} of {kcal(row.kcal)} kcal remaining</span>
               </> : <span className="cc-meal-clock-caption">{row.kcal === null ? 'Calories unknown · excluded from balance' : `${kcal(row.kcal)} kcal logged`}</span>}
             </span>
@@ -73,7 +74,8 @@ export function MealEnergyClock({ clock, now, onOpenMeal, activity, historyCompl
     {historyComplete && clock.partial && !unknownMeals && clock.baseline !== 'unavailable' && <p className="cc-meal-clock-note">Partial estimate · some burn data is missing.</p>}
     <details className="cc-meal-clock-method">
       <summary>How the clock works</summary>
-      <p>Estimated burn is applied to logged calories in meal order, starting with the oldest. Meals with unknown calories don’t contribute to the balance. Meals leave this view after 16 hours or when their estimated balance reaches zero. Your food log keeps them.</p>
+      <p>Estimated burn is shared equally among active meals. Two meals each get half, three each get a third. When one reaches zero, its share goes to the others. A new meal joins at its logged time.</p>
+      <p>Each colored segment shows how much of a meal’s logged calories are still on the clock. Meals with unknown calories are excluded. After 16 hours a meal leaves the clock and stays in your food log.</p>
       {clock.baseline === 'resting' && <>
         <p>{activity.restingSource === 'scale'
           ? 'Resting burn uses the basal metabolic rate from your recent scale check-in.'

@@ -39,12 +39,15 @@ function timedMeals(meals: readonly FoodHistoryMeal[], now: number): Balance[] {
   return balances.sort((a, b) => a.at - b.at || a.meal.id.localeCompare(b.meal.id));
 }
 
-function charge(queue: Balance[], bound: 'low' | 'high', amount: number) {
-  for (const row of queue) {
-    if (amount <= 0) break;
-    const used = Math.min(row[bound], amount);
-    row[bound] -= used;
-    amount -= used;
+function shareBurn(meals: Balance[], bound: 'low' | 'high', burn: number) {
+  // All active meters fall at the same rate. Settle the smallest first so any share
+  // it cannot use goes to the remaining meters within this same interval.
+  const active = meals.filter(meal => meal[bound] > 0).sort((a, b) => a[bound] - b[bound]);
+  for (let i = 0; i < active.length; i++) {
+    const meal = active[i];
+    const used = Math.min(meal[bound], burn / (active.length - i));
+    meal[bound] -= used;
+    burn -= used;
   }
 }
 
@@ -117,8 +120,8 @@ export function buildMealEnergyClock({ meals, settings, now, restingKcalPerDay, 
     const walkRate = resting && !workoutRate ? activeRate(steps, at) : 0;
     if (at >= windowStart) { workoutKcal += duration * workoutRate; walkingKcal += duration * walkRate; }
     const burn = duration * (rate + workoutRate + walkRate);
-    charge(queue, 'low', burn);
-    charge(queue, 'high', burn);
+    shareBurn(queue, 'low', burn);
+    shareBurn(queue, 'high', burn);
   }
   const rows: MealClockRow[] = [];
   let knownTotal = 0, resolved = 0;

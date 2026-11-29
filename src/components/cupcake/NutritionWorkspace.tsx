@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, CalendarDays, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
 import { dayLabel, elapsedLabel, lastLoggedMeal, loggedMeals, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, signedCalories, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 import { ACCOUNT_SESSIONS } from './accountMode';
@@ -14,10 +14,11 @@ import { personalStorage } from './personalStorage';
 import './nutrition.css';
 import './noir/noir-plan.css';
 import { ProgressRing } from './design/Visuals';
-import { useLab } from './labsFlags';
+import type { MealEnergyClock as MealClockReading } from './mealEnergyClock';
+import { mealClockBand } from './mealClockDial';
+import { MealClockDialBand, MealClockDialSummary } from './MealClockDialBand';
 import { MealEnergyClock } from './MealEnergyClockCard';
-import { buildMealEnergyClock } from './mealEnergyClock';
-import { useMealClockActivity } from './useMealClockActivity';
+import { useMealEnergyClock } from './useMealEnergyClock';
 
 type ReceiptSummary = { id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
 const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
@@ -58,19 +59,6 @@ function useNutritionClock(fixed?: Date) {
   return fixed || clock;
 }
 
-function FoodMealClock({ history, settings, now, onOpenMeal }: {
-  history: NutritionHistory;
-  settings: NutritionSettings;
-  now: number;
-  onOpenMeal: CommonProps['onOpenMeal'];
-}) {
-  const activity = useMealClockActivity();
-  const clock = useMemo(() => buildMealEnergyClock({
-    meals: history.meals, settings, now,
-    restingKcalPerDay: activity.restingKcalPerDay, workouts: activity.workouts, walking: activity.walking,
-  }), [history.meals, settings, now, activity.restingKcalPerDay, activity.workouts, activity.walking]);
-  return <MealEnergyClock clock={clock} now={now} onOpenMeal={onOpenMeal} activity={activity} historyComplete={history.complete} />;
-}
 function Coverage({ history }: { history: NutritionHistory }) {
   const body = <div className="cc-nutrition-coverage">
     {!history.complete && <p role="status">Some saved meals are still loading. Totals are partial; comparisons are unavailable.</p>}
@@ -98,7 +86,7 @@ function LastMeal({ meals, now, onOpenMeal }: { meals: FoodHistoryMeal[]; now: D
 const DIAL_START = 225, DIAL_SWEEP = 270;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOpenMeal, onOpenDay }: {
+function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOpenMeal, onOpenDay, mealClock }: {
   daySummary: NutritionDay | null;
   isToday: boolean;
   active: boolean;
@@ -107,9 +95,11 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   now: Date;
   onOpenMeal: CommonProps['onOpenMeal'];
   onOpenDay: () => void;
+  mealClock?: MealClockReading | null;
 }) {
   const photos = useDialMealPhotos(history ?? null, daySummary?.day ?? '', active && !!daySummary);
   const id = 'nxfd';
+  const band = isToday && active && mealClock ? mealClockBand(mealClock) : null;
   const size = 244, R = size * 0.39, cx = size / 2, cy = size / 2, strokeW = size * 0.036;
   const pt = (deg: number, r = R) => { const rad = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)] as const; };
   const [x0, y0] = pt(DIAL_START), [x1, y1] = pt(DIAL_START + DIAL_SWEEP);
@@ -163,7 +153,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   return <section className="nx-food-hero" aria-label="Food summary">
     <div className="nx-food-hero-ring">
       <DialScene tone="cal" photos={photos} />
-      <div className="nx-food-dial" data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={`${eyebrow}: ${heroNumber} kilocalories. ${heroSub}`}>
+      <div className="nx-food-dial" data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={`${eyebrow}: ${heroNumber} kilocalories. ${heroSub}`} aria-describedby={band ? `${id}meal` : undefined}>
         <svg viewBox={`0 0 ${size} ${size * 0.84}`} aria-hidden="true">
           <defs>
             <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={size * 0.12} y1={size * 0.82} x2={size * 0.88} y2={size * 0.12}>
@@ -172,6 +162,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
             <filter id={`${id}b`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={size * 0.025} /></filter>
           </defs>
           {ticks}
+          {band && <MealClockDialBand band={band} size={size} radius={R - size * .04} strokeWidth={size * .019}/>}
           <path d={arc} className={`nx-food-track${fraction === null ? ' is-empty' : ''}`} strokeWidth={strokeW} />
           {fraction !== null && fraction > 0.004 && <>
             <path d={arc} pathLength={1} stroke={`url(#${id}g)`} strokeWidth={strokeW} strokeDasharray={`${fraction} 1`} className="nx-food-glow" filter={`url(#${id}b)`} />
@@ -187,6 +178,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
         </div>
       </div>
 
+      {band && <MealClockDialSummary id={`${id}meal`} band={band} href="#meal-energy-clock"/>}
       {history && <button type="button" className="cc-text-button nx-food-day-drill" onClick={onOpenDay}>View meals <ChevronRight size={15} aria-hidden="true" /></button>}
       <div className="nx-food-hero-macros" aria-label="Daily nutrients">
         {([
@@ -277,7 +269,19 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
   const [browsedDay, setBrowsedDay] = useState<string | null>(null), [scale, setScale] = useState<NutritionScale>('day');
   const anchor = browsedDay ?? today;
   const setAnchor = (day: string) => setBrowsedDay(day === today ? null : day);
-  const mealClockEnabled = useLab('meal-energy-clock');
+  const { clock: mealClock, activity } = useMealEnergyClock(history, settings, now.getTime(),
+    ACCOUNT_SESSIONS && foodLogActive && anchor === today && scale === 'day');
+  const hasMealClock = !!mealClock;
+  useEffect(() => {
+    if (!hasMealClock || location.hash !== '#meal-energy-clock') return;
+    const target = document.getElementById('meal-energy-clock');
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+    const url = new URL(location.href);
+    url.hash = '';
+    window.history.replaceState(window.history.state, '', url);
+  }, [hasMealClock]);
   const [rangeView, setRangeView] = useState<'list' | 'calendar'>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches ? 'list' : 'calendar');
   const [fetchedUnmatched, setFetchedUnmatched] = useState(0);
   const refreshUnmatched = useCallback(async () => {
@@ -315,12 +319,11 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
   return <section className="cc-nutrition-workspace" aria-label="Food calendar">
     {onBack && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={onBack}><ChevronLeft size={17}/> Back to Today</button>}
     {ACCOUNT_SESSIONS ? (
-      <NoirFoodHero daySummary={history ? heroDay : null} isToday={heroIsToday} active={foodLogActive} history={history} loading={loading} now={now} onOpenMeal={onOpenMeal} onOpenDay={openHeroDay} />
+      <NoirFoodHero daySummary={history ? heroDay : null} isToday={heroIsToday} active={foodLogActive} history={history} loading={loading} now={now} onOpenMeal={onOpenMeal} onOpenDay={openHeroDay} mealClock={mealClock} />
     ) : (
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}
-    {ACCOUNT_SESSIONS && mealClockEnabled && foodLogActive && anchor === today && scale === 'day' && history &&
-      <FoodMealClock history={history} settings={settings} now={now.getTime()} onOpenMeal={onOpenMeal} />}
+    {mealClock && history && <MealEnergyClock clock={mealClock} now={now.getTime()} onOpenMeal={onOpenMeal} activity={activity} historyComplete={history.complete} />}
     {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} />}
     {unmatchedCount > 0 && (
       <div className="nx-receipts-pill-row">

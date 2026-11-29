@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { accountData, sessionSnapshot, subscribeSession } from './accountSession';
 import { useDataChanged } from './dataChanges';
 import { listExercises } from './exerciseApi';
 import { clockBody, clockWalking, type ClockBody, type WalkingInterval } from './mealClockActivityData';
-import { MEAL_CLOCK_WINDOW_MS } from './mealEnergyClock';
+import { buildMealEnergyClock, MEAL_CLOCK_WINDOW_MS } from './mealEnergyClock';
 import { useVisibleStepsRefresh } from './noir/useVisibleStepsRefresh';
-import { addDays, nutritionDay, nutritionDayStart } from './nutritionModel';
+import { addDays, nutritionDay, nutritionDayStart, type NutritionHistory, type NutritionSettings } from './nutritionModel';
+import { useLab } from './labsFlags';
 
 export type MealClockActivity = Omit<ClockBody, 'weightKg'> & {
   workouts: { id: string; at: number; minutes: number; kcal: number | null }[];
@@ -19,15 +20,15 @@ const empty: MealClockActivity = {
   walkingStatus: 'unavailable', workoutStatus: 'unavailable',
 };
 
-export function useMealClockActivity(fixedNow?: number): MealClockActivity {
+function useMealClockActivity(enabled: boolean): MealClockActivity {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot, sessionSnapshot);
   const [result,setResult] = useState<{ generation: number; data: MealClockActivity } | null>(null);
   const sequence = useRef(0);
   const invalidate = useCallback(() => { sequence.current++; }, []);
   const reload = useCallback(async () => {
     const read = ++sequence.current;
-    if (!session.identity) return;
-    const now = fixedNow ?? Date.now(), today = nutritionDay(new Date(now)), startDay = addDays(today, -2);
+    if (!enabled || !session.identity) return;
+    const now = Date.now(), today = nutritionDay(new Date(now)), startDay = addDays(today, -2);
     const [weight, body, exercise, steps] = await Promise.allSettled([
       accountData<{measurements: Parameters<typeof clockBody>[2]}>({action:'weight_list', start:new Date(nutritionDayStart(addDays(today, -30))).toISOString(), end:new Date(now).toISOString(), limit:1}),
       accountData<{checkins: Parameters<typeof clockBody>[1]}>({action:'body_checkin_list'}),
@@ -49,12 +50,29 @@ export function useMealClockActivity(fixedNow?: number): MealClockActivity {
       workoutStatus: exercise.status === 'fulfilled' && entries.length < 100
         && entries.every(row => row.at <= now - MEAL_CLOCK_WINDOW_MS || (row.basis === 'local-met' && row.minutes > 0)) ? 'available' : 'unavailable',
     }});
-  },[fixedNow,session.generation,session.identity]);
+  },[enabled,session.generation,session.identity]);
   useEffect(() => {
     void reload();
     return invalidate;
   },[reload,invalidate]);
-  useVisibleStepsRefresh(reload);
+  useVisibleStepsRefresh(reload, enabled);
   useDataChanged(['exercise','weight'],reload);
   return result?.generation === session.generation ? result.data : empty;
+}
+
+/** Both calorie dials and the Food list use the same timed meals, activity and allocation. */
+export function useMealEnergyClock(history: NutritionHistory | null | undefined, settings: NutritionSettings, now: number, visible: boolean) {
+  const optedIn = useLab('meal-energy-clock');
+  const enabled = visible && optedIn && !!history;
+  const activity = useMealClockActivity(enabled);
+  const clock = useMemo(() => {
+    if (!enabled || !history || activity.loading) return null;
+    const estimate = buildMealEnergyClock({
+      meals: history.meals, settings, now, restingKcalPerDay: activity.restingKcalPerDay,
+      walking: activity.walking, workouts: activity.workouts,
+    });
+    if (history.complete) return estimate;
+    return { ...estimate, partial: true, remainingKcal: estimate.remainingKcal === 0 ? null : estimate.remainingKcal };
+  }, [enabled, history, settings, now, activity]);
+  return { clock, activity };
 }

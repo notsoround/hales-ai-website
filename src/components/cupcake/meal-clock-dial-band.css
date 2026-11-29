@@ -1,0 +1,17 @@
+:root[data-cc-scheme=light] .cc-app { --cc-clock-lightness: 35%; }
+.cc-clock-band { pointer-events: none; }
+.cc-clock-band path { stroke-linecap: round; }
+.cc-clock-band-track { opacity: .24; }
+
+.cc-app[data-entry=account] :is(.cc-clock-band-link, .cc-clock-band-summary) {
+  position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  width: fit-content; max-width: 100%; min-height: 44px; box-sizing: border-box; margin: 0 auto;
+  padding: 4px 8px; gap: 4px 6px; border: 0; border-radius: 8px; box-shadow: none;
+  background: transparent; color: var(--nx-ink-2); font: 500 12px/1.4 var(--nx-text); text-decoration: none;
+}
+.cc-clock-band-link { cursor: pointer; }
+.cc-app[data-entry=account] .cc-clock-band-link:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 1px; }
+:is(.cc-clock-band-link, .cc-clock-band-summary) strong { color: var(--nx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cc-clock-band-link svg:last-child { color: var(--nx-a); }
+#meal-energy-clock { scroll-margin-top: 90px; }
+#meal-energy-clock:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 2px; }

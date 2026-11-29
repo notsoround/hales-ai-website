@@ -10,22 +10,49 @@ const meal = (id, at, calories) => ({ id, description: id, source: 'manual-entry
 const clock = (meals, now, extra = {}) => buildMealEnergyClock({ meals, settings, now, restingKcalPerDay: 2400, ...extra });
 const near = (n, expected) => assert.ok(typeof n === 'number' && Math.abs(n - expected) < 1e-7, `${n} should equal ${expected}`);
 
-test('anchors burn to the eaten time, links known meals oldest first, crosses midnight and never banks idle burn', () => {
+test('anchors sharing to eaten time, crosses midnight and never banks idle burn', () => {
   const late = Date.parse('2026-11-27T23:00:00-06:00');
   const meals = [meal('second', late + 2 * HOUR, 550), meal('first', late, 320), meal('older', late - 10 * HOUR, 100)];
   const result = clock(meals, late + 3 * HOUR);
   assert.deepEqual(result.rows.map(r => r.meal.id), ['first', 'second']);
-  near(result.rows[0].remainingKcal, 20); near(result.rows[1].remainingKcal, 550); near(result.remainingKcal, 570);
-  near(clock(meals, late + 4 * HOUR).rows[0].remainingKcal, 470);
+  near(result.rows[0].remainingKcal, 70); near(result.rows[1].remainingKcal, 500); near(result.remainingKcal, 570);
+  near(clock(meals, late + 4 * HOUR).rows[0].remainingKcal, 20);
   near(clock([meal('just eaten', noon, 80)], noon).remainingKcal, 80);
 });
 
 test('expiry is a display rule, never a retroactive debit to a newer meal', () => {
   const meals = [meal('large', noon, 2200), meal('late', noon + 15 * HOUR, 400)];
   const before = clock(meals, noon + 16 * HOUR - 60000), after = clock(meals, noon + 16 * HOUR);
-  near(before.rows[1].remainingKcal, 400); near(after.rows[0].remainingKcal, 400);
-  near(clock(meals, noon + 17 * HOUR).remainingKcal, 300);
+  near(before.rows[1].remainingKcal, 350 + 50 / 60); near(after.rows[0].remainingKcal, 350);
+  near(clock(meals, noon + 17 * HOUR).remainingKcal, 250);
   assert.deepEqual(clock(meals, noon + 31 * HOUR).rows, []);
+});
+
+test('shares only subsequent burn one way, two ways and three ways as additional meals arrive', () => {
+  const meals = [meal('third', noon + 2 * HOUR, 210), meal('first', noon, 600), meal('second', noon + HOUR, 300)];
+  const atHour = h => clock(meals, noon + h * HOUR, {restingKcalPerDay: 2880}).rows.map(r => r.remainingKcal);
+  assert.deepEqual(atHour(1), [480, 300]);
+  assert.deepEqual(atHour(2), [420, 240, 210]);
+  assert.deepEqual(atHour(3), [380, 200, 170]);
+});
+
+test('five then six concurrent meals receive equal absolute shares regardless of meal size or input order', () => {
+  const meals = [120, 140, 160, 180, 200].map((kcal, i) => meal(String(i), noon, kcal));
+  meals.push(meal('5', noon + HOUR, 300));
+  const estimate = rows => clock(rows, noon + 2 * HOUR, {restingKcalPerDay: 2880});
+  const result = estimate(meals);
+  assert.deepEqual(result.rows.map(r => r.remainingKcal), [76, 96, 116, 136, 156, 280]);
+  near(result.remainingKcal, 1100 - 240);
+  assert.deepEqual(estimate([...meals].reverse()), result);
+});
+
+test('small balances empty during an interval and their unused shares immediately go to larger meals', () => {
+  const meals = [meal('small', noon, 10), meal('medium', noon, 15), meal('large', noon, 200)];
+  const result = clock(meals, noon + HOUR);
+  assert.deepEqual(result.rows.map(r => r.meal.id), ['large']);
+  near(result.rows[0].remainingKcal, 125);
+  const next = meal('new', noon + 3 * HOUR, 30);
+  near(clock([...meals, next], noon + 3 * HOUR).remainingKcal, 30);
 });
 
 test('allocates paired step intervals and logged workouts only in elapsed overlap; ignores replay and future movement', () => {
@@ -39,13 +66,25 @@ test('allocates paired step intervals and logged workouts only in elapsed overla
   near(clock([meal('later', noon + 2 * HOUR, 110)], noon + 2 * HOUR, { walking }).remainingKcal, 110);
 });
 
+test('a newly synced walking interval shares its burn only with meals active while it happened', () => {
+  const meals = [meal('lunch', noon, 600), meal('snack', noon + HOUR / 2, 200)];
+  const walking = [{ startAt: noon, endAt: noon + HOUR, kcal: 160 }];
+  const before = clock(meals, noon + HOUR), synced = clock(meals, noon + HOUR, { walking });
+  // Before the snack, lunch receives the whole walking rate. Then they share it equally.
+  near(before.rows[0].remainingKcal - synced.rows[0].remainingKcal, 120);
+  near(before.rows[1].remainingKcal - synced.rows[1].remainingKcal, 40);
+  near(before.remainingKcal - synced.remainingKcal, 160);
+});
+
 test('a photo lacking fiber still has known calories; an unknown-calorie receipt never drains or blocks later meals', () => {
   const photo = { ...meal('plate', noon, 750), total: { calories: 750, fiber_g: null }, totalIsPartial: true };
   const receipt = meal('receipt', noon + HOUR / 2, null), later = meal('later', noon + HOUR, 200);
   const result = clock([photo, receipt, later], noon + 8 * HOUR);
   assert.equal(result.partial, true); near(result.remainingKcal, 150);
-  assert.deepEqual(result.rows.map(row => row.meal.id), ['receipt', 'later']);
-  assert.equal(result.rows[0].remainingKcal, null); near(result.rows[1].remainingKcal, 150);
+  assert.deepEqual(result.rows.map(row => row.meal.id), ['plate', 'receipt']);
+  near(result.rows[0].remainingKcal, 150); assert.equal(result.rows[1].remainingKcal, null);
+  const during = clock([photo, receipt, later], noon + 2 * HOUR);
+  assert.deepEqual(during.rows.map(row => row.remainingKcal), [600, null, 150]);
   const plateOnly = clock([photo], noon + HOUR);
   near(plateOnly.rows[0].remainingKcal, 650); assert.equal(plateOnly.partial, false);
   const unknownOnly = clock([receipt], noon + HOUR);
