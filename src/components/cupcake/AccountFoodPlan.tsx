@@ -91,7 +91,15 @@ export function AccountFoodPlan({ section, onPlan, onGroceries, onReceipts }: { 
   const both = section === 'both', planTitle = useRef<HTMLInputElement>(null), shopHeading = useRef<HTMLHeadingElement>(null);
   // Side by side, both halves are already on screen: move focus instead of switching sections.
   const toPlan = both ? () => { setEditingPlan(true); requestAnimationFrame(() => planTitle.current?.focus()); } : onPlan;
-  const toGroceries = both ? () => shopHeading.current?.focus() : onGroceries;
+  function showShoppingSuggestions() {
+    if (both) {
+      shopHeading.current?.focus();
+      return;
+    }
+    onGroceries?.();
+    requestAnimationFrame(() => shopHeading.current?.focus());
+  }
+  const toGroceries = both || onGroceries ? showShoppingSuggestions : undefined;
   useEffect(() => {
     if (!choosingItems && focusChecklist.current) { focusChecklist.current = false; checklistHeading.current?.focus(); }
   }, [choosingItems]);
@@ -366,6 +374,17 @@ export function AccountFoodPlan({ section, onPlan, onGroceries, onReceipts }: { 
           <p className="cc-muted cc-small nx-plan-hint">Up to 10 meals. Enter planned calories only when you know them; otherwise leave them blank.</p>
           {toGroceries && suggestions.length > 0 && <button type="button" className="cc-plan-to-groceries" onClick={toGroceries}><span><strong>Shop this plan</strong><small>{suggestions.length} planned {suggestions.length === 1 ? 'item isn’t' : 'items aren’t'} on your grocery list yet</small></span><span aria-hidden="true">→</span></button>}
         </>; const groceryPart = <>
+          <div className="cc-grocery-checklist" aria-label="Grocery checklist">
+            <div className="cc-heading-row"><h4 ref={checklistHeading} tabIndex={-1} className="cc-shopping-heading">Shopping checklist</h4><span className="cc-muted cc-small">{checkedCount} of {groceries.length} checked</span></div>
+            {groceries.length > 0 && <div className="nx-grocery-progress" aria-hidden="true"><i style={{ width: `${checkedCount / groceries.length * 100}%` }}/></div>}
+            <p className="cc-muted cc-small nx-plan-intro">Check off items as you shop, then Save plan &amp; groceries.</p>
+            {groceries.flatMap(item => [...groceryHeadings(draft.groceries).filter(heading => heading.line < item.line && !groceries.some(other => other.line < item.line && other.line > heading.line) ).map(heading => <p className="cc-grocery-section" key={`h${heading.line}`}>{heading.label}</p>), <label className="cc-grocery-item" key={item.line}><input type="checkbox" checked={item.checked} onChange={event => edit({ ...draft, groceries: checkGroceryItem(draft.groceries, item.line, event.target.checked) })}/><span className={item.checked ? 'cc-grocery-checked' : ''}>{item.label}</span></label>])}
+            {!groceries.length && <p className="cc-muted">Add an item below, or type your list in Grocery notes, one item per line.</p>}
+            {groceryNotes(draft.groceries).length > 0 && <ul className="cc-grocery-notes" aria-label="Shopping notes">{groceryNotes(draft.groceries).map(note => <li key={note.line}>{note.text}</li>)}</ul>}
+            <form className="cc-grocery-add" onSubmit={event => { event.preventDefault(); const item = newItem.trim(); if (!item) return; try { edit({ ...draft, groceries: appendGroceryItems(draft.groceries, [item]) }); setNewItem(''); setAddError(''); } catch (failure) { setAddError(failure instanceof Error ? failure.message : 'That item could not be added.'); } }}><label className="cc-sr-only" htmlFor="cc-grocery-new">Add a grocery item</label><input id="cc-grocery-new" maxLength={300} value={newItem} placeholder="Add an item, e.g. 2 avocados" enterKeyHint="done" onChange={event => { setNewItem(event.target.value); setAddError(''); }}/><button type="submit" className="cc-secondary" disabled={!newItem.trim()}>Add</button></form>
+            {addError && <p role="alert" className="cc-error cc-small">{addError}</p>}
+          </div>
+
           <div className="cc-card cc-shopping-builder">
             <div><h4 ref={shopHeading} tabIndex={-1} className="cc-shopping-heading">Shop your meal plan</h4><p className="cc-muted cc-small">Choose the food items you still need. Your quantities, notes and checked items stay as they are.</p></div>
             {!draft.meals.length ? <button type="button" className="cc-secondary" onClick={toPlan}>Create a meal plan</button>
@@ -411,54 +430,48 @@ export function AccountFoodPlan({ section, onPlan, onGroceries, onReceipts }: { 
             </div>
           </details>
 
-          <div className="cc-grocery-checklist" aria-label="Grocery checklist">
-            <div className="cc-heading-row"><h4 ref={checklistHeading} tabIndex={-1} className="cc-shopping-heading">Shopping checklist</h4><span className="cc-muted cc-small">{checkedCount} of {groceries.length} checked</span></div>
-            {groceries.length > 0 && <div className="nx-grocery-progress" aria-hidden="true"><i style={{ width: `${checkedCount / groceries.length * 100}%` }}/></div>}
-            <p className="cc-muted cc-small nx-plan-intro">Check off items as you shop, then Save plan &amp; groceries.</p>
-            {groceries.flatMap(item => [...groceryHeadings(draft.groceries).filter(heading => heading.line < item.line && !groceries.some(other => other.line < item.line && other.line > heading.line) ).map(heading => <p className="cc-grocery-section" key={`h${heading.line}`}>{heading.label}</p>), <label className="cc-grocery-item" key={item.line}><input type="checkbox" checked={item.checked} onChange={event => edit({ ...draft, groceries: checkGroceryItem(draft.groceries, item.line, event.target.checked) })}/><span className={item.checked ? 'cc-grocery-checked' : ''}>{item.label}</span></label>])}
-            {!groceries.length && <p className="cc-muted">Add an item below, or type your list in Grocery notes, one item per line.</p>}
-            {groceryNotes(draft.groceries).length > 0 && <ul className="cc-grocery-notes" aria-label="Shopping notes">{groceryNotes(draft.groceries).map(note => <li key={note.line}>{note.text}</li>)}</ul>}
-            <form className="cc-grocery-add" onSubmit={event => { event.preventDefault(); const item = newItem.trim(); if (!item) return; try { edit({ ...draft, groceries: appendGroceryItems(draft.groceries, [item]) }); setNewItem(''); setAddError(''); } catch (failure) { setAddError(failure instanceof Error ? failure.message : 'That item could not be added.'); } }}><label className="cc-sr-only" htmlFor="cc-grocery-new">Add a grocery item</label><input id="cc-grocery-new" maxLength={300} value={newItem} placeholder="Add an item, e.g. 2 avocados" enterKeyHint="done" onChange={event => { setNewItem(event.target.value); setAddError(''); }}/><button type="submit" className="cc-secondary" disabled={!newItem.trim()}>Add</button></form>
-            {addError && <p role="alert" className="cc-error cc-small">{addError}</p>}
-          </div>
-
-          <section className="nx-pantry" aria-label="Household pantry">
-            <div className="nx-pantry-head">
-              <div>
-                <h4><Package size={15} aria-hidden="true" />Household pantry</h4>
-                <small>Estimated local inventory · updates as receipts are routed &amp; meals are logged</small>
+          <details className="nx-pantry">
+            <summary>
+              <Package size={16} aria-hidden="true" />
+              <strong>Household pantry</strong>
+              <small>{estimatedPantry.length} {estimatedPantry.length === 1 ? 'item' : 'items'}{runningLowItems.length > 0 && ` · ${runningLowItems.length} low`}</small>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="nx-pantry-body">
+              <div className="nx-pantry-head">
+                <small>Inventory estimated from receipts and logged meals.</small>
+                {onReceipts ? <button type="button" className="nx-pantry-receipts-link" onClick={onReceipts}><Receipt size={14} aria-hidden="true" />Receipts</button>
+                  : <a className="nx-pantry-receipts-link" href={receiptsTabHref()}><Receipt size={14} aria-hidden="true" />Receipts</a>}
               </div>
-              {onReceipts ? <button type="button" className="nx-pantry-receipts-link" onClick={onReceipts}><Receipt size={14} aria-hidden="true" />Receipts</button>
-                : <a className="nx-pantry-receipts-link" href={receiptsTabHref()}><Receipt size={14} aria-hidden="true" />Receipts</a>}
+              {missingLowLabels.length > 0 && <div className="nx-pantry-low-banner" role="region" aria-label="Running low items">
+                <div>
+                  <strong>Running low ({missingLowLabels.length})</strong>
+                  <span>{missingLowLabels.slice(0, 4).join(', ')}{missingLowLabels.length > 4 ? ` +${missingLowLabels.length - 4} more` : ''}</span>
+                </div>
+                <button type="button" className="nx-pantry-low-btn" onClick={() => addItemsToDraft(missingLowLabels, 'running-low pantry')}>Add to shopping list</button>
+              </div>}
+              {estimatedPantry.length > 0 ? <ul className="nx-pantry-list">{estimatedPantry.map(item => {
+                const alreadyOnList = !missingGroceryItems(draft.groceries, [item.name]).length;
+                return <li key={item.id} className={item.status === 'low' ? 'is-low' : undefined}>
+                  <div className="nx-pantry-item-info">
+                    <strong>{item.name}</strong>
+                    <small>{item.category} · {item.status === 'low' ? 'Running low' : `~${item.estimatedRemaining} left`}{item.sourceMerchant ? ` · ${item.sourceMerchant}` : ''}{item.matchedMealsCount > 0 ? ` · −${item.matchedMealsCount} from meals` : ''}</small>
+                  </div>
+                  <div className="nx-pantry-item-actions">
+                    {item.status === 'low' && !alreadyOnList && <button type="button" className="nx-pantry-pill" onClick={() => addItemsToDraft([item.name], 'pantry')}><Plus size={12} aria-hidden="true" />List</button>}
+                    <button type="button" className="nx-pantry-icon-btn" aria-label={`Use one serving of ${item.name}`} title="Mark 1 used" onClick={() => syncPantryRemote(markPantryItemUsed(item.id, 1))}><Minus size={13} aria-hidden="true" /></button>
+                    {item.status === 'low' && <button type="button" className="nx-pantry-icon-btn" aria-label={`Restock ${item.name}`} title="Restocked" onClick={() => syncPantryRemote(restockPantryItem(item.id))}><RotateCcw size={13} aria-hidden="true" /></button>}
+                    <button type="button" className="nx-pantry-icon-btn" aria-label={`Remove ${item.name} from pantry`} title="Remove" onClick={() => syncPantryRemote(removePantryItem(item.id))}><X size={13} aria-hidden="true" /></button>
+                  </div>
+                </li>;
+              })}</ul> : <p className="cc-muted cc-small">Route a confirmed grocery receipt from Receipts or add staples on hand below.</p>}
+              <form className="nx-pantry-add" onSubmit={event => { event.preventDefault(); const label = newPantryItem.trim(); if (!label) return; syncPantryRemote(addPantryItem(label)); setNewPantryItem(''); }}>
+                <label className="cc-sr-only" htmlFor="nx-pantry-new">Add pantry staple</label>
+                <input id="nx-pantry-new" maxLength={120} value={newPantryItem} placeholder="Add staple, e.g. eggs" onChange={event => setNewPantryItem(event.target.value)} />
+                <button type="submit" className="cc-secondary" disabled={!newPantryItem.trim()}>Stock</button>
+              </form>
             </div>
-            {missingLowLabels.length > 0 && <div className="nx-pantry-low-banner" role="region" aria-label="Running low items">
-              <div>
-                <strong>Running low ({missingLowLabels.length})</strong>
-                <span>{missingLowLabels.slice(0, 4).join(', ')}{missingLowLabels.length > 4 ? ` +${missingLowLabels.length - 4} more` : ''}</span>
-              </div>
-              <button type="button" className="nx-pantry-low-btn" onClick={() => addItemsToDraft(missingLowLabels, 'running-low pantry')}>Add to shopping list</button>
-            </div>}
-            {estimatedPantry.length > 0 ? <ul className="nx-pantry-list">{estimatedPantry.map(item => {
-              const alreadyOnList = !missingGroceryItems(draft.groceries, [item.name]).length;
-              return <li key={item.id} className={item.status === 'low' ? 'is-low' : undefined}>
-                <div className="nx-pantry-item-info">
-                  <strong>{item.name}</strong>
-                  <small>{item.category} · {item.status === 'low' ? 'Running low' : `~${item.estimatedRemaining} left`}{item.sourceMerchant ? ` · ${item.sourceMerchant}` : ''}{item.matchedMealsCount > 0 ? ` · −${item.matchedMealsCount} from meals` : ''}</small>
-                </div>
-                <div className="nx-pantry-item-actions">
-                  {item.status === 'low' && !alreadyOnList && <button type="button" className="nx-pantry-pill" onClick={() => addItemsToDraft([item.name], 'pantry')}><Plus size={12} aria-hidden="true" />List</button>}
-                  <button type="button" className="nx-pantry-icon-btn" aria-label={`Use one serving of ${item.name}`} title="Mark 1 used" onClick={() => syncPantryRemote(markPantryItemUsed(item.id, 1))}><Minus size={13} aria-hidden="true" /></button>
-                  {item.status === 'low' && <button type="button" className="nx-pantry-icon-btn" aria-label={`Restock ${item.name}`} title="Restocked" onClick={() => syncPantryRemote(restockPantryItem(item.id))}><RotateCcw size={13} aria-hidden="true" /></button>}
-                  <button type="button" className="nx-pantry-icon-btn" aria-label={`Remove ${item.name} from pantry`} title="Remove" onClick={() => syncPantryRemote(removePantryItem(item.id))}><X size={13} aria-hidden="true" /></button>
-                </div>
-              </li>;
-            })}</ul> : <p className="cc-muted cc-small">Route a confirmed grocery receipt from Receipts or add staples on hand below.</p>}
-            <form className="nx-pantry-add" onSubmit={event => { event.preventDefault(); const label = newPantryItem.trim(); if (!label) return; syncPantryRemote(addPantryItem(label)); setNewPantryItem(''); }}>
-              <label className="cc-sr-only" htmlFor="nx-pantry-new">Add pantry staple</label>
-              <input id="nx-pantry-new" maxLength={120} value={newPantryItem} placeholder="Add staple, e.g. eggs" onChange={event => setNewPantryItem(event.target.value)} />
-              <button type="submit" className="cc-secondary" disabled={!newPantryItem.trim()}>Stock</button>
-            </form>
-          </section>
+          </details>
 
           {(() => { const showText = textOpen || !groceries.length; return <div className="cc-grocery-text">
             {groceries.length > 0 && <button type="button" className="cc-text-button cc-grocery-text-toggle" aria-expanded={showText} aria-controls="cc-grocery-text" onClick={() => setTextOpen(!showText)}>Edit list as text<span aria-hidden="true">▾</span></button>}

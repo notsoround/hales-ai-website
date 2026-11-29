@@ -118,20 +118,23 @@ try {
     await receipts.getByRole('heading', { name: 'Saved bank purchases', exact: true }).waitFor();
     assert.equal(query().get('receiptTab'), 'bank');
 
-    // 6. Library has an Archived entry; this fictional account has archived nothing and the entry says so.
+    // An empty local archive has no actions for an account user.
     await page.goto(base + '/cupcake/account?tab=library&view=context&rich=1');
-    const archived = page.locator('details.cc-library-archived:visible');
-    await archived.locator('summary').filter({ hasText: 'Archived conversations (0)' }).first().click();
-    await archived.getByText('Nothing is archived on this device.', { exact: false }).waitFor();
-    assert.ok(await archived.locator('summary').first().evaluate(el => el.getBoundingClientRect().height >= 44), 'Archived entry is a 44 px target');
-    await noOverflow('archived entry'); await shot('library-archived-entry');
+    await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
+    await finder.waitFor();
+    const tabRects = await page.getByRole('tablist', {name: 'Library views'}).getByRole('tab').evaluateAll(tabs =>
+      tabs.map(tab => { const {left, right, height} = tab.getBoundingClientRect(); return {left, right, height}; }));
+    assert.equal(tabRects.length, 6);
+    assert.ok(tabRects.every(tab => tab.left >= 0 && tab.right <= width && tab.height >= 44), 'All six Library tabs are reachable without swiping');
+    assert.equal(await page.locator('details.cc-library-archived').count(), 0);
+    await noOverflow('Library'); await shot('library-search-and-recent-items');
 
     // Nothing in these journeys matched, unlinked or wrote anything.
     assert.deepEqual((await fixture()).confirms, []);
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     checks++; await context.close();
   }
-  console.log(`PASS ${checks} widths: Spent today → Bank purchases; bell → the unmatched receipt (or the Unmatched list); All Content and search include receipts, purchases and calls ("Marina" returns the receipt); Archived entry present.`);
+  console.log(`PASS ${checks} widths: Spent today → Bank purchases; bell → the unmatched receipt (or the Unmatched list); All Content and search include receipts, purchases and calls ("Marina" returns the receipt); empty archive hidden.`);
 } finally {
   await browser.close(); await server.close(); rmSync(cacheDir, { recursive: true, force: true });
 }

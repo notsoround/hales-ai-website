@@ -242,6 +242,8 @@ try {
     const detailArt = saved.getByRole('button', {name:'Open full AI meal illustration'});
     await detailArt.waitFor();
     assert.equal(await detailArt.locator('img').getAttribute('src'), rowImage, 'Detail uses the same saved bitmap as the meal row');
+    const thumbnailCredit = detailArt.getByText('AI illustration', {exact: true});
+    assert.ok(await thumbnailCredit.evaluate(el => parseFloat(getComputedStyle(el).fontSize) <= 11));
     const thumbnail = await detailArt.locator('img').boundingBox();
     await detailArt.click();
     const viewer = page.getByRole('dialog', { name: 'AI meal illustration viewer' });

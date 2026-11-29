@@ -337,8 +337,11 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
     ? (selected.transcript || ((selected.status === 'transcribed' || selected.status === 'ready') && (selected.kind === 'recording' || /^(?:rec_)?[a-f0-9]{32}$/.test(selected.id) || selected.sourceApp === 'Cupcake voice' || selected.sourceApp === 'Cupcake phone transcript') ? selected.text : '') || '').trim()
     : '';
   return <div className="cc-library-workspace">
-    <div className="cc-heading-row">{isAllView(view) ? <div><span className="cc-eyebrow">YOUR PRIVATE LIBRARY</span><h2>One library.<br /><em>More perspective.</em></h2></div> : ACCOUNT_SESSIONS ? <div><span className="cc-eyebrow">YOUR PRIVATE LIBRARY</span></div> : null}{(!ACCOUNT_SESSIONS || isAllView(view)) && <button className="cc-secondary" aria-label="Refresh library" disabled={loading} onClick={() => void refresh()}><RefreshCw className={loading ? 'cc-spin' : ''} size={18} /></button>}</div>
-    {isAllView(view) && <p className="cc-muted">Conversations, receipts, and saved audio in one searchable place.</p>}
+    <div className="cc-heading-row">
+      {ACCOUNT_SESSIONS ? <h2>Library</h2> : isAllView(view) && <div><span className="cc-eyebrow">YOUR PRIVATE LIBRARY</span><h2>One library.<br /><em>More perspective.</em></h2></div>}
+      {(!ACCOUNT_SESSIONS || isAllView(view)) && <button className="cc-secondary" aria-label="Refresh library" disabled={loading} onClick={() => void refresh()}><RefreshCw className={loading ? 'cc-spin' : ''} size={18} /></button>}
+    </div>
+    {!ACCOUNT_SESSIONS && isAllView(view) && <p className="cc-muted">Conversations, receipts, and saved audio in one searchable place.</p>}
     <div className="cc-library-view-navigation">
       <div className="cc-library-tabs" data-more-before={tabOverflow.before || undefined} data-more-after={tabOverflow.after || undefined} id={`${tabId}-views`} role="tablist" aria-label="Library views" aria-describedby={`${tabId}-keys`} ref={tabListRef}>{tabs.map(t => <button key={t} id={`${tabId}-tab-${viewKeys[t]}`} role="tab" type="button" tabIndex={focusedView === t ? 0 : -1} aria-controls={`${tabId}-panel-${viewKeys[t]}`} disabled={featureBusy||asking||detailAsking||mutating} aria-selected={view === t} onFocus={() => setFocusedView(t)} onKeyDown={event => moveTabFocus(event, t)} onClick={() => selectView(t)}>{t}</button>)}</div>
       <span id={`${tabId}-keys`} className="cc-library-key-help">Use Left and Right arrow keys, Home or End to move between views. Press Enter or Space to open a view.</span>
@@ -366,9 +369,9 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
         {(hasCachedRows || artifactCursor) && <button className="cc-secondary" disabled={readingOlder} onClick={showMoreArtifacts}>{readingOlder ? 'Loading older items…' : hasCachedRows ? 'Load more' : 'Load older items'}</button>}
       </>}
       {finderOn && <LibraryFinder active={active} term={results !== null ? searchedTerm : null} excludeDocumentIds={searchDocumentIds} onMatches={setExtraMatches} onOpenDocument={id => void openDocument(id)} onShowReceipts={() => selectView('Receipts')} onShowCalls={() => selectView('Phone calls')} />}
-      {archivedTalks && results === null && !filter && <details className="cc-fold cc-library-archived"><summary>Archived conversations ({archivedTalks.length})</summary>
+      {archivedTalks && (!ACCOUNT_SESSIONS || archivedTalks.length > 0) && results === null && !filter && <details className="cc-fold cc-library-archived"><summary>Archived conversations ({archivedTalks.length})</summary>
         <p className="cc-muted cc-small">Talk conversations archived on this device. Archiving only hides a conversation from the Talk list; nothing is deleted.</p>
-        {!archivedTalks.length && <p className="cc-muted">{ACCOUNT_SESSIONS ? 'Nothing is archived on this device. Account sign-in has no archive action yet, so everything you have saved stays in the lists above.' : 'Nothing is archived on this device. Archive a saved conversation from Assistant → Talk and it will be listed here.'}</p>}
+        {!archivedTalks.length && <p className="cc-muted">Nothing is archived on this device. Archive a saved conversation from Assistant → Talk and it will be listed here.</p>}
         {archivedTalks.map(talk => <details className="cc-card" key={talk.id}><summary><strong>{talk.title}</strong> · {new Date(talk.startedAt).toLocaleString()} · {talk.documentId ? 'Private library' : 'This device only'}</summary>
           {talk.lines.length ? <div className="cc-transcript">{talk.lines.map((line, i) => <p key={i}><strong>{line.role}</strong>{line.text}</p>)}</div> : !talk.documentId && <p className="cc-muted cc-small">Its transcript is not loaded here. Open it from Assistant → Talk → Archived.</p>}
           <div className="cc-action-row">{talk.documentId && <button type="button" className="cc-secondary" onClick={() => void openDocument(talk.documentId!)}>Open saved transcript</button>}{onRestoreTalk && <button type="button" className="cc-secondary" onClick={() => onRestoreTalk(talk)}>Restore to Talk list</button>}</div>

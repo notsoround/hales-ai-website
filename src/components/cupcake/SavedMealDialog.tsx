@@ -62,7 +62,7 @@ function SavedMealArtwork({ mealId, description }: { mealId: string; description
   return <><button ref={thumbnail} type="button" className="cc-saved-meal-art" aria-haspopup="dialog"
     aria-label={`Open full ${label}`} onClick={openViewer}>
     <img src={image} alt={label} width="76" height="76" decoding="async" />
-    <span>{label}</span>
+    <span>{saved?.url ? 'AI illustration' : 'Illustration'}</span>
   </button>
   {open && <PhotoViewer photoUrl={image} title={description} illustrationLabel={label} returnFocus={thumbnail} onClose={closeViewer}/>}</>;
 }
