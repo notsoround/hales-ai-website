@@ -135,7 +135,32 @@ try {
   assert.equal(reads.length, readsBeforeUndo + 3);
   assert.deepEqual(external, []);
   assert.ok(reads.every(r => r.action === 'food_photo_thumbnail' && ['a','b'].includes(r.owner)));
-  console.log('PASS: confirmed local-day meals, fresh save, ordering, duplicate IDs/images, bounded reads, dial reuse, unsafe response, midnight, account changes, replacing an attachment after Undo, and refresh with stable meal IDs.');
+  // A described meal uses one locally selected generic artwork, leaving two slots for original photos.
+  const spoken = meal('described', '2026-11-27T01:17:00Z', {source:'manual-entry', description:'A peanut butter snack', imageStored:false, logState:'logged', countedInTotals:true});
+  replacements.clear();
+  await page.evaluate(() => window.fixture.logout());
+  owner = 'art-account';
+  await page.evaluate(() => window.fixture.login());
+  await render({history:{...history,meals:[...photos,spoken]}});
+  const credit = page.locator('.nx-meal-art-credit');
+  assert.equal(await credit.count(),0);
+  await page.evaluate(() => window.fixture.illustrate(true));
+  await credit.getByText('Photo + meal illustration').waitFor();
+  await expectPhotos([src('dinner'), src('afternoon')]);
+  assert.match(await page.locator('.nx-scene-images img').first().getAttribute('src'), /nut-butter/);
+  await render({history:{...history,meals:[{...spoken, description:'house special'}]}});
+  await credit.getByText('Meal illustration',{exact:true}).waitFor();
+  assert.match(await page.locator('.nx-scene-images img').first().getAttribute('src'), /place-setting/);
+  await render({history:{...history,meals:[{...spoken,imageStored:true}]}});
+  await expectPhotos([src('described')]);
+  assert.equal(await credit.count(),0);
+  await render({ enabled:false }); await expectPhotos([]);
+  assert.equal(await credit.count(),0);
+  await page.evaluate(() => window.fixture.logout());
+  await render({history:{...history,meals:[spoken]}});
+  await expectPhotos([]); assert.equal(await credit.count(),0);
+  assert.deepEqual(external, []);
+  console.log('PASS: optional illustrated descriptions, genuine photo precedence, clean sign out, confirmed local-day meals, fresh save, ordering, duplicate IDs/images, bounded reads, dial reuse, unsafe response, midnight, account changes, replacing an attachment after Undo, and refresh with stable meal IDs.');
 } finally {
   await browser?.close();
   await server.close();

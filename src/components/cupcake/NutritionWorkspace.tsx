@@ -6,7 +6,7 @@ import { requestFoodCamera } from './accountMealPhotoHandoff';
 import { AccountFoodReview } from './AccountFoodReview';
 import { DialScene } from './noir/DialScene';
 import { calorieState } from './noir/metricProgress';
-import { useDialMealPhotos } from './noir/useDialMealPhotos';
+import { useDialMealBackdrop } from './noir/useDialMealPhotos';
 import { OPEN_MANUAL_MEAL_EVENT } from './AccountManualMeal';
 import { useDataChanged } from './dataChanges';
 import { libraryRequest } from './library';
@@ -98,7 +98,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   onOpenDay: () => void;
   mealClock?: MealClockReading | null;
 }) {
-  const photos = useDialMealPhotos(history ?? null, daySummary?.day ?? '', active && !!daySummary);
+  const backdrop = useDialMealBackdrop(history ?? null, daySummary?.day ?? '', active && !!daySummary);
   const id = 'nxfd';
   const band = isToday && active && mealClock ? mealClockBand(mealClock) : null;
   const size = 244, R = size * 0.39, cx = size / 2, cy = size / 2, strokeW = size * 0.036;
@@ -153,7 +153,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
 
   return <section className="nx-food-hero" aria-label="Food summary">
     <div className="nx-food-hero-ring">
-      <DialScene tone="cal" photos={photos} />
+      <DialScene tone="cal" {...backdrop} />
       <div className="nx-food-dial" data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={`${eyebrow}: ${heroNumber} kilocalories. ${heroSub}`} aria-describedby={band ? `${id}meal` : undefined}>
         <svg viewBox={`0 0 ${size} ${size * 0.84}`} aria-hidden="true">
           <defs>
