@@ -27,5 +27,12 @@
 .cc-dial-clock-panel { padding: 0 12px; text-align: start; color: var(--nx-ink-2); font: 500 13px/1.45 var(--nx-text); }
 .cc-dial-clock-panel ul { list-style: none; margin: 0; padding: 0; }
 .cc-dial-clock-panel li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--nx-hair); }
-.cc-dial-clock-panel li span { overflow-wrap: anywhere; }
+.cc-dial-clock-panel li span { min-width: 0; overflow-wrap: anywhere; }
+/* Preserve the full text in the DOM. Opening a Food row removes the visual clamp. */
+.cc-dial-clock-panel li span, .cc-meal-clock-entry:not([open]) .cc-meal-clock-row strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .cc-dial-clock-panel li strong { flex: none; color: var(--nx-ink); font-variant-numeric: tabular-nums; }

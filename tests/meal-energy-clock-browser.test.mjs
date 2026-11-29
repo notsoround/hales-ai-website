@@ -41,8 +41,11 @@ try {
     const mixed = new URLSearchParams(location.search).has('mixedClock');
     if (mixed) {
       const [known, unknown] = meals;
+      const caption = 'Cinnamon pear with yogurt, oats, sliced almonds, toasted coconut and a spoonful of apple compote. '
+        + 'A few berries are scattered around the edge of the bowl. A piece of sourdough rests on a small green plate beside the bowl, '
+        + 'with a thin spread of soft cheese, roasted sesame seeds and a handful of fresh herbs.';
       meals.splice(0, meals.length,
-        { ...known, description: 'Cinnamon pear', consumedAt: ago(10), source: 'manual-entry', imageStored: false, illustrationRequested: true, total: { calories: 150 } },
+        { ...known, description: caption, consumedAt: ago(10), source: 'manual-entry', imageStored: false, illustrationRequested: true, total: { calories: 150 } },
         { ...unknown, description: 'Sunflower spread', consumedAt: ago(15), source: 'manual-entry', imageStored: false, total: { calories: null } });
     }
     window.clockNutritionWrites = 0;
@@ -223,6 +226,13 @@ try {
     await page.keyboard.press('Enter');
     const pear = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Cinnamon pear' });
     await pear.getByRole('img', { name: 'AI meal illustration' }).waitFor();
+    const caption = pear.locator('summary strong');
+    const closedHeight = await caption.evaluate(el => el.clientHeight);
+    assert.ok(await caption.evaluate(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).webkitLineClamp === '2'));
+    assert.match(await pear.locator('summary').ariaSnapshot(), /fresh herbs/);
+    await pear.locator('summary').click();
+    assert.ok(await caption.evaluate(el => el.clientHeight) > closedHeight);
+    await pear.locator('summary').click();
     const spread = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Sunflower spread' });
     await spread.locator('summary').filter({ hasText: 'Calories needed' }).focus();
     await page.keyboard.press('Space');
@@ -231,6 +241,12 @@ try {
     await saved.getByRole('button', { name: 'Estimate nutrition' }).waitFor();
     assert.equal(await page.evaluate(() => window.clockNutritionWrites), 0);
     await saved.getByRole('button', { name: 'Close meal details' }).click();
+    await today();
+    await page.locator('.cc-dial-clock-disclosure > summary').click();
+    const line = page.getByRole('list', { name: 'Recent meals on the clock' }).locator('li span').filter({ hasText: 'Cinnamon pear' });
+    assert.ok(await line.evaluate(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).webkitLineClamp === '2'));
+    await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
+    await card.locator('.cc-meal-clock-entry').filter({ hasText: 'Cinnamon pear' }).waitFor();
   }
   console.log('Mobile dark and desktop light clock disclosures, keyboard control, saved illustration and existing-meal nutrition review with zero writes passed.');
   console.log('Six overlapping meals, matching Today/Food dials, equal-share walking/workout updates, portion edit, preserved daily calories and Labs boundaries passed.');
