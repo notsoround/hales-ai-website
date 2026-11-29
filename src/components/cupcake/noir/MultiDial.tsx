@@ -2,7 +2,7 @@
  *  and the big number; the others stay as thin arcs just inside it. Tap the dial to move to the next reading, or pick one from
  *  the row beneath. Touching an arc is different from tapping the middle: the arc swells under the finger, comes to the front if it
  *  was a thin one, and opens a tray of facts with the way into its full page. Each arc shows progress on its own scale. A reading with no data keeps its faint track only. */
-import { useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { DialState } from './metricProgress';
 import type { MealEnergyClock } from '../mealEnergyClock';
 import { mealClockBand } from '../mealClockDial';
@@ -23,6 +23,7 @@ export type DialMetric = {
   /** Small words under the chip's number: its unit, and its age or source where the reading has one. */
   chipNote?: string;
   spoken: string; drill: { label: string; run: () => void };
+  scheduleLink?: () => void;
   /** A few plain facts shown in the tray when the arc is touched. */
   facts: { k: string; v: string }[];
 };
@@ -73,6 +74,14 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
     try { navigator.vibrate?.(8); } catch { /* Haptics are optional. */ }
   };
   const press = (e: PointerEvent) => setPressed(ringAt(e.clientX, e.clientY)?.key ?? null);
+  function selectWithKeyboard(event: KeyboardEvent<HTMLButtonElement>, position: number) {
+    const positions: Record<string, number> = { ArrowRight: (position + 1) % metrics.length, ArrowLeft: (position + metrics.length - 1) % metrics.length, Home: 0, End: metrics.length - 1 };
+    const target = positions[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+    onSelect(metrics[target]!.key);
+  }
   const [hx, hy] = pt(START + SWEEP * clamp(active.fraction ?? 0, 0, 1));
   const notch = active.notch !== null && active.notch !== undefined ? START + SWEEP * clamp(active.notch, 0, 1) : null;
 
@@ -109,7 +118,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
     </div>
     {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock}/>}
     <div className="nx-md-keys" role="tablist" aria-label="Reading on the dial">
-      {metrics.map(m => <button key={m.key} type="button" role="tab" data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => onSelect(m.key)}>
+      {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => onSelect(m.key)}>
         <i aria-hidden="true" /><span>{m.label}</span><b>{m.chip}</b>{m.chipNote ? <small>{m.chipNote}</small> : null}
       </button>)}
     </div>
@@ -117,6 +126,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
       <div key={active.key} className="nx-md-tray-in">
         <dl>{active.facts.map(f => <div key={f.k}><dt>{f.k}</dt><dd>{f.v}</dd></div>)}</dl>
         <button type="button" className="nx-md-open" onClick={active.drill.run}>Open {active.drill.label.toLowerCase()}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
+        {active.scheduleLink && <button type="button" className="nx-md-open" onClick={active.scheduleLink}>Fasting schedule</button>}
       </div>
     </div>
   </div>;

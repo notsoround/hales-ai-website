@@ -4,6 +4,7 @@ import { personalStorage } from './personalStorage';
 /** Labs: unfinished account-app features. Every flag is OFF unless the signed-in person
  *  turns it on in Settings → Labs. Stored per account on this device only. */
 export const LABS = [
+  { key: 'fasting-schedule', label: 'Weekly fasting schedule', detail: 'Set your weekdays, evening cutoff and hours in Food. See the planned window alongside your last logged meal on Today.' },
   { key: 'today-screen-time', label: 'Screen time on Today', detail: 'See your latest daily report for tracked apps. Tap the total for minutes by app.' },
   { key: 'meal-energy-clock', label: 'Meal energy clock', detail: 'Shows recent meal photos in Food and tracks their logged calories against estimated burn over the last 16 hours.' },
   { key: 'plan-builder', label: 'Build a plan by talking with the assistant', detail: 'Adds “Build it with the assistant” under Food → Meal plan → Paste or upload a plan. The assistant drafts meals from what you tell it; you review them before anything is saved. It cannot search the web yet.' },

@@ -19,6 +19,7 @@ import { mealClockBand } from './mealClockDial';
 import { MealClockDialBand, MealClockDialSummary } from './MealClockDialBand';
 import { MealEnergyClock } from './MealEnergyClockCard';
 import { useMealEnergyClock } from './useMealEnergyClock';
+import { FastingScheduleSettings } from './FastingScheduleSettings';
 
 type ReceiptSummary = { id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
 const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
@@ -359,5 +360,6 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
       <Coverage history={history}/>
     </>}
     {onSaveSettings && <NutritionSettingsForm settings={settings} onSave={onSaveSettings}/>}
+    {ACCOUNT_SESSIONS && foodLogActive && <FastingScheduleSettings now={now.getTime()}/>}
   </section>;
 }
