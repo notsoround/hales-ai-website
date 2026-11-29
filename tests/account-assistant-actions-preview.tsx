@@ -61,6 +61,12 @@ window.fetch = async (input, init) => {
       if(body.mealId!==describedMeal.id || estimates.get(body.request_id)!==describedMeal.description) return response({error:'invalid'},400);
       Object.assign(describedMeal,{descriptionEstimateId:body.request_id,descriptionAnalysis:{reportedNutrients:['protein_g']},total:{calories:180,protein_g:0}});
       return response({meal:describedMeal,updated:true});
+    case 'food_calories_correct': {
+      const total=describedMeal.total as {calories:number|null};
+      if(body.mealId!==describedMeal.id || total.calories!==body.expectedCalories) return response({error:'meal_calories_changed'},409);
+      Object.assign(describedMeal,{total:{...total,calories:body.calories},calorieSource:'user_corrected'});
+      return response({meal:describedMeal,updated:true});
+    }
     case 'food_manual_log': {
       const replayed = saved.meals.has(body.dedupeKey);
       if (!replayed) saved.meals.set(body.dedupeKey,body);

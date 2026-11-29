@@ -10,11 +10,15 @@ type Estimate = {
   items?: {name?:string;portionAssumption?:string}[]; needsClarification?: boolean; clarification?: string|null;
 };
 type Result = { request: { request_id:string; status:'queued'|'running'|'completed'|'failed'|'uncertain' }; estimate?: Estimate };
-export type MealReview = { description:string; estimateId?:string; generateIllustration?:true };
+export type MealReview = { description:string; estimateId?:string; autoApplyEstimate?:true; generateIllustration?:true };
 type Props = {
   seed:string; description:string; reported?: MealTotals; autoStart?:boolean; editable?:boolean; remoteDraft?:boolean;
   onSave:(value:MealReview)=>Promise<void>; onDismiss?:()=>void;
 };
+
+async function descriptionEstimateId(seed:string, description:string) {
+  return asUuid(await stableHex('description-estimate:'+seed+':'+description));
+}
 
 const labels = [['protein_g','protein'],['carbs_g','carbs'],['fat_g','fat'],['fiber_g','fiber'],['sugar_g','sugar']] as const;
 function EstimateDetails({estimate,reported}:{estimate:Estimate;reported:MealTotals}) {
@@ -33,7 +37,7 @@ function EstimateDetails({estimate,reported}:{estimate:Estimate;reported:MealTot
   </div>;
 }
 
-/** Preview an estimate. Only the explicit Save button applies it to an account meal. */
+/** Preview is optional. Saving a new meal can bind the same estimate while it is still running. */
 export function DescriptionNutrition({seed,description,reported={},autoStart=false,editable=false,remoteDraft=false,onSave,onDismiss}:Props) {
   const [store] = useState(()=>personalStorage('localStorage'));
   const [scope] = useState(captureStorageScope);
@@ -44,14 +48,14 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
       if (!raw) return null;
       const v=JSON.parse(raw);
       if(typeof v.description!=='string'||!v.description.trim()||v.description.length>300) return null;
-      return {description:v.description as string, accepted:v.accepted===true, saving:v.saving===true, generateIllustration:v.generateIllustration===true, estimateId:typeof v.estimateId==='string'?v.estimateId:undefined};
+      return {description:v.description as string, accepted:v.accepted===true, saving:v.saving===true, autoApplyEstimate:v.autoApplyEstimate===true, generateIllustration:v.generateIllustration===true, estimateId:typeof v.estimateId==='string'?v.estimateId:undefined};
     } catch {return null;}
   });
   const [meal,setMeal]=useState(restored?.description??description);
   const [draft,setDraft]=useState(meal), [editing,setEditing]=useState(false);
   const [started,start]=useState(Boolean(restored || autoStart)),[revision,retry]=useState(0);
   const [result,setResult]=useState<Result|null>(null),[analysisError,setAnalysisError]=useState('');
-  const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId, ...(restored.generateIllustration ? {generateIllustration:true} : {})}:null);
+  const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId, ...(restored.autoApplyEstimate ? {autoApplyEstimate:true} : {}), ...(restored.generateIllustration ? {generateIllustration:true} : {})}:null);
   const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
   const busy=useRef(false);
   const accepted=useRef(restored?.accepted ? restored.description : null);
@@ -61,7 +65,7 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
     const controller=new AbortController();
     async function run() {
       try {
-        const id=asUuid(await stableHex('description-estimate:'+seed+':'+meal));
+        const id=await descriptionEstimateId(seed,meal);
         if(!current) return;
         assertStorageScope(scope);
         store.setItem(storageKey, JSON.stringify({description:meal,accepted:accepted.current===meal}));
@@ -90,11 +94,15 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   const estimate=status==='completed'?result?.estimate:null;
   const numbers = remoteDraft && meal !== description ? {} : reported;
   const usable=!!estimate && Object.values(estimate.total).some(v=>typeof v==='number' && Number.isFinite(v));
-  async function save(estimateId?:string) {
+  async function save(estimateId?:string, autoApply=false) {
     if(busy.current)return;
     busy.current=true;setSaving(true);setSaveError('');
-    const value: MealReview = pendingSave ?? {description:meal, estimateId, ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {})};
     try {
+      const value: MealReview = pendingSave ?? {
+        description:meal, estimateId:autoApply ? (estimateId || await descriptionEstimateId(seed,meal)) : estimateId,
+        ...(autoApply ? {autoApplyEstimate:true} : {}),
+        ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}),
+      };
       assertStorageScope(scope);
       store.setItem(storageKey,JSON.stringify({...value,saving:true}));
       setPendingSave(value);
@@ -108,6 +116,7 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   function analyze(text:string) {
     setMeal(text);setDraft(text);setEditing(false);setAnalysisError('');setResult(null);start(true);retry(n=>n+1);
   }
+  const estimateFailed = status==='failed' || status==='uncertain' || (status==='completed' && !usable);
   return <div className="cc-description-review">
     {remoteDraft && <><strong>{meal}</strong>{!estimate && numbers.calories!=null && <p className="cc-small">{numbers.calories} kcal · Provided</p>}</>}
     {estimate && <EstimateDetails estimate={estimate} reported={numbers}/>}
@@ -119,11 +128,13 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
     </form> : <>
       {!remoteDraft && meal!==description && <p>{meal}</p>}
       <div className="cc-suggestion-actions">
-        {usable && <button type="button" className="cc-secondary" onClick={()=>void save(result!.request.request_id)}>{editable?'Save meal':'Apply estimate'}</button>}
+        {editable && (numbers.calories != null || !estimateFailed) && <button type="button" className="cc-primary" disabled={saving}
+          onClick={()=>void save(usable ? result!.request.request_id : undefined, numbers.calories==null)}>Save meal</button>}
+        {!editable && usable && <button type="button" className="cc-secondary" onClick={()=>void save(result!.request.request_id)}>Apply estimate</button>}
         {!started && <button type="button" className="cc-secondary" onClick={()=>analyze(meal)}>Estimate nutrition</button>}
         {(analysisError || status==='uncertain') && <button type="button" className="cc-text-button" onClick={()=>analyze(meal)}>Check estimate</button>}
         {editable && <button type="button" className="cc-text-button" onClick={()=>{setDraft(meal);setEditing(true);}}>Edit description</button>}
-        {editable && (!remoteDraft || numbers.calories!=null) && !usable && (!started || estimate || analysisError || status==='failed' || status==='uncertain') && <button type="button" className="cc-text-button" onClick={()=>void save()}>{numbers.calories!=null?'Save meal':'Save without estimate'}</button>}
+        {editable && !remoteDraft && numbers.calories==null && !usable && <details><summary>More options</summary><button type="button" className="cc-text-button" onClick={()=>void save()}>Save without estimate</button></details>}
         {onDismiss && <button type="button" className="cc-text-button" onClick={onDismiss}>Not now</button>}
       </div>
     </>}

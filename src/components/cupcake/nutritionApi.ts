@@ -1,6 +1,7 @@
 import { ACCOUNT_SESSIONS, privateFetch as fetch } from './accountMode';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { libraryRequest } from './library';
+import { usePendingMealEstimates } from './usePendingMealEstimates';
 import { useDataChanged } from './dataChanges';
 import { privateAccessHeaders } from './privateAccess';
 import { sessionSnapshot } from './accountSession';
@@ -117,6 +118,7 @@ export async function loadNutritionHistory(request = libraryRequest, readLedger 
 
 export function useNutritionData() {
   const [history, setHistory] = useState<NutritionHistory | null>(null), [settings, setSettings] = useState<NutritionSettings>(EMPTY_NUTRITION_SETTINGS), [loading, setLoading] = useState(false), [error, setError] = useState('');
+  usePendingMealEstimates(history);
   const generation = useRef(0);
   const invalidate = useCallback(() => { generation.current++; }, []);
   const reload = useCallback(async () => {

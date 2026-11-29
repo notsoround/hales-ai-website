@@ -25,7 +25,7 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
   const illustration = art?.url || (described && illustrated ? mealIllustration(meal.description) : undefined);
   const image = photo || illustration;
   const amount = remainingKcal !== null ? `~${kcal(remainingKcal)} kcal left`
-    : row.kcal === null ? 'Calories needed' : 'Burn estimate unavailable';
+    : row.kcal === null ? (meal.nutritionEstimateStatus==='pending' ? 'Estimating calories' : 'Calories needed') : 'Burn estimate unavailable';
   return <li><details className="cc-meal-clock-entry">
     <summary className="cc-meal-clock-row">
       <span className="cc-meal-clock-photo">
@@ -40,11 +40,11 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
     </summary>
     <div className="cc-meal-clock-entry-body">
       <p>{finish ? (finish.clipped ? `Leaves the 16-hour view in ${clockDuration(finish.inMs)}.` : `About ${clockDuration(finish.inMs)} to zero at the current baseline.`)
-        : row.kcal === null ? 'A calorie estimate is needed to start this meter.' : 'More burn data is needed to estimate a finish time.'}</p>
+        : meal.nutritionEstimateStatus==='pending' ? 'The meter starts when your calorie estimate is ready.' : row.kcal === null ? 'A calorie estimate is needed to start this meter.' : 'More burn data is needed to estimate a finish time.'}</p>
       {image && !photo && <p>{art?.url ? 'AI meal illustration' : 'Meal illustration'}</p>}
       {row.kcal !== null && <p>{remainingKcal !== null ? `${kcal(remainingKcal)} of ${kcal(row.kcal)} kcal remaining` : `${kcal(row.kcal)} kcal logged`} · eaten {elapsedLabel(now - row.at)} ago</p>}
       <button type="button" className="cc-text-button cc-meal-clock-more" onClick={() => onOpenMeal(meal.id)}>
-        {described && row.kcal === null ? 'Estimate nutrition' : 'View meal details'} <ChevronRight size={14} aria-hidden="true"/>
+        {described && row.kcal === null && !meal.nutritionEstimateStatus ? 'Estimate nutrition' : 'View meal details'} <ChevronRight size={14} aria-hidden="true"/>
       </button>
     </div>
   </details></li>;
