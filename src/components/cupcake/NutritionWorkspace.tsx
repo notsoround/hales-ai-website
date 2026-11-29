@@ -136,7 +136,8 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   const eyebrow = isToday
     ? (target !== null ? (left! >= 0 ? 'Left today' : 'Over today') : 'Eaten today')
     : (target !== null ? (left! >= 0 ? 'Left on day' : 'Over target') : 'Logged on day');
-  const heroNumber = loading && !history
+  const unconfirmedDay = !history || (!history.complete && !daySummary?.meals.length);
+  const heroNumber = unconfirmedDay
     ? '—'
     : target !== null
       ? Math.round(Math.abs(left!)).toLocaleString('en-US')
@@ -145,6 +146,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
         : '—';
   const heroSub = !history
     ? (loading ? 'Loading food log…' : 'Food log unavailable')
+    : unconfirmedDay ? 'Food history is incomplete for this day'
     : target !== null
       ? `${Math.round(eaten).toLocaleString('en-US')} of ${Math.round(target).toLocaleString('en-US')} kcal eaten${daySummary?.partial ? ' · partial' : ''}`
       : daySummary?.meals.length

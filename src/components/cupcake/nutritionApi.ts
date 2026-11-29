@@ -108,6 +108,8 @@ export async function loadNutritionHistory(request = libraryRequest, readLedger 
     } while (cursor);
   };
   await Promise.all([archiveLoad().catch(e => { archiveError = e instanceof Error ? e.message : 'Saved food photos could not load.'; }), (ACCOUNT_SESSIONS ? Promise.resolve() : ledgerLoad()).catch(e => { ledgerError = e instanceof Error ? e.message : 'Older Food ledger could not load.'; })]);
+  // An account's only meal source failed before returning any entries. Keep this distinct from a successful empty log.
+  if (ACCOUNT_SESSIONS && archiveError && archive.meals.length === 0) throw Error(archiveError);
   const error = [archiveError, ledgerError].filter(Boolean).join(' ');
   const history = mergeFoodHistory(archive, entries, !error);
   return { history: ACCOUNT_SESSIONS ? {...history, scope:'owned_local_saved_meals', coverageNote:'Saved meals from your account only. Private Food Sheet history is unavailable for account sign-in.'} : history, error };
