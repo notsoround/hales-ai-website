@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { useIllustrationPinch } from './useIllustrationPinch';
 import { useBackClose } from './nativeFeel';
 import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import './photo-viewer.css';
 
 export function PhotoViewer({ 
   photoUrl, 
-  title, 
+  title,
+  illustrationLabel,
+  returnFocus,
   onClose, 
   onPrevious, 
   onNext, 
@@ -14,6 +17,8 @@ export function PhotoViewer({
 }: {
   photoUrl: string;
   title?: string;
+  illustrationLabel?: string;
+  returnFocus?: { current: HTMLButtonElement | null };
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
@@ -26,6 +31,8 @@ export function PhotoViewer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const [zoom, setZoom] = useState(1);
   useBackClose(true, onClose);
+  const gestures = useIllustrationPinch(contentRef, zoom, setZoom);
+  const medium = illustrationLabel ? 'illustration' : 'photo';
 
   useEffect(() => {
     setZoom(1);
@@ -33,16 +40,16 @@ export function PhotoViewer({
   }, [photoUrl]);
 
   useEffect(() => {
-    prevFocus.current = document.activeElement;
+    prevFocus.current = returnFocus?.current ?? document.activeElement;
     closeRef.current?.focus();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     
     return () => {
       document.body.style.overflow = overflow;
-      (prevFocus.current as HTMLElement | null)?.focus?.();
+      (prevFocus.current as HTMLElement | null)?.focus?.({preventScroll:true});
     };
-  }, []);
+  }, [returnFocus]);
 
   const changeZoom = (value: number) => {
     setZoom(Math.max(1, Math.min(3, value)));
@@ -57,7 +64,7 @@ export function PhotoViewer({
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
-      aria-label={title || 'Photo viewer'}
+      aria-label={illustrationLabel ? `${illustrationLabel} viewer` : title || 'Photo viewer'}
       onKeyDown={e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); }
         if (zoom === 1 && e.key === 'ArrowLeft' && hasPrevious && onPrevious) { e.preventDefault(); e.stopPropagation(); onPrevious(); }
@@ -71,24 +78,27 @@ export function PhotoViewer({
       }}
     >
       <div className="cc-photo-viewer-header">
-        <h2>{title || 'Photo'}</h2>
+        <div className="cc-photo-viewer-title">{illustrationLabel && <span className="cc-photo-medium">{illustrationLabel}</span>}
+          <h2>{title || 'Photo'}</h2></div>
         <button 
           ref={closeRef}
           className="cc-icon-btn" 
           onClick={onClose}
-          aria-label="Close photo viewer"
+          aria-label={`Close ${medium} viewer`}
         >
-          <X size={24} />
+          <X aria-hidden="true" size={24} />
         </button>
       </div>
 
-      <div className="cc-photo-viewer-tools" role="group" aria-label="Photo zoom">
-        <button type="button" onClick={() => changeZoom(zoom - .5)} disabled={zoom === 1} aria-label="Zoom out"><ZoomOut size={20}/></button>
-        <button type="button" onClick={() => changeZoom(1)}>Fit photo</button>
-        <span role="status" aria-label="Photo magnification">{Math.round(zoom * 100)}%</span>
-        <button type="button" onClick={() => changeZoom(zoom + .5)} disabled={zoom === 3} aria-label="Zoom in"><ZoomIn size={20}/></button>
+      <div className="cc-photo-viewer-tools" role="group" aria-label={illustrationLabel ? 'Illustration zoom' : 'Photo zoom'}>
+        <button type="button" onClick={() => changeZoom(zoom - .5)} disabled={zoom === 1} aria-label="Zoom out"><ZoomOut aria-hidden="true" size={20}/></button>
+        <button type="button" onClick={() => changeZoom(1)}>Fit {medium}</button>
+        <span role="status" aria-label={illustrationLabel ? 'Illustration magnification' : 'Photo magnification'}>{Math.round(zoom * 100)}%</span>
+        <button type="button" onClick={() => changeZoom(zoom + .5)} disabled={zoom === 3} aria-label="Zoom in"><ZoomIn aria-hidden="true" size={20}/></button>
       </div>
-      <div className="cc-photo-viewer-content" ref={contentRef} tabIndex={0} role="region" aria-label="Photo inspection area">
+      <div className={'cc-photo-viewer-content' + (illustrationLabel ? ' cc-illustration-inspect' : '')}
+        ref={contentRef} tabIndex={0} role="region" aria-label={illustrationLabel ? 'Illustration inspection area' : 'Photo inspection area'}
+        {...(illustrationLabel ? gestures : {})}>
         <div className="cc-photo-viewer-stage" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
           <img src={photoUrl} alt={title || 'Photo'} />
         </div>
@@ -102,10 +112,10 @@ export function PhotoViewer({
               disabled={!hasPrevious}
               aria-label="Previous photo"
             >
-              <ChevronLeft size={32} />
+              <ChevronLeft aria-hidden="true" size={32} />
             </button>
           )}
-          <button className="cc-photo-close-btn" onClick={onClose} aria-label="Close">Back</button>
+          <button className="cc-photo-close-btn" onClick={onClose} aria-label={illustrationLabel ? 'Back to meal' : 'Close'}>{illustrationLabel ? 'Back to meal' : 'Back'}</button>
           {onNext && (
             <button
               className="cc-photo-nav-btn cc-photo-nav-next"
@@ -113,7 +123,7 @@ export function PhotoViewer({
               disabled={!hasNext}
               aria-label="Next photo"
             >
-              <ChevronRight size={32} />
+              <ChevronRight aria-hidden="true" size={32} />
             </button>
           )}
         </div>
