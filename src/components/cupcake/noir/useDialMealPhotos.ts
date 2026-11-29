@@ -3,6 +3,9 @@ import { accountData, sessionSnapshot, subscribeSession } from '../accountSessio
 import { useDataChanged } from '../dataChanges';
 import { mealDay, mealIsCounted, validDay, type NutritionHistory } from '../nutritionModel';
 
+import { useLab } from '../labsFlags';
+import { mealIllustration } from './mealIllustration';
+
 type PhotoRead = { photo?: { dataUrl?: unknown } | null };
 const MAX_PHOTOS = 3;
 const MAX_THUMBNAIL_BYTES = 50 * 1024;
@@ -17,23 +20,27 @@ function thumbnailUrl(value: unknown): string | null {
   return /^[a-z\d+/]+={0,2}$/i.test(value.slice(prefix.length)) ? value : null;
 }
 
-/** The authenticated account's last confirmed, photographed meals for this nutrition day. */
-export function useDialMealPhotos(history: NutritionHistory | null, day: string, enabled: boolean): string[] {
+/** Keep genuine photos in eaten-time order. Only the newest confirmed meal may introduce an illustration. */
+export function useDialMealBackdrop(history: NutritionHistory | null, day: string, enabled: boolean) {
+  const illustrations = useLab('meal-illustrations');
+  const {identity} = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const candidates = useMemo(() => (history?.meals ?? [])
-    .filter(meal => meal.id && meal.imageStored === true && /(?:Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt ?? '')
+    .filter(meal => meal.id && /(?:Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt ?? '')
       && mealIsCounted(meal) && mealDay(meal) === day)
-    .map(meal => ({ id: meal.id, eaten: Date.parse(meal.consumedAt!) }))
-    .sort((a, b) => b.eaten - a.eaten || a.id.localeCompare(b.id)), [history, day]);
-  const selected = new Set<string>();
+    .sort((a,b) => Date.parse(b.consumedAt!) - Date.parse(a.consumedAt!) || a.id.localeCompare(b.id)), [history,day]);
   const now = Date.now();
-  if (enabled && validDay(day)) {
-    for (const meal of candidates) {
-      if (meal.eaten <= now) selected.add(meal.id);
-      if (selected.size === MAX_PHOTOS) break;
-    }
+  const eligible = enabled && identity && validDay(day) ? candidates.filter(meal => Date.parse(meal.consumedAt!) <= now) : [];
+  const latest = eligible[0];
+  const illustration = illustrations && latest?.source === 'manual-entry' && !latest.imageStored && latest.description?.trim()
+    ? mealIllustration(latest.description) : null;
+  const selected = new Set<string>();
+  for (const meal of eligible) {
+    if (meal.imageStored === true) selected.add(meal.id);
+    if (selected.size === MAX_PHOTOS - (illustration ? 1 : 0)) break;
   }
-  const photos = useMealThumbnails([...selected], enabled && !!history, day);
-  return useMemo(() => photos.size ? [...new Set(photos.values())] : NO_PHOTOS, [photos]);
+  const thumbnails = useMealThumbnails([...selected], enabled && !!history, day);
+  const photos = useMemo(() => thumbnails.size ? [...new Set(thumbnails.values())] : NO_PHOTOS, [thumbnails]);
+  return { photos, illustration };
 }
 
 /** Return only this session's JPEG previews, keyed by the meals they actually belong to. */

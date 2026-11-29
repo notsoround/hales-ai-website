@@ -24,7 +24,7 @@ import { calorieState, stepInk } from './metricProgress';
 import { MultiDial, type DialMetric } from './MultiDial';
 import { FAST_GOAL_MIN, GLUCOSE_FRESH_MS, SLEEP_TARGET_MIN, ageLabel, durationLabel, durationParts, glucoseSourceLabel, sleepVerdict } from './dialReadings';
 import { DialScene } from './DialScene';
-import { useDialMealPhotos } from './useDialMealPhotos';
+import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
 import { commitmentActionKind, commitmentSuggestions, isCommitmentSatisfied, resolveLivingSky } from './livingSky';
@@ -292,7 +292,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     url.hash = id;
     window.history.replaceState(window.history.state, '', url);
   };
-  const mealPhotos = useDialMealPhotos(nutrition.history, today, metric === 'cal');
+  const backdrop = useDialMealBackdrop(nutrition.history, today, metric === 'cal');
   const pullArea = useRef<HTMLElement>(null);
   const [intakeScrub, setIntakeScrub] = useState<ChartScrub | null>(null);
   const [glucoseScrub, setGlucoseScrub] = useState<ChartScrub | null>(null);
@@ -449,7 +449,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
     <div className="nx-today-top">
       <div className="nx-today-dial">
-        <DialScene tone={metric} photos={mealPhotos} />
+        <DialScene tone={metric} {...backdrop} />
         <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
         {onOpenFitness && (
           <button
