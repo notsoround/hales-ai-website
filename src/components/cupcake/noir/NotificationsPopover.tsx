@@ -6,6 +6,7 @@ import { useDataChanged } from '../dataChanges';
 import { useBackClose } from '../nativeFeel';
 import { loadWeightPage, normalizeWeightMeasurements } from '../weightApi';
 import { lastLoggedMeal, nutritionDay, type FoodHistoryMeal } from '../nutritionModel';
+import { useLab } from '../labsFlags';
 import { openMissedCalls } from '../phoneCallHistory';
 import { personalStorage } from '../personalStorage';
 
@@ -44,6 +45,7 @@ type ServerNotificationItem = {
 type ServerSummaryResponse = {
   unreadCount?: unknown;
   missedCalls7d?: unknown;
+  unreviewedMissedCalls7d?: unknown;
   unmatchedReceipts?: unknown;
   lowAllowance?: unknown;
   staleSyncs?: unknown;
@@ -167,8 +169,12 @@ function mapKind(rawKind: string): NotificationActionItem['kind'] {
   return 'general';
 }
 
-function parseServerSummary(data: ServerSummaryResponse): NotificationsSummarySnapshot {
-  const missedCalls7d = asNonNegInt(data.missedCalls7d);
+function parseServerSummary(data: ServerSummaryResponse, reviewEnabled: boolean): NotificationsSummarySnapshot {
+  const recorded = asNonNegInt(data.missedCalls7d);
+  const hasReviewCount = reviewEnabled && typeof data.unreviewedMissedCalls7d === 'number';
+  const missedCalls7d = hasReviewCount ? Math.min(recorded, asNonNegInt(data.unreviewedMissedCalls7d)) : recorded;
+  const callTitle = reviewEnabled ? 'Missed calls to review' : 'Missed call recaps';
+  const callDetail = reviewEnabled ? 'See why your assistant called' : 'Read or listen to saved recaps';
   const unmatchedReceipts = asNonNegInt(data.unmatchedReceipts);
   const lowAllowance = data.lowAllowance === true;
   const staleSyncs = asNonNegInt(data.staleSyncs);
@@ -180,7 +186,8 @@ function parseServerSummary(data: ServerSummaryResponse): NotificationsSummarySn
       if (!raw || typeof raw !== 'object') continue;
       const rawKind = asString(raw.kind);
       const kind = mapKind(rawKind);
-      const count = asNonNegInt(raw.count);
+      if (hasReviewCount && kind === 'missed_calls' && !missedCalls7d) continue;
+      const count = hasReviewCount && kind === 'missed_calls' ? missedCalls7d : asNonNegInt(raw.count);
       const title = asString(raw.title);
       const detail = asString(raw.detail);
       if (!title) continue;
@@ -188,8 +195,8 @@ function parseServerSummary(data: ServerSummaryResponse): NotificationsSummarySn
         id: asString(raw.id) || `srv-${kind}-${i}`,
         kind,
         count: count || 1,
-        title: kind === 'missed_calls' ? 'Missed call recaps' : title,
-        detail: kind === 'missed_calls' ? 'Read or listen to saved recaps' : detail || (kind === 'unmatched_receipts' ? 'Review →' : 'Open →'),
+        title: kind === 'missed_calls' ? callTitle : title,
+        detail: kind === 'missed_calls' ? callDetail : detail || (kind === 'unmatched_receipts' ? 'Review →' : 'Open →'),
         target: mapTarget(asString(raw.targetTab) || asString(raw.action), rawKind),
       });
     }
@@ -201,8 +208,8 @@ function parseServerSummary(data: ServerSummaryResponse): NotificationsSummarySn
         id: 'missed-calls',
         kind: 'missed_calls',
         count: missedCalls7d,
-        title: 'Missed call recaps',
-        detail: 'Read or listen to saved recaps',
+        title: callTitle,
+        detail: callDetail,
         target: 'library',
       });
     }
@@ -239,7 +246,7 @@ function parseServerSummary(data: ServerSummaryResponse): NotificationsSummarySn
   }
 
   const derivedCount = items.length;
-  const reportedUnread = asNonNegInt(data.unreadCount);
+  const reportedUnread = Math.max(0, asNonNegInt(data.unreadCount) - (recorded - missedCalls7d));
   const unreadCount = items.length > 0
     ? (reportedUnread > 0 && reportedUnread < derivedCount ? reportedUnread : derivedCount)
     : reportedUnread;
@@ -350,6 +357,7 @@ export function NotificationsPopover({
   onNavigate: (target: NotificationTarget) => void;
   onSummary?: (summary: NotificationsSummarySnapshot) => void;
 }) {
+  const reviewEnabled = useLab('missed-call-review');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState<NotificationsSummarySnapshot | null>(null);
@@ -379,7 +387,7 @@ export function NotificationsPopover({
     try {
       const raw = await libraryRequest<ServerSummaryResponse>({ action: 'notifications_summary' });
       if (!mountedRef.current) return;
-      const parsed = parseServerSummary(raw || {});
+      const parsed = parseServerSummary(raw || {}, reviewEnabled);
       setSummary(parsed);
       if (openRef.current) markSeen(parsed);
       onSummaryRef.current?.(parsed);
@@ -399,7 +407,7 @@ export function NotificationsPopover({
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  }, [markSeen]);
+  }, [markSeen, reviewEnabled]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -416,7 +424,7 @@ export function NotificationsPopover({
     };
   }, [refresh]);
 
-  useDataChanged(['food', 'weight', 'exercise', 'outcome', 'purchase'], () => {
+  useDataChanged(['food', 'weight', 'exercise', 'outcome', 'purchase', 'call-review'], () => {
     void refresh();
   });
 
