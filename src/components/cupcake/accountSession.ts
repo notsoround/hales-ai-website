@@ -477,7 +477,7 @@ const DATA_ACTIONS = new Set(('list search fetch projects analysis_list analysis
   + 'receipt_meal_choices receipt_meal_set bank_purchase_list bank_purchase_get receipt_list receipt_get receipt_confirm_match receipt_manual_match receipt_unlink_match receipt_match_candidates receipt_read_start receipt_read_status receipt_read_retry receipt_set_payment_method reconcile_list reconcile_resolve reconcile_settings '
   + 'bank_connection_status bank_link_create bank_link_complete bank_link_update_create bank_link_update_complete bank_sync bank_disconnect '
   + 'quick_chat_list quick_chat_get quick_chat_create quick_chat_begin quick_chat_cancel account_self_export food_photo_status food_photo_retry recording_summary_get recording_summary_begin '
-  + 'ai_budget_status notifications_summary missed_call_review_list missed_call_review_set reset_list reset_start reset_get reset_outcome voice_extract_updates').split(' '));
+  + 'ai_budget_status recap_meal_draft_get recap_meal_draft_save notifications_summary missed_call_review_list missed_call_review_set reset_list reset_start reset_get reset_outcome voice_extract_updates').split(' '));
 export async function accountData<T>(body: Record<string, unknown>, signal?:AbortSignal): Promise<T> {
   const snapshot = state;
   if (!snapshot.identity) throw Error('Sign in to open your Cupcake.');

@@ -4,20 +4,20 @@ import { readLab } from './labsFlags';
 import { asUuid, stableHex } from './assistantActionsModel';
 import { captureStorageScope, assertStorageScope, personalStorage } from './personalStorage';
 
-type Totals = Partial<Record<'calories'|'protein_g'|'carbs_g'|'fat_g'|'fiber_g'|'sugar_g',number|null>>;
+export type MealTotals = Partial<Record<'calories'|'protein_g'|'carbs_g'|'fat_g'|'fiber_g'|'sugar_g',number|null>>;
 type Estimate = {
-  total: Totals; calorieRange?: {low:number;high:number}|null; totalIsPartial?: boolean;
+  total: MealTotals; calorieRange?: {low:number;high:number}|null; totalIsPartial?: boolean;
   items?: {name?:string;portionAssumption?:string}[]; needsClarification?: boolean; clarification?: string|null;
 };
 type Result = { request: { request_id:string; status:'queued'|'running'|'completed'|'failed'|'uncertain' }; estimate?: Estimate };
 export type MealReview = { description:string; estimateId?:string; generateIllustration?:true };
 type Props = {
-  seed:string; description:string; reported?: Totals; autoStart?:boolean; editable?:boolean;
+  seed:string; description:string; reported?: MealTotals; autoStart?:boolean; editable?:boolean; remoteDraft?:boolean;
   onSave:(value:MealReview)=>Promise<void>; onDismiss?:()=>void;
 };
 
 const labels = [['protein_g','protein'],['carbs_g','carbs'],['fat_g','fat'],['fiber_g','fiber'],['sugar_g','sugar']] as const;
-function EstimateDetails({estimate,reported}:{estimate:Estimate;reported:Totals}) {
+function EstimateDetails({estimate,reported}:{estimate:Estimate;reported:MealTotals}) {
   const total={...estimate.total};
   for(const [key] of labels) if(reported[key]!=null) total[key]=reported[key];
   if(reported.calories!=null) total.calories=reported.calories;
@@ -34,7 +34,7 @@ function EstimateDetails({estimate,reported}:{estimate:Estimate;reported:Totals}
 }
 
 /** Preview an estimate. Only the explicit Save button applies it to an account meal. */
-export function DescriptionNutrition({seed,description,reported={},autoStart=false,editable=false,onSave,onDismiss}:Props) {
+export function DescriptionNutrition({seed,description,reported={},autoStart=false,editable=false,remoteDraft=false,onSave,onDismiss}:Props) {
   const [store] = useState(()=>personalStorage('localStorage'));
   const [scope] = useState(captureStorageScope);
   const storageKey = 'cupcake-description-review-'+seed;
@@ -88,7 +88,7 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   },[meal,started,revision,seed,scope,storageKey,store,pendingSave]);
   const status=result?.request.status;
   const estimate=status==='completed'?result?.estimate:null;
-  const numbers=reported;
+  const numbers = remoteDraft && meal !== description ? {} : reported;
   const usable=!!estimate && Object.values(estimate.total).some(v=>typeof v==='number' && Number.isFinite(v));
   async function save(estimateId?:string) {
     if(busy.current)return;
@@ -109,6 +109,7 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
     setMeal(text);setDraft(text);setEditing(false);setAnalysisError('');setResult(null);start(true);retry(n=>n+1);
   }
   return <div className="cc-description-review">
+    {remoteDraft && <><strong>{meal}</strong>{!estimate && numbers.calories!=null && <p className="cc-small">{numbers.calories} kcal · Provided</p>}</>}
     {estimate && <EstimateDetails estimate={estimate} reported={numbers}/>}
     {started && !estimate && <p className="cc-small" role="status">{analysisError || (status==='uncertain'?'The nutrition service hasn’t confirmed this estimate.':status==='failed'?'No nutrition estimate was returned.':'Estimating nutrition from the description…')}</p>}
     {editing ? <form onSubmit={e=>{e.preventDefault();const text=draft.trim();if(text && text!==meal) analyze(text);}}>
@@ -116,13 +117,13 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
       <div className="cc-suggestion-actions"><button type="submit" className="cc-secondary" disabled={!draft.trim()||draft.trim()===meal}>Estimate again</button>
         <button type="button" className="cc-text-button" onClick={()=>setEditing(false)}>Cancel edit</button></div>
     </form> : <>
-      {meal!==description && <p>{meal}</p>}
+      {!remoteDraft && meal!==description && <p>{meal}</p>}
       <div className="cc-suggestion-actions">
         {usable && <button type="button" className="cc-secondary" onClick={()=>void save(result!.request.request_id)}>{editable?'Save meal':'Apply estimate'}</button>}
         {!started && <button type="button" className="cc-secondary" onClick={()=>analyze(meal)}>Estimate nutrition</button>}
         {(analysisError || status==='uncertain') && <button type="button" className="cc-text-button" onClick={()=>analyze(meal)}>Check estimate</button>}
         {editable && <button type="button" className="cc-text-button" onClick={()=>{setDraft(meal);setEditing(true);}}>Edit description</button>}
-        {editable && !usable && (!started || estimate || analysisError || status==='failed' || status==='uncertain') && <button type="button" className="cc-text-button" onClick={()=>void save()}>{numbers.calories!=null?'Save meal':'Save without estimate'}</button>}
+        {editable && (!remoteDraft || numbers.calories!=null) && !usable && (!started || estimate || analysisError || status==='failed' || status==='uncertain') && <button type="button" className="cc-text-button" onClick={()=>void save()}>{numbers.calories!=null?'Save meal':'Save without estimate'}</button>}
         {onDismiss && <button type="button" className="cc-text-button" onClick={onDismiss}>Not now</button>}
       </div>
     </>}
