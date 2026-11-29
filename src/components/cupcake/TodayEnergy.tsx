@@ -17,6 +17,7 @@ import AccountCGMCard from './AccountCGMCard';
 import { ToneIcon } from './design/ToneIcon';
 import { exerciseCoverageNote, exerciseStat } from './dataState';
 import { feedOnlyWorkouts } from './exerciseTimeline';
+import { foodDayEnergy } from './foodDayEnergyModel';
 
 type FeedLike = Parameters<typeof preparedPurchases>[0];
 type NutritionState = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean };
@@ -40,7 +41,6 @@ export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0 }: 
   const timelineOnly = useMemo(() => exercise.status === 'error' || exercise.status === 'unavailable' ? [] : feedOnlyWorkouts(items, exercise.entries, dayStart, Math.min(dayEnd, now.getTime() + 300000)), [items, exercise.entries, exercise.status, dayStart, dayEnd, now]);
   const unmeasured = timelineOnly.filter(w => w.kcal === null).length;
   const series = useMemo(() => nutrition.history ? buildMetabolicSeries({ meals: nutrition.history.meals, settings: nutrition.settings, exercise: [...exercise.entries.map(e => ({ id: e.id, at: e.at, kcal: e.kcal, description: e.description })), ...timelineOnly.flatMap(w => w.kcal === null ? [] : [{ id: w.id, at: w.at, kcal: w.kcal, description: w.description }])].sort((a, b) => a.at - b.at), bought, steps: steps.day?.count ?? null, now }) : null, [nutrition.history, nutrition.settings, exercise.entries, timelineOnly, bought, steps.day, now]);
-  const comparisonReady = !!nutrition.history?.complete && !nutrition.history.pendingCount && !nutrition.history.undatedLoggedCount;
   return <section className="cc-energy" aria-label={ACCOUNT_SESSIONS ? undefined : 'Energy today'}>
     <SugarCard day={day} dayStart={dayStart} dayEnd={dayEnd} now={now.getTime()}/>
     <AccountCGMCard/>
@@ -49,7 +49,7 @@ export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0 }: 
       <div className="cc-heading-row"><h3 className="cc-card-title"><ToneIcon tone="energy"/>Energy balance today</h3></div>
       {!nutrition.history ? <p className="cc-muted">{nutrition.loading ? 'Loading food log…' : 'The curve needs your food log, which is not loaded.'}</p>
         : !series ? <p className="cc-muted">Add a daily expenditure estimate in Food settings to draw today’s curve.</p>
-          : <EnergyCurve series={series} day={day} comparisonReady={comparisonReady} steps={steps} exerciseStatus={exercise.status} unmeasuredWorkouts={unmeasured}/>}
+          : <EnergyCurve series={series} day={day} history={nutrition.history} steps={steps} exerciseStatus={exercise.status} unmeasuredWorkouts={unmeasured}/>}
       <ExerciseQuickLog state={exercise} openRequest={openLogRequest}/>
     </div>
   </section>;
@@ -128,7 +128,7 @@ function useWidth(fallback: number) {
   }, []);
   return [ref, width] as const;
 }
-function EnergyCurve({ series, day, comparisonReady, steps, exerciseStatus, unmeasuredWorkouts = 0 }: { series: MetabolicSeries; day: string; comparisonReady: boolean; steps: StepsState; exerciseStatus: ExerciseState['status']; unmeasuredWorkouts?: number }) {
+function EnergyCurve({ series, day, history, steps, exerciseStatus, unmeasuredWorkouts = 0 }: { series: MetabolicSeries; day: string; history: NutritionHistory; steps: StepsState; exerciseStatus: ExerciseState['status']; unmeasuredWorkouts?: number }) {
   const exerciseFigure = exerciseStat(exerciseStatus, series.exercise, unmeasuredWorkouts);
   const [svgRef, W] = useWidth(640);
   const span = series.dayEnd - series.dayStart;
@@ -144,37 +144,38 @@ function EnergyCurve({ series, day, comparisonReady, steps, exerciseStatus, unme
   const ticks = [0, 6, 12, 18, 24].map(h => ({ h, at: series.dayStart + (span * h) / 24 }));
   const meals = series.events.filter(e => e.kind === 'meal'), workouts = series.events.filter(e => e.kind === 'exercise');
   const untimed = meals.filter(m => m.untimed).length, unknown = meals.filter(m => m.kcal === null).length;
-  const known = meals.some(m => m.kcal !== null);   // no logged calories yet: net and projection would only show burn
-  const agrees = series.foodBalance !== null && Math.abs(series.foodBalance - (series.net + series.exercise)) < 0.5;
+  const known = meals.some(m => m.kcal !== null);
+  const reading = foodDayEnergy(series.daySummary, history, new Date(series.now));
+  const canCompare = reading.balance !== null;
   return <>
-    <svg ref={svgRef} className="cc-energy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Net energy now ${signedCalories(series.net)} kcal`}>
+    <svg ref={svgRef} className="cc-energy-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={canCompare ? `Estimated net energy now ${signedCalories(series.net)} kcal` : 'Energy timeline. Estimated balance unavailable.'}>
       {ticks.map(t => <g key={t.h}><line x1={x(t.at)} x2={x(t.at)} y1={PAD.t} y2={H - PAD.b} className="cc-energy-grid"/><text x={x(t.at)} y={H - 4} textAnchor="middle" className="cc-energy-tick">{t.h === 0 || t.h === 24 ? '12a' : t.h === 12 ? '12p' : t.h < 12 ? `${t.h}a` : `${t.h - 12}p`}</text></g>)}
       {levels.map(v => <g key={v}><line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="cc-energy-grid"/><text x={PAD.l - 6} y={y(v) + 4} textAnchor="end" className="cc-energy-tick">{v > 0 ? '+' : v < 0 ? '−' : ''}{kcal(Math.abs(v))}</text></g>)}
       <line x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} className="cc-energy-zero"/>
       <text x={PAD.l - 6} y={y(0) + 4} textAnchor="end" className="cc-energy-tick">0</text>
       <text x={PAD.l - 6} y={PAD.t - 2} textAnchor="end" className="cc-energy-tick cc-energy-unit">kcal</text>
-      {known && <line x1={x(series.now)} x2={x(series.dayEnd)} y1={y(series.net)} y2={y(series.projectedEndOfDay)} className="cc-energy-projection"/>}
-      <path d={line} className="cc-energy-line"/>
-      {meals.map(m => <circle key={m.id} cx={x(m.at)} cy={y(sampleNetAt(series.samples, m.at))} r={4.5} className="cc-energy-meal"><title>{`${m.label} · ${m.kcal === null ? 'calories unknown' : `${kcal(m.kcal)} kcal`}${m.untimed ? ' · no time logged' : ` · ${clock(m.at)}`}`}</title></circle>)}
-      {workouts.map(e => <path key={e.id} d={`M${x(e.at) - 5},${y(sampleNetAt(series.samples, e.at)) - 4}h10l-5,8z`} className="cc-energy-exercise"><title>{`${e.label} · ${burnedLabel(e.kcal || 0)} · ${clock(e.at)}`}</title></path>)}
+      {canCompare && <line x1={x(series.now)} x2={x(series.dayEnd)} y1={y(series.net)} y2={y(series.projectedEndOfDay)} className="cc-energy-projection"/>}
+      {canCompare && <path d={line} className="cc-energy-line"/>}
+      {meals.map(m => <circle key={m.id} cx={x(m.at)} cy={canCompare ? y(sampleNetAt(series.samples, m.at)) : y(0)} r={4.5} className="cc-energy-meal"><title>{`${m.label} · ${m.kcal === null ? 'calories unknown' : `${kcal(m.kcal)} kcal`}${m.untimed ? ' · no time logged' : ` · ${clock(m.at)}`}`}</title></circle>)}
+      {workouts.map(e => <path key={e.id} d={`M${x(e.at) - 5},${(canCompare ? y(sampleNetAt(series.samples, e.at)) : y(0)) - 4}h10l-5,8z`} className="cc-energy-exercise"><title>{`${e.label} · ${burnedLabel(e.kcal || 0)} · ${clock(e.at)}`}</title></path>)}
       {series.bought.map(b => <g key={b.id} transform={`translate(${x(b.at)},${lane})`}><path d="M0,-5L5,0L0,5L-5,0Z" className="cc-energy-bought"/><title>{`Bought at ${b.label} · ${b.amount.toLocaleString('en-US', { style: 'currency', currency: b.currency })} · ${clock(b.at)} · context only, not counted as eaten`}</title></g>)}
-      <circle cx={x(series.now)} cy={y(series.net)} r={5} className="cc-energy-now"/>
+      {canCompare && <circle cx={x(series.now)} cy={y(series.net)} r={5} className="cc-energy-now"/>}
     </svg>
     <dl className="cc-energy-stats">
       <div><dt>Eaten (logged)</dt><dd>{known ? kcal(series.eaten) : <span className="cc-na">Not available</span>}</dd></div>
-      <div><dt>Burned so far</dt><dd>{kcal(series.living)}</dd></div>
+      <div><dt>Estimated burn so far</dt><dd>{kcal(series.living)}</dd></div>
       <div><dt>Exercise</dt><dd>{exerciseFigure.kind === 'value' ? <>{exerciseFigure.text} <small className="cc-energy-unit-word">burned</small></> : exerciseFigure.kind === 'loading' ? exerciseFigure.text : <span className="cc-na">{exerciseFigure.text}</span>}</dd></div>
       <div><dt>Steps{steps.day ? ` · ${steps.day.date === day ? 'Today' : stepsDayLabel(steps.day.date)}` : ''}</dt><dd>{steps.day ? steps.day.count.toLocaleString('en-US') : steps.status === 'loading' ? '…' : <span className="cc-na">Not available</span>}</dd></div>
-      <div><dt>Net now</dt><dd>{known ? signedCalories(series.net) : <span className="cc-na">Not available</span>}</dd></div>
-      <div><dt>Projected midnight</dt><dd>{known ? signedCalories(series.projectedEndOfDay) : <span className="cc-na">Not available</span>}</dd></div>
+      <div><dt>Estimated net now</dt><dd>{canCompare ? signedCalories(series.net) : <span className="cc-na">Not available</span>}</dd></div>
+      <div><dt>Midnight if no more food</dt><dd>{canCompare ? signedCalories(series.projectedEndOfDay) : <span className="cc-na">Not available</span>}</dd></div>
     </dl>
     <p className="cc-muted cc-energy-note">
-      {!known ? 'No meals with calories are logged yet today, so net and the midnight projection are not shown. ' : comparisonReady && agrees ? 'Before exercise, this matches the Food today balance. ' : 'The Food today balance is not available yet, so this line uses known calories only. '}
+      {reading.issue && `${reading.issue} `}Your saved daily burn includes usual activity.{' '}
       {series.bought.length ? `${series.bought.length === 1 ? '1 café/takeout purchase is' : `${series.bought.length} café/takeout purchases are`} marked ◆ as context; only logged meals count as eaten. ` : ''}
-      {untimed ? `${untimed === 1 ? '1 meal has' : `${untimed} meals have`} no time and ${untimed === 1 ? 'is' : 'are'} counted from midnight. ` : ''}
+      {untimed ? `${untimed === 1 ? '1 meal has' : `${untimed} meals have`} no time and ${untimed === 1 ? 'is' : 'are'} shown at midnight. ` : ''}
       {unknown ? `${unknown === 1 ? '1 meal has' : `${unknown} meals have`} unknown calories. ` : ''}
-      {series.exercise ? `Workouts burned ${kcal(series.exercise)} kcal; the line drops by that much at each ▼. ` : ''}
-      {unmeasuredWorkouts ? `${unmeasuredWorkouts === 1 ? '1 workout on your timeline has' : `${unmeasuredWorkouts} workouts on your timeline have`} no burn figure, so ${unmeasuredWorkouts === 1 ? 'it is' : 'they are'} not counted in net. ` : ''}
+      {series.exercise ? `Workouts burned ${kcal(series.exercise)} kcal in logged estimates. Each ▼ marks a workout. ` : ''}
+      {unmeasuredWorkouts ? `${unmeasuredWorkouts === 1 ? '1 workout on your timeline has' : `${unmeasuredWorkouts} workouts on your timeline have`} no burn figure. ` : ''}
       {exerciseCoverageNote(exerciseStatus)}
       {stepsNote(steps)}
     </p>

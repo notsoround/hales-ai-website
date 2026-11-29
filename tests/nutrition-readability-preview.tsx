@@ -14,10 +14,12 @@ window.fetch = async () => { throw Error('External requests are disabled in this
 const now = new Date('2026-11-08T17:00:00Z');
 const meal = (id: string, consumedAt: string, total: FoodHistoryMeal['total']): FoodHistoryMeal => ({ id, description: 'Synthetic meal ' + id, consumedAt, sheetLoggedAt: consumedAt, countedInTotals: true, total });
 const meals = [
-  meal('a', '2026-11-08T13:00:00Z', { calories: 600, protein_g: 20, carbs_g: 30, fat_g: 12 }),
+  { ...meal('a', '2026-11-08T13:00:00Z', { calories: 600, protein_g: 20, carbs_g: 30, fat_g: 12 }), description: 'Apricot oats. A longer synthetic description for verifying meal details.' },
   meal('b', '2026-11-08T14:00:00Z', { calories: 333, protein_g: 20, carbs_g: 30 }),
   meal('c', '2026-11-08T15:00:00Z', { calories: null }),
   meal('d', '2026-11-07T15:00:00Z', { calories: 99999 }),
+  meal('e', '2026-11-05T15:00:00Z', { calories: 0 }),
+  meal('f', '2026-11-04T15:00:00Z', { calories: null }),
 ];
 function Preview() {
   const [selected, setSelected] = useState(''), [unknownFat, setUnknownFat] = useState(false);

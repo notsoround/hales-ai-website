@@ -9,7 +9,7 @@ export function mealDialColor(id: string): string {
   return `hsl(${hue} 66% var(--cc-clock-lightness, 64%))`;
 }
 
-type BandSegment = { id: string | null; kcal: number; remaining: number };
+type BandSegment = { id: string; kcal: number; remaining: number };
 export function mealClockBand(clock: MealEnergyClock) {
   const active: BandSegment[] = [];
   for (const row of clock.rows) {
@@ -17,17 +17,11 @@ export function mealClockBand(clock: MealEnergyClock) {
       active.push({ id: row.meal.id, kcal: row.kcal, remaining: row.remainingKcal });
     }
   }
-  // On small dials, pool the tail while leaving all meals individually accessible in Food.
-  let segments = active;
-  if (active.length > 8) {
-    const rest = active.slice(7).reduce<BandSegment>((sum, row) => ({
-      id: null, kcal: sum.kcal + row.kcal, remaining: sum.remaining + row.remaining,
-    }), { id: null, kcal: 0, remaining: 0 });
-    segments = [...active.slice(0, 7), rest];
-  }
+  // Preserve both ends of the timeline on a crowded phone dial. The list includes every meal.
+  const segments = active.length > 8 ? [active[0]!, ...active.slice(-7)] : active;
   const original = active.reduce((sum, row) => sum + row.kcal, 0);
   const fraction = original > 0 ? (clock.remainingKcal ?? 0) / original : 0;
-  const preview = clock.rows.slice(-3).reverse().map(({ meal, kcal, remainingKcal }) => ({
+  const preview = clock.rows.slice().reverse().map(({ meal, kcal, remainingKcal }) => ({
     id: meal.id, name: meal.description || 'Logged meal', caloriesKnown: kcal !== null, estimating: meal.nutritionEstimateStatus==='pending', remaining: remainingKcal,
   }));
   return { preview, segments, count: active.length, remaining: clock.remainingKcal, partial: clock.partial, finish: clock.finish, fraction };

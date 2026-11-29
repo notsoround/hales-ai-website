@@ -18,10 +18,10 @@ export function exerciseStat(status: LoadStatus, burnedKcal: number, timelineWor
   return { kind: 'none', text: 'None logged' };
 }
 
-/** Sentence for the Energy note when workouts could not be read, so net and the projection are not taken as complete. */
+/** Workout coverage affects the activity markers and their total. */
 export function exerciseCoverageNote(status: LoadStatus): string {
-  if (status === 'error') return 'Exercise couldn’t load, so net and the midnight projection leave out any workouts. ';
-  if (status === 'unavailable') return 'Exercise is not available from the library, so workouts are not included. ';
+  if (status === 'error') return 'Exercise couldn’t load. Workout markers are unavailable. ';
+  if (status === 'unavailable') return 'Exercise is not available from the library. ';
   return '';
 }
 

@@ -1,7 +1,12 @@
 :root[data-cc-scheme=light] .cc-app { --cc-clock-lightness: 35%; }
 .cc-clock-band { pointer-events: none; }
 .cc-clock-band path { stroke-linecap: round; }
-.cc-clock-band-track { opacity: .24; }
+.cc-clock-band-track { opacity: .14; }
+.cc-clock-band .cc-clock-ring-hit { pointer-events: stroke; cursor: pointer; }
+.cc-clock-band g:has(.cc-clock-ring-hit:hover) .cc-clock-band-track { opacity: .38; }
+.cc-app[data-entry=account] .nx-food-hero-num sub {
+  font: 400 12px/1 var(--nx-text); letter-spacing: 0; vertical-align: baseline; margin-left: 4px; color: var(--nx-ink-3);
+}
 
 .cc-app[data-entry=account] :is(.cc-clock-band-link, .cc-clock-band-summary) {
   position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
@@ -36,3 +41,30 @@
   overflow: hidden;
 }
 .cc-dial-clock-panel li strong { flex: none; color: var(--nx-ink); font-variant-numeric: tabular-nums; }
+
+
+.cc-dial-clock-panel li:has(.cc-clock-meal-choice) { padding: 0; }
+.cc-app[data-entry=account] .cc-clock-meal-choice {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
+  padding: 5px 3px; border: 0; border-radius: 5px; background: transparent;
+  box-shadow: none; color: var(--nx-ink-2); font: inherit; text-align: left; cursor: pointer;
+}
+.cc-clock-meal-choice i { width: 5px; height: 12px; border-radius: 3px; flex: none; }
+.cc-clock-meal-choice strong { margin-inline-start: auto; }
+.cc-clock-meal-choice svg { flex: none; color: var(--nx-ink-3); }
+.cc-clock-meal-choice:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -2px; }
+
+/* Center the numbers in the circle's opening (the SVG crops off the bottom of the circle). */
+.cc-app[data-entry=account] :is(.nx-food-dial,.nx-md-face)[data-meal-rings] { container-type: inline-size; }
+.cc-app[data-entry=account] .nx-food-dial[data-meal-rings] { max-width: 290px; }
+.cc-app[data-entry=account] .nx-food-dial[data-meal-rings] .nx-food-dial-centre,
+.cc-app[data-entry=account] .nx-md-face[data-meal-rings] .nx-md-centre { inset: 16% 26% 0; padding: 0; }
+.cc-app[data-entry=account] .nx-food-dial[data-meal-rings] .nx-food-hero-num,
+.cc-app[data-entry=account] .nx-md .nx-md-face[data-meal-rings] .nx-big { font-size: clamp(30px, 13cqi, 48px); margin: 6px 0; }
+.cc-app[data-entry=account] .nx-food-dial[data-meal-rings] .nx-food-hero-sub,
+.cc-app[data-entry=account] .nx-md-face[data-meal-rings] .nx-md-detail { max-width: 42cqi; font-size: .72rem; text-wrap: balance; }
+
+.cc-food-dial-day { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 .7rem; }
+.cc-food-dial-day small { font: 500 .75rem/1.35 var(--nx-text); color: var(--nx-ink-2); font-variant-numeric: tabular-nums; }
+.cc-food-dial-day small[data-balance=deficit] { color: var(--nx-good, currentColor); }
+.cc-food-dial-day small[data-balance=surplus] { color: var(--nx-warm, currentColor); }
