@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { accountData, AccountRequestError } from './accountSession';
+import { readLab } from './labsFlags';
 import { asUuid, stableHex } from './assistantActionsModel';
 import { captureStorageScope, assertStorageScope, personalStorage } from './personalStorage';
 
@@ -9,7 +10,7 @@ type Estimate = {
   items?: {name?:string;portionAssumption?:string}[]; needsClarification?: boolean; clarification?: string|null;
 };
 type Result = { request: { request_id:string; status:'queued'|'running'|'completed'|'failed'|'uncertain' }; estimate?: Estimate };
-export type MealReview = { description:string; estimateId?:string };
+export type MealReview = { description:string; estimateId?:string; generateIllustration?:true };
 type Props = {
   seed:string; description:string; reported?: MealTotals; autoStart?:boolean; editable?:boolean; remoteDraft?:boolean;
   onSave:(value:MealReview)=>Promise<void>; onDismiss?:()=>void;
@@ -43,14 +44,14 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
       if (!raw) return null;
       const v=JSON.parse(raw);
       if(typeof v.description!=='string'||!v.description.trim()||v.description.length>300) return null;
-      return {description:v.description as string, accepted:v.accepted===true, saving:v.saving===true, estimateId:typeof v.estimateId==='string'?v.estimateId:undefined};
+      return {description:v.description as string, accepted:v.accepted===true, saving:v.saving===true, generateIllustration:v.generateIllustration===true, estimateId:typeof v.estimateId==='string'?v.estimateId:undefined};
     } catch {return null;}
   });
   const [meal,setMeal]=useState(restored?.description??description);
   const [draft,setDraft]=useState(meal), [editing,setEditing]=useState(false);
   const [started,start]=useState(Boolean(restored || autoStart)),[revision,retry]=useState(0);
   const [result,setResult]=useState<Result|null>(null),[analysisError,setAnalysisError]=useState('');
-  const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId}:null);
+  const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId, ...(restored.generateIllustration ? {generateIllustration:true} : {})}:null);
   const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
   const busy=useRef(false);
   const accepted=useRef(restored?.accepted ? restored.description : null);
@@ -92,7 +93,7 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   async function save(estimateId?:string) {
     if(busy.current)return;
     busy.current=true;setSaving(true);setSaveError('');
-    const value=pendingSave??{description:meal,estimateId};
+    const value: MealReview = pendingSave ?? {description:meal, estimateId, ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {})};
     try {
       assertStorageScope(scope);
       store.setItem(storageKey,JSON.stringify({...value,saving:true}));

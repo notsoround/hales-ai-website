@@ -4,6 +4,7 @@ import { useDataChanged } from '../dataChanges';
 import { mealDay, mealIsCounted, validDay, type NutritionHistory } from '../nutritionModel';
 
 import { useLab } from '../labsFlags';
+import { useSavedMealIllustration } from './useSavedMealIllustration';
 import { mealIllustration } from './mealIllustration';
 
 type PhotoRead = { photo?: { dataUrl?: unknown } | null };
@@ -23,7 +24,8 @@ function thumbnailUrl(value: unknown): string | null {
 /** Keep genuine photos in eaten-time order. Only the newest confirmed meal may introduce an illustration. */
 export function useDialMealBackdrop(history: NutritionHistory | null, day: string, enabled: boolean) {
   const illustrations = useLab('meal-illustrations');
-  const {identity} = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  const custom = useLab('custom-meal-illustrations');
+  const {identity, generation} = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const candidates = useMemo(() => (history?.meals ?? [])
     .filter(meal => meal.id && /(?:Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt ?? '')
       && mealIsCounted(meal) && mealDay(meal) === day)
@@ -31,8 +33,9 @@ export function useDialMealBackdrop(history: NutritionHistory | null, day: strin
   const now = Date.now();
   const eligible = enabled && identity && validDay(day) ? candidates.filter(meal => Date.parse(meal.consumedAt!) <= now) : [];
   const latest = eligible[0];
-  const illustration = illustrations && latest?.source === 'manual-entry' && !latest.imageStored && latest.description?.trim()
-    ? mealIllustration(latest.description) : null;
+  const described = latest?.source === 'manual-entry' && !latest.imageStored && latest.description?.trim() ? latest : null;
+  const saved = useSavedMealIllustration(described && (described.illustrationRequested || custom) ? described.id : null, generation);
+  const illustration = saved?.url ?? (illustrations && described ? mealIllustration(described.description!) : null);
   const selected = new Set<string>();
   for (const meal of eligible) {
     if (meal.imageStored === true) selected.add(meal.id);
@@ -40,7 +43,7 @@ export function useDialMealBackdrop(history: NutritionHistory | null, day: strin
   }
   const thumbnails = useMealThumbnails([...selected], enabled && !!history, day);
   const photos = useMemo(() => thumbnails.size ? [...new Set(thumbnails.values())] : NO_PHOTOS, [thumbnails]);
-  return { photos, illustration };
+  return { photos, illustration, customArt: saved?.state };
 }
 
 /** Return only this session's JPEG previews, keyed by the meals they actually belong to. */

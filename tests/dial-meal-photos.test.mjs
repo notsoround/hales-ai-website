@@ -47,7 +47,9 @@ try {
   let owner = 'a', release, markReadStarted, markReadFinished;
   const readStarted = new Promise(resolve => { markReadStarted = resolve; });
   const readFinished = new Promise(resolve => { markReadFinished = resolve; });
-  const replacements = new Map();
+  const replacements = new Map(), artReads = [];
+  const asset = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+  let illustration = {status:'none'};
   const reads = [], external = [], src = (id, who = owner) => 'data:image/jpeg;base64,' + Buffer.from(who + '.' + id).toString('base64');
   await page.route('**/*', async r => {
     const url = new URL(r.request().url());
@@ -58,6 +60,10 @@ try {
     const who = owner, identity = { account_id: who, email: who + '@example.invalid', name: 'Synthetic ' + who };
     if (url.pathname.endsWith('/session')) return r.fulfill({ json: { ok: true, identity } });
     const { action, mealId } = r.request().postDataJSON();
+    if (action === 'food_meal_illustration') {
+      artReads.push({mealId, owner: who});
+      return r.fulfill({json:{ok:true, identity, illustration}});
+    }
     reads.push({ action, mealId, owner: r.request().headers()['x-cupcake-account-context'] });
     if (mealId === 'delayed') await new Promise(resolve => { release = resolve; markReadStarted(); });
     const dataUrl = mealId === 'unsafe' ? 'https://example.invalid/private-original' : src(replacements.get(mealId) ?? (mealId === 'duplicate' ? 'dinner' : mealId), who);
@@ -151,9 +157,32 @@ try {
   await render({history:{...history,meals:[{...spoken, description:'house special'}]}});
   await credit.getByText('Meal illustration',{exact:true}).waitFor();
   assert.match(await page.locator('.nx-scene-images img').first().getAttribute('src'), /place-setting/);
+  assert.equal(artReads.length, 0, 'local illustrations never request custom art');
+  illustration = {status:'queued'};
+  await page.evaluate(() => window.fixture.custom(true));
+  await credit.getByText('Creating meal illustration…').waitFor();
+  illustration = {status:'ready', dataUrl:asset};
+  await credit.getByText('AI meal illustration',{exact:true}).waitFor();
+  assert.equal(await page.locator('.nx-scene-images img').first().getAttribute('src'),asset);
+  await render({history:{...history,meals:[spoken,...photos]}});
+  await credit.getByText('Photo + AI meal illustration').waitFor();
+  assert.equal(artReads.length, 2, 'queue refresh reuses the same meal on both reads');
+  assert.ok(artReads.every(read=>read.mealId==='described' && read.owner==='art-account'));
+  await page.evaluate(() => window.fixture.illustrate(false));
+  assert.equal(await page.locator('.nx-scene-images img').first().getAttribute('src'),asset, 'custom art works independently');
+  // A real attachment replaces the illustration even if its thumbnail needs retrieval.
   await render({history:{...history,meals:[{...spoken,imageStored:true}]}});
   await expectPhotos([src('described')]);
   assert.equal(await credit.count(),0);
+  illustration = {status:'ready',dataUrl:'https://example.invalid/remote-art'};
+  await render({history:{...history,meals:[{...spoken,id:'invalid-art'}]}});
+  await credit.getByText('Meal illustration unavailable').waitFor();
+  assert.equal(await page.locator('.nx-scene-images img').count(),0);
+  await page.evaluate(() => window.fixture.custom(false));
+  illustration = {status:'ready',dataUrl:asset};
+  await render({history:{...history,meals:[{...spoken,id:'saved-elsewhere',illustrationRequested:true}]}});
+  await credit.getByText('AI meal illustration',{exact:true}).waitFor();
+  assert.equal(await page.locator('.nx-scene-images img').first().getAttribute('src'),asset);
   await render({ enabled:false }); await expectPhotos([]);
   assert.equal(await credit.count(),0);
   await page.evaluate(() => window.fixture.logout());
