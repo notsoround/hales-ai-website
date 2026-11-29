@@ -20,12 +20,12 @@ const REPLY = ['Nice lunch! Here is everything ready for you to check and save.'
   block({ type: 'record_outcome', outcome: 'win', title: 'Synthetic walk after lunch', date: today }),
   block({ type: 'delete_meal', mealId: 'meal_1' })].join('\n\n');
 const WRITES = new Set(['reconcile_resolve', 'food_manual_log', 'exercise_log', 'weight_add', 'outcome_record', 'coach_plan_set', 'exercise_delete', 'body_checkin_delete', 'weight_correct', 'food_portion_set']);
-async function open(width = 390) {
+async function open(width = 390, query = '') {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const page = await context.newPage(); page.setDefaultTimeout(15000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-  await page.goto(base + '/cupcake/account'); await page.getByRole('switch', { name: 'Let the assistant suggest changes' }).waitFor();
+  await page.goto(base + '/cupcake/account'+query); await page.getByRole('switch', { name: 'Let the assistant suggest changes' }).waitFor();
   return { context, page, errors };
 }
 const requests = page => page.evaluate(() => window.suggestFixture.requests);
@@ -195,6 +195,61 @@ try {
   }
   await context.close();
   console.log('PASS: a weight suggestion saves with its unit and an owner-confirmed source');
+
+  const preview=await open(390,'?descriptionReview'), spoken=preview.page;
+  await spoken.getByRole('switch',{name:'Let the assistant suggest changes'}).check();
+  const byAction=async action=>(await requests(spoken)).filter(r=>r.action===action);
+  const spokenReply=block({type:'log_meal',description:'Something',when:'now',protein_g:0});
+  await spoken.evaluate(r=>window.suggestFixture.replies.push(r),spokenReply);
+  await spoken.getByRole('button',{name:'Get Save cards'}).click();
+  await spoken.waitForFunction(()=>window.suggestFixture.requests.some(r=>r.action==='quick_chat_begin'));
+  await spoken.evaluate(()=>window.suggestFixture.answer());
+  const voiceCard=spoken.getByRole('region',{name:'Suggested changes'}).last();
+  await voiceCard.getByText('What food and portion did you have?').waitFor();
+  assert.equal(await voiceCard.getByRole('button',{name:'Save meal',exact:true}).count(),0);
+  await voiceCard.getByRole('button',{name:'Edit description'}).click();
+  await voiceCard.getByLabel('Food and portion').fill('One synthetic plum and a small yogurt');
+  await voiceCard.getByRole('button',{name:'Estimate again'}).click();
+  await voiceCard.getByText('180 kcal · Estimated').waitFor();
+  await voiceCard.getByText('0 g protein · 22 g carbs').waitFor();
+  await voiceCard.getByText('Portion assumptions').click();
+  await voiceCard.getByText('140–210 kcal estimated').waitFor();
+  const estimates=await byAction('food_description_estimate');
+  assert.equal(estimates.length,2);
+  assert.deepEqual(estimates.map(r=>r.description),['Something','One synthetic plum and a small yogurt']);
+  assert.notEqual(estimates[0].request_id,estimates[1].request_id);
+  assert.equal((await byAction('food_manual_log')).length,0);
+  await spoken.evaluate(()=>{window.suggestFixture.loseMealAck=true;});
+  await voiceCard.getByRole('button',{name:'Save meal',exact:true}).click();
+  await voiceCard.getByRole('button',{name:'Check meal save'}).click();
+  await voiceCard.getByText('Saved to your food log · 180 kcal.').waitFor();
+  const deliveries=await byAction('food_manual_log');
+  assert.equal(deliveries.length,2); assert.deepEqual(deliveries[1],deliveries[0]);
+  assert.equal(deliveries[0].descriptionEstimateId,estimates[1].request_id);
+  assert.deepEqual(deliveries[0].total,{protein_g:0});
+  assert.equal(await spoken.evaluate(()=>window.suggestFixture.saved.meals.size),1);
+  const mealThread=(await byAction('quick_chat_create')).find(r=>r.title==='Save cards from a voice conversation');
+  // The same turn reopened through the text surface keeps its Save receipt.
+  await spoken.getByRole('button',{name:'Reopen Assistant'}).click();
+  await spoken.getByLabel('Saved conversations').selectOption(mealThread.threadId);
+  await spoken.getByRole('region',{name:'Suggested changes'}).first().getByText('Done.',{exact:true}).waitFor();
+  assert.equal((await byAction('food_description_estimate')).length,2);
+
+  await spoken.getByRole('button',{name:'Open old snack'}).click();
+  const savedDialog=spoken.getByRole('dialog');
+  await savedDialog.getByRole('button',{name:'Estimate nutrition'}).click();
+  await savedDialog.getByRole('button',{name:'Apply estimate'}).waitFor();
+  assert.equal((await byAction('food_description_estimate_apply')).length,0);
+  await savedDialog.getByRole('button',{name:'Apply estimate'}).click();
+  await savedDialog.getByText('180 kcal',{exact:true}).waitFor();
+  await savedDialog.getByText('Estimate details & sources').click();
+  await savedDialog.getByText('Provided nutrition · protein').waitFor();
+  assert.equal((await byAction('food_description_estimate_apply'))[0].mealId,'meal_synthetic_blank');
+  assert.equal((await byAction('food_manual_log')).length,2);
+  assert.equal(await spoken.evaluate(()=>window.suggestFixture.describedMeal.total.protein_g),0);
+  assert.equal(await spoken.evaluate(()=>window.suggestFixture.describedMeal.consumedAt),'2026-01-01T13:00:00Z');
+  assert.deepEqual(preview.errors,[]); await preview.context.close();
+  console.log('PASS: synthetic spoken meal prompts for details, previews calories, preserves known zero, replays one save across Recap/chat, and attaches to the old meal in place');
 
   const narrow = await open(320);
   await narrow.page.getByRole('switch', { name: 'Let the assistant suggest changes' }).check();

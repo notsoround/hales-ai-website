@@ -13,9 +13,9 @@ const SEPARATOR = '\n\nMy message:\n';
 const PROTOCOL = 'The Cupcake app on my screen turns a suggestion of yours into a card that I review and tap to save. '
   + 'You cannot change anything yourself; nothing changes unless I tap. '
   + 'Only when I clearly ask you to log, add, change, remove or plan something, first reply in plain words, then end with one block per change, exactly like this:\n'
-  + '```cupcake-action\n{"type":"log_meal","description":"Turkey sandwich and an apple","when":"2026-01-05T12:30","calories":520,"protein_g":32}\n```\n'
+  + '```cupcake-action\n{"type":"log_meal","description":"Turkey sandwich and an apple","when":"2026-01-05T12:30"}\n```\n'
   + 'Types (JSON fields):\n'
-  + '- log_meal: description (what I ate), when (my local time YYYY-MM-DDTHH:MM), optional estimated calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g\n'
+  + '- log_meal: description (include the food, brand, preparation, portions and amounts I mentioned), when (my local time YYYY-MM-DDTHH:MM). Only include nutrient numbers I actually gave. The food analyzer will estimate the rest\n'
   + '- log_workout: description, when, minutes, calories (estimated burn, 1-5000)\n'
   + '- log_weight: value, unit ("lb" or "kg"), when. Only a number I told you\n'
   + '- log_glucose: value, unit ("mg/dL" or "mmol/L"), method ("fingerstick" or "manual"), when. Only a reading I told you; never CGM data\n'
@@ -252,7 +252,7 @@ export function describe(p: Proposal, target = ''): { heading: string; lines: st
   switch (p.type) {
     case 'log_meal': {
       const n = p.total, parts = [n.calories != null && `${n.calories} kcal`, n.protein_g != null && `${n.protein_g} g protein`, n.carbs_g != null && `${n.carbs_g} g carbs`, n.fat_g != null && `${n.fat_g} g fat`, n.fiber_g != null && `${n.fiber_g} g fiber`, n.sugar_g != null && `${n.sugar_g} g sugar`].filter(Boolean) as string[];
-      return { heading: 'Log a meal', lines: [p.description, fmtTime(p.at), parts.length ? `Estimate: ${parts.join(' · ')}` : 'No nutrition estimate'], save: 'Save meal' };
+      return { heading: 'Log a meal', lines: [p.description, fmtTime(p.at), ...(parts.length ? [`From the description · ${parts.join(' · ')}`] : [])], save: 'Save meal' };
     }
     case 'log_workout': return { heading: 'Log a workout', lines: [p.description, `${fmtTime(p.at)} · ${p.minutes} min`, `Estimated burn: ${p.kcal} kcal`], save: 'Save workout' };
     case 'log_weight': return { heading: 'Log a weight', lines: [`${p.value} ${p.unit}`, fmtTime(p.at)], save: 'Save weight' };
