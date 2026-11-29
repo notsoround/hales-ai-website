@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import './noir/noir-pages.css';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { MealCaloriesEditor } from './MealCaloriesEditor';
@@ -20,15 +20,51 @@ function SavedMealArtwork({ mealId, description }: { mealId: string; description
   const { generation } = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const saved = useSavedMealIllustration(mealId, generation);
   const showStock = useLab('meal-illustrations');
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [marker] = useState(() => crypto.randomUUID());
+  const thumbnail = useRef<HTMLButtonElement>(null);
+  const closing = useRef(false);
+  const viewerUrl = useRef('');
+
+  useEffect(() => {
+    function onPop(event: PopStateEvent) {
+      if (viewerUrl.current !== location.href) { setOpen(false); return; }
+      if (event.state?.ccMealArt === marker) {
+        event.stopImmediatePropagation();
+        closing.current = false;
+        setOpen(true);
+      } else if (open) {
+        // This same-URL entry belongs to the image; leave its meal and scroll position in place.
+        event.stopImmediatePropagation();
+        closing.current = false;
+        setOpen(false);
+      }
+    }
+    window.addEventListener('popstate', onPop, true);
+    return () => window.removeEventListener('popstate', onPop, true);
+  }, [marker, open]);
+  function openViewer() {
+    viewerUrl.current = location.href;
+    history.pushState({ ...history.state, ccMealArt: marker }, '', location.href);
+    closing.current = false;
+    setOpen(true);
+  }
+  function closeViewer() {
+    if (closing.current) return;
+    if (history.state?.ccMealArt === marker && viewerUrl.current === location.href) {
+      closing.current = true;
+      history.back();
+    } else setOpen(false);
+  }
   const image = saved?.url || (showStock ? mealIllustration(description) : null);
   if (!image) return null;
   const label = saved?.url ? 'AI meal illustration' : 'Meal illustration';
-  return <button type="button" className="cc-saved-meal-art" aria-expanded={expanded}
-    aria-label={`${expanded ? 'Reduce' : 'Enlarge'} ${label}`} onClick={() => setExpanded(value => !value)}>
+  return <><button ref={thumbnail} type="button" className="cc-saved-meal-art" aria-haspopup="dialog"
+    aria-label={`Open full ${label}`} onClick={openViewer}>
     <img src={image} alt={label} width="76" height="76" decoding="async" />
     <span>{label}</span>
-  </button>;
+  </button>
+  {open && <PhotoViewer photoUrl={image} title={description} illustrationLabel={label} returnFocus={thumbnail} onClose={closeViewer}/>}</>;
 }
 
 type Portion = { editable: boolean; blockedReason: null | 'not_logged' | 'sheet_backed' | 'no_items' | 'unavailable'; fraction: number; label: string; choices: number[]; setAt?: string | null; originalTotal?: { calories?: number | null } | null; adjusted: boolean };
