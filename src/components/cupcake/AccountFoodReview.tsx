@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, ChevronRight } from 'lucide-react';
+import { Images, ChevronRight } from 'lucide-react';
+import { isCaptureReviewRoute } from './accountMealPhotoHandoff';
+import { LocalCapturePhotos } from './camera/LocalCapturePhotos';
 import { accountData, AccountRequestError } from './accountSession';
 import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { MealDialog } from './MealDialog';
@@ -67,8 +69,8 @@ function ReviewDialog({ photo, history, onClose, onSaved }: { photo: Photo; hist
   </MealDialog>;
 }
 
-export function AccountFoodReview({ history, fallback, initiallyOpen }: { history?: NutritionHistory | null; fallback?: ReactNode; initiallyOpen?: boolean }) {
-  const [open, setOpen] = useState(!!initiallyOpen), [photos, setPhotos] = useState<Photo[] | null>(null);
+export function AccountFoodReview({ history, fallback, initiallyOpen, receipts, active = true }: { history?: NutritionHistory | null; fallback?: ReactNode; initiallyOpen?: boolean; receipts: ReactNode; active?: boolean }) {
+  const [open, setOpen] = useState(() => !!initiallyOpen || isCaptureReviewRoute()), [photos, setPhotos] = useState<Photo[] | null>(null);
   const [selectedId, setSelectedId] = useState(''), [message, setMessage] = useState(''), [error, setError] = useState('');
   const [revision, setRevision] = useState(0), [truncated, setTruncated] = useState(false);
   const summary = useRef<HTMLElement>(null);
@@ -76,7 +78,7 @@ export function AccountFoodReview({ history, fallback, initiallyOpen }: { histor
   useDataChanged(['food'], refresh);
   useEffect(() => { if (initiallyOpen) setOpen(true); }, [initiallyOpen]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !active) return;
     const abort = new AbortController();
     setError('');
     void accountData<{ photos: Photo[]; truncated?: boolean }>({ action: 'food_review_list' }, abort.signal)
@@ -85,7 +87,23 @@ export function AccountFoodReview({ history, fallback, initiallyOpen }: { histor
         if (!abort.signal.aborted) { setPhotos(data.photos); setTruncated(data.truncated === true); }
       }).catch(cause => { if (!abort.signal.aborted) { setPhotos(null); setError(cause instanceof AccountRequestError && cause.code === 'account_action_not_ready' ? 'Photo review tools are not available yet.' : reviewError(cause)); } });
     return () => abort.abort();
-  }, [open, revision]);
+  }, [open, revision, active]);
+  useEffect(() => {
+    if (!active) return;
+    let frame = 0;
+    const followRoute = () => {
+      if (!isCaptureReviewRoute()) return;
+      setOpen(true);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        summary.current?.focus({ preventScroll: true });
+        summary.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+    };
+    followRoute();
+    window.addEventListener('popstate', followRoute);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('popstate', followRoute); };
+  }, [active]);
   const selected = photos?.find(photo => photo.mealId === selectedId);
   const pending = photos?.filter(photo => !photo.resolution) || [], reviewed = photos?.filter(photo => photo.resolution) || [];
   const row = (photo: Photo) => {
@@ -95,8 +113,10 @@ export function AccountFoodReview({ history, fallback, initiallyOpen }: { histor
     </button>;
   };
   return <details className="nx-food-review" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary ref={summary} className="nx-food-pending-pill"><AlertCircle size={15} aria-hidden="true" />Photos to check <ChevronRight size={15} aria-hidden="true" /></summary>
+    <summary ref={summary} className="nx-capture-review-summary"><Images size={19} aria-hidden="true" /><span><strong>Capture review</strong><small><span>Photos to check</span> · Receipts</small></span><ChevronRight size={16} aria-hidden="true" /></summary>
     {open && <div className="nx-review-content">
+      {active && receipts}
+      {active && <LocalCapturePhotos/>}
       {photos && <section className="cc-snap-queue" aria-label="Photos to check">
         <div className="cc-heading-row"><h3>{pending.length ? `${pending.length} ${pending.length === 1 ? 'photo' : 'photos'} to check` : 'No photos to check'}</h3><button type="button" className="cc-text-button" onClick={refresh}>Refresh</button></div>
         {pending.map(row)}

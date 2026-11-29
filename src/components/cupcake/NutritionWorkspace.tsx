@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, CalendarDays, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
 import { dayLabel, elapsedLabel, lastLoggedMeal, loggedMeals, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, signedCalories, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 import { ACCOUNT_SESSIONS } from './accountMode';
@@ -8,9 +8,7 @@ import { DialScene } from './noir/DialScene';
 import { calorieState } from './noir/metricProgress';
 import { useDialMealBackdrop } from './noir/useDialMealPhotos';
 import { OPEN_MANUAL_MEAL_EVENT } from './AccountManualMeal';
-import { useDataChanged } from './dataChanges';
-import { libraryRequest } from './library';
-import { personalStorage } from './personalStorage';
+import { CaptureReceiptReview } from './CaptureReceiptReview';
 import './nutrition.css';
 import './noir/noir-plan.css';
 import { ProgressRing } from './design/Visuals';
@@ -20,25 +18,6 @@ import { MealClockDialBand, MealClockDialSummary } from './MealClockDialBand';
 import { MealEnergyClock } from './MealEnergyClockCard';
 import { useMealEnergyClock } from './useMealEnergyClock';
 import { FastingScheduleSettings } from './FastingScheduleSettings';
-
-type ReceiptSummary = { id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
-const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
-function countUnmatchedReceipts(receipts: ReceiptSummary[] | undefined): number {
-  if (!Array.isArray(receipts) || !receipts.length) return 0;
-  let cashIds = new Set<string>();
-  try {
-    const raw = personalStorage('localStorage').getItem(CASH_RECEIPTS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) cashIds = new Set(parsed.filter((v): v is string => typeof v === 'string'));
-  } catch { /* Ignore unavailable storage. */ }
-  let count = 0;
-  for (const r of receipts) {
-    if (r.status === 'matched' || !!r.matchedTransactionId) continue;
-    if (r.paymentMethod === 'cash' || r.paidWithCash === true || cashIds.has(r.id)) continue;
-    count++;
-  }
-  return count;
-}
 
 type CommonProps = { history?: NutritionHistory | null; settings?: NutritionSettings; loading?: boolean; error?: string; onRetry?: () => void; onOpenMeal: (mealId: string) => void; now?: Date };
 export type NutritionWorkspaceProps = CommonProps & { foodLogActive?: boolean; logControls?: ReactNode; reviewQueue?: ReactNode; reviewFirst?: boolean; onBack?: () => void; onOpenCapture?: () => void; onSaveSettings?: (settings: NutritionSettingVersion) => Promise<void>; unmatchedReceiptsCount?: number; onOpenReceipts?: () => void };
@@ -295,22 +274,6 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     return () => window.removeEventListener('hashchange', openClockLink);
   }, [hasMealClock]);
   const [rangeView, setRangeView] = useState<'list' | 'calendar'>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches ? 'list' : 'calendar');
-  const [fetchedUnmatched, setFetchedUnmatched] = useState(0);
-  const refreshUnmatched = useCallback(async () => {
-    if (!ACCOUNT_SESSIONS || typeof unmatchedReceiptsCount === 'number') return;
-    try {
-      const data = await libraryRequest<{ receipts?: ReceiptSummary[] }>({ action: 'receipt_list' });
-      setFetchedUnmatched(countUnmatchedReceipts(data.receipts));
-    } catch { /* Keep 0 silently when receipt list is unavailable. */ }
-  }, [unmatchedReceiptsCount]);
-  useEffect(() => { void refreshUnmatched(); }, [refreshUnmatched]);
-  useDataChanged(['purchase'], () => { void refreshUnmatched(); });
-  useEffect(() => {
-    const onFocus = () => { void refreshUnmatched(); };
-    window.addEventListener('cc-food-log-focused', onFocus);
-    return () => window.removeEventListener('cc-food-log-focused', onFocus);
-  }, [refreshUnmatched]);
-  const unmatchedCount = typeof unmatchedReceiptsCount === 'number' ? unmatchedReceiptsCount : fetchedUnmatched;
   const openReceipts = () => {
     if (onOpenReceipts) onOpenReceipts();
     else window.dispatchEvent(new Event('cc-open-food-receipts'));
@@ -341,15 +304,12 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}
     {mealClock && history && <MealEnergyClock clock={mealClock} now={now.getTime()} onOpenMeal={onOpenMeal} onOpenHistory={openMealHistory} activity={activity} historyComplete={history.complete} timeMissing={history.undatedLoggedCount > 0 || (history.unknownTimeCount ?? 0) > 0} />}
-    {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} />}
-    {unmatchedCount > 0 && (
-      <div className="nx-receipts-pill-row">
-        <button type="button" className="nx-receipts-pill" onClick={openReceipts}>
-          <Receipt size={14} aria-hidden="true" />
-          <span>{unmatchedCount} unmatched {unmatchedCount === 1 ? 'receipt' : 'receipts'} · Review →</span>
-        </button>
-      </div>
-    )}
+    {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} active={foodLogActive} receipts={
+      <CaptureReceiptReview count={unmatchedReceiptsCount} onOpen={onOpenReceipts}/>
+    }/>}
+    {!ACCOUNT_SESSIONS && unmatchedReceiptsCount !== undefined && unmatchedReceiptsCount > 0 && <button type="button" className="nx-receipts-pill" onClick={openReceipts}>
+      <Receipt size={14} aria-hidden="true" />{unmatchedReceiptsCount} unmatched {unmatchedReceiptsCount === 1 ? 'receipt' : 'receipts'} · Review →
+    </button>}
     {logControls && <div className="nx-food-log-stack nx-food-log-controls">{logControls}</div>}
     <div className="cc-nutrition-controls"><div className="cc-nutrition-scale" role="group" aria-label="Calendar scale">{(['day', 'week', 'month', 'year'] as const).map(s => <button key={s} type="button" aria-pressed={scale === s} onClick={() => setScale(s)}>{s[0].toUpperCase() + s.slice(1)}</button>)}</div>{ACCOUNT_SESSIONS && <h3 className="cc-nutrition-period">{period.label}</h3>}<div className="cc-nutrition-arrows"><button type="button" aria-label={`Previous ${scale}`} onClick={() => setAnchor(moveNutritionPeriod(anchor, scale, -1))}><ChevronLeft size={20}/></button><button type="button" onClick={() => { setAnchor(today); setScale('day'); }}>Today</button><button type="button" aria-label={`Next ${scale}`} onClick={() => setAnchor(moveNutritionPeriod(anchor, scale, 1))} disabled={period.end >= today}><ChevronRight size={20}/></button></div></div>
     {!ACCOUNT_SESSIONS && <h3 className="cc-nutrition-period">{period.label}</h3>}

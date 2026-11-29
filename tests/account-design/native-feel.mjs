@@ -9,7 +9,10 @@ for(const file of ['cupcake-account','matthieu-account']){const m=await p.evalua
   assert.equal(m.display,'standalone');assert.equal(m.scope,'/cupcake/account');assert.ok(m.start_url.startsWith('/cupcake/account?assistant='));assert.equal(m.share_target,undefined);
   for(const size of ['192x192','512x512'])assert.ok(m.icons.some(i=>i.sizes===size&&i.type==='image/png'),file+' has a '+size+' icon');assert.ok(m.icons.some(i=>i.purpose==='maskable'));
   for(const icon of m.icons){const r=await p.evaluate(async src=>{const x=await fetch(src);return{ok:x.ok,type:x.headers.get('content-type')};},icon.src);assert.ok(r.ok&&/image\/png/.test(r.type),icon.src);}
-  assert.equal(m.shortcuts.length,3);for(const s of m.shortcuts)assert.ok(s.url.startsWith(m.start_url+'&tab='),s.url);}
+  assert.equal(m.shortcuts.length,3);
+  const scan=m.shortcuts.find(shortcut=>shortcut.name==='Scan food or receipt');
+  assert.equal(scan?.url,m.start_url+'&tab=snap&shortcut=camera','Scan opens the shared account camera');
+  for(const s of m.shortcuts)assert.ok(s.url.startsWith(m.start_url+'&tab='),s.url);}
 console.log('PASS: Cupcake and Matthieu account links install as their own apps with 192/512/maskable icons and three shortcuts');
 // Touch: controls are not selectable, do not open the long-press sheet, and compact controls accept a 44px touch.
 const touch=await p.evaluate(()=>{const b=document.querySelector('.cc-nav button'),s=getComputedStyle(b),d=document.querySelector('.nx-md-drill'),a=d&&getComputedStyle(d,'::after');return{select:s.userSelect,action:s.touchAction,drill:d?d.getBoundingClientRect().height+12:null,after:a?a.content:null};});

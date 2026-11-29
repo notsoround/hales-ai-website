@@ -229,3 +229,7 @@
 .cc-capture-preview>.cc-capture-fix{justify-content:flex-start;flex-wrap:wrap;gap:.5rem}
 .cc-capture-preview>.cc-capture-fix button{min-height:44px}
 dialog.cc-cam:has(.cc-capture-preview){display:grid;place-items:center}
+
+
+.cc-camera-links { display: grid; justify-items: end; justify-self: end; }
+.cc-camera-links .cc-cam-text { min-width: 64px; }

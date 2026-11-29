@@ -10,7 +10,7 @@ const actions = { meal: 'Log meal', receipt: 'Save and read receipt', other: 'Ke
 const copy = {
   meal: 'Send to your meal estimator and log the visible portion.',
   receipt: 'Send to your receipt reader. You can review and correct the amounts.',
-  other: 'Keep the original here privately. Find it under Food → Photos on this device.',
+  other: 'Keep the original here privately. Find it under Capture review → Photos on this device.',
 };
 /** Labs "camera-autofile": where a confident guess is filed, and how long the person has to change it. */
 export const AUTO_FILE_SECONDS = 3;

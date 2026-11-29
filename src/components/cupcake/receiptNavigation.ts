@@ -1,11 +1,11 @@
 import type { MouseEvent } from 'react';
-export type ReceiptRoute = { receipt?: string; transaction?: string; bank?: boolean; manual?: boolean };
+export type ReceiptRoute = { receipt?: string; transaction?: string; bank?: boolean; uploads?: boolean; manual?: boolean };
 
 export function currentReceiptRoute(): ReceiptRoute {
   const params = new URLSearchParams(location.search);
   const receipt = params.get('receipt') || undefined;
   const transaction = params.get('transaction') || undefined;
-  return { receipt, transaction, bank: params.get('receiptTab') === 'bank',
+  return { receipt, transaction, bank: params.get('receiptTab') === 'bank', uploads: !receipt && !transaction && params.get('receiptTab') === 'uploads',
     manual: !!receipt && !!transaction && params.get('receiptTab') === 'manual' };
 }
 
@@ -17,6 +17,7 @@ export function receiptWorkspaceUrl(route: ReceiptRoute, from = location.href) {
   if (route.receipt) url.searchParams.set('receipt', route.receipt);
   if (route.transaction) url.searchParams.set('transaction', route.transaction);
   if (route.manual && route.receipt && route.transaction) url.searchParams.set('receiptTab', 'manual');
+  if (route.uploads && !route.transaction && !route.receipt) url.searchParams.set('receiptTab', 'uploads');
   if (route.bank && !route.transaction && !route.receipt) url.searchParams.set('receiptTab', 'bank');
   return url.pathname + url.search;
 }

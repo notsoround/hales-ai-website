@@ -479,6 +479,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const allSameMerchant = nearby.length > 0 && nearby.every(row => row.sameMerchant);
   useEffect(() => { if (bankListVisible) setBankListOpened(true); }, [bankListVisible]);
   return <section className="cc-studio cc-library-workspace cc-receipts" aria-busy={busy}>
+    {active && !route.receipt && !route.transaction && history.state?.ccCaptureReviewParent && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={() => history.back()}><ArrowLeft size={16} aria-hidden="true"/>Back to capture review</button>}
     <div className="cc-receipt-top-row">
       <div>
         <h2>{ACCOUNT_SESSIONS ? 'Receipts & bank purchases' : 'Receipts'}</h2>
@@ -497,7 +498,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     <div hidden={receiptDetail}>
     {ACCOUNT_SESSIONS && !listFailed && <ReceiptMatchDeck active={active && !receiptDetail} receipts={deckReceipts} matchedCount={counts.matched} busy={busy} prepare={refreshBank} onOpen={openFromDeck} onCash={toggleCash} onChanged={refresh} />}
     <div className="cc-card cc-import-card cc-receipt-import">
-      {ACCOUNT_SESSIONS ? <AccountReceiptPhoto onSaved={receiptId => void photoSaved(receiptId)} compact={receipts.length > 0}/> : <>
+      {ACCOUNT_SESSIONS ? <AccountReceiptPhoto onSaved={receiptId => void photoSaved(receiptId)} compact={receipts.length > 0} focusUpload={active && !!route.uploads}/> : <>
       <div><strong>Add a receipt</strong><p className="cc-muted">Include the entered tip and final total in the photo.</p></div>
       <div className="cc-action-row"><label className="cc-primary cc-file">Choose image<input disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label><label className="cc-secondary cc-file">Take photo<input disabled={busy} type="file" accept="image/*" capture="environment" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
       {preview && !selected && <img className="cc-receipt-photo" src={preview} alt="Receipt being read" />}

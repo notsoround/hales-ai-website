@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MealCamera } from './MealCamera';
-import { captureLabel, queueAccountMealPhoto } from './accountMealPhotoHandoff';
+import { captureLabel, openCaptureReview, queueAccountMealPhoto } from './accountMealPhotoHandoff';
 import { haptic } from './nativeFeel';
 
 function openFood(receipt = false) {
@@ -61,7 +61,9 @@ export function AccountNavCamera({ children }: { children: ReactNode }) {
   }
 
   function filePhoto(file: File) {
-    openFood(captureLabel(file)?.kind === 'receipt');
+    const kind = captureLabel(file)?.kind;
+    if (kind === 'other') { openCaptureReview(); return; }
+    openFood(kind === 'receipt');
     setPhoto(file);
   }
 

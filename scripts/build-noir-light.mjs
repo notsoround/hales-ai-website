@@ -16,7 +16,7 @@ import valueParser from 'postcss-value-parser';
 const ROOT = fileURLToPath(new URL('../src/components/cupcake/', import.meta.url));
 const OUT = join(ROOT, 'noir/noir-light.generated.css');
 // Separate pages, the generated output and the hand-tuned layer. The live camera stays dark, like a camera app.
-const SKIP = [/^robyn\//, /^assessment\//, /noir-light/, /^account-scheme\.css$/]; // the last is theme-aware itself
+const SKIP = [/^robyn\//, /^assessment\//, /noir-light/, /^account-(?:scheme|launch)\.css$/]; // these already supply both schemes
 const DARK_FILE = /^account-camera\.css$/;
 // Selectors whose colours sit over photos, video or portrait art; those keep their dark treatment.
 const KEEP_DARK = /\.cc-cam\b|cc-photo-viewer|\.cc-portrait|cc-portrait-shade|cc-assistant-portrait|video\b|::backdrop/;

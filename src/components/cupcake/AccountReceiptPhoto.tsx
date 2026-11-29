@@ -23,7 +23,7 @@ function showReceipt(receiptId: string) {
 }
 
 /** compact: once the account has saved receipts, start as one "Add receipt" button so the list stays above the fold. */
-export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (receiptId: string) => void; compact?: boolean }) {
+export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = false }: { onSaved: (receiptId: string) => void; compact?: boolean; focusUpload?: boolean }) {
   const [store] = useState(receiptDraftStore);
   const [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<ReceiptPhotoIntent[]>([]);
@@ -36,6 +36,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
   const [cameraOpen, setCameraOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const optionsId = useId();
+  const recovery = useRef<HTMLElement>(null);
   const takePhoto = useRef<HTMLButtonElement>(null);
   const sending = useRef(false);
   const alive = useRef(true);
@@ -60,6 +61,25 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
     return () => { alive.current = false; };
   }, [reloadDrafts]);
 
+  useEffect(() => {
+    if (loading || !focusUpload) return;
+    recovery.current?.focus({ preventScroll: true });
+    recovery.current?.scrollIntoView({ block: 'center' });
+  }, [focusUpload, loading]);
+
+  async function finishSavedDraft(original: ReceiptPhotoIntent, receiptId: string) {
+    const { receipt } = await accountData<{ receipt: SavedReceipt }>({ action: 'receipt_get', receiptId });
+    active();
+    if (receipt?.id !== receiptId || !['saved_unread', 'extracting', 'extraction_failed', 'extracted', 'matched'].includes(receipt.status)) {
+      throw Error('The saved receipt could not be confirmed.');
+    }
+    await store.remove(original.request_id);
+    active();
+    void removeReviewPhoto(original.request_id, captureStorageScope()).catch(() => undefined);
+    const remaining = await reloadDrafts();
+    setIntent(remaining[remaining.length - 1] || null);
+  }
+
   async function upload(original: ReceiptPhotoIntent) {
     if (sending.current) return;
     sending.current = true; setBusy(true); setError('');
@@ -73,11 +93,9 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
           (response.duplicate !== true && (receiptId !== requestedId || response.receipt.status !== 'saved_unread'))) {
         throw Error('The saved receipt could not be confirmed. Retry this same photo.');
       }
-      const fetched = await accountData<{ receipt: SavedReceipt }>({ action: 'receipt_get', receiptId }); active();
-      if (fetched.receipt?.id !== receiptId || !['saved_unread', 'extracting', 'extraction_failed', 'extracted', 'matched'].includes(fetched.receipt.status)) throw Error('The saved receipt could not be confirmed. Retry this same photo.');
-      await store.remove(original.request_id); active();
-      void removeReviewPhoto(original.request_id, captureStorageScope()).catch(() => undefined);
-      const remaining = await reloadDrafts(); setIntent(remaining[remaining.length - 1] || null); setSaved({ id: receiptId, image: original.image }); savedCallback.current(receiptId);
+      await finishSavedDraft(original, receiptId);
+      setSaved({ id: receiptId, image: original.image });
+      savedCallback.current(receiptId);
     } catch (cause) {
       if (alive.current && sessionSnapshot().generation === generation) {
         setError(cause instanceof Error ? cause.message : 'The photo save could not be confirmed. Retry this same photo.');
@@ -99,16 +117,17 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
 
   // The pending photo may already be saved if only the response was lost; check before opening it.
   async function openPending(original: ReceiptPhotoIntent) {
-    if (checking || busy) return;
+    if (checking || busy || sending.current) return;
+    sending.current = true;
     const receiptId = receiptIdFor(original.request_id);
     setChecking(true); setError('');
     try {
-      const fetched = await accountData<{ receipt: SavedReceipt }>({ action: 'receipt_get', receiptId }); active();
-      if (fetched.receipt?.id !== receiptId) throw Error('missing');
+      await finishSavedDraft(original, receiptId);
+      setSaved({ id: receiptId, image: original.image });
       showReceipt(receiptId);
     } catch {
-      if (alive.current && sessionSnapshot().generation === generation) setError('This photo hasn’t reached your account yet. Retry this photo to save it.');
-    } finally { if (alive.current) setChecking(false); }
+      if (alive.current && sessionSnapshot().generation === generation) setError('Couldn’t confirm this receipt. Your pending photo is kept on this device. Check your connection or retry this same photo.');
+    } finally { sending.current = false; if (alive.current) setChecking(false); }
   }
 
   const chooseRef = useRef(choose); chooseRef.current = choose;
@@ -120,7 +139,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
   }, [busy, loading]);
   // Anything in progress or waiting (a pending photo, an error, a fresh save) always shows in full.
   const collapsed = compact && !expanded && !intent && !busy && !error && !saved && drafts.length === 0;
-  return <section aria-label="Add a receipt">
+  return <section ref={recovery} tabIndex={-1} aria-label="Add a receipt">
     {collapsed ? <div className="cc-action-row">
       <button type="button" className="cc-primary" aria-expanded="false" aria-controls={optionsId} disabled={loading}
         onClick={() => { flushSync(() => setExpanded(true)); takePhoto.current?.focus(); }}>Add receipt</button>
@@ -128,8 +147,8 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
     <strong>Add a receipt photo</strong>
     <p className="cc-muted">Your photo will be saved to your account and sent to an AI provider to read the receipt. Compare it with your saved transactions afterward.</p>
     <div className="cc-action-row" id={optionsId}>
-      <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || loading} onClick={() => setCameraOpen(true)}>Take photo</button>
-      <label className="cc-secondary cc-file">Choose image<input aria-label="Choose receipt image" disabled={busy || loading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; void choose(file); }}/></label>
+      <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => setCameraOpen(true)}>Take photo</button>
+      <label className="cc-secondary cc-file">Choose image<input aria-label="Choose receipt image" disabled={busy || checking || loading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; void choose(file); }}/></label>
     </div>
     </>}
     <MealCamera open={cameraOpen} intent="receipt" onClose={() => setCameraOpen(false)} onPhoto={file => {
@@ -156,7 +175,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false }: { onSaved: (re
     </div>}
     {drafts.filter(row => row.request_id !== intent?.request_id).length > 0 && <details>
       <summary>Other pending receipt photos ({drafts.filter(row => row.request_id !== intent?.request_id).length})</summary>
-      {drafts.filter(row => row.request_id !== intent?.request_id).map((row, index) => <button key={row.request_id} type="button" className="cc-text-button" disabled={busy} onClick={() => { setIntent(row); setError(''); setSaved(null); }}>Pending photo {index + 1}</button>)}
+      {drafts.filter(row => row.request_id !== intent?.request_id).map((row, index) => <button key={row.request_id} type="button" className="cc-text-button" disabled={busy || checking} onClick={() => { setIntent(row); setError(''); setSaved(null); }}>Pending photo {index + 1}</button>)}
     </details>}
   </section>;
 }

@@ -8,7 +8,6 @@ import ReceiptWorkspace from './ReceiptWorkspace';
 import './account-food-plan.css';
 import { FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, pendingCaptureKind, RECEIPT_PHOTO_QUEUED } from './accountMealPhotoHandoff';
 import { RemoteMealReview } from './RemoteMealReview';
-import { LocalCapturePhotos } from './camera/LocalCapturePhotos';
 
 const OPEN_RECEIPTS_EVENT = 'cc-open-food-receipts';
 const FOOD_LOG_FOCUSED_EVENT = 'cc-food-log-focused';
@@ -72,7 +71,7 @@ function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpe
     if (writeHistory) {
       const url = new URL(location.href);
       if (key === 'receipts') url.searchParams.set('view', 'receipts');
-      else if (url.searchParams.get('view') === 'receipts') {
+      else if (['receipts', 'review'].includes(url.searchParams.get('view') || '')) {
         for (const param of ['view', 'receipt', 'transaction', 'receiptTab']) url.searchParams.delete(param);
       }
       if (url.href !== location.href) history.pushState(history.state, '', url);
@@ -123,7 +122,6 @@ function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpe
     {planOpened && <div id={`${id}-panel-${section === 'groceries' ? 'groceries' : 'plan'}`} role="tabpanel" aria-labelledby={`${id}-${section === 'groceries' ? 'groceries' : 'plan'}`} hidden={section !== 'plan' && section !== 'groceries'}><AccountFoodPlan section={wide ? 'both' : section === 'groceries' ? 'groceries' : 'plan'} onPlan={() => choose('plan')} onGroceries={() => { choose('groceries'); focusTab('groceries'); }} onReceipts={() => { choose('receipts'); focusTab('receipts'); }}/></div>}
     {receiptsOpened && <div id={`${id}-panel-receipts`} role="tabpanel" aria-labelledby={`${id}-receipts`} hidden={section !== 'receipts'}><ReceiptWorkspace active={section === 'receipts'} /></div>}
     <RemoteMealReview/>
-    <LocalCapturePhotos/>
   </>;
 }
 export function AccountFoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpenReceipts?: () => void }) { return ACCOUNT_SESSIONS ? <FoodSections onOpenReceipts={onOpenReceipts}>{children}</FoodSections> : <>{children}</>; }
