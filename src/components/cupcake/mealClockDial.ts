@@ -25,6 +25,11 @@ export function mealClockBand(clock: MealEnergyClock) {
     }), { id: null, kcal: 0, remaining: 0 });
     segments = [...active.slice(0, 7), rest];
   }
-  return { segments, count: active.length, remaining: clock.remainingKcal, partial: clock.partial };
+  const original = active.reduce((sum, row) => sum + row.kcal, 0);
+  const fraction = original > 0 ? (clock.remainingKcal ?? 0) / original : 0;
+  const preview = clock.rows.slice(-3).reverse().map(({ meal, kcal, remainingKcal }) => ({
+    id: meal.id, name: meal.description || 'Logged meal', caloriesKnown: kcal !== null, remaining: remainingKcal,
+  }));
+  return { preview, segments, count: active.length, remaining: clock.remainingKcal, partial: clock.partial, finish: clock.finish, fraction };
 }
 export type MealClockBandData = ReturnType<typeof mealClockBand>;

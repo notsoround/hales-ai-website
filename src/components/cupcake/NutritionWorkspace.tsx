@@ -274,14 +274,23 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     ACCOUNT_SESSIONS && foodLogActive && anchor === today && scale === 'day');
   const hasMealClock = !!mealClock;
   useEffect(() => {
-    if (!hasMealClock || location.hash !== '#meal-energy-clock') return;
-    const target = document.getElementById('meal-energy-clock');
-    if (!target) return;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'start' });
-    const url = new URL(location.href);
-    url.hash = '';
-    window.history.replaceState(window.history.state, '', url);
+    if (!hasMealClock) return;
+    function openClockLink() {
+      if (location.hash !== '#meal-energy-clock') return;
+      const target = document.getElementById('meal-energy-clock');
+      const disclosure = target?.querySelector('details');
+      if (!target || !disclosure) return;
+      disclosure.open = true;
+      const summary = disclosure.querySelector('summary');
+      summary?.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+      const url = new URL(location.href);
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    }
+    openClockLink();
+    window.addEventListener('hashchange', openClockLink);
+    return () => window.removeEventListener('hashchange', openClockLink);
   }, [hasMealClock]);
   const [rangeView, setRangeView] = useState<'list' | 'calendar'>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches ? 'list' : 'calendar');
   const [fetchedUnmatched, setFetchedUnmatched] = useState(0);
@@ -329,7 +338,7 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     ) : (
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}
-    {mealClock && history && <MealEnergyClock clock={mealClock} now={now.getTime()} onOpenMeal={onOpenMeal} onOpenHistory={openMealHistory} activity={activity} historyComplete={history.complete} />}
+    {mealClock && history && <MealEnergyClock clock={mealClock} now={now.getTime()} onOpenMeal={onOpenMeal} onOpenHistory={openMealHistory} activity={activity} historyComplete={history.complete} timeMissing={history.undatedLoggedCount > 0 || (history.unknownTimeCount ?? 0) > 0} />}
     {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} />}
     {unmatchedCount > 0 && (
       <div className="nx-receipts-pill-row">

@@ -5525,46 +5525,42 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
 :root[data-cc-scheme=light] #meal-energy-clock:focus-visible {
     outline-color: var(--nx-a)
 }
+:root[data-cc-scheme=light] .cc-clock-meter {
+    color: var(--nx-a)
+}
+:root[data-cc-scheme=light] .cc-dial-clock-panel {
+    color: var(--nx-ink-2)
+}
+:root[data-cc-scheme=light] .cc-dial-clock-panel li {
+    border-bottom-color: var(--nx-hair)
+}
+:root[data-cc-scheme=light] .cc-dial-clock-panel li strong {
+    color: var(--nx-ink)
+}
 /*  meal-energy-clock.css  */
 :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-meal-clock {
     color: var(--nx-ink)
 }
-:root[data-cc-scheme=light] .cc-meal-clock-heading h3 svg {
-    color: var(--nx-a)
-}
-:root[data-cc-scheme=light] .cc-meal-clock-heading > span, :root[data-cc-scheme=light] .cc-meal-clock-note, :root[data-cc-scheme=light] .cc-meal-clock-method p, :root[data-cc-scheme=light] .cc-meal-clock-meta, :root[data-cc-scheme=light] .cc-meal-clock-caption, :root[data-cc-scheme=light] .cc-meal-clock-balance > span + span {
+:root[data-cc-scheme=light] .cc-meal-clock-detail > span, :root[data-cc-scheme=light] .cc-meal-clock-note, :root[data-cc-scheme=light] .cc-meal-clock-method p, :root[data-cc-scheme=light] .cc-meal-clock-entry-body p {
     color: var(--nx-ink-2)
 }
-:root[data-cc-scheme=light] .cc-meal-clock-list li {
+:root[data-cc-scheme=light] .cc-meal-clock-arrow {
+    color: var(--nx-ink-2)
+}
+:root[data-cc-scheme=light] .cc-meal-clock-list li, :root[data-cc-scheme=light] .cc-meal-clock-method {
     border-top-color: var(--nx-hair)
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-meal-clock-row {
-    box-shadow: none;
-    background-image: none;
-    background-color: transparent;
-    color: inherit
-}
-:root[data-cc-scheme=light] .cc-meal-clock-row:focus-visible, :root[data-cc-scheme=light] .cc-meal-clock-method summary:focus-visible, :root[data-cc-scheme=light] .cc-meal-clock-more:focus-visible {
-    outline-color: var(--nx-a)
 }
 :root[data-cc-scheme=light] .cc-meal-clock-photo {
     color: var(--nx-ink-2);
     background-image: none;
     background-color: var(--nx-surface-2)
 }
-:root[data-cc-scheme=light] .cc-meal-clock-row > svg {
-    color: var(--nx-ink-2)
-}
 :root[data-cc-scheme=light] .cc-meal-clock-track {
     background-image: none;
     background-color: color-mix(in srgb, var(--nx-ink) 16%, transparent)
 }
-:root[data-cc-scheme=light] .cc-meal-clock-track > span {
-    background-image: none;
-    background-color: var(--nx-a)
-}
-:root[data-cc-scheme=light] .cc-meal-clock-method {
-    border-top-color: var(--nx-hair)
+:root[data-cc-scheme=light] .cc-meal-clock summary:focus-visible, :root[data-cc-scheme=light] .cc-meal-clock-more:focus-visible {
+    outline-color: var(--nx-a)
 }
 :root[data-cc-scheme=light] .cc-meal-clock-method summary {
     color: var(--nx-ink-2)

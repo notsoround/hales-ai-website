@@ -71,7 +71,7 @@ export function useMealEnergyClock(history: NutritionHistory | null | undefined,
       meals: history.meals, settings, now, restingKcalPerDay: activity.restingKcalPerDay,
       walking: activity.walking, workouts: activity.workouts,
     });
-    if (history.complete) return estimate;
+    if (history.complete && !history.undatedLoggedCount && !history.unknownTimeCount) return estimate;
     return { ...estimate, partial: true, remainingKcal: estimate.remainingKcal === 0 ? null : estimate.remainingKcal };
   }, [enabled, history, settings, now, activity]);
   return { clock, activity, optedIn };
