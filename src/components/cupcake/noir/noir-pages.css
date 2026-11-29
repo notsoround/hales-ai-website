@@ -21,7 +21,7 @@
   border: 0;
   background: transparent;
   color: var(--nx-ink-2);
-  font: 550 12px/1.25 var(--nx-text);
+  font-family: var(--nx-text);
   text-align: center;
   cursor: zoom-in;
 }
@@ -33,7 +33,7 @@
   border-radius: 12px;
   object-fit: cover;
 }
-.cc-saved-meal-art span { display: block; margin-top: 4px; }
+.cc-saved-meal-art span { display: block; margin-top: 2px; font-size: .625rem; line-height: 1.25; font-weight: 500; }
 
 .cc-saved-meal-art ~ .cc-meal-macros { clear: both; }
 .cc-app[data-entry=account] .cc-meal-dialog > h3 { margin: 0 0 8px; font: 300 26px/1.15 var(--nx-display); letter-spacing: -.02em; text-wrap: balance; }
