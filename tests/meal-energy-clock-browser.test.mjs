@@ -38,11 +38,25 @@ try {
       logState: 'logged', countedInTotals: true, imageStored: true, total: { calories: portions[i] },
       portion: { editable: true, fraction: 1, label: 'full', choices: [0.25, 0.5, 0.75, 1], adjusted: false },
     }));
+    const mixed = new URLSearchParams(location.search).has('mixedClock');
+    if (mixed) {
+      const [known, unknown] = meals;
+      meals.splice(0, meals.length,
+        { ...known, description: 'Cinnamon pear', consumedAt: ago(10), source: 'manual-entry', imageStored: false, illustrationRequested: true, total: { calories: 150 } },
+        { ...unknown, description: 'Sunflower spread', consumedAt: ago(15), source: 'manual-entry', imageStored: false, total: { calories: null } });
+    }
+    window.clockNutritionWrites = 0;
     const scale = { id: 'synthetic-weight', kind: 'measurement', weightLb: 176, measuredAt: ago(180), source: 'scale' };
     const target = new URLSearchParams(location.search).has('noTarget') ? null : 2200;
     window.syntheticWalk = { steps: 0, reads: 0, workoutKcal: 0 };
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner) return;
+      if (['food_description_estimate','food_description_estimate_apply','food_manual_log'].includes(body.action)) window.clockNutritionWrites++;
+      if (body.action === 'food_meal_illustration' && mixed && body.mealId === meals[0].id) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 12;
+        return { illustration: { status: 'ready', dataUrl: canvas.toDataURL('image/webp') } };
+      }
       if (body.action === 'food_history') return { meals, total: meals.length, pendingCount: 0, undatedLoggedCount: 0 };
       if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: null, effectiveFrom: '2026-11-01' } };
       if (body.action === 'food_get') return { meal: meals.find(m => m.id === body.mealId) };
@@ -107,11 +121,14 @@ try {
   await segments.nth(5).waitFor();
   const onToday = await readBands();
   assert.equal(Object.keys(onToday).length, 6, 'A distinct meter for each meal');
-  await page.getByRole('button', { name: /^View meal clock/i }).click();
+  await page.locator('.cc-dial-clock-disclosure > summary').click();
+  assert.equal(await page.getByRole('list', { name: 'Recent meals on the clock' }).getByRole('listitem').count(), 3);
+  await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
   await card.waitFor();
-  await page.waitForFunction(() => document.activeElement?.id === 'meal-energy-clock' && !location.hash);
-  await card.getByText('Walking and workouts recorded after a meal can lower its estimated balance faster. Its 16-hour window stays fixed.', { exact: true }).waitFor();
-  const older = card.getByRole('button', { name: /Lentil bowl/ });
+  await page.waitForFunction(() => document.activeElement?.matches('#meal-energy-clock .cc-meal-clock-heading') && !location.hash);
+  await card.getByText('Last 16 hours', { exact: true }).waitFor();
+  assert.match(await card.locator('.cc-meal-clock-heading').innerText(), /to zero|View clears/);
+  const older = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Lentil bowl' });
   const more = card.getByRole('button', { name: /show more meals/i });
   if (await more.count()) await more.click();
   await older.waitFor();
@@ -134,7 +151,8 @@ try {
   const changes = Object.keys(before).map(key => before[key] - afterWalk[key]);
   assert.ok(Math.max(...changes) - Math.min(...changes) <= 1.1, 'New burn is shared evenly across all active meals');
   await expectPrimary(foodFace, 540);
-  await older.click();
+  await older.locator('summary').click();
+  await older.getByRole('button',{name:'View meal details'}).click();
   const dialog = page.getByRole('dialog', { name: 'Meal details' }).filter({ hasText: 'Lentil bowl' });
   await dialog.getByRole('button', { name: 'Half', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('dialog button[aria-label="Half"]')?.getAttribute('aria-pressed') === 'true');
@@ -169,6 +187,7 @@ try {
   await expectPrimary(todayFace, 1660);
   // Aged-out meals are still reachable through the empty clock, with their logged calories intact.
   await page.goto(base + '/cupcake/account?tab=snap&historyOnly=1');
+  await card.locator('.cc-meal-clock-heading').click();
   await card.getByText('Blackberry tart · Outside the 16-hour view', { exact: true }).waitFor();
   await card.getByRole('button', { name: 'View meal in food history' }).click();
   const timeline = page.locator('.cc-nutrition-timeline');
@@ -188,6 +207,32 @@ try {
   await setLab(false);
   await timeline.getByText('Outside the 16-hour view', { exact: true }).first().waitFor({state: 'detached'});
   assert.equal(await timeline.getByRole('button', { name: /Blackberry tart.*190/ }).count(), 1);
+  for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.evaluate(value => localStorage.setItem('cupcake-account-scheme-v1', value), scheme);
+    await page.goto(base + '/cupcake/account?tab=snap&mixedClock=1');
+    await page.getByRole('region', { name: 'Food calendar' }).waitFor();
+    await setLab(true);
+    const header = card.locator('.cc-meal-clock-heading');
+    await header.waitFor();
+    await header.filter({ hasText: 'Known balance' }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-cc-scheme'), scheme);
+    const box = await header.boundingBox();
+    assert.ok(box.height >= 44 && box.height < 100 && box.width <= width);
+    await header.focus();
+    await page.keyboard.press('Enter');
+    const pear = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Cinnamon pear' });
+    await pear.getByRole('img', { name: 'AI meal illustration' }).waitFor();
+    const spread = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Sunflower spread' });
+    await spread.locator('summary').filter({ hasText: 'Calories needed' }).focus();
+    await page.keyboard.press('Space');
+    await spread.getByRole('button', { name: 'Estimate nutrition' }).click();
+    await saved.getByRole('heading', { name: 'Sunflower spread' }).waitFor();
+    await saved.getByRole('button', { name: 'Estimate nutrition' }).waitFor();
+    assert.equal(await page.evaluate(() => window.clockNutritionWrites), 0);
+    await saved.getByRole('button', { name: 'Close meal details' }).click();
+  }
+  console.log('Mobile dark and desktop light clock disclosures, keyboard control, saved illustration and existing-meal nutrition review with zero writes passed.');
   console.log('Six overlapping meals, matching Today/Food dials, equal-share walking/workout updates, portion edit, preserved daily calories and Labs boundaries passed.');
 } finally {
   await browser.close();

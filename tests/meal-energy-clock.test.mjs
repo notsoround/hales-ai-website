@@ -143,3 +143,24 @@ test('honors logged meal identity, explicit eaten time and actual calories, filt
   assert.equal(none.rows.length,0); assert.equal(none.recentMealCount,1); near(none.remainingKcal,0);
   assert.equal(clock([a], noon + 16*HOUR).recentMealCount,0);
 });
+
+test('finish times share baseline until a meal clears and move sooner on recorded activity', () => {
+  const input = [meal('plate', noon, 320), meal('snack', noon, 80), meal('unknown', noon, null)];
+  const before = clock(input, noon);
+  assert.equal(before.partial, true);
+  assert.deepEqual(before.rows.find(r => r.meal.id === 'snack').finish, { inMs: 1.6 * HOUR, clipped: false });
+  assert.deepEqual(before.finish, { inMs: 4 * HOUR, clipped: false });
+  const after = clock(input, noon + HOUR, { walking:[{startAt:noon,endAt:noon+HOUR,kcal:60}] });
+  assert.deepEqual(after.finish, { inMs: 2.4 * HOUR, clipped: false });
+  assert.equal(after.rows.find(r => r.meal.id === 'unknown').finish, null);
+  assert.equal(clock([meal('unknown',noon,null)],noon).finish,null);
+  assert.equal(clock(input,noon,{restingKcalPerDay:null}).finish,null);
+  assert.equal(clock(input,noon+16*HOUR).finish,null);
+});
+
+test('expiry with unspent calories is distinguished from burning to zero and frees other meals', () => {
+  const result = clock([meal('older', noon-15*HOUR, 5000), meal('later',noon,300)], noon);
+  assert.deepEqual(result.rows[0].finish, { inMs:HOUR, clipped:true });
+  assert.deepEqual(result.rows[1].finish, { inMs:3.5*HOUR, clipped:false });
+  assert.deepEqual(result.finish, { inMs:3.5*HOUR, clipped:true });
+});

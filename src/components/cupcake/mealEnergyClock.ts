@@ -7,10 +7,12 @@ export const MEAL_CLOCK_WINDOW_MS = 16 * HOUR;
 export type ClockWorkout = { id: string; at: number; minutes?: number; kcal: number | null };
 /** One elapsed interval from an owned, single-source step series, estimated in net kcal. */
 export type ClockWalking = { startAt: number; endAt: number; kcal: number };
-export type MealClockRow = { meal: FoodHistoryMeal; at: number; kcal: number | null; remainingKcal: number | null };
+export type ClockFinish = { inMs: number; clipped: boolean };
+export type MealClockRow = { meal: FoodHistoryMeal; at: number; kcal: number | null; remainingKcal: number | null; finish: ClockFinish | null };
 export type MealEnergyClock = {
   rows: MealClockRow[]; recentMealCount: number; remainingKcal: number | null;
   lastOutsideView: FoodHistoryMeal | null;
+  finish: ClockFinish | null;
   baseline: 'resting' | 'daily-total' | 'unavailable'; partial: boolean;
   /** Net activity within the viewing window. Only burn after a meal affects its balance. */
   walkingKcal: number; workoutKcal: number;
@@ -20,7 +22,7 @@ export type MealClockInput = {
   restingKcalPerDay?: number | null; workouts?: readonly ClockWorkout[]; walking?: readonly ClockWalking[];
 };
 
-type Balance = Omit<MealClockRow, 'remainingKcal'> & { low: number; high: number };
+type Balance = Omit<MealClockRow, 'remainingKcal' | 'finish'> & { low: number; high: number };
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
 function clockMealTime(meal: FoodHistoryMeal): number {
@@ -82,6 +84,41 @@ function activeRate(intervals: ClockWalking[], at: number): number {
   return rate;
 }
 
+/** Project the existing balance at the current baseline. No future meals or extra activity are
+ * assumed. At any event each active meal has received the same additional share of burn. */
+function projectFinish(rows: MealClockRow[], rate: number | undefined, now: number): ClockFinish | null {
+  if (!rate || rows.some(r => r.kcal !== null && r.remainingKcal === null)) return null;
+  const pending = rows.filter(r => r.remainingKcal !== null && r.remainingKcal > 0);
+  if (!pending.length) return null;
+  const byBalance = [...pending].sort((a, b) => a.remainingKcal! - b.remainingKcal!);
+  // The rows already follow eaten-time order, so their cutoffs follow the same order.
+  let count = pending.length;
+  let nextBalance = 0, nextCutoff = 0;
+  let shared = 0, elapsed = 0, clipped = false;
+  while (count) {
+    while (byBalance[nextBalance].finish) nextBalance++;
+    while (pending[nextCutoff].finish) nextCutoff++;
+    const smallest = byBalance[nextBalance], oldest = pending[nextCutoff];
+    const zeroAt = elapsed + Math.max(0, smallest.remainingKcal! - shared) * count / rate;
+    const cutoffAt = oldest.at + MEAL_CLOCK_WINDOW_MS - now;
+    const hitsCutoff = cutoffAt < zeroAt;
+    const end = hitsCutoff ? cutoffAt : zeroAt;
+    shared += (end - elapsed) * rate / count;
+    (hitsCutoff ? oldest : smallest).finish = { inMs: end, clipped: hitsCutoff };
+    elapsed = end;
+    clipped ||= hitsCutoff;
+    count--;
+  }
+  return { inMs: elapsed, clipped };
+}
+
+export function clockDuration(milliseconds: number): string {
+  const minutes = Math.max(1, Math.ceil(milliseconds / 60000));
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  if (!hours) return minutes + 'm';
+  return rest ? hours + 'h ' + rest + 'm' : hours + 'h';
+}
+
 /** A chronological energy-budget illustration. The 16-hour rule removes cards from the display;
  * it makes no assertion about absorption, fuel selection or the biological state of a meal. */
 export function buildMealEnergyClock({ meals, settings, now, restingKcalPerDay, workouts = [], walking = [] }: MealClockInput): MealEnergyClock {
@@ -140,9 +177,11 @@ export function buildMealEnergyClock({ meals, settings, now, restingKcalPerDay, 
     const remainingKcal = row.kcal !== null && baseline !== 'unavailable' && row.high - row.low < 1e-7 ? row.low : null;
     if (remainingKcal !== null) { knownTotal += remainingKcal; resolved++; }
     if (row.kcal !== null && row.high < 1e-7) continue;
-    rows.push({ meal: row.meal, at: row.at, kcal: row.kcal, remainingKcal });
+    rows.push({ meal: row.meal, at: row.at, kcal: row.kcal, remainingKcal, finish: null });
   }
   const partial = rows.some(row => row.remainingKcal === null);
-  return { rows, lastOutsideView, recentMealCount: recent.length, remainingKcal: baseline === 'unavailable' || (recent.length > 0 && !resolved) ? null : knownTotal,
+  const rate = resting ? resting / (24 * HOUR) : dailyRates.get(nutritionDay(new Date(now)));
+  const finish = projectFinish(rows, rate, now);
+  return { rows, finish, lastOutsideView, recentMealCount: recent.length, remainingKcal: baseline === 'unavailable' || (recent.length > 0 && !resolved) ? null : knownTotal,
     baseline, partial, walkingKcal, workoutKcal };
 }

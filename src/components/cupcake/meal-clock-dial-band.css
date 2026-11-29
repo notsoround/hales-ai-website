@@ -18,3 +18,14 @@
 @media (prefers-reduced-motion: reduce) {
   :root:has(#meal-energy-clock) { scroll-behavior: auto; }
 }
+.cc-clock-meter { color: var(--nx-a); flex: none; }
+
+.cc-dial-clock-disclosure { width: min(100%, 26rem); margin-inline: auto; }
+.cc-dial-clock-disclosure summary { list-style: none; }
+.cc-dial-clock-disclosure summary::-webkit-details-marker { display: none; }
+.cc-dial-clock-disclosure[open] > summary svg:last-child { transform: rotate(180deg); }
+.cc-dial-clock-panel { padding: 0 12px; text-align: start; color: var(--nx-ink-2); font: 500 13px/1.45 var(--nx-text); }
+.cc-dial-clock-panel ul { list-style: none; margin: 0; padding: 0; }
+.cc-dial-clock-panel li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--nx-hair); }
+.cc-dial-clock-panel li span { overflow-wrap: anywhere; }
+.cc-dial-clock-panel li strong { flex: none; color: var(--nx-ink); font-variant-numeric: tabular-nums; }
