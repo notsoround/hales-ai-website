@@ -1,9 +1,11 @@
-import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, Smartphone } from 'lucide-react';
 import { accountData, sessionSnapshot, subscribeSession } from '../accountSession';
 import { useDataChanged } from '../dataChanges';
 import { useLab } from '../labsFlags';
-import { formatScreenTimeMinutes, loadScreenTimeReport, screenTimeDayLabel, type ScreenTimeReport } from '../screenTimeReport';
+import { formatScreenTimeMinutes, loadScreenTimeReports, reportTime, screenTimeDayLabel, type ScreenTimeReport } from '../screenTimeReport';
+import { addDays } from '../nutritionModel';
+import { useVisibleStepsRefresh } from './useVisibleStepsRefresh';
 import { durationLabel } from './dialReadings';
 import './today-screen-time.css';
 
@@ -13,46 +15,27 @@ export function TodayScreenTime({ refreshDay }: { refreshDay: string }) {
   return enabled && session.identity ? <ScreenTimeReading key={session.generation} refreshDay={refreshDay} /> : null;
 }
 
-function ScreenTimeReading({ refreshDay }: { refreshDay: string }) {
-  const [report, setReport] = useState<ScreenTimeReport | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [refresh, reload] = useReducer(value => value + 1, 0);
-  useEffect(() => {
-    let current = true;
-    setState('loading');
-    loadScreenTimeReport(accountData).then(latest => {
-      if (!current) return;
-      setReport(latest);
-      setState('ready');
-    }).catch(() => {
-      if (current) setState('error');
-    });
-    return () => { current = false; };
-  }, [refresh, refreshDay]);
-  useDataChanged([], reload);
-
-  const icon = <Smartphone className="nx-screen-time-icon" size={19} aria-hidden="true" />;
-  const retry = <button type="button" className="nx-screen-time-retry" onClick={reload}>Retry</button>;
-  if (!report) {
-    const status = state === 'ready' ? 'No report in the last 7 days' : state === 'error' ? 'Couldn’t load report' : 'Loading report…';
-    return <div className="nx-screen-time nx-screen-time-empty">
-      {icon}<span><strong>Screen time</strong><small role="status">{status}</small></span>
-      {state === 'error' && retry}
-    </div>;
-  }
-
+function timeTotal(report: ScreenTimeReport) {
   const total = report.totalMinutes;
+  return total === null ? '—' : total > 0 && total < 1 ? '<1 min' : durationLabel(total);
+}
+
+function reportCaption(report: ScreenTimeReport, today: string) {
+  const day = report.date === today ? 'Today' : report.date === addDays(today, -1) ? 'Yesterday' : screenTimeDayLabel(report.date);
+  if (report.windowKind === 'day_to_now') return day + ' · as of ' + reportTime(report, report.windowEnd);
+  return screenTimeDayLabel(report.date) + (report.windowKind === 'full_day' ? ' · Full day' : ' · Saved report');
+}
+
+function AppBreakdown({ report }: { report: ScreenTimeReport }) {
+  const total = report.totalMinutes;
+  const coverage = report.windowKind === 'legacy'
+    ? 'Reported window · ' + reportTime(report, report.windowStart, true) + ' – ' + reportTime(report, report.windowEnd, true)
+    : report.windowKind === 'full_day' ? 'Tracked apps · Full day' : 'Tracked apps · Midnight to ' + reportTime(report, report.windowEnd);
   const measured = report.apps.filter((app): app is typeof app & { minutes: number } => app.minutes !== null);
   const unreported = report.apps.filter(app => app.status === 'not_reported').map(app => app.name);
   const absent = report.apps.filter(app => app.status === 'not_installed').map(app => app.name);
-  return <details className="nx-screen-time">
-    <summary>
-      {icon}
-      <span className="nx-screen-time-title"><strong>Screen time</strong><small><time dateTime={report.date}>{screenTimeDayLabel(report.date)}</time> · Tracked apps</small></span>
-      <b className="nx-screen-time-total">{total === null ? '—' : total > 0 && total < 1 ? '<1 min' : durationLabel(total)}</b>
-      <ChevronDown className="nx-screen-time-chevron" size={16} aria-hidden="true" />
-    </summary>
-    <div className="nx-screen-time-breakdown">
+  return <>
+    <p className="nx-screen-time-window">{coverage}</p>
       {measured.length > 0 ? <ul aria-label="Screen time by app">
         {measured.map(app => <li key={app.packageName}>
           <span>{app.name}</span>
@@ -62,6 +45,61 @@ function ScreenTimeReading({ refreshDay }: { refreshDay: string }) {
       </ul> : <p>No tracked app reported minutes.</p>}
       {unreported.length > 0 && <p><strong>No report</strong> · {unreported.join(', ')}</p>}
       {absent.length > 0 && <p><strong>Not installed</strong> · {absent.join(', ')}</p>}
+  </>;
+}
+
+function ScreenTimeReading({ refreshDay }: { refreshDay: string }) {
+  const [reports, setReports] = useState<ScreenTimeReport[]>([]);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refresh, reload] = useReducer(value => value + 1, 0);
+  const lastLegacyRead = useRef(0);
+  const refreshVisible = useCallback(() => {
+    if (document.visibilityState === 'visible' && Date.now() - lastLegacyRead.current >= 30 * 60_000) reload();
+  }, []);
+  useVisibleStepsRefresh(refreshVisible);
+  useDataChanged([], refreshVisible);
+  useEffect(() => {
+    if (document.visibilityState !== 'visible') return;
+    const controller = new AbortController();
+    loadScreenTimeReports(body => accountData(body, controller.signal)).then(result => {
+      if (controller.signal.aborted) return;
+      lastLegacyRead.current = result.usageOnly ? 0 : Date.now();
+      setReports(result.reports);
+      setState('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setState('error');
+    });
+    return () => controller.abort();
+  }, [refresh, refreshDay]);
+
+  const icon = <Smartphone className="nx-screen-time-icon" size={19} aria-hidden="true" />;
+  const retry = <button type="button" className="nx-screen-time-retry" onClick={reload}>Retry</button>;
+  const report = reports[0];
+  if (!report) {
+    const status = state === 'ready' ? 'No report in the last 7 days' : state === 'error' ? 'Couldn’t load report' : 'Loading report…';
+    return <div className="nx-screen-time nx-screen-time-empty">
+      {icon}<span><strong>Screen time</strong><small role="status">{status}</small></span>
+      {state === 'error' && retry}
+    </div>;
+  }
+  const yesterdayDay = addDays(refreshDay, -1);
+  const yesterday = reports.find(row => row.date === yesterdayDay);
+  const hasToday = report.date === refreshDay && report.windowKind === 'day_to_now';
+  return <details className="nx-screen-time">
+    <summary>
+      {icon}
+      <span className="nx-screen-time-title"><strong>Screen time</strong><small><time dateTime={report.date}>{reportCaption(report, refreshDay)}</time></small></span>
+      <b className="nx-screen-time-total">{timeTotal(report)}</b>
+      <ChevronDown className="nx-screen-time-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <div className="nx-screen-time-breakdown">
+      {!hasToday && <p>No midnight-to-now report for today yet.</p>}
+      <AppBreakdown report={report} />
+      {yesterday && yesterday !== report && <details className="nx-screen-time-yesterday">
+        <summary><span>Yesterday · {screenTimeDayLabel(yesterday.date)}</span><b>{timeTotal(yesterday)}</b><ChevronDown size={15} aria-hidden="true"/></summary>
+        <AppBreakdown report={yesterday}/>
+      </details>}
+      {!yesterday && <p>No report for yesterday.</p>}
       {state === 'error' && <p>Couldn’t check for a newer report. {retry}</p>}
     </div>
   </details>;

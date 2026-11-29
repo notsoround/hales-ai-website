@@ -3,7 +3,7 @@
   border-block-end: 1px solid var(--nx-hair);
   color: var(--nx-ink);
 }
-.nx-screen-time summary, .nx-screen-time-empty {
+.nx-screen-time > summary, .nx-screen-time-empty {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto auto;
   align-items: center;
@@ -20,7 +20,7 @@
 .nx-screen-time small { display: block; margin-top: 2px; color: var(--nx-ink-2); font-size: .75rem; line-height: 1.35; }
 .nx-screen-time-total { white-space: nowrap; font-size: 1.1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .nx-screen-time-chevron { color: var(--nx-ink-2); }
-.nx-screen-time[open] .nx-screen-time-chevron { transform: rotate(180deg); }
+.nx-screen-time[open] > summary .nx-screen-time-chevron { transform: rotate(180deg); }
 .nx-screen-time-breakdown { padding: 0 0 12px 43px; }
 .nx-screen-time-breakdown ul { padding: 0; margin: 0; list-style: none; }
 .nx-screen-time-breakdown li {
@@ -38,3 +38,9 @@
 .nx-screen-time-breakdown p { margin: 7px 0 0; font-size: .75rem; line-height: 1.45; color: var(--nx-ink-2); overflow-wrap: anywhere; }
 .nx-screen-time-breakdown p strong { font-size: inherit; }
 .nx-screen-time-retry { min-height: 44px; min-width: 44px; border: 0; background: transparent; color: var(--nx-a); font: inherit; cursor: pointer; }
+
+.nx-screen-time-yesterday { margin-top: 9px; border-top: 1px solid var(--nx-hair); }
+.nx-screen-time-yesterday > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: .875rem; }
+.nx-screen-time-yesterday > summary b { margin-left: auto; white-space: nowrap; }
+.nx-screen-time-yesterday[open] > summary svg { transform: rotate(180deg); }
+.nx-screen-time-breakdown .nx-screen-time-window { margin-top: 0; margin-bottom: 5px; }

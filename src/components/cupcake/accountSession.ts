@@ -320,6 +320,9 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       invalidateSession('Your session expired or changed. Sign in again.');
       throw Error('Your session expired or changed. Sign in again.');
     }
+    if (route === 'data' && body?.action === 'phone_daily_list' && body.kind === 'usage' && response.status === 400 && result?.error === 'invalid_request') {
+      throw new AccountRequestError('This server supports the earlier phone report format.', 'usage_filter_unsupported');
+    }
     if (response.status === 409 && result?.error === 'persona_conflict') throw new AccountRequestError('Your assistant preferences changed elsewhere.', 'persona_conflict');
     if (response.status === 409 && result?.error === 'plan_conflict') throw new AccountRequestError('Your saved meal plan changed elsewhere. Your draft is kept; reload the saved version before saving.', 'plan_conflict');
     if (response.status === 503 && result?.error === 'health_intake_not_ready') throw new AccountRequestError('Apple Health connections are not available for this account yet. No upload has been confirmed.', 'health_intake_not_ready');
