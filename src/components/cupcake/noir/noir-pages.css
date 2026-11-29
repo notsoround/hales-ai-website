@@ -13,6 +13,35 @@
 .cc-app[data-entry=account] .cc-meal-navigation button { grid-row: 1; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.06); font-size: 0 !important; gap: 0; color: var(--nx-ink); overflow: hidden; justify-content: center; }
 .cc-app[data-entry=account] .cc-meal-navigation button:first-of-type { grid-column: 1; } .cc-app[data-entry=account] .cc-meal-navigation button:last-of-type { grid-column: 3; }
 .cc-app[data-entry=account] .cc-meal-navigation button svg { width: 18px; height: 18px; }
+.cc-saved-meal-art {
+  float: right;
+  width: 76px;
+  margin: 0 0 10px 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nx-ink-2);
+  font: 500 11px/1.25 var(--nx-text);
+  text-align: center;
+  cursor: zoom-in;
+}
+.cc-saved-meal-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.cc-saved-meal-art span { display: block; margin-top: 4px; }
+.cc-saved-meal-art[aria-expanded=true] {
+  float: none;
+  display: block;
+  width: min(100%, 320px);
+  margin: 0 auto 14px;
+  cursor: zoom-out;
+}
+.cc-saved-meal-art ~ .cc-meal-macros { clear: both; }
 .cc-app[data-entry=account] .cc-meal-dialog > h3 { margin: 0 0 8px; font: 300 26px/1.15 var(--nx-display); letter-spacing: -.02em; text-wrap: balance; }
 .cc-app[data-entry=account] .cc-meal-dialog > h3 + p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; color: var(--nx-ink-2, rgba(238,244,245,.7)); }
 .cc-app[data-entry=account] .cc-meal-dialog > h3 + p strong { font-weight: 500; color: var(--nx-ink-2, rgba(238,244,245,.7)); }

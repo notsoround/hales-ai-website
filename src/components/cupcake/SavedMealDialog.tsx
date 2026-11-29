@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import './noir/noir-pages.css';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { MealCaloriesEditor } from './MealCaloriesEditor';
@@ -10,7 +10,26 @@ import { libraryRequest } from './library';
 import { dayLabel, mealIsCounted, mealNeighbors, mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { PhotoViewer } from './PhotoViewer';
 import { ACCOUNT_SESSIONS } from './accountMode';
-import { accountData, AccountRequestError } from './accountSession';
+import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } from './accountSession';
+
+import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
+import { mealIllustration } from './noir/mealIllustration';
+import { useLab } from './labsFlags';
+
+function SavedMealArtwork({ mealId, description }: { mealId: string; description: string }) {
+  const { generation } = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  const saved = useSavedMealIllustration(mealId, generation);
+  const showStock = useLab('meal-illustrations');
+  const [expanded, setExpanded] = useState(false);
+  const image = saved?.url || (showStock ? mealIllustration(description) : null);
+  if (!image) return null;
+  const label = saved?.url ? 'AI meal illustration' : 'Meal illustration';
+  return <button type="button" className="cc-saved-meal-art" aria-expanded={expanded}
+    aria-label={`${expanded ? 'Reduce' : 'Enlarge'} ${label}`} onClick={() => setExpanded(value => !value)}>
+    <img src={image} alt={label} width="76" height="76" decoding="async" />
+    <span>{label}</span>
+  </button>;
+}
 
 type Portion = { editable: boolean; blockedReason: null | 'not_logged' | 'sheet_backed' | 'no_items' | 'unavailable'; fraction: number; label: string; choices: number[]; setAt?: string | null; originalTotal?: { calories?: number | null } | null; adjusted: boolean };
 const PORTION_TEXT: Record<string, [string, string]> = { '0.25': ['¼', 'A quarter'], '0.5': ['½', 'Half'], '0.75': ['¾', 'Three quarters'], '1': ['Full', 'The full plate'] };
@@ -93,6 +112,8 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       <button className="cc-secondary" disabled={!adjacent.next} onClick={() => adjacent.next && onSelect(adjacent.next.id)}>Next meal<ArrowRight size={16}/></button>
     </nav>
     {error ? <div role="alert"><p className="cc-error">{error}</p><button className="cc-secondary" onClick={() => setRetry(n => n + 1)}>Retry</button></div> : !currentMeal ? <p role="status">Loading saved meal…</p> : <>
+      {ACCOUNT_SESSIONS && logged && manual && noPhoto && currentMeal.description &&
+        <SavedMealArtwork key={currentMeal.id} mealId={currentMeal.id} description={currentMeal.description} />}
       <h3>{currentMeal.description || 'Food photo'}</h3>
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
