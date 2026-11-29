@@ -39,3 +39,13 @@
    header, so the header covered "Back to library" on an open source or call transcript. Fill backwards only: the same
    fade, and afterwards the sheet stacks above the header as it already does with reduced motion. */
 .cc-app[data-entry=account] .cc-shell > .cc-assistant-workspace.is-library { animation-fill-mode: backwards; }
+
+.cc-call-review { display: grid; gap: .5rem; }
+.cc-call-review h4 { margin-bottom: 0; }
+.cc-call-review-item { display: grid; gap: .35rem; margin: .35rem 0; }
+.cc-call-review-item > p { margin: 0; }
+.cc-call-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+.cc-call-review-actions button, .cc-call-review summary {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 44px;
+}
+.cc-call-review summary { display: list-item; align-content: center; cursor: pointer; }

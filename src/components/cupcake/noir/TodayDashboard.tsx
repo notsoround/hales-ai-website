@@ -17,6 +17,7 @@ import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
 import { todayLine } from './voice';
 import './noir-today.css';
+import { useLab } from '../labsFlags';
 import { callHistoryUrl, openMissedCalls } from '../phoneCallHistory';
 import { WelcomeBack, type RecapFacts } from './WelcomeBack';
 import type { CSSProperties, ReactNode } from 'react';
@@ -223,6 +224,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   spend?: TodaySpend; name: string; assistantName: string; portrait: ReactNode; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
 }) {
+  const reviewCalls = useLab('missed-call-review');
   useScrollAtmosphere();
   const nowMs = useNowMinute();
   const signals = useSignals();
@@ -443,7 +445,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
         event.preventDefault(); openMissedCalls();
       }}>
         <PhoneMissed size={14} aria-hidden="true" />
-        <span>Missed calls · Read or listen →</span>
+        <span>{reviewCalls ? 'Review '+missedCallsCount+' missed '+(missedCallsCount === 1 ? 'call' : 'calls')+' →' : 'Missed calls · Read or listen →'}</span>
       </a>
     )}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />

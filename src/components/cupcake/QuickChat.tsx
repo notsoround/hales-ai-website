@@ -3,7 +3,7 @@ import './noir/noir-pages.css';
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUp,Disc,Headphones,Info,Mic,Plus,RotateCw,Square,Volume2,VolumeX} from 'lucide-react';
 import {libraryRequest} from './library';
-import {type ChatReply,unavailableNotice,type ReceivedAnswer,receivedAnswers,forgetAnswer,rememberBegin,pendingBegin,forgetBegin,readChatStorage,writeChatStorage,recoveryEvent,speakText} from './quickChatRecovery';
+import {type ChatReply,unavailableNotice,type ReceivedAnswer,receivedAnswers,forgetAnswer,rememberBegin,pendingBegin,forgetBegin,readChatStorage,writeChatStorage,callReviewDraftKey,recoveryEvent,speakText} from './quickChatRecovery';
 import './chat-layout.css';
 import './noir/assistant/noir-chat.css';
 import {ReadAloudButton} from './ReadAloudButton';
@@ -57,6 +57,25 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   useEffect(()=>{if(!writeChatStorage(draftKey,input)){setError('Browser storage is unavailable. Keep this page open to retain your draft.');setRetryable(null)}},[input]);
   useEffect(()=>{const update=()=>setUnsaved(receivedAnswers());window.addEventListener(recoveryEvent,update);return()=>window.removeEventListener(recoveryEvent,update)},[]);
   useEffect(()=>{if(!active||mediaBusy){recognition.current?.stop();window.speechSynthesis?.cancel()}},[active,mediaBusy]);
+  useEffect(()=>{
+    if (!active || locked || busy || !ACCOUNT_SESSIONS) return;
+    const context = readChatStorage(callReviewDraftKey);
+    if (!context) return;
+    if (input.startsWith(context)) {
+      writeChatStorage(callReviewDraftKey, null);
+      return;
+    }
+    if (!input.trim()) {
+      setInput(context);
+    } else if (context.length + input.length + 1 <= 8000) {
+      setInput(context + '\n' + input);
+    } else {
+      setError('Your current message is full. Send or shorten it to add the call context.');
+      return;
+    }
+    writeChatStorage(callReviewDraftKey, null);
+    composerRef.current?.focus();
+  }, [active, busy, locked, input]);
   const refresh=async()=>{const d=await libraryRequest<{threads:{id:string;title:string}[]}>({action:'quick_chat_list'});if(mounted.current)setThreads(d.threads)};
   const selectThread=useCallback((value:Thread)=>{setThread(value);writeChatStorage(selectedKey,value.id);const pending=pendingBegin(value.id);if(pending&&value.turns.some(t=>t.id===pending.turnId))forgetBegin(value.id)},[]);
   const open=async(id:string)=>{

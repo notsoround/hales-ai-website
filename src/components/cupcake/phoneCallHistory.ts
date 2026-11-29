@@ -17,7 +17,7 @@ const labels: Record<string, string> = {
   'assistant-ended-call': 'Assistant ended the call',
 };
 
-export function callDisposition(call: Conversation) {
+export function callDisposition(call: Pick<Conversation, 'providerEndedReason'>) {
   return call.providerEndedReason && Object.prototype.hasOwnProperty.call(labels, call.providerEndedReason)
     ? labels[call.providerEndedReason] : call.providerEndedReason?.replace(/-/g, ' ') || 'Outcome not recorded';
 }

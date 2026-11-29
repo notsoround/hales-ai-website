@@ -63,6 +63,47 @@ try {
   const reads = await page.evaluate(()=>window.fixtureCallReads);
   assert.ok(reads.some(([a, f])=>a==='list' && f==='missed-phone-calls'));
   assert.ok(reads.every(([a])=>!['voice_start','voice_session_start','voice_extract_updates','ask','outcome_record'].includes(a)));
+  // Same Today route with review enabled. The fallback record has no transcript.
+  await page.addInitScript(()=>{
+    const ns = 'cupcake-account-v1:acc_synthetic_a:';
+    localStorage.setItem(ns+'cupcake-labs-missed-call-review','1');
+    window.fixtureCallReads=[];
+    window.syntheticReceiptNavigation=(_owner, body)=>{
+      window.fixtureCallReads.push([body.action]);
+      const reviewed=localStorage.getItem('synthetic-reviewed')==='1';
+      if(body.action==='notifications_summary')return {missedCalls7d:1,unreviewedMissedCalls7d:reviewed?0:1, unreadCount:1,items:[{kind:'missed_calls',count:1,title:'Missed call',targetTab:'talk'}]};
+      if(body.action==='missed_call_review_list')return {canReview:true,calls:[{id:'synthetic-due',reviewed,reason:'Bank purchase review',documentId:null,disposition:'customer-did-not-answer',occurredAt:'2026-11-28T16:00:00Z'}]};
+      if(body.action==='missed_call_review_set'){
+        assertFixture(body.id==='synthetic-due'&&typeof body.reviewed==='boolean');
+        localStorage.setItem('synthetic-reviewed',body.reviewed?'1':'0'); return {id:body.id,reviewed:body.reviewed};
+      }
+      if(body.action==='list'&&body.sourceFilter?.endsWith('phone-calls'))return {documents:[],browseTotal:0};
+    };
+    function assertFixture(ok){if(!ok)throw Error('Unexpected synthetic review');}
+  });
+  await page.goto(base+'/cupcake/account?tab=feed');
+  await page.getByRole('link',{name:'Review 1 missed call →'}).click();
+  const review=page.getByRole('region',{name:'Missed call review'});
+  await review.getByText('Bank purchase review').waitFor();
+  await review.getByText('No saved transcript.').waitFor();
+  await review.getByRole('button',{name:'Discuss in chat'}).click();
+  const draft=page.getByRole('textbox',{name:/Message /});
+  await draft.waitFor();
+  await page.waitForFunction(()=>document.querySelector('textarea[aria-label^="Message "]')?.value.includes('Bank purchase review'));
+  await page.getByRole('button',{name:'Dictate',exact:true}).waitFor();
+  assert.ok(!(await page.evaluate(()=>window.fixtureCallReads)).some(([a])=>['quick_chat_begin','voice_session_start','missed_call_review_set'].includes(a)));
+  await page.goBack();
+  await review.getByRole('button',{name:'Mark reviewed'}).click();
+  await review.getByText('You’re caught up.').waitFor();
+  await page.goto(base+'/cupcake/account?tab=feed');
+  await page.waitForFunction(()=>window.fixtureCallReads.some(([a])=>a==='notifications_summary'));
+  assert.equal(await page.getByRole('link',{name:/Review .*missed call/}).count(),0);
+  await page.goBack();
+  await page.reload();
+  await review.getByText('You’re caught up.').waitFor();
+  await review.getByText('Reviewed (1)').click();
+  await review.getByRole('button',{name:'Reopen',exact:true}).click();
+  await review.getByRole('button',{name:'Mark reviewed'}).waitFor();
   console.log('Passed Today and bell → confirmed missed-call archive, filter and browser Back, without starting a call.');
 } finally {
   await browser?.close();
