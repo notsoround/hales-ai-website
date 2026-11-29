@@ -83,7 +83,7 @@ try{
   };
   await defaultAccountMetadata();await login(matt.page);await defaultAccountMetadata();
   await matt.page.reload();await matt.page.getByText('MyCupcake — Synthetic A',{exact:true}).first().waitFor();await defaultAccountMetadata();
-  await settings(matt.page);assert.equal(await matt.page.getByRole('link',{name:'Add Matthieu to iPhone',exact:true}).getAttribute('href'),'/cupcake/account?assistant=matthieu');
+  await settings(matt.page);assert.equal(await matt.page.getByRole('link',{name:'Add Cupcake to iPhone',exact:true}).getAttribute('href'),'/cupcake/account?assistant=cupcake');
   await defaultAccountMetadata();await safe(matt.page);await matt.context.close();
   console.log('PASS: default Matt/Cupcake account keeps its existing title/icon and no Matthieu install metadata before sign-in, after sign-in and after reload');
 

@@ -32,9 +32,15 @@ test('bought purchases are markers only and never change net',()=>{
   const a=buildMetabolicSeries({meals,settings,now}),b=buildMetabolicSeries({meals,settings,now,bought});
   assert.equal(b.net,a.net);assert.deepEqual(b.samples,a.samples);assert.equal(b.eaten,a.eaten);assert.equal(b.bought.length,1);
 });
-test('exercise lowers net; food balance stays the meal-only balance',()=>{
+test('all-in expenditure already covers activity: workouts remain visible without lowering the Food balance twice',()=>{
+  const before=buildMetabolicSeries({meals,settings,now});
   const s=buildMetabolicSeries({meals,settings,now,exercise:[{id:'e',at:Date.parse('2026-10-18T18:00:00Z'),kcal:200,description:'walk'}]});
-  assert.equal(s.exercise,200);assert.ok(Math.abs(s.foodBalance-(s.net+200))<1e-6);
+  assert.equal(s.exercise,200);
+  assert.equal(s.events.find(e=>e.kind==='exercise').label,'walk');
+  assert.equal(s.net,s.foodBalance);
+  assert.equal(s.net,before.net);
+  assert.equal(s.projectedEndOfDay,before.projectedEndOfDay);
+  assert.deepEqual(s.samples,before.samples);
 });
 test('no expenditure estimate means no curve; unknown calories mark partial',()=>{
   assert.equal(buildMetabolicSeries({meals,settings:{...settings,expenditureEstimate:null},now}),null);

@@ -1,5 +1,6 @@
 import { assertStorageScope, captureStorageScope } from './personalStorage';
 
+export const RECEIPT_DRAFTS_CHANGED = 'cc-account-receipt-drafts-changed';
 export type ReceiptPhotoIntent = { request_id: string; image: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,6 +36,10 @@ export function receiptDraftStore() {
     });
   }
   return {
+    count: () => transaction<number>('readonly', (store, done) => {
+      const request = store.count();
+      request.onsuccess = () => done(request.result);
+    }),
     list: () => transaction<ReceiptPhotoIntent[]>('readonly', (store, done) => {
       const request = store.getAll();
       request.onsuccess = () => done(request.result.filter(validIntent));
@@ -50,7 +55,8 @@ export function receiptDraftStore() {
           store.put(intent); done(undefined);
         };
       };
-    }),
-    remove: (id: string) => transaction<void>('readwrite', (store, done) => { store.delete(id); done(undefined); }),
+    }).then(() => { window.dispatchEvent(new Event(RECEIPT_DRAFTS_CHANGED)); }),
+    remove: (id: string) => transaction<void>('readwrite', (store, done) => { store.delete(id); done(undefined); })
+      .then(() => { window.dispatchEvent(new Event(RECEIPT_DRAFTS_CHANGED)); }),
   };
 }

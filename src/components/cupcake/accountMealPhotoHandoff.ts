@@ -19,10 +19,33 @@ export function pendingCaptureKind(): CaptureKind | undefined {
     catch { pending.shift(); }
   }
 }
+export function isCaptureReviewRoute() {
+  const params = new URLSearchParams(location.search);
+  return params.get('tab') === 'snap' && params.get('view') === 'review';
+}
+
+export function openCaptureReview() {
+  const url = new URL(location.href);
+  url.searchParams.set('tab', 'snap');
+  url.searchParams.set('view', 'review');
+  for (const key of ['receipt', 'receiptTab', 'transaction', 'mealDraft']) url.searchParams.delete(key);
+  url.hash = '';
+  if (url.href !== location.href) {
+    history.replaceState({ ...history.state, scroll: window.scrollY }, '');
+    history.pushState({ scroll: 0 }, '', url);
+  }
+  window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+}
+
 /** Also used by Today's existing camera button before switching to Food. */
 export function queueAccountMealPhoto(file: File) {
   const kind = captureLabel(file)?.kind || 'meal';
-  if (kind !== 'other') pending.push({ file, kind, scope: captureStorageScope() });
+  if (kind === 'other') {
+    openCaptureReview();
+    window.dispatchEvent(new Event(LOCAL_PHOTOS_CHANGED));
+    return;
+  }
+  pending.push({ file, kind, scope: captureStorageScope() });
   const url = new URL(location.href);
   if (url.searchParams.get('tab') === 'library' && kind !== 'receipt') {
     url.searchParams.set('tab', 'snap');
@@ -30,7 +53,7 @@ export function queueAccountMealPhoto(file: File) {
     history.pushState({ scroll: 0 }, '', url);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }
-  window.dispatchEvent(new Event(kind === 'meal' ? MEAL_PHOTO_QUEUED : kind === 'receipt' ? RECEIPT_PHOTO_QUEUED : LOCAL_PHOTOS_CHANGED));
+  window.dispatchEvent(new Event(kind === 'meal' ? MEAL_PHOTO_QUEUED : RECEIPT_PHOTO_QUEUED));
 }
 function take(kind: CaptureKind) {
   pendingCaptureKind();

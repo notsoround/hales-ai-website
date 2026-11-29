@@ -57,4 +57,5 @@ export async function keepReviewPhoto(file: File, scope: Scope) {
 export async function removeReviewPhoto(id: string, scope: Scope) {
   await run<void>('readwrite', scope, tx => {tx.objectStore('photos').delete(id);tx.objectStore('media').delete(id);});
   window.dispatchEvent(new Event(LOCAL_PHOTOS_CHANGED));
+  window.dispatchEvent(new Event(LOCAL_PHOTOS_CHANGED));
 }

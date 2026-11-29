@@ -55,6 +55,7 @@ try {
     window.mealHistoryOffline = new URLSearchParams(location.search).has('mealsOffline');
     const scale = { id: 'synthetic-weight', kind: 'measurement', weightLb: 176, measuredAt: ago(180), source: 'scale' };
     const target = new URLSearchParams(location.search).has('noTarget') ? null : 2200;
+    const expenditure = new URLSearchParams(location.search).has('withBurn') ? 3050 : null;
     window.syntheticWalk = { steps: 0, reads: 0, workoutKcal: 0 };
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner) return;
@@ -66,7 +67,7 @@ try {
       }
       if (body.action === 'food_history' && window.mealHistoryOffline) throw Error('Synthetic interrupted meal read');
       if (body.action === 'food_history') return { meals, total: meals.length, pendingCount: 0, undatedLoggedCount: 0 };
-      if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: null, effectiveFrom: '2026-11-01' } };
+      if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: expenditure, effectiveFrom: '2026-11-01' } };
       if (body.action === 'food_get') return { meal: meals.find(m => m.id === body.mealId) };
       if (body.action === 'food_portion_set') {
         const i = meals.findIndex(meal => meal.id === body.mealId);
@@ -105,14 +106,26 @@ try {
   const readBands = () => segments.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [
     node.dataset.mealId, Number(node.dataset.remainingKcal),
   ])));
+  async function selectRing(index, mealName) {
+    const path = segments.nth(index).locator('.cc-clock-ring-hit');
+    await path.scrollIntoViewIfNeeded();
+    const { x, y } = await path.evaluate(node => {
+      const p = node.getPointAtLength(node.getTotalLength() * .26).matrixTransform(node.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await page.mouse.click(x, y);
+    const detail = page.getByRole('dialog', { name:'Meal details' }).filter({hasText: mealName});
+    await detail.waitFor();
+    await detail.getByRole('button', {name:'Close meal details'}).click();
+  }
   const today = () => page.locator('nav button[data-nav="feed"]').click();
   const setLab = enabled => page.evaluate(async mode => {
     (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', mode);
   }, enabled);
-  const waitForFoodCalories = expected => page.waitForFunction(value => document.querySelector('.nx-food-hero-num')?.textContent.trim() === value, expected);
+  const waitForFoodCalories = expected => page.waitForFunction(value => document.querySelector('.nx-food-hero-num')?.textContent.trim() === value + 'kcal', expected);
   const expectPrimary = async (locator, expected) => {
     await locator.filter({ hasText: expected.toLocaleString('en-US') }).waitFor();
-    assert.equal((await locator.innerText()).replaceAll(',', '').trim(), String(expected));
+    assert.equal((await locator.innerText()).replaceAll(',', '').replace(/\s*kcal$/, '').trim(), String(expected));
   };
   async function checkShortLandscape(viewer, trigger, isIllustration) {
     const initialSize = page.viewportSize();
@@ -161,10 +174,10 @@ try {
       await page.setViewportSize(initialSize);
     }
   }
-  await waitForFoodCalories('540');
+  await waitForFoodCalories('1,660');
   assert.equal(await bands.count(), 0);
   await today();
-  await expectPrimary(todayFace, 540);
+  await expectPrimary(todayFace, 1660);
   assert.equal(await bands.count(), 0);
   await setLab(true);
   await segments.nth(5).waitFor();
@@ -176,8 +189,19 @@ try {
   await segments.nth(5).waitFor();
   const onToday = await readBands();
   assert.equal(Object.keys(onToday).length, 6, 'A distinct meter for each meal');
+  const radii = await segments.evaluateAll(nodes => nodes.map(node => Number(node.dataset.radius)));
+  assert.ok(radii.every((r, i) => !i || r > radii[i - 1]), 'Oldest meal is innermost and each meal has its own radius');
+  if (process.env.CUPCAKE_RING_SCREENSHOTS) {
+    await page.locator('.nx-md').screenshot({ path: join(process.env.CUPCAKE_RING_SCREENSHOTS, 'today-rings-mobile.png'), animations: 'disabled' });
+  }
+  await selectRing(0, 'Lentil bowl');
   await page.locator('.cc-dial-clock-disclosure > summary').click();
-  assert.equal(await page.getByRole('list', { name: 'Recent meals on the clock' }).getByRole('listitem').count(), 3);
+  assert.equal(await page.getByRole('list', { name: 'Recent meals on the clock' }).getByRole('listitem').count(), 6);
+  const choice = page.getByRole('button', { name: /Salmon and rice/ });
+  await choice.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog', {name: 'Meal details'}).filter({hasText:'Salmon and rice'}).getByRole('button', {name:'Close meal details'}).click();
+  assert.ok(await choice.evaluate(node => node === document.activeElement));
   await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
   await card.waitFor();
   await page.waitForFunction(() => document.activeElement?.matches('#meal-energy-clock .cc-meal-clock-heading') && !location.hash);
@@ -189,10 +213,14 @@ try {
   await older.waitFor();
   await page.waitForFunction(() => document.querySelectorAll('.cc-meal-clock-list img').length === 6);
   await segments.nth(5).waitFor();
+  if (process.env.CUPCAKE_RING_SCREENSHOTS) {
+    await page.locator('.nx-food-hero').screenshot({ path: join(process.env.CUPCAKE_RING_SCREENSHOTS, 'food-rings-mobile.png'), animations: 'disabled' });
+  }
+  await selectRing(5, 'Blackberry tart');
   const before = await readBands();
   assert.deepEqual(Object.keys(before).sort(), Object.keys(onToday).sort());
   for (const key of Object.keys(before)) assert.ok(Math.abs(onToday[key] - before[key]) <= 1, 'Both dials agree for ' + key);
-  await expectPrimary(foodFace, 540);
+  await expectPrimary(foodFace, 1660);
   // The next scheduled read picks up walking that occurred while all six meals were active.
   const reads = await page.evaluate(() => window.syntheticWalk.reads);
   await page.evaluate(() => { window.syntheticWalk.steps = 1200; });
@@ -205,7 +233,7 @@ try {
   const afterWalk = await readBands();
   const changes = Object.keys(before).map(key => before[key] - afterWalk[key]);
   assert.ok(Math.max(...changes) - Math.min(...changes) <= 1.1, 'New burn is shared evenly across all active meals');
-  await expectPrimary(foodFace, 540);
+  await expectPrimary(foodFace, 1660);
   await older.locator('summary').click();
   await older.getByRole('button',{name:'View meal details'}).click();
   const dialog = page.getByRole('dialog', { name: 'Meal details' }).filter({ hasText: 'Lentil bowl' });
@@ -215,20 +243,20 @@ try {
   await dialog.getByRole('button', { name: 'Half', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('dialog button[aria-label="Half"]')?.getAttribute('aria-pressed') === 'true');
   await dialog.getByRole('button', { name: 'Close meal details' }).click();
-  await waitForFoodCalories('790');
+  await waitForFoodCalories('1,410');
   await segments.nth(5).waitFor();
   const afterEdit = await readBands();
   const changedKey = Object.keys(before).sort()[0];
   assert.ok(Math.abs(afterWalk[changedKey] - afterEdit[changedKey] - 250) <= 1, 'Portion edit adjusts the original meal');
   await today();
   await segments.nth(5).waitFor();
-  await expectPrimary(todayFace, 790);
+  await expectPrimary(todayFace, 1410);
   const afterNavigation = await readBands();
   assert.deepEqual(Object.keys(afterEdit).sort(), Object.keys(afterNavigation).sort());
   for (const key of Object.keys(afterEdit)) assert.ok(Math.abs(afterEdit[key] - afterNavigation[key]) <= 1, 'Updated estimates agree for ' + key);
   await setLab(false);
   await bands.waitFor({ state: 'detached' });
-  await expectPrimary(todayFace, 790);
+  await expectPrimary(todayFace, 1410);
   // A fresh fictional account session without a calorie goal shows intake itself.
   await page.goto(base + '/cupcake/account?tab=feed&noTarget=1');
   await expectPrimary(todayFace, 1660);
@@ -384,7 +412,7 @@ try {
   await retryHistory.waitFor();
   await page.evaluate(() => { window.mealHistoryOffline = false; });
   await retryHistory.click();
-  await hero.getByText('1,660 of 2,200 kcal eaten', {exact:false}).waitFor();
+  await hero.getByText('540 left · 2,200 goal', {exact:false}).waitFor();
   for (const tab of ['snap','feed']) {
     await page.goto(base + '/cupcake/account?tab='+tab+'&mixedClock=1&pendingClock=1');
     await setLab(true);
@@ -392,9 +420,21 @@ try {
     await page.getByText('Estimating calories',{exact:false}).first().waitFor();
     await page.evaluate(()=>window.completeMealEstimate());
     await page.clock.fastForward(3500);
-    await expectPrimary(tab==='snap'?foodFace:todayFace,2200-255);
+    await expectPrimary(tab==='snap'?foodFace:todayFace,255);
     assert.equal(await page.evaluate(()=>window.clockNutritionWrites),0);
   }
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(base + '/cupcake/account?tab=snap&withBurn=1');
+  await segments.nth(5).waitFor();
+  const summaryBalance = page.locator('.cc-food-dial-day small');
+  await summaryBalance.filter({hasText:/^Est. [\d,]+ kcal deficit so far$/}).waitFor();
+  assert.equal((await summaryBalance.innerText()).replace(/^Est. | so far$/g, ''), await page.locator('.cc-food-day-energy-heading strong').innerText());
+  if (process.env.CUPCAKE_RING_SCREENSHOTS) {
+    await page.locator('.nx-food-hero').screenshot({ path: join(process.env.CUPCAKE_RING_SCREENSHOTS, 'food-rings-mobile.png'), animations: 'disabled' });
+  }
+  await page.goto(base + '/cupcake/account?tab=snap&withBurn=1&mixedClock=1');
+  await foodFace.filter({hasText:'150'}).waitFor();
+  assert.equal(await summaryBalance.count(), 0, 'Incomplete calories must not imply a deficit');
   console.log('Illustration viewer passed two-finger zoom and pan, Fit, keyboard zoom, Back, Forward, Close, Escape and thumbnail focus restoration.');
   console.log('Pending described meal settled on each open screen without navigation, manual application or a second save.');
   console.log('Mobile dark and desktop light clock disclosures, keyboard control, saved illustration and existing-meal nutrition review with zero writes passed.');

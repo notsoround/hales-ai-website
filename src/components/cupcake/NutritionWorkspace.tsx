@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, CalendarDays, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
-import { dayLabel, elapsedLabel, lastLoggedMeal, loggedMeals, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, signedCalories, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
+import { MaintenanceEstimator } from './MaintenanceEstimator';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowUpRight, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
+import { dayLabel, elapsedLabel, lastLoggedMeal, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { requestFoodCamera } from './accountMealPhotoHandoff';
 import { AccountFoodReview } from './AccountFoodReview';
@@ -8,37 +9,19 @@ import { DialScene } from './noir/DialScene';
 import { calorieState } from './noir/metricProgress';
 import { useDialMealBackdrop } from './noir/useDialMealPhotos';
 import { OPEN_MANUAL_MEAL_EVENT } from './AccountManualMeal';
-import { useDataChanged } from './dataChanges';
-import { libraryRequest } from './library';
-import { personalStorage } from './personalStorage';
+import { CaptureReceiptReview } from './CaptureReceiptReview';
 import './nutrition.css';
+import { FoodCalendarGrid, FoodDayTimeline, FoodPeriodSummary } from './FoodCalendarViews';
+import { FoodDayEnergy } from './FoodDayEnergy';
+import { foodDayEnergy } from './foodDayEnergyModel';
 import './noir/noir-plan.css';
 import { ProgressRing } from './design/Visuals';
-import { outsideMealClockView, type MealEnergyClock as MealClockReading } from './mealEnergyClock';
+import type { MealEnergyClock as MealClockReading } from './mealEnergyClock';
 import { mealClockBand } from './mealClockDial';
 import { MealClockDialBand, MealClockDialSummary } from './MealClockDialBand';
 import { MealEnergyClock } from './MealEnergyClockCard';
 import { useMealEnergyClock } from './useMealEnergyClock';
 import { FastingScheduleSettings } from './FastingScheduleSettings';
-
-type ReceiptSummary = { id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
-const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
-function countUnmatchedReceipts(receipts: ReceiptSummary[] | undefined): number {
-  if (!Array.isArray(receipts) || !receipts.length) return 0;
-  let cashIds = new Set<string>();
-  try {
-    const raw = personalStorage('localStorage').getItem(CASH_RECEIPTS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) cashIds = new Set(parsed.filter((v): v is string => typeof v === 'string'));
-  } catch { /* Ignore unavailable storage. */ }
-  let count = 0;
-  for (const r of receipts) {
-    if (r.status === 'matched' || !!r.matchedTransactionId) continue;
-    if (r.paymentMethod === 'cash' || r.paidWithCash === true || cashIds.has(r.id)) continue;
-    count++;
-  }
-  return count;
-}
 
 type CommonProps = { history?: NutritionHistory | null; settings?: NutritionSettings; loading?: boolean; error?: string; onRetry?: () => void; onOpenMeal: (mealId: string) => void; now?: Date };
 export type NutritionWorkspaceProps = CommonProps & { foodLogActive?: boolean; logControls?: ReactNode; reviewQueue?: ReactNode; reviewFirst?: boolean; onBack?: () => void; onOpenCapture?: () => void; onSaveSettings?: (settings: NutritionSettingVersion) => Promise<void>; unmatchedReceiptsCount?: number; onOpenReceipts?: () => void };
@@ -115,6 +98,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
 
   const eaten = daySummary?.calories ?? 0;
   const target = daySummary?.target ?? null;
+  const energy = daySummary && history ? foodDayEnergy(daySummary, history, now) : null;
   const hasKnown = !!daySummary?.knownCalorieCount;
   const left = target !== null ? target - eaten : null;
   const fraction = target && target > 0 && (hasKnown || !daySummary?.meals.length) ? clamp01(eaten / target) : null;
@@ -132,31 +116,24 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   };
   const macros = { protein: sumMacro('protein_g'), carbs: sumMacro('carbs_g'), fat: sumMacro('fat_g') };
 
-  const last = history ? lastLoggedMeal(history.meals, now) : null;
-  const eyebrow = isToday
-    ? (target !== null ? (left! >= 0 ? 'Left today' : 'Over today') : 'Eaten today')
-    : (target !== null ? (left! >= 0 ? 'Left on day' : 'Over target') : 'Logged on day');
-  const unconfirmedDay = !history || (!history.complete && !daySummary?.meals.length);
-  const heroNumber = unconfirmedDay
-    ? '—'
-    : target !== null
-      ? Math.round(Math.abs(left!)).toLocaleString('en-US')
-      : hasKnown
-        ? Math.round(eaten).toLocaleString('en-US')
-        : '—';
+  const last = history ? lastLoggedMeal(isToday ? history.meals : list, now) : null;
+  const eyebrow = isToday ? 'Eaten today' : 'Eaten on day';
+  const unconfirmedDay = !history || (!history.complete && !list.length);
+  const hasIntake = !unconfirmedDay && (hasKnown || !list.length);
+  const heroNumber = hasIntake ? Math.round(eaten).toLocaleString('en-US') : '—';
   const heroSub = !history
     ? (loading ? 'Loading food log…' : 'Food log unavailable')
     : unconfirmedDay ? 'Food history is incomplete for this day'
-    : target !== null
-      ? `${Math.round(eaten).toLocaleString('en-US')} of ${Math.round(target).toLocaleString('en-US')} kcal eaten${daySummary?.partial ? ' · partial' : ''}`
-      : daySummary?.meals.length
-        ? `${daySummary.meals.length} ${daySummary.meals.length === 1 ? 'meal' : 'meals'} logged${daySummary.partial ? ' · partial' : ''}`
-        : isToday ? 'No meals logged yet today' : 'No meals logged on this date';
+    : !list.length ? (isToday ? 'No meals logged yet today' : 'No meals logged on this date')
+    : (!history.complete || daySummary?.partial) ? 'Partial calorie total'
+    : left !== null && target !== null
+      ? `${Math.round(Math.abs(left)).toLocaleString('en-US')} ${left < 0 ? 'over' : 'left'} · ${Math.round(target).toLocaleString('en-US')} goal`
+      : `${list.length} ${list.length === 1 ? 'meal' : 'meals'} logged`;
 
   return <section className="nx-food-hero" aria-label="Food summary">
     <div className="nx-food-hero-ring">
       <DialScene tone="cal" {...backdrop} />
-      <div className="nx-food-dial" data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={`${eyebrow}: ${heroNumber} kilocalories. ${heroSub}`} aria-describedby={band ? `${id}meal` : undefined}>
+      <div className="nx-food-dial" data-meal-rings={band?.segments.length || undefined} data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={`${eyebrow}: ${heroNumber} kilocalories. ${heroSub}`} aria-describedby={band ? `${id}meal` : undefined}>
         <svg viewBox={`0 0 ${size} ${size * 0.84}`} aria-hidden="true">
           <defs>
             <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={size * 0.12} y1={size * 0.82} x2={size * 0.88} y2={size * 0.12}>
@@ -165,7 +142,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
             <filter id={`${id}b`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={size * 0.025} /></filter>
           </defs>
           {ticks}
-          {band && <MealClockDialBand band={band} size={size} radius={R - size * .04} strokeWidth={size * .019}/>}
+          {band && <MealClockDialBand band={band} size={size} radius={R - size * .043} onOpenMeal={onOpenMeal}/>}
           <path d={arc} className={`nx-food-track${fraction === null ? ' is-empty' : ''}`} strokeWidth={strokeW} />
           {fraction !== null && fraction > 0.004 && <>
             <path d={arc} pathLength={1} stroke={`url(#${id}g)`} strokeWidth={strokeW} strokeDasharray={`${fraction} 1`} className="nx-food-glow" filter={`url(#${id}b)`} />
@@ -176,13 +153,18 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
         </svg>
         <div className="nx-food-dial-centre">
           <small>{eyebrow}</small>
-          <strong className="nx-food-hero-num">{heroNumber}</strong>
+          <strong className="nx-food-hero-num">{heroNumber}{hasIntake && <sub>kcal</sub>}</strong>
           <span className="nx-food-hero-sub">{heroSub}</span>
         </div>
       </div>
 
       {band && <MealClockDialSummary id={`${id}meal`} band={band} href="#meal-energy-clock"/>}
-      {history && <button type="button" className="cc-text-button nx-food-day-drill" onClick={onOpenDay}>View meals <ChevronRight size={15} aria-hidden="true" /></button>}
+      {history && <div className="cc-food-dial-day">
+        <button type="button" className="cc-text-button nx-food-day-drill" onClick={onOpenDay}>View meals <ChevronRight size={15} aria-hidden="true" /></button>
+        {energy && energy.balance !== null && <small data-balance={energy.direction}>
+          Est. {energy.balance === 0 ? 'even' : `${Math.abs(energy.balance).toLocaleString('en-US')} kcal ${energy.direction}`}{energy.today ? ' so far' : ''}
+        </small>}
+      </div>}
       <div className="nx-food-hero-macros" aria-label="Daily nutrients">
         {([
           ['Protein', macros.protein, 150],
@@ -201,14 +183,14 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
       <button type="button" className="nx-food-manual-btn" onClick={() => window.dispatchEvent(new Event(OPEN_MANUAL_MEAL_EVENT))}><PenLine size={16} aria-hidden="true" />Manual entry</button>
     </div>
 
-    <div className="nx-food-hero-meta">
+    {(!last || !band?.preview.some(meal => meal.id === last.id)) && <div className="nx-food-hero-meta">
       {last ? <button type="button" className="nx-food-last-pill" onClick={() => onOpenMeal(last.id)}>
         <Clock3 size={14} aria-hidden="true" />
         <span><strong>Last meal</strong> · {elapsedLabel(now.getTime() - Date.parse(last.consumedAt!))} ago · <em>{last.description}</em></span>
         <ChevronRight size={15} aria-hidden="true" />
       </button> : <p className="nx-food-last-empty"><Clock3 size={14} aria-hidden="true" /> No timed meal logged yet</p>}
 
-    </div>
+    </div>}
   </section>;
 }
 
@@ -255,6 +237,7 @@ export function NutritionTodayCard({ history, settings = EMPTY_NUTRITION_SETTING
 function NutritionSettingsForm({ settings, onSave }: { settings: NutritionSettings; onSave: NonNullable<NutritionWorkspaceProps['onSaveSettings']> }) {
   const [target, setTarget] = useState(settings.calorieTarget?.toString() || ''), [expenditure, setExpenditure] = useState(settings.expenditureEstimate?.toString() || ''), [effective, setEffective] = useState(nutritionDay()), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   useEffect(() => { setTarget(settings.calorieTarget?.toString() || ''); setExpenditure(settings.expenditureEstimate?.toString() || ''); }, [settings.calorieTarget, settings.expenditureEstimate]);
+  const expenditureField = useRef<HTMLInputElement>(null);
   const save = async () => {
     const number = (value: string) => value.trim() === '' ? null : Number(value);
     const calorieTarget = number(target), expenditureEstimate = number(expenditure);
@@ -264,7 +247,13 @@ function NutritionSettingsForm({ settings, onSave }: { settings: NutritionSettin
     catch (e) { setMessage(e instanceof Error ? e.message : 'Could not save nutrition settings.'); }
     finally { setBusy(false); }
   };
-  return <details className="cc-nutrition-settings"><summary><Settings2 size={17}/> Targets & estimates</summary><p>Both are optional. Your intake target is a food goal. Energy balance needs a separate estimate of calories your body uses per day.</p><form onSubmit={e => { e.preventDefault(); void save(); }}><label>Daily intake target · kcal<input inputMode="decimal" type="number" min="1" max="100000" step="any" value={target} onChange={e => setTarget(e.target.value)} placeholder="Not set"/></label><label>Estimated daily expenditure · kcal<input inputMode="decimal" type="number" min="1" max="100000" step="any" value={expenditure} onChange={e => setExpenditure(e.target.value)} placeholder="Not set"/></label><label>Apply from<input type="date" required min="2000-01-01" max={nutritionDay()} value={effective} onChange={e => setEffective(e.target.value)}/></label><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></form><p role="status">{message}</p><small>Leave a value blank to clear it from the chosen date. Earlier calendar dates keep their saved settings.</small></details>;
+  return <details className="cc-nutrition-settings"><summary><Settings2 size={17}/> Targets & estimates</summary><p>Both are optional. Your intake target is a food goal. Energy balance needs a separate estimate of calories your body uses per day.</p>
+    {ACCOUNT_SESSIONS && <MaintenanceEstimator onUse={value => {
+      setExpenditure(String(value));
+      setMessage('Estimate filled in. Save settings to apply it.');
+      expenditureField.current?.focus();
+    }}/>}
+    <form onSubmit={e => { e.preventDefault(); void save(); }}><label>Daily intake target · kcal<input inputMode="decimal" type="number" min="1" max="100000" step="any" value={target} onChange={e => setTarget(e.target.value)} placeholder="Not set"/></label><label>Estimated daily expenditure · kcal<input ref={expenditureField} inputMode="decimal" type="number" min="1" max="100000" step="any" value={expenditure} onChange={e => setExpenditure(e.target.value)} placeholder="Not set"/></label><label>Apply from<input type="date" required min="2000-01-01" max={nutritionDay()} value={effective} onChange={e => setEffective(e.target.value)}/></label><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></form><p role="status">{message}</p><small>Leave a value blank to clear it from the chosen date. Earlier calendar dates keep their saved settings.</small></details>;
 }
 
 export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTINGS, loading, error, onRetry, onOpenMeal, onBack, onOpenCapture, onSaveSettings, now: fixedNow, unmatchedReceiptsCount, onOpenReceipts, logControls, reviewQueue, reviewFirst, foodLogActive = true }: NutritionWorkspaceProps) {
@@ -294,38 +283,30 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     window.addEventListener('hashchange', openClockLink);
     return () => window.removeEventListener('hashchange', openClockLink);
   }, [hasMealClock]);
-  const [rangeView, setRangeView] = useState<'list' | 'calendar'>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches ? 'list' : 'calendar');
-  const [fetchedUnmatched, setFetchedUnmatched] = useState(0);
-  const refreshUnmatched = useCallback(async () => {
-    if (!ACCOUNT_SESSIONS || typeof unmatchedReceiptsCount === 'number') return;
-    try {
-      const data = await libraryRequest<{ receipts?: ReceiptSummary[] }>({ action: 'receipt_list' });
-      setFetchedUnmatched(countUnmatchedReceipts(data.receipts));
-    } catch { /* Keep 0 silently when receipt list is unavailable. */ }
-  }, [unmatchedReceiptsCount]);
-  useEffect(() => { void refreshUnmatched(); }, [refreshUnmatched]);
-  useDataChanged(['purchase'], () => { void refreshUnmatched(); });
-  useEffect(() => {
-    const onFocus = () => { void refreshUnmatched(); };
-    window.addEventListener('cc-food-log-focused', onFocus);
-    return () => window.removeEventListener('cc-food-log-focused', onFocus);
-  }, [refreshUnmatched]);
-  const unmatchedCount = typeof unmatchedReceiptsCount === 'number' ? unmatchedReceiptsCount : fetchedUnmatched;
+  const [rangeView, setRangeView] = useState<'list' | 'calendar'>('calendar');
   const openReceipts = () => {
     if (onOpenReceipts) onOpenReceipts();
     else window.dispatchEvent(new Event('cc-open-food-receipts'));
   };
   const period = nutritionPeriod(anchor, scale), days = nutritionDays(history?.meals || [], period.days, settings, now), summary = periodNutrition(days, today);
   const comparisonReady = !!history?.complete && !history.pendingCount && !history.undatedLoggedCount;
-  const chooseDay = (day: string) => { setAnchor(day); setScale('day'); };
-  const ordered = loggedMeals(history?.meals || []), chosenMeals = scale === 'day' ? days[0].meals : [];
-  const maxCalories = Math.max(1, ...days.map(d => d.calories));
+  const periodHeading = useRef<HTMLHeadingElement>(null);
+  const drillInto = (day: string, nextScale: 'day' | 'month') => {
+    setAnchor(day);
+    setScale(nextScale);
+    if (nextScale === 'month') setRangeView('calendar');
+    requestAnimationFrame(() => {
+      periodHeading.current?.focus({ preventScroll: true });
+      periodHeading.current?.scrollIntoView({ block: 'nearest' });
+    });
+  };
   const months = Array.from({ length: 12 }, (_, i) => `${anchor.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`);
   const heroDay = scale === 'day' ? days[0] : nutritionDays(history?.meals || [], [today], settings, now)[0];
   const heroIsToday = scale !== 'day' || anchor === today;
   const mealTimeline = useRef<HTMLDivElement>(null);
   const openMealHistory = (day: string) => {
-    chooseDay(day);
+    setAnchor(day);
+    setScale('day');
     requestAnimationFrame(() => {
       const timeline = mealTimeline.current;
       if (!timeline) return;
@@ -341,34 +322,30 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}
     {mealClock && history && <MealEnergyClock clock={mealClock} now={now.getTime()} onOpenMeal={onOpenMeal} onOpenHistory={openMealHistory} activity={activity} historyComplete={history.complete} timeMissing={history.undatedLoggedCount > 0 || (history.unknownTimeCount ?? 0) > 0} />}
-    {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} />}
-    {unmatchedCount > 0 && (
-      <div className="nx-receipts-pill-row">
-        <button type="button" className="nx-receipts-pill" onClick={openReceipts}>
-          <Receipt size={14} aria-hidden="true" />
-          <span>{unmatchedCount} unmatched {unmatchedCount === 1 ? 'receipt' : 'receipts'} · Review →</span>
-        </button>
-      </div>
-    )}
+    {ACCOUNT_SESSIONS && <AccountFoodReview history={history} fallback={reviewQueue} initiallyOpen={reviewFirst} active={foodLogActive} receipts={
+      <CaptureReceiptReview count={unmatchedReceiptsCount} onOpen={onOpenReceipts}/>
+    }/>}
+    {!ACCOUNT_SESSIONS && unmatchedReceiptsCount !== undefined && unmatchedReceiptsCount > 0 && <button type="button" className="nx-receipts-pill" onClick={openReceipts}>
+      <Receipt size={14} aria-hidden="true" />{unmatchedReceiptsCount} unmatched {unmatchedReceiptsCount === 1 ? 'receipt' : 'receipts'} · Review →
+    </button>}
     {logControls && <div className="nx-food-log-stack nx-food-log-controls">{logControls}</div>}
-    <div className="cc-nutrition-controls"><div className="cc-nutrition-scale" role="group" aria-label="Calendar scale">{(['day', 'week', 'month', 'year'] as const).map(s => <button key={s} type="button" aria-pressed={scale === s} onClick={() => setScale(s)}>{s[0].toUpperCase() + s.slice(1)}</button>)}</div>{ACCOUNT_SESSIONS && <h3 className="cc-nutrition-period">{period.label}</h3>}<div className="cc-nutrition-arrows"><button type="button" aria-label={`Previous ${scale}`} onClick={() => setAnchor(moveNutritionPeriod(anchor, scale, -1))}><ChevronLeft size={20}/></button><button type="button" onClick={() => { setAnchor(today); setScale('day'); }}>Today</button><button type="button" aria-label={`Next ${scale}`} onClick={() => setAnchor(moveNutritionPeriod(anchor, scale, 1))} disabled={period.end >= today}><ChevronRight size={20}/></button></div></div>
-    {!ACCOUNT_SESSIONS && <h3 className="cc-nutrition-period">{period.label}</h3>}
+    <div className="cc-nutrition-controls"><div className="cc-nutrition-scale" role="group" aria-label="Calendar scale">{(['day', 'week', 'month', 'year'] as const).map(s => <button key={s} type="button" aria-pressed={scale === s} onClick={() => setScale(s)}>{s[0].toUpperCase() + s.slice(1)}</button>)}</div>{ACCOUNT_SESSIONS && <h3 className="cc-nutrition-period" tabIndex={-1} ref={periodHeading}>{period.label}</h3>}<div className="cc-nutrition-arrows"><button type="button" aria-label={`Previous ${scale}`} onClick={() => setAnchor(moveNutritionPeriod(anchor, scale, -1))}><ChevronLeft size={20}/></button><button type="button" onClick={() => { setAnchor(today); setScale('day'); }}>Today</button><button type="button" aria-label={`Next ${scale}`} onClick={() => setAnchor(moveNutritionPeriod(anchor, scale, 1))} disabled={period.end >= today}><ChevronRight size={20}/></button></div></div>
+    {!ACCOUNT_SESSIONS && <h3 className="cc-nutrition-period" tabIndex={-1} ref={periodHeading}>{period.label}</h3>}
     {!history ? <LoadState loading={loading} error={error} onRetry={onRetry}/> : <>
       {error && <p role="alert" className="cc-nutrition-warning">{error} {onRetry && <button type="button" onClick={onRetry}>Try again</button>}</p>}
-      {scale === 'day' && ACCOUNT_SESSIONS && <div className="cc-nutrition-timeline" ref={mealTimeline} tabIndex={-1} aria-label="Meals and timing"><div className="cc-nutrition-heading"><h3>Meals & timing</h3><span>{chosenMeals.length} logged</span></div>{chosenMeals.length === 0 ? <div className="cc-nutrition-empty"><CalendarDays size={22}/><p>No saved meals on this date.</p><small>Food eaten without a log will not appear here.</small></div> : chosenMeals.map(meal => { const prior = ordered[ordered.findIndex(m => m.id === meal.id) - 1]; const gap = prior?.consumedAt && meal.consumedAt ? Date.parse(meal.consumedAt) - Date.parse(prior.consumedAt) : null; return <div key={meal.id} className="cc-nutrition-timeline-item">{gap !== null && gap > 0 && <div className="cc-nutrition-gap"><Clock3 size={13}/>{elapsedLabel(gap)} between logged meals{nutritionDay(prior.consumedAt!) !== anchor ? ` · previous ${mealTimeLabel(prior.consumedAt)}` : ''}</div>}<button type="button" onClick={() => onOpenMeal(meal.id)}><span className="cc-nutrition-meal-time">{mealTimeLabel(meal.consumedAt, false)}</span><span className="cc-nutrition-meal-name"><strong>{meal.description}</strong><small>{meal.imageStored ? 'Saved photo · ' : ''}Logged{meal.totalIsPartial ? ' · partial estimate' : ''}</small>{mealClockEnabled && outsideMealClockView(meal, now.getTime()) && <small>Outside the 16-hour view</small>}</span><span className="cc-nutrition-meal-kcal">{typeof meal.total?.calories === 'number' ? Math.round(meal.total.calories).toLocaleString() : '—'}<small>est. kcal</small></span><ChevronRight size={18}/></button></div>; })}</div>}
-      <div className="cc-nutrition-overview"><div className="cc-nutrition-intake"><span>{summary.partial ? 'Known calories · partial estimate' : 'Estimated calories logged'}</span><strong>{summary.knownCalorieCount ? Math.round(summary.calories).toLocaleString() : '—'}<small> kcal</small></strong><p>{summary.mealCount ? `${summary.mealCount} logged meal${summary.mealCount === 1 ? '' : 's'}${scale !== 'day' ? ` across ${summary.daysWithLogs} of ${summary.elapsedDays} elapsed days` : ''}` : 'No meals logged for this period. Intake is unknown.'}</p>{summary.target !== null && summary.mealCount > 0 && summary.daysWithLogs === summary.elapsedDays && !summary.partial && comparisonReady && <><div className="cc-nutrition-target-track" aria-hidden="true"><span style={{ width: `${Math.min(100, summary.calories / summary.target * 100)}%` }}/></div><small>{signedCalories(summary.calories - summary.target)} kcal vs {Math.round(summary.target).toLocaleString()} kcal intake target{scale !== 'day' ? ' for elapsed days' : ''}</small></>}</div>
-        <div className="cc-nutrition-balance"><span>Estimated energy balance</span><strong>{comparisonReady && summary.balance !== null ? `${signedCalories(summary.balance)}` : '—'}<small>{comparisonReady && summary.balance !== null ? ' kcal' : ''}</small></strong><p>{!comparisonReady ? 'Resolve incomplete history, pending photos, or meals without dates before comparing.' : summary.expenditure === null ? 'Daily expenditure estimate not set for every date in this period.' : !summary.mealCount || summary.daysWithLogs < summary.elapsedDays ? 'Some dates have no logged meals. Intake is unknown.' : summary.partial ? 'Some meal calories are unresolved.' : 'Logged intake − estimated energy use.'}</p></div></div>
-      <details className="cc-nutrition-method"><summary>How these numbers work</summary><p>Calories come from saved, confirmed parent meals, counted once on the date you ate them. Photo estimates can be inaccurate; meals you did not log are not included. An empty date means no saved log, never zero food eaten.</p><p>Your intake target is separate from expenditure. Estimated energy balance subtracts your configured daily expenditure estimate from logged intake. For today, expenditure is spread evenly across the elapsed Chicago day; previous days use the full daily estimate. This is a modelling assumption, not a measurement of energy use or fat loss. Comparisons are hidden when dates have no logs, estimates are unresolved, or loaded history is incomplete.</p><p>Settings apply from their saved start dates. Meal gaps measure time between logs. Elapsed time alone does not establish fasting, an empty stomach, or fat burning.</p></details>
+      {scale === 'day' ? <>
+        <FoodDayEnergy day={days[0]} now={now} history={history}/>
+        <FoodDayTimeline day={days[0]} now={now} clockEnabled={mealClockEnabled} historyMeals={history.meals} timelineRef={mealTimeline} onOpenMeal={onOpenMeal}/>
+      </> : <FoodPeriodSummary totals={summary} ready={comparisonReady}/>}
       {(scale === 'week' || scale === 'month') && <>
-        <div className="cc-nutrition-view-options" role="group" aria-label="Calendar display"><button type="button" aria-pressed={rangeView === 'list'} onClick={() => setRangeView('list')}>Readable list</button><button type="button" aria-pressed={rangeView === 'calendar'} onClick={() => setRangeView('calendar')}>{scale === 'week' ? 'Chart' : 'Calendar'}</button></div>
-        {rangeView === 'list' && <div className="cc-nutrition-day-list" role="region" aria-label={`${scale === 'week' ? 'Weekly' : 'Monthly'} food list`}>{days.map(d => <button key={d.day} type="button" className={d.day === today ? 'is-today' : ''} onClick={() => chooseDay(d.day)} disabled={d.day > today} aria-label={`${dayLabel(d.day)}: ${d.meals.length ? `${d.knownCalorieCount ? Math.round(d.calories) + ' known kcal' : 'calories unknown'}${d.partial ? ', partial estimate' : ''}, ${d.meals.length} meals` : 'no meals logged'}`}><span><strong>{dayLabel(d.day, { weekday: 'short', month: 'short', day: 'numeric' })}</strong><small>{d.day === today ? 'Today · ' : ''}{d.meals.length ? `${d.meals.length} logged meal${d.meals.length === 1 ? '' : 's'}` : d.day > today ? 'Upcoming' : 'No meals logged'}</small></span><span><strong>{d.knownCalorieCount ? Math.round(d.calories).toLocaleString() : '—'}</strong><small>{d.partial ? 'Known kcal · partial' : d.knownCalorieCount ? 'Estimated kcal' : 'Calories unknown'}</small></span><ChevronRight size={18} aria-hidden="true"/></button>)}</div>}
-        {rangeView === 'calendar' && scale === 'week' && <div className="cc-nutrition-week" aria-label="Weekly calories">{days.map(d => <button key={d.day} type="button" onClick={() => chooseDay(d.day)} disabled={d.day > today} aria-label={`${dayLabel(d.day)}: ${d.meals.length ? `${d.knownCalorieCount ? Math.round(d.calories) + ' known kcal' : 'calories unknown'}${d.partial ? ', partial estimate' : ''}, ${d.meals.length} meals` : 'no meals logged'}`}><small>{dayLabel(d.day, { weekday: 'short' })}</small><div className="cc-nutrition-bar-space"><span style={{ height: `${d.knownCalorieCount ? Math.max(4, d.calories / maxCalories * 100) : 0}%` }}/>{!d.knownCalorieCount && <i>—</i>}</div><strong>{d.knownCalorieCount ? Math.round(d.calories).toLocaleString() : '—'}</strong><small>{d.partial ? 'Partial kcal' : d.meals.length ? `${d.meals.length} meal${d.meals.length === 1 ? '' : 's'}` : d.day > today ? 'Upcoming' : 'No log'}</small></button>)}</div>}
-        {rangeView === 'calendar' && scale === 'month' && <div className="cc-nutrition-month" aria-label="Monthly food calendar">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => <span key={d} className="cc-nutrition-weekday">{d}</span>)}{Array.from({ length: (new Date(`${period.start}T12:00:00Z`).getUTCDay() + 6) % 7 }, (_, i) => <span key={`blank-${i}`}/>)}{days.map(d => <button key={d.day} type="button" className={d.day === today ? 'is-today' : ''} onClick={() => chooseDay(d.day)} disabled={d.day > today} aria-label={`${dayLabel(d.day)}: ${d.meals.length ? `${d.knownCalorieCount ? Math.round(d.calories) + ' known kcal' : 'calories unknown'}${d.partial ? ', partial estimate' : ''}, ${d.meals.length} meals` : 'no meals logged'}`}><span>{Number(d.day.slice(-2))}</span><strong>{d.knownCalorieCount ? Math.round(d.calories).toLocaleString() : '—'}</strong><small>{d.partial ? 'Partial kcal' : d.meals.length ? `${d.meals.length} meal${d.meals.length === 1 ? '' : 's'}` : d.day > today ? '' : 'No log'}</small></button>)}</div>}
+        <div className="cc-nutrition-view-options" role="group" aria-label="Calendar display"><button type="button" aria-pressed={rangeView === 'list'} onClick={() => setRangeView('list')}>Readable list</button><button type="button" aria-pressed={rangeView === 'calendar'} onClick={() => setRangeView('calendar')}>Calendar</button></div>
+        {rangeView === 'list' && <div className="cc-nutrition-day-list" role="region" aria-label={`${scale === 'week' ? 'Weekly' : 'Monthly'} food list`}>{days.map(d => <button key={d.day} type="button" className={d.day === today ? 'is-today' : ''} onClick={() => drillInto(d.day, 'day')} disabled={d.day > today} aria-label={`${dayLabel(d.day)}: ${d.meals.length ? `${d.knownCalorieCount ? Math.round(d.calories) + ' known kcal' : 'calories unknown'}${d.partial ? ', partial estimate' : ''}, ${d.meals.length} meals` : 'no meals logged'}`}><span><strong>{dayLabel(d.day, { weekday: 'short', month: 'short', day: 'numeric' })}</strong><small>{d.day === today ? 'Today · ' : ''}{d.meals.length ? `${d.meals.length} logged meal${d.meals.length === 1 ? '' : 's'}` : d.day > today ? 'Upcoming' : 'No meals logged'}</small></span><span><strong>{d.knownCalorieCount ? Math.round(d.calories).toLocaleString() : '—'}</strong><small>{!d.knownCalorieCount ? 'Calories unknown' : d.partial ? 'Known kcal · partial' : 'Estimated kcal'}</small></span><ChevronRight size={18} aria-hidden="true"/></button>)}</div>}
+        {rangeView === 'calendar' && <FoodCalendarGrid days={days} scale={scale} today={today} onChooseDay={day => drillInto(day, 'day')}/>}
       </>}
-      {scale === 'year' && <div className="cc-nutrition-year" aria-label="Monthly totals">{months.map(month => { const selected = days.filter(d => d.day.startsWith(month)), total = periodNutrition(selected, today); return <button key={month} type="button" disabled={`${month}-01` > today} onClick={() => { setAnchor(`${month}-01`); setScale('month'); }}><span>{dayLabel(`${month}-01`, { month: 'long' })}<ChevronRight size={16}/></span><strong>{total.knownCalorieCount ? Math.round(total.calories).toLocaleString() : '—'}<small>{total.partial ? ' known kcal · partial' : total.knownCalorieCount ? ' kcal' : ''}</small></strong><div className="cc-nutrition-month-dots" aria-hidden="true">{selected.map(d => <i key={d.day} className={d.meals.length ? 'has-log' : ''}/>)}</div><small>{total.mealCount ? `${total.daysWithLogs} days with logs · ${total.mealCount} meals` : `${month}-01` > today ? 'Upcoming' : 'No meals logged'}</small></button>; })}</div>}
-      {scale === 'day' && !ACCOUNT_SESSIONS && <div className="cc-nutrition-timeline"><div className="cc-nutrition-heading"><h3>Meals & timing</h3><span>{chosenMeals.length} logged</span></div>{chosenMeals.length === 0 ? <div className="cc-nutrition-empty"><CalendarDays size={22}/><p>No saved meals on this date.</p><small>Food eaten without a log will not appear here.</small></div> : chosenMeals.map(meal => { const prior = ordered[ordered.findIndex(m => m.id === meal.id) - 1]; const gap = prior?.consumedAt && meal.consumedAt ? Date.parse(meal.consumedAt) - Date.parse(prior.consumedAt) : null; return <div key={meal.id} className="cc-nutrition-timeline-item">{gap !== null && gap > 0 && <div className="cc-nutrition-gap"><Clock3 size={13}/>{elapsedLabel(gap)} between logged meals{nutritionDay(prior.consumedAt!) !== anchor ? ` · previous ${mealTimeLabel(prior.consumedAt)}` : ''}</div>}<button type="button" onClick={() => onOpenMeal(meal.id)}><span className="cc-nutrition-meal-time">{mealTimeLabel(meal.consumedAt, false)}</span><span className="cc-nutrition-meal-name"><strong>{meal.description}</strong><small>{meal.imageStored ? 'Saved photo · ' : ''}Logged{meal.totalIsPartial ? ' · partial estimate' : ''}</small></span><span className="cc-nutrition-meal-kcal">{typeof meal.total?.calories === 'number' ? Math.round(meal.total.calories).toLocaleString() : '—'}<small>est. kcal</small></span><ChevronRight size={18}/></button></div>; })}</div>}
+      {scale === 'year' && <div className="cc-nutrition-year" aria-label="Monthly totals">{months.map(month => { const selected = days.filter(d => d.day.startsWith(month)), total = periodNutrition(selected, today); return <button key={month} type="button" disabled={`${month}-01` > today} onClick={() => drillInto(`${month}-01`, 'month')}><span>{dayLabel(`${month}-01`, { month: 'long' })}<ChevronRight size={16}/></span><strong>{total.knownCalorieCount ? Math.round(total.calories).toLocaleString() : '—'}<small>{total.partial ? ' known kcal · partial' : total.knownCalorieCount ? ' kcal' : ''}</small></strong><div className="cc-nutrition-month-dots" aria-hidden="true">{selected.map(d => <i key={d.day} className={d.meals.length ? 'has-log' : ''}/>)}</div><small>{total.mealCount ? `${total.daysWithLogs} days with logs · ${total.mealCount} meals` : `${month}-01` > today ? 'Upcoming' : 'No meals logged'}</small></button>; })}</div>}
       {!ACCOUNT_SESSIONS && <LastMeal meals={history.meals} now={now} onOpenMeal={onOpenMeal}/>}
       <Coverage history={history}/>
+      <details className="cc-nutrition-method"><summary>How these numbers work</summary><p>Calories come from saved, confirmed parent meals, counted once on the date you ate them. Photo estimates can be inaccurate; meals you did not log are not included. An empty date means no saved log, never zero food eaten.</p><p>Your intake target is separate from expenditure. Estimated energy balance subtracts your configured daily expenditure estimate from logged intake. For today, expenditure is spread evenly across the elapsed Chicago day; previous days use the full daily estimate. This is a modelling assumption, not a measurement of energy use or fat loss. Comparisons are hidden when dates have no logs, estimates are unresolved, or loaded history is incomplete.</p><p>Settings apply from their saved start dates. Meal gaps measure time between logs. Elapsed time alone does not establish fasting, an empty stomach, or fat burning.</p></details>
     </>}
     {onSaveSettings && <NutritionSettingsForm settings={settings} onSave={onSaveSettings}/>}
     {ACCOUNT_SESSIONS && foodLogActive && <FastingScheduleSettings now={now.getTime()}/>}

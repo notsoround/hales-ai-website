@@ -72,12 +72,25 @@ const failed = await api.loadNutritionHistory(async () => ({ meals: [eaten], tot
 assert.equal(failed.history.complete, false); assert.equal(failed.history.meals.length, 1); assert.match(failed.error, /offline/);
 
 // Render the real components with minimal hooks. No network, real records, or writes.
-const jsx = (type, props) => ({ type, props: props || {} });
+const jsx = (type, props) => typeof type === 'function' ? type(props || {}) : ({ type, props: props || {} });
 const text = node => node == null || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.props?.children);
 const all = (node, match) => node == null || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(n => all(n, match)) : [...(match(node) ? [node] : []), ...all(node.props?.children, match)];
 function surface(component, props) {
   const slots = []; let cursor = 0;
-  const ui = loadModule('src/components/cupcake/NutritionWorkspace.tsx', { './nutritionModel': model, react: { useState: initial => { const i = cursor++; slots[i] ||= { value: typeof initial === 'function' ? initial() : initial }; return [slots[i].value, value => { slots[i].value = value; }]; }, useEffect() {} }, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' } });
+  const runtime = { jsx, jsxs: jsx, Fragment: 'fragment' };
+  const deps = { 'react/jsx-runtime': runtime, './nutritionModel': model };
+  const energy = loadModule('src/components/cupcake/foodDayEnergyModel.ts', { './nutritionModel.ts': model });
+  const dial = loadModule('src/components/cupcake/mealClockDial.ts', {});
+  const ui = loadModule('src/components/cupcake/NutritionWorkspace.tsx', {
+    ...deps,
+    './useMealEnergyClock': { useMealEnergyClock: () => ({ clock: null, optedIn: false }) },
+    './FoodDayEnergy': loadModule('src/components/cupcake/FoodDayEnergy.tsx', { ...deps, './foodDayEnergyModel': energy }),
+    './FoodCalendarViews': loadModule('src/components/cupcake/FoodCalendarViews.tsx', { ...deps, './mealClockDial': dial }),
+    react: { useState: initial => {
+      const i = cursor++; slots[i] ||= { value: typeof initial === 'function' ? initial() : initial };
+      return [slots[i].value, value => { slots[i].value = value; }];
+    }, useRef: value => ({ current: value }), useEffect() {} },
+  });
   return { render() { cursor = 0; return ui[component](props); } };
 }
 const fullHistory = { meals: [eaten], complete: true, pendingCount: 0, undatedLoggedCount: 0 };
@@ -85,13 +98,14 @@ for (const incomplete of [{ complete: false }, { pendingCount: 1 }, { undatedLog
   const card = surface('NutritionTodayCard', { history: { ...fullHistory, ...incomplete }, settings, now, onOpenMeal() {}, onOpenCalendar() {} }).render();
   assert.match(text(card), /Not available/); assert.doesNotMatch(text(card), /kcal vs your/);
   const workspace = surface('NutritionWorkspace', { history: { ...fullHistory, ...incomplete }, settings, now, onOpenMeal() {} }).render();
-  assert.match(text(workspace), /Resolve incomplete history/); assert.doesNotMatch(text(workspace), /kcal intake target/);
+  assert.match(text(workspace), /Estimated balance so farUnavailable/);
+  assert.doesNotMatch(text(workspace), /kcal (?:under|over) your full-day intake target/);
 }
 const workspace = surface('NutritionWorkspace', { history: { ...fullHistory, meals: [meal(4, '2026-10-17T12:00:00Z', null)] }, settings, now, onOpenMeal() {} });
 let tree = workspace.render();
 for (const scale of ['Week', 'Month', 'Year']) {
   all(tree, n => n.type === 'button' && text(n) === scale)[0].props.onClick(); tree = workspace.render();
-  assert.match(text(tree), /partial/i, `${scale} discloses unknown nutrition`);
+  assert.match(text(tree), /partial|calories unknown/i, `${scale} discloses unknown nutrition`);
   const cells = all(tree, n => n.type === 'button' && n.props['aria-label']?.includes('calories unknown'));
   if (scale !== 'Year') assert.ok(cells.length > 0, `${scale} never labels unknown calories as 0 kcal`);
 }

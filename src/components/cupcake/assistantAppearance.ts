@@ -37,7 +37,7 @@ function readPreferences(): Preferences {
     };
   } catch { return defaults; }
 }
-function readAccountPersonaCache(): Preferences {
+export function readAccountPersonaCache(): Preferences {
   try {
     const value: unknown = JSON.parse(personalStorage('localStorage').getItem(ACCOUNT_CACHE_KEY) || 'null');
     if (!value || typeof value !== 'object') return defaults;

@@ -104,7 +104,7 @@ test('Today screen: units, age, source, one sleep target, and Energy agrees with
       const key = tone => page.locator('.nx-md-key.is-' + tone);
       await key('glucose').locator('small').waitFor();
       // Every chip: a number, then its unit in words, and an age where the reading is timestamped. Readable without tapping.
-      assert.match(await key('cal').innerText(), /^CALORIES\n[\d,]+\nkcal (left|over)$/i);
+      assert.match(await key('cal').innerText(), /^CALORIES\n[\d,]+\nkcal eaten$/i);
       assert.match(await key('fast').innerText(), /^FASTING\n(\d+ h )?\d+ m\nfasted$/i);
       assert.match(await key('glucose').innerText(), /^GLUCOSE\n\d+\nmg\/dL · (just now|\d+ [mh] ago)$/i);
       assert.match(await key('sleep').innerText(), /^SLEEP\n\d+ h \d+ m\nslept · estimate$/i);

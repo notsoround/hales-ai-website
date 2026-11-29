@@ -31,13 +31,13 @@ export type DialMetric = {
 const START = 225, SWEEP = 270;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, onOpenMealClock }: {
+export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, onOpenMealClock, onOpenMeal }: {
   metrics: DialMetric[]; selected: DialTone; onSelect: (key: DialTone) => void; size?: number;
-  mealClock?: MealEnergyClock | null; onOpenMealClock?: () => void;
+  mealClock?: MealEnergyClock | null; onOpenMealClock?: () => void; onOpenMeal: (id: string) => void;
 }) {
   const id = useId().replace(/:/g, '');
   const R = size * 0.385, cx = size / 2, cy = size / 2, wide = size * 0.032, thin = size * 0.011;
-  const mealRadius = R - size * .027;
+  const mealRadius = R - size * .043;
   const index = Math.max(0, metrics.findIndex(m => m.key === selected)), active = metrics[index]!;
   const band = active.key === 'cal' && mealClock ? mealClockBand(mealClock) : null;
   const pt = (a: number, r = R) => { const rad = (a - 90) * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)] as const; };
@@ -62,7 +62,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
     const inner = radius(metrics.length - 1) - size * 0.03;
     if (r < inner || r > R + size * 0.075) return null;
     const deg = (Math.atan2(y - cy, x - cx) * 180 / Math.PI + 90 + 360) % 360; if (deg > 140 && deg < 220) return null;
-    if (band?.segments.length && r >= mealRadius - size * .009) return active;
+    if (band?.segments.length) return r >= mealRadius ? active : null;
     let best = 0; metrics.forEach((_, i) => { if (Math.abs(radius(slotOf(i)) - r) < Math.abs(radius(slotOf(best)) - r)) best = i; });
     return r > R - size * 0.025 ? active : metrics[best]!;
   };
@@ -87,7 +87,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
 
   return <div className="nx-md" data-tone={active.tone} data-state={active.state}>
     <div className="nx-md-dial">
-    <button type="button" className="nx-md-face" onClick={tap} onPointerDown={press} onPointerUp={() => setPressed(null)} onPointerLeave={() => setPressed(null)} onPointerCancel={() => setPressed(null)} aria-label={`${active.spoken}. Show ${next.label.toLowerCase()}`} aria-describedby={band ? `${id}meal` : undefined}>
+    <button type="button" className="nx-md-face" data-meal-rings={band?.segments.length || undefined} onClick={tap} onPointerDown={press} onPointerUp={() => setPressed(null)} onPointerLeave={() => setPressed(null)} onPointerCancel={() => setPressed(null)} aria-label={`${active.spoken}. Show ${next.label.toLowerCase()}`} aria-describedby={band ? `${id}meal` : undefined}>
       <svg ref={svg} viewBox={`0 0 ${size} ${size * 0.86}`} aria-hidden="true">
         <defs>
           <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={size * 0.12} y1={size * 0.85} x2={size * 0.88} y2={size * 0.12}><stop offset="0" stopColor="var(--nx-a2)" /><stop offset="1" stopColor="var(--nx-a)" /></linearGradient>
@@ -96,6 +96,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
         {ticks}
         <g key={`scale-${active.key}`} className="nx-md-scale">{active.scale.map((text, i) => { const [x, y] = pt(START + SWEEP * i / Math.max(1, active.scale.length - 1), R + size * 0.078); return <text key={i} x={x} y={y + 3} textAnchor="middle" className="nx-dial-scale">{text}</text>; })}</g>
         {metrics.map((m, i) => {
+          if (band?.segments.length && m.key !== active.key) return null;
           const slot = slotOf(i), k = radius(slot) / R, w = (slot === 0 ? wide : thin) * (pressed === m.key ? (slot === 0 ? 1.35 : 2.4) : 1) / k, f = clamp(m.fraction ?? 0, 0, 1), stroke = m.tone === 'cal' ? `url(#${id}g)` : undefined;
           return <g key={m.key} data-state={m.state} className={`nx-md-ring is-${m.tone}${slot === 0 ? ' is-primary' : ''}${m.fraction === null ? ' is-empty' : ''}${pressed === m.key ? ' is-pressed' : ''}`} style={{ transform: `scale(${k})`, transformOrigin: `${cx}px ${cy}px` }}>
             <path d={arc} className="nx-md-track" strokeWidth={w} />
@@ -104,7 +105,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
             {m.over && m.over > 0.004 ? <path d={arc} pathLength={1} strokeWidth={w} strokeDasharray={`${clamp(m.over, 0, 1)} 1`} className="nx-md-over" /> : null}
           </g>;
         })}
-        {band && <MealClockDialBand band={band} size={size} radius={mealRadius} strokeWidth={size * .014}/>}
+        {band && <MealClockDialBand band={band} size={size} radius={mealRadius} onOpenMeal={onOpenMeal}/>}
         {notch !== null && (() => { const [x0, y0] = pt(notch, R + size * 0.024), [x1, y1] = pt(notch, R + size * 0.058); return <line x1={x0} y1={y0} x2={x1} y2={y1} className="nx-dial-pace" />; })()}
         {active.fraction !== null && <g key={`head-${active.key}`} className="nx-md-headg"><circle cx={hx} cy={hy} r={size * 0.027} className="nx-dial-head-ring" /><circle cx={hx} cy={hy} r={size * 0.015} className="nx-dial-head" /></g>}
       </svg>
@@ -116,7 +117,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, 
     </button>
     <button type="button" className="nx-md-drill" aria-expanded={open} aria-controls={`${id}t`} onClick={() => setOpen(o => !o)}>{open ? 'Less' : 'Details'}<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     </div>
-    {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock}/>}
+    {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock} onOpenMeal={onOpenMeal}/>}
     <div className="nx-md-keys" role="tablist" aria-label="Reading on the dial">
       {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => onSelect(m.key)}>
         <i aria-hidden="true" /><span>{m.label}</span><b>{m.chip}</b>{m.chipNote ? <small>{m.chipNote}</small> : null}

@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, Smartphone, HeartPulse, Droplet, Landmark } from 'lucide-react';
 import { AccountBankConnection } from '../AccountBankConnection';
+import { AndroidInstallInstructions } from '../AccountInstallInstructions';
+import { isInstalledApp } from '../accountInstall';
 import './connections.css';
 import './noir-connect.css';
 
@@ -15,28 +17,24 @@ export function detectPlatform(): Platform {
   return 'desktop';
 }
 
-type Row = { key: string; icon: ReactNode; title: string; note: string; status?: 'on' | 'off' | 'na'; detail: ReactNode };
+type Row = { key: string; icon: ReactNode; title: string; note: string; detail: ReactNode };
 
-export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInstall, assistantName }: {
+export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInstall }: {
   appleHealth: ReactNode; iphoneInstall: ReactNode; canInstall: boolean; onInstall: () => void; assistantName: string;
 }) {
   const [platform] = useState(detectPlatform);
   const [narrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   // Phones and narrow viewports open only the top relevant rows; a wide computer shows every detail.
-  const standalone = typeof window !== 'undefined' && !!window.matchMedia?.('(display-mode: standalone)').matches;
+  const standalone = isInstalledApp();
   const startOpen = (key: string) => (platform === 'desktop' && !narrow)
     || ((platform === 'ios' || (platform === 'desktop' && narrow)) && (key === 'apple-health' || (key === 'install' && !standalone)))
     || (platform === 'android' && key === 'install' && !standalone);
-  const androidInstall = <div className="nx-connect-steps">
-    {canInstall ? <button type="button" className="nx-connect-cta" onClick={onInstall}>Install {assistantName}</button>
-      : <ol><li>Open this page in Chrome.</li><li>Tap the ⋮ menu, then Install app (or Add to Home screen).</li><li>Open {assistantName} from your home screen.</li></ol>}
-  </div>;
   const install: Row = platform === 'android'
-    ? { key: 'install', icon: <Smartphone size={18} aria-hidden="true" />, title: 'Home screen', note: 'Android · one tap to open', detail: androidInstall }
+    ? { key: 'install', icon: <Smartphone size={18} aria-hidden="true" />, title: 'Home screen', note: standalone ? 'Android · app shortcuts' : 'Android · install and shortcuts', detail: <AndroidInstallInstructions standalone={standalone} canInstall={canInstall} onInstall={onInstall}/> }
     : { key: 'install', icon: <Smartphone size={18} aria-hidden="true" />, title: 'Home screen', note: platform === 'ios' ? 'iPhone · add from Safari' : 'Add on your phone', detail: iphoneInstall };
   const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: platform === 'android' ? 'For iPhone users' : 'Steps, sleep, weight and more', detail: appleHealth };
-  const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · not available for accounts yet', status: 'na',
-    detail: <p className="nx-connect-note">Android health data can't reach accounts yet. Until it can, enter weight and readings by voice or in Food, and they count the same.</p> };
+  const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · sleep, heart rate and steps',
+    detail: <p className="nx-connect-note">In Cupcake Health Preview on Android, connect your account and choose which records to share. To check the last saved sync, open <strong>Settings → Account &amp; security → Mobile app connections → Health uploads</strong>.</p> };
   const cgm: Row = { key: 'cgm', icon: <Droplet size={18} aria-hidden="true" />, title: 'Libre glucose sensor', note: 'Shown on Today when connected', detail: <p className="nx-connect-note">Your latest saved sensor reading appears on Today. Manual readings always work alongside it.</p> };
   const bank: Row = { key: 'bank', icon: <Landmark size={18} aria-hidden="true" />, title: 'Bank connection', note: 'Connect transactions for receipt matching', detail: <AccountBankConnection/> };
   const rows = platform === 'android' ? [install, android, cgm, health, bank] : [install, health, cgm, android, bank];
@@ -46,7 +44,6 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
       <summary className="nx-connect-row">
         <span className="nx-connect-icon">{row.icon}</span>
         <span className="nx-connect-text"><b>{row.title}</b><small>{row.note}</small></span>
-        {row.status === 'na' && <span className="nx-connect-badge">Soon</span>}
         <ChevronRight size={16} className="nx-connect-chevron" aria-hidden="true" />
       </summary>
       <div className="nx-connect-detail">{row.detail}</div>

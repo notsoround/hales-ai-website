@@ -1,0 +1,78 @@
+.cc-nutrition-workspace {
+  --food-calendar-ink: var(--nx-ink, var(--cc-text, #edf2f4));
+  --food-calendar-muted: var(--nx-ink-2, var(--cc-text-2, #b5bcc4));
+  --food-calendar-accent: var(--nx-a, var(--cc-pink, #76d9d3));
+  --food-calendar-rule: color-mix(in srgb, var(--food-calendar-ink) 15%, transparent);
+}
+.cc-food-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.cc-nutrition-workspace .cc-food-day .cc-food-day-row {
+  display: grid; grid-template-columns: 4px 4.3em minmax(0, 1fr) auto 15px;
+  align-items: center; gap: clamp(5px, 1.7vw, 14px); min-height: 48px; padding: 6px 8px;
+  color: var(--food-calendar-ink); border: 0; border-bottom: 1px solid var(--food-calendar-rule);
+  border-radius: 0; background: transparent;
+}
+.cc-food-day-row i { width: 3px; height: 17px; border-radius: 3px; }
+.cc-food-day-row time, .cc-food-day-kcal, .cc-food-day-row svg {
+  color: var(--food-calendar-muted); font-variant-numeric: tabular-nums;
+}
+.cc-food-day-row time, .cc-food-day-row small { font-size: .78rem; }
+.cc-food-day-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.cc-food-day-kcal { white-space: nowrap; font-size: .9rem; }
+.cc-food-day-kcal abbr { text-decoration: none; }
+.cc-food-day .cc-food-timing { margin-top: 10px; }
+.cc-food-timing ul { list-style: none; padding: 0; margin: 0; }
+.cc-food-timing li { display: grid; gap: 2px; margin-top: 8px; }
+.cc-food-timing li span { color: var(--food-calendar-muted); }
+.cc-food-period-summary { margin: 14px 0; }
+.cc-food-period-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 16px; }
+.cc-food-period-line strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.cc-food-period-line span, .cc-food-period-line small { font-size: .86rem; font-weight: 450; color: var(--food-calendar-muted); }
+.cc-food-period-summary .cc-nutrition-method { margin: 4px 0 0; }
+.cc-nutrition-workspace .cc-food-calendar-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(2px, .65vw, 7px);
+}
+.cc-nutrition-workspace .cc-food-calendar-grid .cc-nutrition-weekday {
+  min-width: 0; padding: 5px 0; text-align: center; font-size: .75rem; color: var(--food-calendar-muted);
+}
+.cc-nutrition-workspace .cc-food-calendar-grid button {
+  display: grid; align-content: center; justify-items: center; gap: 2px; min-height: 50px;
+  padding: 4px 0; min-width: 0; border-radius: 8px; text-align: center; color: var(--food-calendar-ink);
+  background: transparent; border: 1px solid var(--food-calendar-rule); font-variant-numeric: tabular-nums;
+}
+.cc-app[data-appearance] .cc-nutrition-workspace .cc-food-calendar-grid button[data-logged] {
+  background: color-mix(in srgb, var(--food-calendar-accent) 9%, transparent);
+}
+.cc-app[data-appearance] .cc-nutrition-workspace .cc-food-calendar-grid button[aria-current=date] {
+  border-color: var(--food-calendar-accent);
+  box-shadow: inset 0 0 0 1px var(--food-calendar-accent);
+}
+.cc-nutrition-workspace .cc-food-calendar-grid button:disabled { opacity: .42; }
+.cc-nutrition-workspace .cc-food-calendar-grid .cc-food-calendar-date {
+  color: var(--food-calendar-ink); line-height: 1.1; font-size: 1rem; font-weight: 600;
+}
+.cc-nutrition-workspace .cc-food-calendar-grid .cc-food-calendar-value {
+  color: var(--food-calendar-muted); line-height: 1.25; font-size: .72rem;
+}
+.cc-nutrition-workspace .cc-food-calendar-key { font-size: .8rem; color: var(--food-calendar-muted); margin: 7px 0 0; }
+.cc-food-calendar-key span { font-weight: 600; }
+.cc-food-day-row:focus-visible, .cc-food-calendar-grid button:focus-visible {
+  outline: 2px solid var(--food-calendar-accent); outline-offset: 1px;
+}
+
+.cc-food-calendar-bar {
+  display: block; margin-top: 3px; width: 62%; height: 3px; overflow: hidden; border-radius: 2px;
+  background: var(--food-calendar-rule);
+}
+.cc-food-calendar-bar i { display: block; height: 100%; border-radius: inherit; background: var(--food-calendar-accent); }
+
+:root[data-cc-scheme=light] .cc-app[data-appearance] .cc-nutrition-workspace .cc-food-calendar-grid button[data-logged] {
+  background: color-mix(in srgb, var(--food-calendar-accent) 10%, var(--nx-card));
+}
+:root[data-cc-scheme=light] .cc-app[data-appearance] .cc-nutrition-workspace .cc-food-calendar-date {
+  color: var(--nx-ink);
+}
+
+.cc-nutrition-period[tabindex] { scroll-margin-block-start: 6.5rem; }

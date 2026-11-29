@@ -322,3 +322,20 @@
     transition: none;
   }
 }
+
+.cc-app[data-entry=account] .nx-capture-review-summary,
+.cc-app[data-entry=account] .nx-capture-review-receipts {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-decoration: none;
+  min-height: 50px; padding: 8px 12px; cursor: pointer;
+}
+.cc-app[data-entry=account] .nx-capture-review-summary {
+  border-block: 1px solid var(--nx-hair); color: var(--nx-ink); scroll-margin-block-start: 6rem;
+}
+.cc-app[data-entry=account] .nx-capture-review-summary > span,
+.cc-app[data-entry=account] .nx-capture-review-receipts > span { flex: 1; text-align: start; }
+.cc-app[data-entry=account] .nx-capture-review-summary strong,
+.cc-app[data-entry=account] .nx-capture-review-summary small { display: block; }
+.cc-app[data-entry=account] .nx-capture-review-summary small { color: var(--nx-ink-2); font-size: .8rem; }
+.cc-app[data-entry=account] .nx-capture-review-summary > svg:first-child,
+.cc-app[data-entry=account] .nx-capture-review-receipts > svg:first-child { color: var(--nx-a); }
+.cc-app[data-entry=account] .nx-capture-review-summary:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 2px; }

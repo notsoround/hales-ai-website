@@ -1,12 +1,31 @@
-/** The first thing the account app shows on a cold start: the assistant's portrait on the launch colour, matching the
- *  phone's own launch screen, until the app and the saved session are ready. Inline styles only: it renders before any
- *  Cupcake stylesheet has loaded. Public branding only; it knows nothing about the account. */
-export function AccountSplash() {
-  const matthieu = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('assistant') === 'matthieu';
-  const name = matthieu ? 'Matthieu' : 'Cupcake', accent = matthieu ? '#b48cff' : '#2fe0c8', ground = matthieu ? '#09070d' : '#080c12';
-  return <main role="status" aria-label={`Opening ${name}`} data-account-splash=""
-    style={{ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', background: ground, zIndex: 5 }}>
-    <img src={matthieu ? '/matthieu-app-192.png' : '/cupcake-app-192.png'} alt="" width={112} height={112}
-      style={{ width: 112, height: 112, borderRadius: 28, boxShadow: `0 24px 70px -18px ${accent}99` }} />
+import { useEffect, useState } from 'react';
+import { publicAssistantBrand } from './assistantBrand';
+import { loadSchemeChoice, resolveScheme } from './accountScheme';
+import './account-launch.css';
+
+type LaunchProps = { checkingSession?: boolean; unavailable?: boolean; onRetry?: () => void };
+
+/** Public presentation only. Never read a saved identity or render private data before the session check. */
+export function AccountSplash({ checkingSession = false, unavailable = false, onRetry }: LaunchProps) {
+  const { name, persona } = publicAssistantBrand();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (unavailable) return;
+    const timer = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [unavailable]);
+
+  const status = unavailable ? `Couldn’t open ${name}`
+    : checkingSession ? 'Checking your sign-in…' : `Opening ${name}…`;
+  return <main className="cc-account-launch" data-account-splash="" data-persona={persona} data-scheme={resolveScheme(loadSchemeChoice())}>
+    <div className="cc-account-launch-content">
+      <div className="cc-account-launch-portrait" aria-hidden="true">
+        <img src={persona === 'matthieu' ? '/matthieu-app-192.png' : '/cupcake-app-192.png'} alt="" width="84" height="84" />
+      </div>
+      <p role="status" aria-atomic="true">{status}</p>
+      {(slow || unavailable) && <button type="button" onClick={onRetry ?? (() => window.location.reload())}>
+        {checkingSession ? 'Retry connection' : 'Reload app'}
+      </button>}
+    </div>
   </main>;
 }

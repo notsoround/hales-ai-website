@@ -8,7 +8,7 @@ import { useCameraStream } from './camera/useCameraStream';
 import { useStillness } from './camera/useStillness';
 import { clockTime, mealForTime, wholeNumber } from './camera/mealContext';
 import { useScreenAwake } from './nativeFeel';
-import { labelCapture, type CaptureIntent } from './accountMealPhotoHandoff';
+import { labelCapture, openCaptureReview, type CaptureIntent } from './accountMealPhotoHandoff';
 import { CapturePreview } from './camera/CapturePreview';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { assertGeneration, sessionSnapshot } from './accountSession';
@@ -198,7 +198,10 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
           <button type="button" className="cc-cam-library" aria-label="Choose from library" onClick={() => library.current?.click()}><Images size={22} strokeWidth={1.6}/></button>
           <button type="button" className="cc-cam-shutter" aria-label={state === 'blocked' ? 'Open phone camera' : intent === 'meal' ? 'Take meal photo' : 'Take photo'} disabled={state === 'starting' || capturing || taking} onClick={shoot}><span/></button>
           {onOpenFoodLog
-            ? <button type="button" className="cc-cam-text" onClick={() => { onClose(); onOpenFoodLog(); }}>Food log</button>
+            ? <div className="cc-camera-links">
+                <button type="button" className="cc-cam-text" onClick={() => { onClose(); onOpenFoodLog(); }}>Food log</button>
+                {ACCOUNT_SESSIONS && <button type="button" className="cc-cam-text" aria-label="Capture review" onClick={() => { onClose(); openCaptureReview(); }}>Review</button>}
+              </div>
             : <span className="cc-cam-spacer" aria-hidden="true"/>}
         </div>
       </div>

@@ -27,8 +27,20 @@ try {
       assert.equal(await nutrients.getByText('Unknown',{exact:true}).count(),1);
       assert.equal(await nutrients.getByText('0 g',{exact:true}).count(),0);
       const scale=page.getByRole('group',{name:'Calendar scale'}),display=page.getByRole('group',{name:'Calendar display'});
+      const timeline=page.getByLabel('Meals and timing');
+      await timeline.getByRole('button',{name:/Apricot oats.*600/}).click();
+      assert.equal(await page.locator('output').textContent(),'a');
+      assert.equal(await timeline.getByText(/A longer synthetic description/).count(),0);
+      const unknown=timeline.getByRole('button',{name:/Synthetic meal c.*Calories unknown/});
+      await unknown.click();assert.equal(await page.locator('output').textContent(),'c');
       await scale.getByRole('button',{name:'Week',exact:true}).click();
-      assert.equal(await display.getByRole('button',{name:'Readable list',exact:true}).getAttribute('aria-pressed'),String(width<=600));
+      assert.equal(await display.getByRole('button',{name:'Readable list',exact:true}).getAttribute('aria-pressed'),'false');
+      const weekGrid=page.getByRole('group',{name:'Weekly food calendar'});
+      await weekGrid.getByRole('button',{name:/Nov 5, 2026, 1 meal, 0 kcal/}).waitFor();
+      assert.equal(await weekGrid.getByRole('button',{name:/Nov 5, 2026/}).locator('.cc-food-calendar-value').textContent(),'0');
+      assert.equal(await weekGrid.getByRole('button',{name:/Nov 4, 2026/}).locator('.cc-food-calendar-value').textContent(),'•');
+      assert.equal(await weekGrid.getByRole('button',{name:/Nov 3, 2026/}).locator('.cc-food-calendar-value').textContent(),'—');
+      await page.getByText('4 of 7 days logged',{exact:true}).waitFor();
       await display.getByRole('button',{name:'Readable list',exact:true}).click();
       const list=page.getByRole('region',{name:'Weekly food list',exact:true});
       assert.equal(await list.getByRole('button').count(),7);
@@ -36,7 +48,7 @@ try {
       assert.equal(await list.getByText('Known kcal · partial',{exact:true}).count(),1);
       assert.ok(await list.getByText('Calories unknown',{exact:true}).count()>0);
       assert.equal(await list.locator('small').evaluateAll(els=>els.every(el=>parseFloat(getComputedStyle(el).fontSize)>=13)),true);
-      await display.getByRole('button',{name:'Chart',exact:true}).click();assert.equal(await page.locator('.cc-nutrition-week button').count(),7);
+      await display.getByRole('button',{name:'Calendar',exact:true}).click();assert.equal(await page.locator('.cc-nutrition-week button').count(),7);
       await scale.getByRole('button',{name:'Month',exact:true}).click();
       await display.getByRole('button',{name:'Calendar',exact:true}).click();assert.equal(await page.locator('.cc-nutrition-month button').count(),30);
       await display.getByRole('button',{name:'Readable list',exact:true}).click();
@@ -52,6 +64,12 @@ try {
       await page.getByRole('button',{name:'Previous month',exact:true}).click();await page.getByRole('heading',{name:'October 2026',exact:true}).waitFor();
       await page.getByRole('button',{name:'Next month',exact:true}).click();await page.getByRole('heading',{name:'November 2026',exact:true}).waitFor();
       await scale.getByRole('button',{name:'Year',exact:true}).click();assert.equal(await page.locator('.cc-nutrition-year>button').count(),12);
+      await page.locator('.cc-nutrition-year>button').filter({hasText:'November'}).click();
+      const calendar=page.getByRole('group',{name:'Monthly food calendar'});
+      const first=calendar.getByRole('button').first();
+      const alignment=await first.evaluate(el=>({right:el.getBoundingClientRect().right,gridRight:el.parentElement.getBoundingClientRect().right,targetHeight:el.getBoundingClientRect().height}));
+      assert.ok(Math.abs(alignment.right-alignment.gridRight)<1 && alignment.targetHeight>=44,'Nov 1 aligns under Sunday');
+      await calendar.getByRole('button',{name:/Nov 5, 2026/}).click();await timeline.getByRole('button',{name:/Synthetic meal e.*0 kcal/}).waitFor();
       assert.deepEqual(errors,[]);await page.close();scenarios++;
     }}finally{await browser.close();}
   }

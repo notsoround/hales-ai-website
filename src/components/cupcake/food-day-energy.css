@@ -1,0 +1,38 @@
+.cc-food-day-energy {
+  color: var(--nx-ink, inherit);
+  font-variant-numeric: tabular-nums;
+  border-block: 1px solid var(--nx-hair, currentColor);
+}
+.cc-food-day-energy > summary {
+  display: grid;
+  gap: .35rem;
+  padding: .75rem .125rem;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.cc-food-day-energy > summary::-webkit-details-marker { display: none; }
+.cc-food-day-energy > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.cc-food-day-energy-heading {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto auto;
+  align-items: center;
+  gap: .5rem;
+  font-size: .9rem;
+  line-height: 1.35;
+}
+.cc-food-day-energy-heading strong { font-weight: 600; }
+.cc-food-day-energy[open] .cc-food-day-energy-heading svg { transform: rotate(180deg); }
+.cc-food-day-energy[data-balance=deficit] .cc-food-day-energy-heading strong { color: var(--nx-good, currentColor); }
+.cc-food-day-energy[data-balance=surplus] .cc-food-day-energy-heading strong { color: var(--nx-warm, currentColor); }
+.cc-food-day-energy summary small, .cc-food-day-energy-detail { color: var(--nx-ink-2, inherit); font-size: .8125rem; }
+.cc-food-day-energy-track {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--nx-hair, currentColor);
+}
+.cc-food-day-energy-track i { display: block; height: 100%; background: var(--nx-a2, currentColor); }
+.cc-food-day-energy-detail { display: grid; gap: .35rem; padding: 0 .125rem .875rem; line-height: 1.5; }
+.cc-food-day-energy-detail p { margin: 0; }

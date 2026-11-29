@@ -1,0 +1,10 @@
+.cc-maintenance-estimator { border-block: 1px solid var(--nx-hair); margin-block: .75rem; }
+.cc-maintenance-estimator > summary { min-height: 44px; align-content: center; cursor: pointer; }
+.cc-maintenance-estimator p { color: var(--nx-ink-2); font-size: .86rem; }
+.cc-maintenance-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .7rem; }
+.cc-maintenance-fields label { display: block; min-width: 0; font-size: .85rem; }
+.cc-maintenance-fields small { color: var(--nx-ink-2); }
+.cc-maintenance-fields :is(input,select) { display: block; width: 100%; min-width: 0; margin-block-start: .3rem; min-height: 44px; padding: .4rem .6rem; font: inherit; font-size: 1rem; background: var(--nx-surface); color: var(--nx-ink); border: 1px solid var(--nx-hair); border-radius: .55rem; }
+.cc-maintenance-wide { grid-column: 1 / -1; }
+.cc-maintenance-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; margin-block-start: .8rem; }
+.cc-maintenance-result output { font-variant-numeric: tabular-nums; }

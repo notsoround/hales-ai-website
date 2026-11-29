@@ -11,7 +11,7 @@ import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
 import { DAILY_STEP_GOAL, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
 import { addDays, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
-import { useDataChanged } from '../dataChanges';
+import { notifyDataChanged, useDataChanged } from '../dataChanges';
 import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
@@ -22,6 +22,7 @@ import { callHistoryUrl, openMissedCalls } from '../phoneCallHistory';
 import { WelcomeBack, type RecapFacts } from './WelcomeBack';
 import type { CSSProperties, ReactNode } from 'react';
 import { calorieState, stepInk } from './metricProgress';
+import { SavedMealDialog } from '../SavedMealDialog';
 import { MultiDial, type DialMetric } from './MultiDial';
 import { FAST_GOAL_MIN, GLUCOSE_FRESH_MS, SLEEP_TARGET_MIN, ageLabel, durationLabel, durationParts, glucoseSourceLabel, sleepVerdict } from './dialReadings';
 import { DialScene } from './DialScene';
@@ -228,6 +229,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   useScrollAtmosphere();
   const nowMs = useNowMinute();
   const signals = useSignals();
+  const [clockMealId, setClockMealId] = useState<string | null>(null);
   const [weighOpen, setWeighOpen] = useState(false);
   const [skyPref, setSkyPref] = useAccountSky();
   const openWeightHistory = onOpenWeight ?? onOpenHistory;
@@ -263,7 +265,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const dialLabel = nutritionError
     ? 'Calories could not load today'
     : target !== null
-      ? `${fmtInt(Math.abs(left!))} calories ${left! >= 0 ? 'left' : 'over'} today, ${fmtInt(eaten)} of ${fmtInt(target)} eaten`
+      ? `${fmtInt(eaten)} calories eaten today, ${fmtInt(target)} calorie goal`
       : `${fmtInt(eaten)} calories eaten today`;
   const status = nutritionError
     ? 'Couldn’t load food log'
@@ -307,7 +309,8 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const activeFastMin = fastStale ? null : fastMin;
   const freshG = latestG && latestG.at <= nowMs && nowMs - latestG.at < GLUCOSE_FRESH_MS ? latestG : null;
   const sleepNight = lastNight && lastNight.nightId >= addDays(today, -1) ? lastNight : null, SLEEP_GOAL = SLEEP_TARGET_MIN;
-  const calorieUnavailable = nutritionError || !day || (day.meals.length > 0 && !day.knownCalorieCount);
+  const calorieUnavailable = nutritionError || !day || (day.meals.length ? !day.knownCalorieCount : !nutrition.history?.complete);
+  const partialIntake = !!day?.partial || !nutrition.history?.complete;
   const sleepMinutes = sleepNight?.asleepMinutes ?? null;
   // One sleep target for the arc, the sentence in the middle and the tray: SLEEP_TARGET_MIN.
   const sleep = sleepMinutes !== null ? sleepVerdict(sleepMinutes) : null;
@@ -315,9 +318,11 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const gAge = latestG ? ageLabel(latestG.at, nowMs) : null;
   const metrics: DialMetric[] = [
     { key: 'cal', label: 'Calories', tone: 'cal', fraction: !calorieUnavailable && target ? Math.min(1, eaten / target) : null, state: calorieUnavailable ? 'empty' : calorieState(eaten, target), over: !calorieUnavailable && target ? Math.max(0, eaten / target - 1) : 0, notch: calorieUnavailable ? null : expected, scale,
-      eyebrow: target === null ? 'Eaten today' : left! >= 0 ? 'Left today' : 'Over today', value: calorieUnavailable ? '—' : fmtInt(target === null ? eaten : Math.abs(left!)),
-      detail: nutritionError ? <em>{status}</em> : calorieUnavailable ? 'No calorie total yet' : target !== null ? <>{fmtInt(eaten)} of {fmtInt(target)} kcal · <em>{left === 0 ? 'Target reached' : status}</em></> : <em>{status}</em>, chip: calorieUnavailable ? '—' : target === null ? fmtInt(eaten) : fmtInt(Math.abs(left!)),
-      chipNote: calorieUnavailable ? undefined : target === null ? 'kcal eaten' : left! >= 0 ? 'kcal left' : 'kcal over', spoken: calorieUnavailable && !nutritionError ? 'Calories, no total yet' : dialLabel, drill: { label: 'Food log', run: onOpenFood },
+      eyebrow: 'Eaten today', value: calorieUnavailable ? '—' : fmtInt(eaten), unit: calorieUnavailable ? undefined : 'kcal',
+      detail: nutritionError ? <em>{status}</em> : calorieUnavailable ? 'No calorie total yet' : partialIntake ? 'Partial calorie total'
+        : target !== null ? `${fmtInt(Math.abs(left!))} ${left! < 0 ? 'over' : 'left'} · ${fmtInt(target)} goal` : <em>{status}</em>,
+      chip: calorieUnavailable ? '—' : fmtInt(eaten), chipNote: calorieUnavailable ? undefined : 'kcal eaten',
+      spoken: calorieUnavailable && !nutritionError ? 'Calories, no total yet' : dialLabel, drill: { label: 'Food log', run: onOpenFood },
       facts: [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${day?.partial ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(!calorieUnavailable && target !== null ? [{ k: left! >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.meals.length ?? 0) }] },
     { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', ...[1,2,3,4].map(n => `${goalHours*n/4}h`)],
       eyebrow: activeFastMin === null ? 'Fasting' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
@@ -425,6 +430,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   return <section ref={pullArea} className="nx-today" aria-label="Today at a glance">
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
+    {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
     <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{nutrition.loading && !day ? <>&nbsp;</> : <>{say.before}<em>{say.accent}</em>{say.after}</>}</h2></div>
       <WelcomeBack assistantName={assistantName} sassy={sassy} portrait={portrait} mood={sky.mood} moodLabel={sky.label} moodCue={sky.orbCue} facts={recapFacts} onCamera={onCamera} onTalk={onTalk} onWeigh={() => setWeighOpen(true)} /></header>
     <TodayCommitmentBar
@@ -443,7 +449,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <div className="nx-today-top">
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
-        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
+        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
         {onOpenFitness && (
           <button
             type="button"

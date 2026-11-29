@@ -16,7 +16,7 @@ test('Energy card exercise: a failed or unavailable read is not "None logged"', 
   assert.deepEqual(exerciseStat('ready', 212.4), { kind: 'value', text: '212' });
   assert.equal(exerciseStat('loading', 150).kind, 'value', 'a reload keeps the figure already shown');
   assert.equal(exerciseStat('error', 150).kind, 'error', 'an error is never presented as a complete figure');
-  assert.match(exerciseCoverageNote('error'), /couldn’t load.*leave out any workouts/);
+  assert.match(exerciseCoverageNote('error'), /couldn’t load.*markers are unavailable/);
   assert.match(exerciseCoverageNote('unavailable'), /not available/);
   assert.equal(exerciseCoverageNote('ready'), ''); assert.equal(exerciseCoverageNote('loading'), '');
 });

@@ -16,7 +16,7 @@
     { "src": "/cupcake-app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Meal camera", "short_name": "Camera", "url": "/cupcake/account?assistant=cupcake&tab=snap&shortcut=camera", "icons": [{ "src": "/cupcake-app-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Scan food or receipt", "short_name": "Scan", "url": "/cupcake/account?assistant=cupcake&tab=snap&shortcut=camera", "icons": [{ "src": "/cupcake-app-192.png", "sizes": "192x192", "type": "image/png" }] },
     { "name": "Talk to Cupcake", "short_name": "Talk", "url": "/cupcake/account?assistant=cupcake&tab=talk", "icons": [{ "src": "/cupcake-app-192.png", "sizes": "192x192", "type": "image/png" }] },
     { "name": "Message Cupcake", "short_name": "Message", "url": "/cupcake/account?assistant=cupcake&tab=chat", "icons": [{ "src": "/cupcake-app-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]

@@ -39,7 +39,7 @@ try {
   await page.getByAltText('Receipt photo waiting to save').waitFor();
   // A pending photo that never reached the account: Open receipt checks first and says so instead of opening nothing.
   await page.getByRole('button', { name: 'Open receipt' }).click();
-  await page.getByText('This photo hasn’t reached your account yet. Retry this photo to save it.').waitFor();
+  await page.getByText(/Couldn’t confirm this receipt/).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('receipt'), null);
   await page.evaluate(() => { window.receiptFixture.off = false; window.receiptFixture.failAfterCommit = true; });
   await page.getByRole('button', { name: 'Retry this photo' }).click();
@@ -54,7 +54,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('view'), 'receipts');
   assert.equal(await page.evaluate(() => history.state?.ccReceiptPage === location.pathname + location.search), true);
   await page.goBack(); assert.equal(page.url(), startUrl);
-  await page.getByRole('button', { name: 'Retry this photo' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Retry this photo' }).count(), 0, 'confirmed recovery clears the device draft');
   await page.getByText('Receipt photo saved to your account.').waitFor();
   // The success state keeps the photo and offers the next step.
   await page.getByAltText('Saved receipt photo').waitFor();
@@ -63,10 +63,9 @@ try {
   await openSaved.click();
   await page.waitForURL(url => new URL(url).searchParams.get('receipt') === first.id);
   const outcome = await page.evaluate(() => window.receiptFixture);
-  assert.equal(outcome.requests.length, 2);
+  assert.equal(outcome.requests.length, 1, 'opening the recovered receipt never uploads it again');
   assert.deepEqual(outcome.requests[0], first, 'retry after reload uses the same account, request ID and image');
-  assert.deepEqual(outcome.requests[1], first);
-  assert.deepEqual(outcome.saved, [first.id]);
+  assert.deepEqual(outcome.saved, [], 'recovering an existing receipt does not start the new-receipt read flow');
   const store = await page.evaluate(async () => (await import('/src/components/cupcake/accountReceiptDraft.ts')).receiptDraftStore().list());
   assert.deepEqual(store, [], 'draft removed after receipt_get confirms save');
 
@@ -77,7 +76,7 @@ try {
   const otherDrafts = await page.evaluate(async () => (await import('/src/components/cupcake/accountReceiptDraft.ts')).receiptDraftStore().list());
   assert.deepEqual(otherDrafts, [], 'another account cannot access the pending photo');
   await page.getByRole('button', { name: 'Retry this photo' }).click();
-  assert.equal(await page.evaluate(() => window.receiptFixture.requests.length), 3, 'stale component cannot upload under another account');
+  assert.equal(await page.evaluate(() => window.receiptFixture.requests.length), 2, 'stale component cannot upload under another account');
   assert.deepEqual(outside, []); assert.deepEqual(errors, []);
   console.log('PASS: Open receipt from the pending (checked first) and saved states, receipt camera and picker save an owned photo, exact retry survives a lost response, and account switching fences drafts');
   await context.close();
