@@ -3,7 +3,7 @@ import { Loader2, Sparkles } from 'lucide-react';
 import { libraryRequest } from './library';
 import { AssistantSuggestions } from './AssistantSuggestions';
 import { currentAppState } from './assistantAppState';
-import { replyText, voiceCardsRequest, wrapMessage } from './assistantActionsModel';
+import { replyText, voiceClockFor, voiceCardsRequest, wrapMessage } from './assistantActionsModel';
 import { VoiceCardRecovery, type VoiceCardThread as Thread, type VoiceCardTurn as Turn } from './voiceCardRecovery';
 import { cupcakeHref } from './accountMode';
 
@@ -70,7 +70,7 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt }
     {working(last) && <p role="status" className="nx-voice-updates-status"><Loader2 size={14} className="cc-spin" aria-hidden="true" /> Reading your conversation…</p>}
     {reply && <>
       <p className="nx-voice-updates-status">{replyText(reply)}</p>
-      <AssistantSuggestions reply={reply} seed={`voice:${thread!.id}:${last!.id}`} legacySeed={last!.id} autoEstimate={requested.current} enabled />
+      <AssistantSuggestions reply={reply} seed={`voice:${thread!.id}:${last!.id}`} legacySeed={last!.id} voiceClock={voiceClockFor(last?.text || '',recordedAt)} autoEstimate={requested.current} enabled />
     </>}
     {failed && <p role="alert" className="nx-voice-updates-status">{problem(last)}</p>}
     {failed && thread && <a className="cc-text-button" href={cupcakeHref(`/cupcake/account?tab=chat&thread=${encodeURIComponent(thread.id)}`)}>Open this request in Assistant</a>}

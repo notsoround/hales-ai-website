@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
-const { phoneTranscriptForCards, voiceCardsRequest, VOICE_INTRO, wrapMessage, shownMessage, MAX_WRAPPED_INPUT, ACTIONS_MARK, suggestionsFrom } = await importCupcakeSource('assistantActionsModel.ts');
+const { phoneTranscriptForCards, voiceCardsRequest, voiceClockFor, VOICE_INTRO, wrapMessage, shownMessage, MAX_WRAPPED_INPUT, ACTIONS_MARK, suggestionsFrom } = await importCupcakeSource('assistantActionsModel.ts');
 const { LABS } = await importCupcakeSource('labsFlags.ts');
 
 // Synthetic transcript only.
@@ -15,6 +15,26 @@ assert.ok(pastDay.includes('Recorded conversation time: 2026-01-05T00:10:00.000Z
 assert.ok(pastDay.includes('not the date this recap was opened'));
 assert.ok(voiceCardsRequest(short, 'invalid').includes('Recorded conversation time: unknown.'));
 assert.ok(VOICE_INTRO.includes('ask me when instead of creating a dated card'));
+
+// Legacy replies copied the UTC minute without Z. The original request was made in Chicago.
+const utc = '2026-01-05T00:10:25.115Z';
+const originalPrompt = ACTIONS_MARK + '\nNow, my local time: 2026-01-04T18:11 (America/Chicago).\n'
+  + '\n\nMy message:\n' + VOICE_INTRO + 'Recorded conversation time: ' + utc + '.\n\nTranscript:\nYou: I had some soup.';
+const clock = voiceClockFor(originalPrompt);
+const proposal = (when, type='log_meal') => '```cupcake-action\n' + JSON.stringify(type==='log_meal'
+  ? {type, description:'Fictional soup', when} : {type:'log_weight', value:180, unit:'lb', when}) + '\n```';
+for (const now of [Date.parse(utc)+60000, Date.parse(utc)+86400000]) {
+  for (const kind of ['log_meal','log_weight']) {
+    const card = suggestionsFrom(proposal('2026-01-05T00:10',kind), now, clock)[0];
+    assert.equal(card.proposal,null); assert.equal(card.callTimeProposal.type,kind); assert.equal(card.callTimeProposal.at,Date.parse(utc));
+  }
+  assert.equal(suggestionsFrom(proposal(utc), now, clock)[0].proposal.at,Date.parse(utc));
+  assert.equal(suggestionsFrom(proposal('2026-01-03T18:20'), now, clock)[0].proposal.at,Date.parse('2026-01-03T18:20'));
+}
+assert.equal(suggestionsFrom(proposal('2026-01-05T00:10'), Date.parse(utc))[0].callTimeProposal,undefined);
+assert.equal(voiceClockFor(originalPrompt.replace('America/Chicago','Europe/Paris')),undefined);
+assert.equal(voiceClockFor('Transcript: Recorded conversation time: '+utc+'.'),undefined);
+assert.ok(pastDay.includes('Local call time:') && pastDay.includes('including its final Z'));
 
 // Too long: assistant lines are dropped first, the owner's lines are kept.
 const long = Array.from({ length: 40 }, (_, i) => `You: synthetic line ${i} ${'x'.repeat(20)}\nCupcake: ${'y'.repeat(60)}`).join('\n');

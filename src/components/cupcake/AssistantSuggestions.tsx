@@ -5,7 +5,7 @@ import { DescriptionNutrition, type MealReview } from './DescriptionNutrition';
 import { personalStorage } from './personalStorage';
 import { parseMealPlan, samePlan } from './foodPlanModel';
 import { notifyDataChanged } from './dataChanges';
-import { PORTION_LABEL, PURCHASE_LABEL, EDITS, changedArea, describe, groceriesWith, mealPlanWith, requestFor, stableHex, suggestionsFrom, type Proposal, type PurchaseStatus, type Suggestion } from './assistantActionsModel';
+import { PORTION_LABEL, PURCHASE_LABEL, EDITS, changedArea, describe, groceriesWith, mealPlanWith, requestFor, stableHex, suggestionsFrom, type VoiceClock, type Proposal, type PurchaseStatus, type Suggestion } from './assistantActionsModel';
 import './account-labs.css';
 
 type State = 'new' | 'saving' | 'saved' | 'dismissed';
@@ -96,7 +96,9 @@ async function save(p: Exclude<Proposal,{type:'log_meal'}>, hex: string): Promis
 function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestion: Suggestion; seed: string; reply: string; legacySeed?: string; autoEstimate: boolean }) {
   const [hex, setHex] = useState(''), [state, setState] = useState<State>('new'), [message, setMessage] = useState(''), [error, setError] = useState('');
   const [target, setTarget] = useState(''), [blocked, setBlocked] = useState(''), [checked, setChecked] = useState(false);
-  const busy = useRef(false), proposal = suggestion.proposal;
+  const [useCallTime, setUseCallTime] = useState(false);
+  const busy = useRef(false);
+  const proposal = suggestion.proposal || (useCallTime && suggestion.callTimeProposal) || null;
   const [store] = useState(()=>personalStorage('localStorage'));
   useEffect(() => {
     let current = true;
@@ -121,6 +123,17 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
       .catch(cause => { if (live) { setBlocked(failure(cause).replace(/^Not saved/, 'Could not check this record')); setChecked(true); } });
     return () => { live = false; };
   }, [proposal, needsLookup, waiting]);
+  if (!proposal && suggestion.callTimeProposal) {
+    const entry = suggestion.callTimeProposal;
+    const text = describe(entry);
+    // A previous build may have saved this card at the suggested wall time.
+    if (state === 'saved') return <li className="cc-suggestion" data-state="saved"><strong>{text.heading}</strong>
+      <p>{text.lines[0]}</p><p role="status" className="cc-small">Already saved.</p></li>;
+    return <li className="cc-suggestion"><strong>{text.heading}</strong><p>{text.lines[0]}</p>
+      <p className="cc-small">{suggestion.problem} The call was at {when(new Date(entry.at).toISOString())}.</p>
+      <button type="button" className="cc-secondary" onClick={() => setUseCallTime(true)}>Use call time</button>
+    </li>;
+  }
   if (!proposal) return <li className="cc-suggestion" data-state="problem"><strong>Suggestion not shown</strong><p className="cc-muted cc-small">{suggestion.problem} Nothing was saved. Ask the assistant again with the details.</p></li>;
   const text = describe(proposal, target || (checked && blocked ? 'Record not found' : '')), edit = EDITS.has(proposal.type);
   const confirmMeal = async ({description,estimateId,generateIllustration}:MealReview) => {
@@ -170,8 +183,8 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
 }
 
 /** Suggestion cards under one assistant reply. `seed` is the turn (and answer) they belong to. */
-export function AssistantSuggestions({ reply, seed, enabled, legacySeed, autoEstimate=false }: { reply: string; seed: string; enabled: boolean; legacySeed?:string; autoEstimate?:boolean }) {
-  const [found] = useState(() => suggestionsFrom(reply, Date.now()));
+export function AssistantSuggestions({ reply, seed, enabled, legacySeed, autoEstimate=false, voiceClock }: { voiceClock?:VoiceClock; reply: string; seed: string; enabled: boolean; legacySeed?:string; autoEstimate?:boolean }) {
+  const [found] = useState(() => suggestionsFrom(reply, Date.now(), voiceClock));
   if (!found.length) return null;
   if (!enabled) return <p className="cc-muted cc-small">This reply included {found.length === 1 ? 'a suggested change' : `${found.length} suggested changes`}. Turn on Settings → Labs → “Let the assistant suggest changes” to review {found.length === 1 ? 'it' : 'them'}.</p>;
   return <section className="cc-suggestions" aria-label="Suggested changes">
