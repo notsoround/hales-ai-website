@@ -30,6 +30,7 @@ import { TodayCommitmentBar } from './TodayCommitmentBar';
 import { commitmentActionKind, commitmentSuggestions, isCommitmentSatisfied, resolveLivingSky } from './livingSky';
 import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
+import { useMealEnergyClock } from '../useMealEnergyClock';
 import './noir-elevate.css';
 import './noir-recap.css';
 import './living-sky.css';
@@ -277,6 +278,17 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     sleepLastNight: !!lastNight && lastNight.nightId >= addDays(today, -1),
   } : null;
   const [metric, setMetric] = useState<DialMetric['tone']>('cal');
+  const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
+  const openMealClock = () => {
+    onOpenFood();
+    const url = new URL(location.href);
+    if (url.searchParams.get('tab') !== 'snap') return;
+    if (url.searchParams.get('view') === 'receipts') {
+      for (const key of ['view', 'receipt', 'transaction', 'receiptTab']) url.searchParams.delete(key);
+    }
+    url.hash = 'meal-energy-clock';
+    window.history.replaceState(window.history.state, '', url);
+  };
   const mealPhotos = useDialMealPhotos(nutrition.history, today, metric === 'cal');
   const pullArea = useRef<HTMLElement>(null);
   const [intakeScrub, setIntakeScrub] = useState<ChartScrub | null>(null);
@@ -430,7 +442,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <div className="nx-today-top">
       <div className="nx-today-dial">
         <DialScene tone={metric} photos={mealPhotos} />
-        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} />
+        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMealClock={openMealClock} />
         {onOpenFitness && (
           <button
             type="button"

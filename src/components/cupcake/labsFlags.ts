@@ -4,6 +4,7 @@ import { personalStorage } from './personalStorage';
 /** Labs: unfinished account-app features. Every flag is OFF unless the signed-in person
  *  turns it on in Settings → Labs. Stored per account on this device only. */
 export const LABS = [
+  { key: 'meal-energy-clock', label: 'Meal energy clock', detail: 'Shows recent meal photos in Food and tracks their logged calories against estimated burn over the last 16 hours.' },
   { key: 'plan-builder', label: 'Build a plan by talking with the assistant', detail: 'Adds “Build it with the assistant” under Food → Meal plan → Paste or upload a plan. The assistant drafts meals from what you tell it; you review them before anything is saved. It cannot search the web yet.' },
   { key: 'assistant-actions', label: 'Let the assistant suggest changes', detail: 'In the Assistant chat, ask it to log a meal, a workout or a weight, add groceries, record a win or setback, write your meal or workout plan, change a meal’s portion, remove a logged workout, or mark a purchase. Each change appears as a card with the exact details; nothing changes until you tap. While this is on, the assistant also sees your recent meals, workouts and purchases and your current plans and groceries.' },
   { key: 'workout-plan', label: 'Weekly workout plan', detail: 'Adds a Workout plan card to Today. Paste or upload a routine, or build one by talking with the assistant; you review it before anything is saved. It cannot search the web yet.' },
