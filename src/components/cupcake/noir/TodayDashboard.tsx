@@ -439,15 +439,6 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       onToggleDone={toggleDone}
       onClear={clear}
     />
-    {missedCallsCount > 0 && (
-      <a className="nx-missed-calls" href={callHistoryUrl} onClick={event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault(); openMissedCalls();
-      }}>
-        <PhoneMissed size={14} aria-hidden="true" />
-        <span>{reviewCalls ? 'Review '+missedCallsCount+' missed '+(missedCallsCount === 1 ? 'call' : 'calls')+' →' : 'Missed calls · Read or listen →'}</span>
-      </a>
-    )}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
     <div className="nx-today-top">
       <div className="nx-today-dial">
@@ -492,6 +483,15 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
             </span>
             {stepsError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>
+        )}
+        {missedCallsCount > 0 && (
+          <a className="nx-missed-calls" href={callHistoryUrl} onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault(); openMissedCalls();
+          }}>
+            <PhoneMissed size={14} aria-hidden="true" />
+            <span>{reviewCalls ? 'Review '+missedCallsCount+' missed '+(missedCallsCount === 1 ? 'call' : 'calls')+' →' : 'Missed calls · Read or listen →'}</span>
+          </a>
         )}
         <TodayScreenTime refreshDay={nutritionDay(new Date(nowMs))} />
         {spend && <div className="nx-spend" role="group" aria-label="Spent today">

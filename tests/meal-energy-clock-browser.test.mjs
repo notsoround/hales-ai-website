@@ -52,6 +52,7 @@ try {
     if (pendingClock) meals[1].nutritionEstimateStatus='pending';
     window.completeMealEstimate = () => Object.assign(meals[1],{total:{calories:105},nutritionEstimateStatus:'applied',descriptionEstimateId:'synthetic-estimate'});
     window.clockNutritionWrites = 0;
+    window.mealHistoryOffline = new URLSearchParams(location.search).has('mealsOffline');
     const scale = { id: 'synthetic-weight', kind: 'measurement', weightLb: 176, measuredAt: ago(180), source: 'scale' };
     const target = new URLSearchParams(location.search).has('noTarget') ? null : 2200;
     window.syntheticWalk = { steps: 0, reads: 0, workoutKcal: 0 };
@@ -63,6 +64,7 @@ try {
         canvas.width = canvas.height = 12;
         return { illustration: { status: 'ready', dataUrl: canvas.toDataURL('image/webp') } };
       }
+      if (body.action === 'food_history' && window.mealHistoryOffline) throw Error('Synthetic interrupted meal read');
       if (body.action === 'food_history') return { meals, total: meals.length, pendingCount: 0, undatedLoggedCount: 0 };
       if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: null, effectiveFrom: '2026-11-01' } };
       if (body.action === 'food_get') return { meal: meals.find(m => m.id === body.mealId) };
@@ -251,6 +253,13 @@ try {
     await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
     await card.locator('.cc-meal-clock-entry').filter({ hasText: 'Cinnamon pear' }).waitFor();
   }
+  await page.goto(base + '/cupcake/account?tab=snap&mealsOffline');
+  const hero = page.getByRole('region', { name: 'Food summary' });
+  await hero.getByText('Food log unavailable', { exact:true }).waitFor();
+  assert.equal(await hero.locator('.nx-food-hero-num').innerText(), '—');
+  await page.evaluate(() => { window.mealHistoryOffline = false; });
+  await page.getByRole('region', { name:'Food calendar' }).getByRole('button', {name:'Try again', exact:true}).click();
+  await hero.getByText('1,660 of 2,200 kcal eaten', {exact:false}).waitFor();
   for (const tab of ['snap','feed']) {
     await page.goto(base + '/cupcake/account?tab='+tab+'&mixedClock=1&pendingClock=1');
     await setLab(true);

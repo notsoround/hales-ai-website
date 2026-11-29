@@ -84,7 +84,13 @@ try {
     function assertFixture(ok){if(!ok)throw Error('Unexpected synthetic review');}
   });
   await page.goto(base+'/cupcake/account?tab=feed');
-  await page.getByRole('link',{name:'Review 2 missed calls →'}).click();
+  const missed = page.getByRole('link',{name:'Review 2 missed calls →'});
+  await missed.waitFor();
+  assert.ok(await missed.evaluate(link => {
+    const steps = document.querySelector('button.nx-steps-mini');
+    return steps && steps.getBoundingClientRect().bottom <= link.getBoundingClientRect().top;
+  }), 'Steps stays above the missed-call link on mobile');
+  await missed.click();
   const review=page.getByRole('region',{name:'Missed call review'});
   await review.getByText('Bank purchase review').waitFor();
   const olderReason=review.getByText('Reason wasn’t saved');
