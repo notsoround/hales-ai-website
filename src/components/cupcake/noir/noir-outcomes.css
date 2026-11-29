@@ -1,7 +1,8 @@
-/* Wins and losses (OutcomeBalance.tsx), account app only. Wins take the accent, losses the warm tone, unscored stays grey.
+/* Wins and losses (OutcomeBalance.tsx), account app only. Wins take the primary accent, losses the secondary, unscored stays grey.
    One instrument, no boxes: numeral, a two-week tally on a hairline, one split line with its keys, ruled rows. */
 .nx-wl { display: grid; gap: 0; margin: 8px 0 26px; padding-top: 22px; border-top: 1px solid var(--nx-hair); font-family: var(--nx-text); color: var(--nx-ink); }
 .nx-wl-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; }
+.nx-wl { --nx-warm: var(--nx-a2); }
 .cc-app .nx-wl-head h3 { margin: 0; font: 500 11px/1 var(--nx-text); letter-spacing: .12em; text-transform: uppercase; color: var(--nx-ink-3); }
 .cc-app .nx-wl-refresh { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; border-radius: 50%; cursor: pointer; color: var(--nx-ink-3); transition: opacity 160ms ease, transform 110ms var(--nx-ease, cubic-bezier(.22, 1, .36, 1)); }
 .cc-app .nx-wl-refresh:active { transform: scale(.95); }

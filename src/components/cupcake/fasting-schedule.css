@@ -1,0 +1,24 @@
+.cc-fasting-settings { scroll-margin-top: 90px; }
+.cc-fast-week-grid span, .cc-fast-days span { text-transform: capitalize; }
+.cc-fast-week-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.cc-fast-week-nav button, .cc-fast-week-grid button { background: transparent; border: 0; color: var(--nx-ink); cursor: pointer; }
+.cc-fast-week-nav button { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+.cc-fast-week-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; }
+.cc-fast-week-grid button { min-height: 52px; padding: 2px; display: grid; place-content: center; border-radius: 8px; position: relative; font-variant-numeric: tabular-nums; }
+.cc-fast-week-grid span { color: var(--nx-ink-2); font-size: .7rem; }
+.cc-fast-week-grid button[data-planned]::after { content: ''; position:absolute; bottom:2px; width:10px; height:2px; left:50%; transform:translateX(-50%); background: var(--nx-a); border-radius:3px; }
+.cc-fast-week-grid button[aria-pressed=true] { background: var(--nx-surface-2); box-shadow: inset 0 0 0 1px var(--nx-a); }
+.cc-fasting-settings .cc-fast-form { display: grid; gap: 12px; }
+.cc-fast-form fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+.cc-fast-form legend, .cc-fast-fields label { font-size: .9rem; }
+.cc-fast-days { display: flex; flex-wrap: wrap; gap: 4px; padding-block: 5px; }
+.cc-fast-days label { position: relative; }
+.cc-fast-days input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.cc-fast-days span { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid var(--nx-hair); border-radius: 10px; color: var(--nx-ink-2); cursor: pointer; }
+.cc-fast-days input:checked + span { border-color: var(--nx-a); color: var(--nx-ink); background: color-mix(in srgb, var(--nx-a) 14%, transparent); }
+.cc-fast-days input:focus-visible + span { outline: 2px solid var(--nx-a); outline-offset: 2px; }
+.cc-fast-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); gap: 8px; }
+.cc-fast-fields label { display: grid; gap: 4px; }
+.cc-fast-fields :is(input,select) { min-width: 0; min-height: 44px; padding-inline: 8px; font-size: 16px; border-radius: 8px; background: var(--nx-surface); color: var(--nx-ink); border: 1px solid var(--nx-hair); }
+.cc-fast-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cc-fast-actions button { min-height: 44px; }

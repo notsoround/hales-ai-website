@@ -31,6 +31,8 @@ import { commitmentActionKind, commitmentSuggestions, isCommitmentSatisfied, res
 import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
+import { useFastingSchedule } from '../useFastingSchedule';
+import { fastingWindow } from '../fastingScheduleModel';
 import { TodayScreenTime } from './TodayScreenTime';
 import './noir-elevate.css';
 import './noir-recap.css';
@@ -280,14 +282,14 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   } : null;
   const [metric, setMetric] = useState<DialMetric['tone']>('cal');
   const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
-  const openMealClock = () => {
+  const openFoodSection = (id: 'meal-energy-clock' | 'fasting-schedule') => {
     onOpenFood();
     const url = new URL(location.href);
     if (url.searchParams.get('tab') !== 'snap') return;
     if (url.searchParams.get('view') === 'receipts') {
       for (const key of ['view', 'receipt', 'transaction', 'receiptTab']) url.searchParams.delete(key);
     }
-    url.hash = 'meal-energy-clock';
+    url.hash = id;
     window.history.replaceState(window.history.state, '', url);
   };
   const mealPhotos = useDialMealPhotos(nutrition.history, today, metric === 'cal');
@@ -295,7 +297,10 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const [intakeScrub, setIntakeScrub] = useState<ChartScrub | null>(null);
   const [glucoseScrub, setGlucoseScrub] = useState<ChartScrub | null>(null);
   const [weightScrub, setWeightScrub] = useState<ChartScrub | null>(null);
-  const fastMin = lastMealAt !== null ? Math.max(0, (nowMs - lastMealAt) / 60000) : null, FAST_GOAL = FAST_GOAL_MIN;
+  const schedule = useFastingSchedule();
+  const planned = useMemo(() => schedule.plan ? fastingWindow(schedule.plan,nowMs) : null, [schedule.plan,nowMs]);
+  const fastMin = lastMealAt !== null ? Math.max(0, (nowMs - lastMealAt) / 60000) : null;
+  const goalHours = schedule.plan?.hours ?? FAST_GOAL_MIN / 60, FAST_GOAL = goalHours * 60;
   const fastStale = fastMin !== null && fastMin > 24 * 60;
   const activeFastMin = fastStale ? null : fastMin;
   const freshG = latestG && latestG.at <= nowMs && nowMs - latestG.at < GLUCOSE_FRESH_MS ? latestG : null;
@@ -312,12 +317,14 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       detail: nutritionError ? <em>{status}</em> : calorieUnavailable ? 'No calorie total yet' : target !== null ? <>{fmtInt(eaten)} of {fmtInt(target)} kcal · <em>{left === 0 ? 'Target reached' : status}</em></> : <em>{status}</em>, chip: calorieUnavailable ? '—' : target === null ? fmtInt(eaten) : fmtInt(Math.abs(left!)),
       chipNote: calorieUnavailable ? undefined : target === null ? 'kcal eaten' : left! >= 0 ? 'kcal left' : 'kcal over', spoken: calorieUnavailable && !nutritionError ? 'Calories, no total yet' : dialLabel, drill: { label: 'Food log', run: onOpenFood },
       facts: [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${day?.partial ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(!calorieUnavailable && target !== null ? [{ k: left! >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.meals.length ?? 0) }] },
-    { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', '4h', '8h', '12h', '16h'],
+    { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', ...[1,2,3,4].map(n => `${goalHours*n/4}h`)],
       eyebrow: activeFastMin === null ? 'Fasting' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
-      detail: fastStale ? <>Last logged meal {shortDate(lastMealAt!)} · {clock(lastMealAt!)}</> : activeFastMin === null ? 'No meal logged yet' : <>Since your last logged meal · <em>{activeFastMin >= FAST_GOAL ? '16 h elapsed' : `${durationLabel(FAST_GOAL - activeFastMin)} to 16 h`}</em></>,
+      detail: fastStale ? <>Last logged meal {shortDate(lastMealAt!)} · {clock(lastMealAt!)}</> : activeFastMin === null ? 'No meal logged yet' : <>Since your last logged meal · <em>{activeFastMin >= FAST_GOAL ? `${goalHours} h elapsed` : `${durationLabel(FAST_GOAL - activeFastMin)} to ${goalHours} h`}</em></>,
       chip: activeFastMin === null ? '—' : durationLabel(activeFastMin), chipNote: fastStale ? `last meal ${shortDate(lastMealAt!)}` : activeFastMin === null ? undefined : 'fasted',
       spoken: fastStale ? `Fasting paused, last logged meal ${shortDate(lastMealAt!)} at ${clock(lastMealAt!)}` : activeFastMin === null ? 'Fasting, no meal logged yet' : `Fasted ${durationParts(activeFastMin).h} hours ${durationParts(activeFastMin).m} minutes since your last logged meal`, drill: { label: 'Meals', run: onOpenFood },
-      facts: lastMealAt !== null ? [...(activeFastMin !== null ? [{ k: 'Time since last logged meal', v: durationLabel(activeFastMin) }] : []), { k: 'Last logged meal', v: `${latestMeal?.meal.description ? `${latestMeal.meal.description.slice(0, 32)} · ` : ''}${shortDate(lastMealAt)} · ${clock(lastMealAt)}` }, ...(fastStale ? [{ k: 'Fasting timer', v: 'Paused after 24 h without a logged meal' }] : [{ k: activeFastMin! >= FAST_GOAL ? '16 hours reached' : '16 hours lands at', v: `${shortDate(lastMealAt + FAST_GOAL * 60000)} · ${clock(lastMealAt + FAST_GOAL * 60000)}` }]), { k: 'Measured from', v: 'Your food log (elapsed time only)' }] : [{ k: 'Last logged meal', v: 'None yet' }] },
+      scheduleLink: schedule.enabled ? () => openFoodSection('fasting-schedule') : undefined,
+      facts: [...(planned ? [{k:planned.active ? 'Current planned fast' : 'Next planned fast',v:planned.label+' CT'}] : []),
+        ...(lastMealAt !== null ? [...(activeFastMin !== null ? [{ k: 'Time since last logged meal', v: durationLabel(activeFastMin) }] : []), { k: 'Last logged meal', v: `${latestMeal?.meal.description ? `${latestMeal.meal.description.slice(0, 32)} · ` : ''}${shortDate(lastMealAt)} · ${clock(lastMealAt)}` }, ...(fastStale ? [{ k: 'Fasting timer', v: 'Paused after 24 h without a logged meal' }] : [{ k: activeFastMin! >= FAST_GOAL ? `${goalHours} hours reached` : `${goalHours} hours lands at`, v: `${shortDate(lastMealAt + FAST_GOAL * 60000)} · ${clock(lastMealAt + FAST_GOAL * 60000)}` }]), { k: 'Measured from', v: 'Your food log (elapsed time only)' }] : [{ k: 'Last logged meal', v: 'None yet' }])] },
     { key: 'glucose', label: 'Glucose', tone: 'glucose', state: freshG ? 'normal' : 'empty', fraction: freshG && inRange !== null ? inRange / 100 : null, scale: ['0', '25%', '50%', '75%', '100%'],
       eyebrow: freshG ? 'Latest glucose' : 'Glucose', value: freshG ? String(freshG.valueMgDl) : '—', unit: freshG ? 'mg/dL' : undefined,
       detail: freshG ? <>Manual · {clock(freshG.at)} · {gAge}<br /><em>Arc: {inRange}% in range, 14 days</em></> : latestG ? `No reading in the last 24 h · last was ${shortDate(latestG.at)}, ${clock(latestG.at)} (manual)` : signals.errors.glucose ? 'Couldn’t load readings' : 'No readings yet',
@@ -443,7 +450,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <div className="nx-today-top">
       <div className="nx-today-dial">
         <DialScene tone={metric} photos={mealPhotos} />
-        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMealClock={openMealClock} />
+        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
         {onOpenFitness && (
           <button
             type="button"
