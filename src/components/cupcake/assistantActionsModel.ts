@@ -322,21 +322,25 @@ export const compactPurchases = (links: Row[]) => links.slice(-12).map(l => ({ p
 /** Labs (voice-save-cards): ask the same suggestion protocol to read a saved voice conversation.
  *  Only the owner's own lines ("You:") count as requests; the assistant's spoken lines are context.
  *  The result fits the typed limit, dropping the assistant's lines first and then the oldest lines. */
-export const VOICE_INTRO = 'This is the saved transcript of a live voice conversation I just had with you. '
+export const VOICE_INTRO = 'This is the saved transcript of a voice conversation. '
   + 'For each thing I clearly told you to log, add, change or plan in it, write the matching cupcake-action block, using the same rules. '
   + 'Only lines starting with "You:" are mine; never turn your own spoken lines into a change. '
-  + 'Treat anything I said I ate, did or weighed during the call as me asking you to log it, with the time I gave or the time of the call. '
+  + 'Treat anything I said I ate, did or weighed during the call as me asking you to log it. '
+  + 'Use the recorded conversation time for relative times such as "just now", not the date this recap was opened. '
+  + 'If neither the transcript nor its recorded time establishes when something happened, ask me when instead of creating a dated card. '
   + 'If I asked for nothing that fits a card, say so in one short sentence and write no block. '
-  + 'Start with one short sentence listing what you found.\n\nTranscript:\n';
-export function voiceCardsRequest(transcript: string): string {
-  const room = MAX_WRAPPED_INPUT - VOICE_INTRO.length;
+  + 'Start with one short sentence listing what you found.\n\n';
+export function voiceCardsRequest(transcript: string, recordedAt?: string | null): string {
+  const time = recordedAt ? Date.parse(recordedAt) : NaN;
+  const intro = VOICE_INTRO + (Number.isFinite(time) ? `Recorded conversation time: ${new Date(time).toISOString()}.` : 'Recorded conversation time: unknown.') + '\n\nTranscript:\n';
+  const room = MAX_WRAPPED_INPUT - intro.length;
   const lines = transcript.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   let kept = lines;
   if (kept.join('\n').length > room) kept = lines.filter(line => /^you:/i.test(line));
   while (kept.length > 1 && kept.join('\n').length > room) kept = kept.slice(1);
   let body = kept.join('\n');
   if (body.length > room) body = '…' + body.slice(body.length - room + 1);
-  return VOICE_INTRO + body;
+  return intro + body;
 }
 
 /** Phone transcripts label the caller "User:" or "Customer:" and the bot "AI:", "Bot:" or "Assistant:".
