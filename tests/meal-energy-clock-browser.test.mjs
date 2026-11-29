@@ -237,6 +237,18 @@ try {
     assert.match(await pear.locator('summary').ariaSnapshot(), /fresh herbs/);
     await pear.locator('summary').click();
     assert.ok(await caption.evaluate(el => el.clientHeight) > closedHeight);
+    const rowImage = await pear.getByRole('img', { name:'AI meal illustration' }).getAttribute('src');
+    await pear.getByRole('button', {name:'View meal details'}).click();
+    const detailArt = saved.getByRole('button', {name:'Enlarge AI meal illustration'});
+    await detailArt.waitFor();
+    assert.equal(await detailArt.locator('img').getAttribute('src'), rowImage, 'Detail uses the same saved bitmap as the meal row');
+    const thumbnail = await detailArt.locator('img').boundingBox();
+    await detailArt.click();
+    const enlarged = saved.getByRole('button', {name:'Reduce AI meal illustration'});
+    assert.ok((await enlarged.locator('img').boundingBox()).width > thumbnail.width);
+    assert.ok(await saved.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await enlarged.click();
+    await saved.getByRole('button', {name:'Close meal details'}).click();
     await pear.locator('summary').click();
     const spread = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Sunflower spread' });
     await spread.locator('summary').filter({ hasText: 'Calories needed' }).focus();
