@@ -21,6 +21,7 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt }
   const [recovery] = useState(() => new VoiceCardRecovery(sessionId, body => libraryRequest<{ thread: Thread }>(body)));
   const [thread, setThread] = useState<Thread | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const requested=useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const load = useCallback(async () => {
@@ -45,7 +46,7 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt }
 
   const ask = async () => {
     if (busy || working(last)) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); requested.current=true;
     try {
       const loaded = await recovery.ask(async () => wrapMessage(voiceCardsRequest(transcriptText, recordedAt), await currentAppState()));
       if (mounted.current && loaded) setThread(loaded);
@@ -69,7 +70,7 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt }
     {working(last) && <p role="status" className="nx-voice-updates-status"><Loader2 size={14} className="cc-spin" aria-hidden="true" /> Reading your conversation…</p>}
     {reply && <>
       <p className="nx-voice-updates-status">{replyText(reply)}</p>
-      <AssistantSuggestions reply={reply} seed={`voice:${thread!.id}:${last!.id}`} enabled />
+      <AssistantSuggestions reply={reply} seed={`voice:${thread!.id}:${last!.id}`} legacySeed={last!.id} autoEstimate={requested.current} enabled />
     </>}
     {failed && <p role="alert" className="nx-voice-updates-status">{problem(last)}</p>}
     {failed && thread && <a className="cc-text-button" href={cupcakeHref(`/cupcake/account?tab=chat&thread=${encodeURIComponent(thread.id)}`)}>Open this request in Assistant</a>}
