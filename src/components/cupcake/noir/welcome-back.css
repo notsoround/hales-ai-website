@@ -49,3 +49,12 @@
 .cc-app[data-appearance=rose] .nx-recap-actions button.is-primary { color: #12081f; }
 .cc-app .nx-recap-actions button:focus-visible { outline: 2px solid var(--nx-ink); outline-offset: 2px; }
 .nx-today .nx-recap-chip > span:last-child { color: var(--nx-ink); font-size: 12.5px; font-weight: 500; }
+
+.nx-daily-recap { margin-top: 16px; }
+.nx-daily-recap label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nx-daily-recap label span, .nx-daily-recap [role=status] { color: var(--nx-ink-2); font-size: 12px; }
+.nx-daily-recap input { margin-left: auto; min-height: 44px; max-width: 100%; padding: 4px 10px; color: var(--nx-ink); background: transparent; border: 1px solid var(--nx-hair); border-radius: 10px; font: inherit; }
+.nx-daily-recap summary, .nx-recap-snapshot > summary { align-content: center; min-height: 44px; color: var(--nx-a); cursor: pointer; }
+.nx-daily-recap ul { margin: 0 0 8px; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.nx-daily-recap li + li { margin-top: 6px; }
+.nx-recap-snapshot { margin-top: 14px; border-top: 1px solid var(--nx-hair); }
