@@ -86,7 +86,7 @@ export type Proposal =
   | { type: 'set_portion'; mealId: string; fraction: 0.25 | 0.5 | 0.75 | 1 }
   | { type: 'remove_workout'; workoutId: string }
   | { type: 'review_purchase'; purchaseId: string; status: PurchaseStatus };
-export type Suggestion = { index: number; proposal: Proposal | null; problem: string };
+export type Suggestion = { index: number; proposal: Proposal | null; problem: string; callTimeProposal?: Extract<Proposal, {at: number}> };
 /** Kinds that change or remove something already saved. Their cards say so. */
 export const EDITS = new Set<Proposal['type']>(['set_calorie_target', 'set_portion', 'remove_workout', 'review_purchase', 'save_meal_plan', 'save_workout_plan']);
 
@@ -230,12 +230,23 @@ export function parseProposal(raw: unknown, now = Date.now()): { proposal: Propo
 }
 
 /** At most five suggestions per reply; extra blocks are reported, never saved. */
-export function suggestionsFrom(reply: string, now = Date.now()): Suggestion[] {
+export function suggestionsFrom(reply: string, now = Date.now(), voiceClock?: VoiceClock): Suggestion[] {
   const found: Suggestion[] = [];
   for (const match of reply.matchAll(BLOCK)) {
     const index = found.length;
     if (index >= 5) { found.push({ index, proposal: null, problem: 'Only five suggestions per reply can be shown.' }); break; }
     let raw: unknown; try { raw = JSON.parse(match[1].trim()); } catch { found.push({ index, proposal: null, problem: 'This suggestion was not in a format the app understands.' }); continue; }
+    // Older voice replies sometimes copied the UTC clock digits without the Z. Compare
+    // to the original conversation, so a late review cannot silently accept the wrong hour.
+    if (voiceClock && record(raw) && ['log_meal', 'log_weight', 'log_glucose', 'log_workout'].includes(String(raw.type)) && raw.when === voiceClock.utcWallMinute) {
+      const corrected = parseProposal({ ...raw, when: voiceClock.instant }, now);
+      if (corrected.proposal && 'at' in corrected.proposal) {
+        found.push({ index, proposal: null, problem: 'Confirm the time for this entry.', callTimeProposal: corrected.proposal });
+        continue;
+      }
+      found.push({ index, ...corrected });
+      continue;
+    }
     found.push({ index, ...parseProposal(raw, now) });
   }
   return found;
@@ -330,9 +341,31 @@ export const VOICE_INTRO = 'This is the saved transcript of a voice conversation
   + 'If neither the transcript nor its recorded time establishes when something happened, ask me when instead of creating a dated card. '
   + 'If I asked for nothing that fits a card, say so in one short sentence and write no block. '
   + 'Start with one short sentence listing what you found.\n\n';
+export type VoiceClock = { instant: string; utcWallMinute: string };
+
+/** Read only the app-generated timestamp header, never a timestamp inside the transcript. */
+export function voiceClockFor(request: string, recordedAt?: string | null): VoiceClock | undefined {
+  const message = shownMessage(request);
+  const header = message.startsWith(VOICE_INTRO) ? message.slice(VOICE_INTRO.length).match(/^Recorded conversation time: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\./) : null;
+  const time = Date.parse(recordedAt || header?.[1] || '');
+  if (!Number.isFinite(time)) return;
+  const instant = new Date(time).toISOString();
+  const utcWallMinute = instant.slice(0, 16);
+  // Source timezone is part of wrapMessage's app header. Use it even after a device change.
+  const zone = request.startsWith(ACTIONS_MARK) ? request.match(/\nNow, my local time: [^\n]*? \(([^()\n]+)\)\.\n/)?.[1] : undefined;
+  let offset: string | undefined;
+  try {
+    offset = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'shortOffset' })
+      .formatToParts(time).find(part => part.type === 'timeZoneName')?.value;
+  } catch { return; }
+  // West of UTC, the unqualified UTC wall time is in the future at the original call.
+  // An explicitly zoned time, legitimate earlier local time or unambiguous UTC stays intact.
+  if (offset?.startsWith('GMT-')) return { instant, utcWallMinute };
+}
+
 export function voiceCardsRequest(transcript: string, recordedAt?: string | null): string {
   const time = recordedAt ? Date.parse(recordedAt) : NaN;
-  const intro = VOICE_INTRO + (Number.isFinite(time) ? `Recorded conversation time: ${new Date(time).toISOString()}.` : 'Recorded conversation time: unknown.') + '\n\nTranscript:\n';
+  const intro = VOICE_INTRO + (Number.isFinite(time) ? `Recorded conversation time: ${new Date(time).toISOString()}. Local call time: ${localStamp(new Date(time))} (${Intl.DateTimeFormat().resolvedOptions().timeZone}). For an event happening during the call, copy the UTC timestamp including its final Z into when. For an explicitly stated local time, use that time instead.` : 'Recorded conversation time: unknown.') + '\n\nTranscript:\n';
   const room = MAX_WRAPPED_INPUT - intro.length;
   const lines = transcript.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   let kept = lines;

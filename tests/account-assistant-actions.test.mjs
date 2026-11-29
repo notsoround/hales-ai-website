@@ -21,7 +21,7 @@ const REPLY = ['Nice lunch! Here is everything ready for you to check and save.'
   block({ type: 'delete_meal', mealId: 'meal_1' })].join('\n\n');
 const WRITES = new Set(['reconcile_resolve', 'food_manual_log', 'exercise_log', 'weight_add', 'outcome_record', 'coach_plan_set', 'exercise_delete', 'body_checkin_delete', 'weight_correct', 'food_portion_set']);
 async function open(width = 390, query = '') {
-  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const context = await browser.newContext({ timezoneId: 'America/Chicago', viewport: { width, height: 900 } });
   const page = await context.newPage(); page.setDefaultTimeout(15000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
@@ -200,12 +200,16 @@ try {
   const preview=await open(390,'?descriptionReview'), spoken=preview.page;
   await spoken.getByRole('switch',{name:'Let the assistant suggest changes'}).check();
   const byAction=async action=>(await requests(spoken)).filter(r=>r.action===action);
-  const spokenReply=block({type:'log_meal',description:'Something',when:'now',protein_g:0});
+  const callTime=await spoken.locator('[data-fixture-call-time]').getAttribute('data-fixture-call-time');
+  const spokenReply=block({type:'log_meal',description:'Something',when:callTime.slice(0,16),protein_g:0});
   await spoken.evaluate(r=>window.suggestFixture.replies.push(r),spokenReply);
   await spoken.getByRole('button',{name:'Get Save cards'}).click();
   await spoken.waitForFunction(()=>window.suggestFixture.requests.some(r=>r.action==='quick_chat_begin'));
   await spoken.evaluate(()=>window.suggestFixture.answer());
   const voiceCard=spoken.getByRole('region',{name:'Suggested changes'}).last();
+  await voiceCard.getByRole('button',{name:'Use call time'}).waitFor();
+  assert.equal((await byAction('food_manual_log')).length,0);
+  await voiceCard.getByRole('button',{name:'Use call time'}).click();
   await voiceCard.getByText('What food and portion did you have?').waitFor();
   assert.equal(await voiceCard.getByRole('button',{name:'Save meal',exact:true}).count(),0);
   await voiceCard.getByRole('button',{name:'Edit description'}).click();
@@ -228,6 +232,7 @@ try {
   await voiceCard.getByRole('button',{name:'Check meal save'}).click();
   await voiceCard.getByText('Saved to your food log · 180 kcal.').waitFor();
   const deliveries=await byAction('food_manual_log');
+  assert.equal(deliveries[0].consumedAt,callTime);
   assert.equal(deliveries.length,2); assert.deepEqual(deliveries[1],deliveries[0]); assert.equal(deliveries[0].generateIllustration,true);
   assert.equal(deliveries[0].descriptionEstimateId,estimates[1].request_id);
   assert.deepEqual(deliveries[0].total,{protein_g:0});
@@ -236,7 +241,7 @@ try {
   // The same turn reopened through the text surface keeps its Save receipt.
   await spoken.getByRole('button',{name:'Reopen Assistant'}).click();
   await spoken.getByLabel('Saved conversations').selectOption(mealThread.threadId);
-  await spoken.getByRole('region',{name:'Suggested changes'}).first().getByText('Done.',{exact:true}).waitFor();
+  await spoken.getByRole('region',{name:'Suggested changes'}).first().getByText('Already saved.',{exact:true}).waitFor();
   assert.equal((await byAction('food_description_estimate')).length,2);
 
   await spoken.getByRole('button',{name:'Open old snack'}).click();

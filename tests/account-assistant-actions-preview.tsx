@@ -86,6 +86,7 @@ window.fetch = async (input, init) => {
   throw Error('Unexpected synthetic action ' + body.action);
 };
 await restoreSession();
+const fixtureCallTime = new Date(Date.now() - 60000).toISOString();
 const reviewFixture=new URLSearchParams(location.search).has('descriptionReview');
 function Preview() {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
@@ -94,7 +95,7 @@ function Preview() {
   if(reviewFixture && session.identity) return <div className="cc-app"><main>
     <button onClick={()=>setMount(n=>n+1)}>Reopen Assistant</button>
     <QuickChat key={mount} speak={false} mediaBusy={false}/><AccountLabsSettings/>
-    <VoiceSaveCards sessionId="synthetic-phone-recap" transcriptText="User: I had a synthetic snack."/>
+    <output hidden data-fixture-call-time={fixtureCallTime}/><VoiceSaveCards recordedAt={fixtureCallTime} sessionId="synthetic-phone-recap" transcriptText="User: I had a synthetic snack."/>
     <button onClick={()=>setSelected(String(describedMeal.id))}>Open old snack</button>
     <SavedMealDialog mealId={selected} meals={[]} onSelect={setSelected} onClose={()=>setSelected(null)}/>
   </main></div>;
