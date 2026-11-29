@@ -44,3 +44,8 @@
 .cc-app[data-entry=account] .cc-suggestion-actions .cc-text-button{padding:0 4px;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
 .cc-app[data-entry=account] .cc-suggestion-actions button:focus-visible{outline:2px solid var(--cc-pink,#ae78ff);outline-offset:3px}
 .cc-app[data-entry=account] .cc-suggestion-edit{justify-self:start;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:650;background:color-mix(in srgb,var(--cc-warning,#f5b942) 22%,transparent);color:inherit}
+.cc-app .cc-description-review,.cc-app .cc-description-result,.cc-app .cc-description-review form{display:grid;gap:8px;min-width:0}
+.cc-app .cc-description-review label{display:grid;gap:5px}
+.cc-app .cc-description-review textarea{box-sizing:border-box;width:100%;font:inherit;font-size:1rem;color:inherit;padding:8px;border:1px solid var(--cc-border);border-radius:8px;background:var(--cc-surface)}
+.cc-app .cc-description-result p{margin:0}
+.cc-app .cc-description-result summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:.85rem}

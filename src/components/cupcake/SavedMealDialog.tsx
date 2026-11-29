@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import './noir/noir-pages.css';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { DescriptionNutrition } from './DescriptionNutrition';
+import { notifyDataChanged } from './dataChanges';
 import { MealDialog } from './MealDialog';
 import type { FoodMeal } from './DashboardView';
 import { libraryRequest } from './library';
@@ -31,6 +33,10 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const legacy = historical && !historical.id.startsWith('meal_') ? historical : undefined;
   const currentMeal = meal?.id === mealId ? meal : null;
   const manual = currentMeal?.source === 'manual-entry' || !!currentMeal?.manualLoggedAt;
+  const estimatedDescription = !!currentMeal?.descriptionEstimateId || currentMeal?.estimateSource==='AI description estimate';
+  const analysis = currentMeal?.descriptionAnalysis;
+  const reportedCalories = analysis?.reportedNutrients?.includes('calories') ?? false;
+  const evidenceItems = analysis?.items ?? currentMeal?.items;
   const noPhoto = currentMeal?.imageStored === false || (manual && currentMeal?.imageStored !== true);
   const logged = !!currentMeal && mealIsCounted(currentMeal);
   useEffect(() => {
@@ -87,8 +93,17 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
       <div className="cc-meal-macros">
-        {[[manual ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g'], ...(manual ? [['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g']] : [])].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
+        {[[manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g'], ...(manual ? [['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g']] : [])].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
       </div>
+      {ACCOUNT_SESSIONS && manual && logged && !estimatedDescription && currentMeal.total?.calories==null && currentMeal.description && <DescriptionNutrition
+        key={currentMeal.id} seed={currentMeal.id} description={currentMeal.description} reported={currentMeal.total}
+        onSave={async ({estimateId})=>{
+          if(!estimateId) throw Error('An estimate is required to update this meal.');
+          const result=await accountData<{meal:FoodMeal}>({action:'food_description_estimate_apply',mealId:currentMeal.id,request_id:estimateId});
+          if(result.meal?.id!==currentMeal.id || result.meal.descriptionEstimateId!==estimateId) throw Error('The saved estimate could not be confirmed.');
+          setMeal(previous=>previous?.id===result.meal.id ? {...previous,...result.meal} : previous);
+          notifyDataChanged('food'); onUpdated?.();
+        }}/>}
       {portion && <div className="cc-portion" role="group" aria-label="Portion you ate" aria-describedby={!portion.editable && portion.blockedReason ? 'cc-portion-note' : undefined}>
         <span className="cc-portion-label">Portion you ate</span>
         <div className="cc-portion-chips">{portion.choices.map(choice => { const [short, long] = PORTION_TEXT[String(choice)] || [`${Math.round(choice * 100)}%`, `${Math.round(choice * 100)} percent`]; return <button key={choice} type="button" aria-label={long} aria-pressed={portion.fraction === choice} disabled={!portion.editable || portionBusy} onClick={() => void setPortion(choice)}>{short}</button>; })}</div>
@@ -98,8 +113,8 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         {portionError && <p role="alert" className="cc-error">{portionError}</p>}
       </div>}
       {currentMeal.calorieRange && <p className="cc-muted">Estimated range: {currentMeal.calorieRange.low}–{currentMeal.calorieRange.high} kcal.</p>}
-      {currentMeal.totalIsPartial && <p className="cc-error">{manual ? 'Partial entry' : 'Partial estimate'}: some nutrition is missing. This is not a complete meal total.</p>}
-      {manual && <p className="cc-muted">Manually entered meal{noPhoto ? ' · no photo' : ''}. Nutrition values were entered by you; missing values remain unknown.</p>}
+      {currentMeal.totalIsPartial && <p className="cc-error">{manual && !estimatedDescription ? 'Partial entry' : 'Partial estimate'}: some nutrition is missing. This is not a complete meal total.</p>}
+      {manual && !estimatedDescription && <p className="cc-muted">Manually entered meal{noPhoto ? ' · no photo' : ''}. Nutrition values were entered by you; missing values remain unknown.</p>}
       {legacy && <p className="cc-muted cc-small">This older food-log entry has no linked original photo.</p>}
       {photoBusy && <p role="status">Opening private photo…</p>}
       {photoError && <div role="alert"><p className="cc-error">{photoError}</p><button className="cc-secondary" onClick={() => setPhotoRetry(n => n + 1)}>Retry photo</button></div>}
@@ -115,10 +130,11 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
           hasNext={!!adjacent.next}
         />
       )}
-      <details className="cc-meal-estimate-details"><summary>{manual ? 'Entry details & sources' : 'Estimate details & sources'}</summary>
+      <details className="cc-meal-estimate-details"><summary>{manual && !estimatedDescription ? 'Entry details & sources' : 'Estimate details & sources'}</summary>
         {[...(currentMeal.lookupWarnings || []), ...(currentMeal.warnings || [])].map(warning => <p className="cc-muted" key={warning}>{warning}</p>)}
-        {currentMeal.items?.map(item => <div className="cc-meal-estimate-item" key={item.id}><strong>{item.name}</strong><p>{item.nutrition?.calories == null ? 'Calories unknown' : `${item.nutrition.calories} kcal`}{item.quantity != null ? ` · ${item.quantity} ${item.unit || 'portion(s)'}` : ''}</p><small>{item.provenance || 'Estimate provenance unavailable'}{item.calculation ? ` · ${item.calculation}` : ''}{item.portionAssumption ? ` · ${item.portionAssumption}` : ''}{item.variantWarning ? ` · ${item.variantWarning}` : ''}</small>{item.sourceCitations?.filter(source => /^https?:\/\//.test(source.url)).map(source => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">{source.title} ↗</a>)}</div>)}
-        <p className="cc-muted cc-small">{manual ? 'Owner-entered nutrition, saved with your explicit eaten confirmation and actual meal time.' : historical ? 'Nutrition comes from the saved food-log estimate.' : 'Nutrition is estimated from the saved food photo and identified portions.'}</p>
+        {evidenceItems?.map(item => <div className="cc-meal-estimate-item" key={item.id}><strong>{item.name}</strong><p>{item.nutrition?.calories == null ? 'Calories unknown' : `${item.nutrition.calories} kcal`}{item.quantity != null ? ` · ${item.quantity} ${item.unit || 'portion(s)'}` : ''}</p><small>{item.provenance==='description_estimate' ? 'From the meal description' : item.provenance || 'Estimate provenance unavailable'}{item.calculation ? ` · ${item.calculation}` : ''}{item.portionAssumption ? ` · ${item.portionAssumption}` : ''}{item.variantWarning ? ` · ${item.variantWarning}` : ''}</small>{item.sourceCitations?.filter(source => /^https?:\/\//.test(source.url)).map(source => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">{source.title} ↗</a>)}</div>)}
+        {estimatedDescription && !!analysis?.reportedNutrients?.length && <p className="cc-muted cc-small">Provided nutrition · {analysis.reportedNutrients.map(n=>n.replace(/_g$/,'')).join(', ')}</p>}
+        <p className="cc-muted cc-small">{estimatedDescription ? 'Nutrition was estimated from the meal description. Any nutrition you supplied was kept.' : manual ? 'Owner-entered nutrition, saved with your explicit eaten confirmation and actual meal time.' : historical ? 'Nutrition comes from the saved food-log estimate.' : 'Nutrition is estimated from the saved food photo and identified portions.'}</p>
       </details>
     </>}
   </MealDialog>;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { libraryRequest } from './library';
 import { AccountRequestError } from './accountSession';
+import { DescriptionNutrition, type MealReview } from './DescriptionNutrition';
 import { personalStorage } from './personalStorage';
 import { parseMealPlan, samePlan } from './foodPlanModel';
 import { notifyDataChanged } from './dataChanges';
@@ -57,7 +58,7 @@ async function lookup(p: Proposal): Promise<{ target: string; blocked: string }>
 }
 
 /** Saves one confirmed suggestion through the existing account data actions. */
-async function save(p: Proposal, hex: string): Promise<string> {
+async function save(p: Exclude<Proposal,{type:'log_meal'}>, hex: string): Promise<string> {
   if (p.type === 'add_groceries' || p.type === 'save_meal_plan') {
     const latest = parseMealPlan((await libraryRequest<{ plan: { meal_plan?: unknown } }>({ action: 'coach_plan_get' })).plan.meal_plan);
     if (p.type === 'add_groceries') {
@@ -81,7 +82,6 @@ async function save(p: Proposal, hex: string): Promise<string> {
   }
   const result = await libraryRequest<{ matchesRequest?: boolean; replayed?: boolean; deleted?: boolean; unchanged?: boolean; meal?: Row & { total?: Row } }>(requestFor(p, hex));
   switch (p.type) {
-    case 'log_meal': if (result.matchesRequest !== true) throw Error('the saved meal did not match this suggestion. Check your food log before trying again'); return result.replayed ? 'Already saved to your food log.' : 'Saved to your food log.';
     case 'log_workout': return result.replayed ? 'Already saved to today’s workouts.' : 'Saved to today’s workouts.';
     case 'log_glucose': return result.replayed ? 'Already saved as a manual glucose reading.' : 'Saved as a manual glucose reading.';
     case 'log_weight': return result.replayed ? 'Already saved to your weight history.' : 'Saved to your weight history.';
@@ -93,11 +93,25 @@ async function save(p: Proposal, hex: string): Promise<string> {
   }
 }
 
-function Card({ suggestion, seed, reply }: { suggestion: Suggestion; seed: string; reply: string }) {
+function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestion: Suggestion; seed: string; reply: string; legacySeed?: string; autoEstimate: boolean }) {
   const [hex, setHex] = useState(''), [state, setState] = useState<State>('new'), [message, setMessage] = useState(''), [error, setError] = useState('');
   const [target, setTarget] = useState(''), [blocked, setBlocked] = useState(''), [checked, setChecked] = useState(false);
   const busy = useRef(false), proposal = suggestion.proposal;
-  useEffect(() => { let live = true; void stableHex(`${seed}:${suggestion.index}:${reply}`).then(value => { if (live) { setHex(value); setState(readState(value)); } }); return () => { live = false; }; }, [seed, suggestion.index, reply]);
+  const [store] = useState(()=>personalStorage('localStorage'));
+  useEffect(() => {
+    let current = true;
+    async function restore() {
+      const keyFor = (key:string) => stableHex(`${key}:${suggestion.index}:${reply}`);
+      const value = await keyFor(seed);
+      const previous = legacySeed && legacySeed!==seed ? await keyFor(legacySeed) : '';
+      if(current) {
+        setHex(value);
+        setState(previous && readState(previous)==='saved' ? 'saved' : readState(value));
+      }
+    }
+    void restore();
+    return ()=>{current=false;};
+  },[seed,suggestion.index,reply,legacySeed]);
   const needsLookup = !!proposal && ['set_portion', 'remove_workout', 'review_purchase', 'set_calorie_target'].includes(proposal.type);
   const waiting = state === 'new';
   useEffect(() => {
@@ -109,8 +123,27 @@ function Card({ suggestion, seed, reply }: { suggestion: Suggestion; seed: strin
   }, [proposal, needsLookup, waiting]);
   if (!proposal) return <li className="cc-suggestion" data-state="problem"><strong>Suggestion not shown</strong><p className="cc-muted cc-small">{suggestion.problem} Nothing was saved. Ask the assistant again with the details.</p></li>;
   const text = describe(proposal, target || (checked && blocked ? 'Record not found' : '')), edit = EDITS.has(proposal.type);
+  const confirmMeal = async ({description,estimateId}:MealReview) => {
+    if(proposal.type!=='log_meal' || !hex) throw Error('Meal card is still loading.');
+    // A "now" suggestion may be reopened after a lost response. Replay its original time and payload.
+    const key = 'cupcake-pending-meal-'+hex;
+    const previousTime = store.getItem(key);
+    const at = previousTime ? Date.parse(previousTime) : proposal.at;
+    if (!Number.isFinite(at)) throw Error('The saved meal time could not be confirmed.');
+    const body = {...requestFor({...proposal, description, at}, hex),
+      ...(estimateId ? {descriptionEstimateId:estimateId} : {})};
+    if (!previousTime) store.setItem(key,new Date(at).toISOString());
+    const result = await libraryRequest<{matchesRequest?:boolean;meal?:{id:string; descriptionEstimateId?:string; total?:{calories?:number|null}}}>(body);
+    if(result.matchesRequest!==true || !result.meal?.id || (body.descriptionEstimateId && result.meal.descriptionEstimateId!==body.descriptionEstimateId))
+      throw Error('The saved result could not be confirmed. Check the meal in Food.');
+    store.setItem(stateKey(hex),'saved');
+    store.removeItem(key);
+    const calories=result.meal.total?.calories;
+    setState('saved'); setMessage(estimateId && calories!=null ? `Saved to your food log · ${calories} kcal.` : 'Saved to your food log.');
+    notifyDataChanged('food');
+  };
   const confirm = async () => {
-    if (busy.current || !hex || blocked || !checked) return;
+    if (proposal.type==='log_meal' || busy.current || !hex || blocked || !checked) return;
     busy.current = true; setState('saving'); setError(''); setMessage('');
     try { const done = await save(proposal, hex); writeState(hex, 'saved'); setState('saved'); setMessage(done); notifyDataChanged(changedArea(proposal)); }
     catch (cause) { setState('new'); setError(failure(cause)); }
@@ -122,6 +155,8 @@ function Card({ suggestion, seed, reply }: { suggestion: Suggestion; seed: strin
     <ul className="cc-suggestion-details">{text.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
     {state === 'saved' ? <p role="status" className="cc-small">{message || 'Done.'}</p>
       : state === 'dismissed' ? <p className="cc-muted cc-small">Not saved. <button type="button" className="cc-text-button" onClick={() => setState('new')}>Show Save again</button></p>
+        : proposal.type==='log_meal' ? hex && <DescriptionNutrition seed={hex} description={proposal.description} reported={proposal.total} editable
+            autoStart={autoEstimate && proposal.total.calories==null} onSave={confirmMeal} onDismiss={()=>{writeState(hex,'dismissed');setState('dismissed');}}/>
         : blocked ? <p className="cc-muted cc-small">{blocked}</p>
           : <div className="cc-suggestion-actions">
             <button type="button" className="cc-secondary" disabled={!hex || !checked || state === 'saving'} onClick={() => void confirm()}>{state === 'saving' ? 'Saving…' : !checked ? 'Checking…' : text.save}</button>
@@ -132,12 +167,12 @@ function Card({ suggestion, seed, reply }: { suggestion: Suggestion; seed: strin
 }
 
 /** Suggestion cards under one assistant reply. `seed` is the turn (and answer) they belong to. */
-export function AssistantSuggestions({ reply, seed, enabled }: { reply: string; seed: string; enabled: boolean }) {
+export function AssistantSuggestions({ reply, seed, enabled, legacySeed, autoEstimate=false }: { reply: string; seed: string; enabled: boolean; legacySeed?:string; autoEstimate?:boolean }) {
   const [found] = useState(() => suggestionsFrom(reply, Date.now()));
   if (!found.length) return null;
   if (!enabled) return <p className="cc-muted cc-small">This reply included {found.length === 1 ? 'a suggested change' : `${found.length} suggested changes`}. Turn on Settings → Labs → “Let the assistant suggest changes” to review {found.length === 1 ? 'it' : 'them'}.</p>;
   return <section className="cc-suggestions" aria-label="Suggested changes">
     <p className="cc-small"><span className="cc-labs-badge">Labs</span> Check each change. Nothing changes until you tap.</p>
-    <ul>{found.map(suggestion => <Card key={suggestion.index} suggestion={suggestion} seed={seed} reply={reply}/>)}</ul>
+    <ul>{found.map(suggestion => <Card key={suggestion.index} suggestion={suggestion} seed={seed} reply={reply} legacySeed={legacySeed} autoEstimate={autoEstimate}/>)}</ul>
   </section>;
 }

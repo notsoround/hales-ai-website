@@ -1,5 +1,7 @@
 /* eslint-disable react-refresh/only-export-components -- Isolated synthetic development fixture. */
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import VoiceSaveCards from '../src/components/cupcake/VoiceSaveCards';
+import { SavedMealDialog } from '../src/components/cupcake/SavedMealDialog';
 import { createRoot } from 'react-dom/client';
 import { QuickChat } from '../src/components/cupcake/QuickChat';
 import { AccountFoodPlan } from '../src/components/cupcake/AccountFoodPlan';
@@ -15,7 +17,14 @@ const identity = { account_id: 'acc_suggest_a', email: 'a@example.invalid', name
 type Turn = { id: string; text: string; status: string; retryAfter: number; error?: string; response?: { reply: string; model: string } };
 const threads = new Map<string, { id: string; title: string; turns: Turn[] }>();
 const saved = { meals: new Map<string, unknown>(), exercise: new Map<string, unknown>(), weights: new Map<string, unknown>(), outcomes: new Map<string, unknown>() };
-const fixture = { requests: [] as Record<string, unknown>[], blocked: [] as string[], replies: [] as string[], failNext: '' as string,
+const estimates = new Map<string, string>();
+const describedMeal = {id:'meal_synthetic_blank',status:'logged',source:'manual-entry',logState:'logged',countedInTotals:true,
+  description:'One small synthetic plum',consumedAt:'2026-01-01T13:00:00Z',imageStored:false,total:{calories:null,protein_g:0}} as Record<string,unknown>;
+function syntheticEstimate(description:string) {
+  return description==='Something' ? {total:{calories:null},needsClarification:true,clarification:'What food and portion did you have?'}
+    : {total:{calories:180,protein_g:9,carbs_g:22},calorieRange:{low:140,high:210},items:[{name:'Synthetic food',portionAssumption:'One small serving.'}]};
+}
+const fixture = { loseMealAck:false, describedMeal, requests: [] as Record<string, unknown>[], blocked: [] as string[], replies: [] as string[], failNext: '' as string,
   plan: { title: 'Synthetic week', meals: [{ name: 'Mon dinner', items: ['salmon', 'rice'] }], groceries: '- [ ] Oats\n- [x] Rice' } as Record<string, unknown> | null,
   answer() { for (const thread of threads.values()) for (const turn of thread.turns) if (turn.status === 'queued') { turn.status = 'completed'; turn.response = { reply: fixture.replies.shift() || 'Okay.', model: 'synthetic' }; } },
   saved, workoutPlan: null as unknown, settings: { calorieTarget: 2200, expenditureEstimate: 2600, effectiveFrom: '2026-01-01' } as Record<string, unknown>,
@@ -43,14 +52,30 @@ window.fetch = async (input, init) => {
       if (body.kind === 'workout_template') { fixture.workoutPlan = body.value; return response({ workout_template: body.value }); }
       fixture.plan = body.value; return response({ meal_plan: body.value });
     }
-    case 'food_manual_log': { const replayed = saved.meals.has(body.dedupeKey); saved.meals.set(body.dedupeKey, body); return response({ meal: { id: 'meal_' + body.dedupeKey }, matchesRequest: true, replayed }); }
+    case 'food_description_estimate':
+      estimates.set(body.request_id,body.description);
+      return response({request:{request_id:body.request_id,status:'queued'}});
+    case 'food_description_estimate_status':
+      return response({request:{request_id:body.request_id,status:'completed'},estimate:syntheticEstimate(estimates.get(body.request_id)!)});
+    case 'food_description_estimate_apply':
+      if(body.mealId!==describedMeal.id || estimates.get(body.request_id)!==describedMeal.description) return response({error:'invalid'},400);
+      Object.assign(describedMeal,{descriptionEstimateId:body.request_id,descriptionAnalysis:{reportedNutrients:['protein_g']},total:{calories:180,protein_g:0}});
+      return response({meal:describedMeal,updated:true});
+    case 'food_manual_log': {
+      const replayed = saved.meals.has(body.dedupeKey);
+      if (!replayed) saved.meals.set(body.dedupeKey,body);
+      const first = saved.meals.get(body.dedupeKey) as typeof body;
+      const estimate=first.descriptionEstimateId ? syntheticEstimate(estimates.get(first.descriptionEstimateId)!) : undefined;
+      if(fixture.loseMealAck) {fixture.loseMealAck=false;throw new TypeError('Synthetic lost network response');}
+      return response({meal:{id:'meal_'+body.dedupeKey,descriptionEstimateId:first.descriptionEstimateId,total:{...estimate?.total,...first.total}},matchesRequest:JSON.stringify(body)===JSON.stringify(first),replayed});
+    }
     case 'exercise_log': { const replayed = saved.exercise.has(body.requestId); saved.exercise.set(body.requestId, body); return response({ entry: { id: body.requestId }, replayed }); }
     case 'weight_add': { const replayed = saved.weights.has(body.requestId); saved.weights.set(body.requestId, body); return response({ entry: { id: body.requestId }, replayed }); }
     case 'glucose_add': return response({ entry: { id: body.requestId }, replayed: false });
     case 'food_settings_get': return response({ settings: fixture.settings });
     case 'food_settings_save': { fixture.settings = { calorieTarget: body.calorieTarget, expenditureEstimate: body.expenditureEstimate, effectiveFrom: body.effectiveFrom }; return response({ settings: fixture.settings }); }
     case 'food_list': return response({ meals: fixture.meals });
-    case 'food_get': { const meal = fixture.meals.find(m => m.id === body.mealId); return meal ? response({ meal }) : response({ error: 'meal_not_found' }, 404); }
+    case 'food_get': { const meal = body.mealId===describedMeal.id ? describedMeal : fixture.meals.find(m => m.id === body.mealId); return meal ? response({ meal }) : response({ error: 'meal_not_found' }, 404); }
     case 'food_portion_set': { const meal = fixture.meals.find(m => m.id === body.mealId)!; meal.portion = { editable: true, fraction: body.fraction }; meal.total = { calories: Math.round(900 * body.fraction) }; return response({ meal, unchanged: false }); }
     case 'exercise_list': return response({ entries: fixture.workouts });
     case 'exercise_delete': { const before = fixture.workouts.length; fixture.workouts = fixture.workouts.filter(w => w.id !== body.id); return response({ deleted: fixture.workouts.length < before, id: body.id }); }
@@ -61,8 +86,18 @@ window.fetch = async (input, init) => {
   throw Error('Unexpected synthetic action ' + body.action);
 };
 await restoreSession();
+const reviewFixture=new URLSearchParams(location.search).has('descriptionReview');
 function Preview() {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  const [selected,setSelected] = useState<string|null>(null);
+  const [mount,setMount]=useState(0);
+  if(reviewFixture && session.identity) return <div className="cc-app"><main>
+    <button onClick={()=>setMount(n=>n+1)}>Reopen Assistant</button>
+    <QuickChat key={mount} speak={false} mediaBusy={false}/><AccountLabsSettings/>
+    <VoiceSaveCards sessionId="synthetic-phone-recap" transcriptText="User: I had a synthetic snack."/>
+    <button onClick={()=>setSelected(String(describedMeal.id))}>Open old snack</button>
+    <SavedMealDialog mealId={selected} meals={[]} onSelect={setSelected} onClose={()=>setSelected(null)}/>
+  </main></div>;
   return <div className="cc-app" data-appearance="rose" data-entry="account"><main style={{ maxWidth: 900, margin: 'auto', padding: 16 }}><p>Isolated synthetic assistant suggestions. No live chat, records or providers.</p>{session.identity && <><section aria-label="Labs settings"><AccountLabsSettings/></section><QuickChat speak={false} mediaBusy={false}/><section aria-label="Groceries preview"><AccountFoodPlan section="groceries" onPlan={() => {}}/></section></>}</main></div>;
 }
 createRoot(document.getElementById('root')!).render(<Preview/>);
