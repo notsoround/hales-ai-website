@@ -4,6 +4,9 @@
  *  was a thin one, and opens a tray of facts with the way into its full page. Each arc shows progress on its own scale. A reading with no data keeps its faint track only. */
 import { useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { DialState } from './metricProgress';
+import type { MealEnergyClock } from '../mealEnergyClock';
+import { mealClockBand } from '../mealClockDial';
+import { MealClockDialBand, MealClockDialSummary } from '../MealClockDialBand';
 import './noir-multidial.css';
 
 type DialTone = 'cal' | 'fast' | 'glucose' | 'sleep';
@@ -27,10 +30,15 @@ export type DialMetric = {
 const START = 225, SWEEP = 270;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function MultiDial({ metrics, selected, onSelect, size = 300 }: { metrics: DialMetric[]; selected: DialTone; onSelect: (key: DialTone) => void; size?: number }) {
+export function MultiDial({ metrics, selected, onSelect, size = 300, mealClock, onOpenMealClock }: {
+  metrics: DialMetric[]; selected: DialTone; onSelect: (key: DialTone) => void; size?: number;
+  mealClock?: MealEnergyClock | null; onOpenMealClock?: () => void;
+}) {
   const id = useId().replace(/:/g, '');
   const R = size * 0.385, cx = size / 2, cy = size / 2, wide = size * 0.032, thin = size * 0.011;
+  const mealRadius = R - size * .027;
   const index = Math.max(0, metrics.findIndex(m => m.key === selected)), active = metrics[index]!;
+  const band = active.key === 'cal' && mealClock ? mealClockBand(mealClock) : null;
   const pt = (a: number, r = R) => { const rad = (a - 90) * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)] as const; };
   const arc = useMemo(() => { const [x0, y0] = pt(START), [x1, y1] = pt(START + SWEEP); return `M${x0.toFixed(2)},${y0.toFixed(2)}A${R},${R} 0 1 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -53,6 +61,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300 }: { metrics
     const inner = radius(metrics.length - 1) - size * 0.03;
     if (r < inner || r > R + size * 0.075) return null;
     const deg = (Math.atan2(y - cy, x - cx) * 180 / Math.PI + 90 + 360) % 360; if (deg > 140 && deg < 220) return null;
+    if (band?.segments.length && r >= mealRadius - size * .009) return active;
     let best = 0; metrics.forEach((_, i) => { if (Math.abs(radius(slotOf(i)) - r) < Math.abs(radius(slotOf(best)) - r)) best = i; });
     return r > R - size * 0.025 ? active : metrics[best]!;
   };
@@ -69,7 +78,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300 }: { metrics
 
   return <div className="nx-md" data-tone={active.tone} data-state={active.state}>
     <div className="nx-md-dial">
-    <button type="button" className="nx-md-face" onClick={tap} onPointerDown={press} onPointerUp={() => setPressed(null)} onPointerLeave={() => setPressed(null)} onPointerCancel={() => setPressed(null)} aria-label={`${active.spoken}. Show ${next.label.toLowerCase()}`}>
+    <button type="button" className="nx-md-face" onClick={tap} onPointerDown={press} onPointerUp={() => setPressed(null)} onPointerLeave={() => setPressed(null)} onPointerCancel={() => setPressed(null)} aria-label={`${active.spoken}. Show ${next.label.toLowerCase()}`} aria-describedby={band ? `${id}meal` : undefined}>
       <svg ref={svg} viewBox={`0 0 ${size} ${size * 0.86}`} aria-hidden="true">
         <defs>
           <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={size * 0.12} y1={size * 0.85} x2={size * 0.88} y2={size * 0.12}><stop offset="0" stopColor="var(--nx-a2)" /><stop offset="1" stopColor="var(--nx-a)" /></linearGradient>
@@ -86,6 +95,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300 }: { metrics
             {m.over && m.over > 0.004 ? <path d={arc} pathLength={1} strokeWidth={w} strokeDasharray={`${clamp(m.over, 0, 1)} 1`} className="nx-md-over" /> : null}
           </g>;
         })}
+        {band && <MealClockDialBand band={band} size={size} radius={mealRadius} strokeWidth={size * .014}/>}
         {notch !== null && (() => { const [x0, y0] = pt(notch, R + size * 0.024), [x1, y1] = pt(notch, R + size * 0.058); return <line x1={x0} y1={y0} x2={x1} y2={y1} className="nx-dial-pace" />; })()}
         {active.fraction !== null && <g key={`head-${active.key}`} className="nx-md-headg"><circle cx={hx} cy={hy} r={size * 0.027} className="nx-dial-head-ring" /><circle cx={hx} cy={hy} r={size * 0.015} className="nx-dial-head" /></g>}
       </svg>
@@ -97,6 +107,7 @@ export function MultiDial({ metrics, selected, onSelect, size = 300 }: { metrics
     </button>
     <button type="button" className="nx-md-drill" aria-expanded={open} aria-controls={`${id}t`} onClick={() => setOpen(o => !o)}>{open ? 'Less' : 'Details'}<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     </div>
+    {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock}/>}
     <div className="nx-md-keys" role="tablist" aria-label="Reading on the dial">
       {metrics.map(m => <button key={m.key} type="button" role="tab" data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => onSelect(m.key)}>
         <i aria-hidden="true" /><span>{m.label}</span><b>{m.chip}</b>{m.chipNote ? <small>{m.chipNote}</small> : null}

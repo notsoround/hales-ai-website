@@ -1,0 +1,49 @@
+.cc-app[data-entry=account] .cc-meal-clock {
+  color: var(--nx-ink);
+  font-family: var(--nx-text);
+  padding: clamp(16px, 3vw, 24px);
+}
+
+.cc-meal-clock-heading, .cc-meal-clock-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cc-meal-clock-heading { justify-content: space-between; flex-wrap: wrap; }
+.cc-meal-clock-heading h3 { margin: 0; font: 500 16px/1.25 var(--nx-text); }
+.cc-meal-clock-heading h3 svg { color: var(--nx-a); }
+.cc-meal-clock-heading > span, .cc-meal-clock-note, .cc-meal-clock-method p,
+.cc-meal-clock-meta, .cc-meal-clock-caption, .cc-meal-clock-balance > span + span {
+  color: var(--nx-ink-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.cc-meal-clock-balance { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; margin: 12px 0; }
+.cc-meal-clock-balance > span:first-child { font: 300 clamp(28px, 5vw, 36px)/1 var(--nx-display); font-variant-numeric: tabular-nums; }
+.cc-meal-clock-balance small { font: 500 12px var(--nx-text); }
+.cc-meal-clock-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.cc-meal-clock-list li { margin: 0; border-top: 1px solid var(--nx-hair); }
+
+.cc-app[data-entry=account] .cc-meal-clock-row {
+  width: 100%; min-height: 64px; padding: 12px 0; margin: 0;
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px;
+  border: 0; border-radius: 4px; box-shadow: none; background: transparent;
+  color: inherit; text-align: start; cursor: pointer;
+}
+.cc-meal-clock-row:focus-visible, .cc-meal-clock-method summary:focus-visible,
+.cc-meal-clock-more:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 2px; }
+.cc-meal-clock-photo { display: grid; place-items: center; width: 48px; height: 48px; color: var(--nx-ink-2); background: var(--nx-surface-2); border-radius: 10px; overflow: hidden; }
+.cc-meal-clock-photo img { width: 100%; height: 100%; object-fit: cover; }
+.cc-meal-clock-detail { display: grid; gap: 3px; min-width: 0; }
+.cc-meal-clock-detail strong { line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.cc-meal-clock-row > svg { color: var(--nx-ink-2); }
+.cc-meal-clock-meta, .cc-meal-clock-caption { font-size: 12px; font-variant-numeric: tabular-nums; }
+.cc-meal-clock-track { display: block; height: 4px; margin: 3px 0; background: color-mix(in srgb, var(--nx-ink) 16%, transparent); border-radius: 8px; overflow: hidden; }
+.cc-meal-clock-track > span { display: block; height: 100%; background: var(--nx-a); border-radius: inherit; }
+.cc-meal-clock-note { margin: 12px 0 4px; }
+.cc-meal-clock-method { border-top: 1px solid var(--nx-hair); margin-top: 9px; }
+.cc-meal-clock-method summary, .cc-meal-clock-more { min-height: 44px; align-content: center; cursor: pointer; }
+.cc-meal-clock-method summary { color: var(--nx-ink-2); font-size: 13px; }
+.cc-meal-clock-method p { max-width: 68ch; margin: 0 0 10px; }
+.cc-meal-clock-sources { margin: 0 0 10px; padding-inline-start: 1.25em; list-style: disc; color: var(--nx-ink-2); font-size: 13px; line-height: 1.6; font-variant-numeric: tabular-nums; }
