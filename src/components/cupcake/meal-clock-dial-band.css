@@ -13,7 +13,7 @@
 .cc-app[data-entry=account] .cc-clock-band-link:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 1px; }
 :is(.cc-clock-band-link, .cc-clock-band-summary) strong { color: var(--nx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .cc-clock-band-link svg:last-child { color: var(--nx-a); }
-#meal-energy-clock { scroll-margin-top: 90px; }
+#meal-energy-clock, .cc-app[data-entry=account] .cc-nutrition-timeline { scroll-margin-top: 90px; }
 #meal-energy-clock:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   :root:has(#meal-energy-clock) { scroll-behavior: auto; }

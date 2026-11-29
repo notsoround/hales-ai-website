@@ -314,7 +314,12 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
   const mealTimeline = useRef<HTMLDivElement>(null);
   const openMealHistory = (day: string) => {
     chooseDay(day);
-    requestAnimationFrame(() => mealTimeline.current?.focus());
+    requestAnimationFrame(() => {
+      const timeline = mealTimeline.current;
+      if (!timeline) return;
+      timeline.focus({ preventScroll: true });
+      timeline.scrollIntoView({ block: 'start' });
+    });
   };
   return <section className="cc-nutrition-workspace" aria-label="Food calendar">
     {onBack && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={onBack}><ChevronLeft size={17}/> Back to Today</button>}
