@@ -54,10 +54,22 @@ async function check(base, width, scheme) {
     });
     const empty = new URLSearchParams(location.search).has('emptyUsage');
     window.syntheticUsageReads = 0;
+    window.syntheticUsageMinutes = 10;
+    const legacyOnly = new URLSearchParams(location.search).has('legacy');
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner || body.action !== 'phone_daily_list') return;
       window.syntheticUsageReads++;
-      return { items: empty ? [] : reports, truncated: false };
+      if (body.kind !== 'usage') throw Error('This fixture accepts only the usage-specific read');
+      if (empty || legacyOnly) return {items:empty ? [] : reports};
+      const cutoff = window.syntheticUsageMinutes === 10 ? '2026-11-12T15:45:00Z' : new Date().toISOString();
+      const yesterday = { ...reports[1], details:{...reports[1].details,
+        measurement_kind:'android_usage_events', usage_window:'full_day'} };
+      const current = { date:'2026-11-12', type:'phone_usage', details:{ ...yesterday.details,
+        date:'2026-11-12', window_start:'2026-11-12T06:00:00Z', window_end:cutoff, captured_at:cutoff,
+        received_at:cutoff, usage_window:'day_to_now',
+        screen_time:{...yesterday.details.screen_time, 'com.google.android.youtube':window.syntheticUsageMinutes,'com.instagram.android':6},
+        total_minutes:window.syntheticUsageMinutes + 6}};
+      return {items:[...reports, yesterday, current]};
     };
   }, scheme);
   try {
@@ -70,45 +82,90 @@ async function check(base, width, scheme) {
     await row.waitFor();
     assert.equal(await page.locator('html').getAttribute('data-cc-scheme'), scheme);
     await verifyRow(page, row, width);
+    if (width === 390 && scheme === 'dark') await verifyRefresh(page, row);
     await toggleInSettings(page, false);
     await row.waitFor({ state: 'detached' });
     if (width === 390 && scheme === 'dark') {
       await page.goto(base + '/cupcake/account?tab=feed&emptyUsage=1');
       await toggleInSettings(page, true);
       await verifyEmpty(row);
+      await page.goto(base + '/cupcake/account?tab=feed&legacy=1');
+      const saved = row.locator(':scope > summary');
+      await saved.filter({hasText:'Saved report'}).waitFor();
+      assert.equal(await saved.locator('time').getAttribute('datetime'), '2026-11-11', 'The upload date must not replace the measured day');
+      await saved.click();
+      await row.getByText('No midnight-to-now report for today yet.').waitFor();
+      await row.getByText(/Reported window/).waitFor();
+      await page.evaluate(async () => {
+        window.accountFixture.serverOwner('acc_synthetic_b');
+        const { restoreSession } = await import('/src/components/cupcake/accountSession.ts');
+        await restoreSession();
+      });
+      await row.waitFor({state:'detached'});
+      assert.equal(await page.getByText('YouTube', {exact:true}).count(), 0);
     }
   } finally { await page.close(); }
 }
 
 async function verifyRow(page, row, width) {
-  const summary = row.locator('summary');
-  await summary.filter({hasText:/1\s*h(?:r)?\s*31\s*m|91\s*min/i}).waitFor();
-  assert.equal(await summary.locator('time').getAttribute('datetime'), '2026-11-11', 'Use the report date, one day before the upload');
-  assert.match(await summary.innerText(), /Nov(?:ember)?\.?\s+11\b/i);
+  const summary = row.locator(':scope > summary');
+  await summary.filter({hasText:'16 m'}).waitFor();
+  assert.equal(await summary.locator('time').getAttribute('datetime'), '2026-11-12');
+  assert.match(await summary.innerText(), /Today · as of 9:45 AM/); // The browser clock is already 10 AM.
   assert.equal(await row.getAttribute('open'), null);
-  assert.equal(await row.getByText('YouTube', {exact:true}).isVisible(), false);
+  assert.equal(await row.getByText('YouTube', {exact:true}).filter({visible:true}).count(), 0);
   const bounds = await summary.boundingBox();
   assert.ok(bounds.height >= 44, 'Disclosure is a full-height tap target');
   if (width >= 360) assert.ok(bounds.height <= 60, 'The title and dated caption should each fit on one line');
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
   await summary.focus();
   await page.keyboard.press('Enter');
-  await row.getByText('YouTube', {exact:true}).waitFor();
+  const measured = row.locator(':scope > .nx-screen-time-breakdown > ul');
+  await measured.getByText('YouTube', {exact:true}).waitFor();
   const list = await row.innerText();
   const appOrder = ['YouTube', 'Instagram', 'Facebook'].map(name => list.indexOf(name));
   assert.ok(appOrder[0] < appOrder[1] && appOrder[1] < appOrder[2], 'Largest reported time leads, reported zero follows.');
-  const reportedZero = row.locator('li').filter({hasText:'Facebook'});
+  const reportedZero = measured.locator('li').filter({hasText:'Facebook'});
   assert.match(await reportedZero.innerText(), /\b0\s*m/i);
-  const missing = row.locator('p').filter({hasText:'Snapchat'});
-  const absent = row.locator('p').filter({hasText:'TikTok'});
+  const missing = row.locator(':scope > .nx-screen-time-breakdown > p').filter({hasText:'Snapchat'});
+  const absent = row.locator(':scope > .nx-screen-time-breakdown > p').filter({hasText:'TikTok'});
   assert.match(await missing.innerText(), /no report/i);
   assert.match(await absent.innerText(), /not installed/i);
   assert.doesNotMatch(await missing.innerText(), /\b0\s*m/i);
   assert.doesNotMatch(await absent.innerText(), /\b0\s*m/i);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const yesterday = row.locator('.nx-screen-time-yesterday');
+  const prior = yesterday.locator('summary');
+  assert.match(await prior.innerText(), /Yesterday/);
+  assert.match(await prior.innerText(), /1 h 31 m/);
+  await prior.press('Enter');
+  await yesterday.getByText('75 min').waitFor();
+  assert.match(await measured.innerText(), /10 min/);
+  await prior.press('Space');
+  await summary.focus();
   await page.keyboard.press('Space');
   assert.equal(await row.getAttribute('open'), null);
   assert.equal(await summary.evaluate(node => node === document.activeElement), true);
+}
+
+async function verifyRefresh(page, row) {
+  const summary = row.locator(':scope > summary');
+  await page.evaluate(() => { window.syntheticUsageMinutes = 20; });
+  await page.clock.fastForward(5 * 60_000);
+  await summary.filter({hasText:'26 m'}).waitFor();
+  const reads = await page.evaluate(() => {
+    Object.defineProperty(document,'visibilityState',{value:'hidden', configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.syntheticUsageMinutes = 30;
+    return window.syntheticUsageReads;
+  });
+  await page.clock.fastForward(10 * 60_000);
+  assert.equal(await page.evaluate(() => window.syntheticUsageReads),reads);
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await summary.filter({hasText:'36 m'}).waitFor();
 }
 
 async function verifyEmpty(row) {
