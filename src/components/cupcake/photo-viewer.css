@@ -19,3 +19,43 @@
 .cc-photo-viewer-title{min-width:0}
 .cc-photo-medium{display:block;font-size:.6875rem;line-height:1.3;font-weight:500;color:inherit;margin-bottom:2px}
 .cc-photo-viewer-content.cc-illustration-inspect{touch-action:none;user-select:none}
+
+/* Respect the system reading size in browsers that expose it, including Android Chrome. */
+.cc-photo-viewer {
+  --cc-viewer-text-scale: env(preferred-text-scale, 1);
+  font-size: calc(1rem * var(--cc-viewer-text-scale));
+}
+.cc-photo-viewer-header h2 { font-size: calc(1.125rem * var(--cc-viewer-text-scale)); }
+.cc-photo-medium { font-size: calc(.6875rem * var(--cc-viewer-text-scale)); }
+.cc-photo-viewer-tools [role=status] { font-size: calc(.875rem * var(--cc-viewer-text-scale)); }
+@media (min-width: 720px) {
+  .cc-photo-viewer-header h2 { font-size: calc(1.25rem * var(--cc-viewer-text-scale)); }
+}
+.cc-photo-description { display: none; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .cc-photo-viewer {
+    grid-template:
+      "image caption" minmax(0, 1fr)
+      "image zoom" auto
+      "image nav" auto / minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 8px 12px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+             max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .cc-photo-fit-medium { display: none; }
+  .cc-photo-viewer .cc-photo-close-btn { padding-inline: 12px; }
+  .cc-photo-viewer-content { grid-area: image; }
+  .cc-photo-viewer-tools { grid-area: zoom; gap: 4px; }
+  .cc-photo-viewer-nav { grid-area: nav; gap: 4px; }
+  .cc-photo-viewer-header { grid-area: caption; min-height: 0; gap: 6px; }
+  .cc-photo-viewer-title { max-height: 100%; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .cc-photo-viewer-header h2 { display: block; overflow: visible; }
+  .cc-photo-viewer-title:has(.cc-photo-description) h2 { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; }
+  .cc-photo-description { display: block; }
+  .cc-photo-description summary {
+    cursor: pointer; min-height: 44px; align-content: center; font: inherit; text-decoration: underline;
+  }
+  .cc-photo-description summary:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+  .cc-photo-description p { margin: 0; overflow-wrap: anywhere; }
+  .cc-photo-viewer-title:has(.cc-photo-description[open]) h2 { display: none; }
+}

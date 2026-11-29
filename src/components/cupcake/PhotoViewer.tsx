@@ -70,7 +70,7 @@ export function PhotoViewer({
         if (zoom === 1 && e.key === 'ArrowLeft' && hasPrevious && onPrevious) { e.preventDefault(); e.stopPropagation(); onPrevious(); }
         if (zoom === 1 && e.key === 'ArrowRight' && hasNext && onNext) { e.preventDefault(); e.stopPropagation(); onNext(); }
         if (e.key === 'Tab') {
-          const targets = [...(containerRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled),[tabindex="0"]') || [])].filter(el => el.getClientRects().length > 0);
+          const targets = [...(containerRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled),summary,[tabindex="0"]') || [])].filter(el => el.getClientRects().length > 0);
           const first = targets[0], last = targets[targets.length - 1];
           if (e.shiftKey && (document.activeElement === first || document.activeElement === containerRef.current)) { e.preventDefault(); last?.focus(); }
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
@@ -79,7 +79,12 @@ export function PhotoViewer({
     >
       <div className="cc-photo-viewer-header">
         <div className="cc-photo-viewer-title">{illustrationLabel && <span className="cc-photo-medium">{illustrationLabel}</span>}
-          <h2>{title || 'Photo'}</h2></div>
+          <h2>{title || 'Photo'}</h2>
+          {title && title.length > 60 && <details className="cc-photo-description" key={photoUrl}>
+            <summary>Full description</summary>
+            <p>{title}</p>
+          </details>}
+        </div>
         <button 
           ref={closeRef}
           className="cc-icon-btn" 
@@ -92,7 +97,7 @@ export function PhotoViewer({
 
       <div className="cc-photo-viewer-tools" role="group" aria-label={illustrationLabel ? 'Illustration zoom' : 'Photo zoom'}>
         <button type="button" onClick={() => changeZoom(zoom - .5)} disabled={zoom === 1} aria-label="Zoom out"><ZoomOut aria-hidden="true" size={20}/></button>
-        <button type="button" onClick={() => changeZoom(1)}>Fit {medium}</button>
+        <button type="button" onClick={() => changeZoom(1)} aria-label={`Fit ${medium}`}>Fit<span className="cc-photo-fit-medium"> {medium}</span></button>
         <span role="status" aria-label={illustrationLabel ? 'Illustration magnification' : 'Photo magnification'}>{Math.round(zoom * 100)}%</span>
         <button type="button" onClick={() => changeZoom(zoom + .5)} disabled={zoom === 3} aria-label="Zoom in"><ZoomIn aria-hidden="true" size={20}/></button>
       </div>

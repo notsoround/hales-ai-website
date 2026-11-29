@@ -114,6 +114,53 @@ try {
     await locator.filter({ hasText: expected.toLocaleString('en-US') }).waitFor();
     assert.equal((await locator.innerText()).replaceAll(',', '').trim(), String(expected));
   };
+  async function checkShortLandscape(viewer, trigger, isIllustration) {
+    const initialSize = page.viewportSize();
+    const protocol = await page.context().newCDPSession(page);
+    try {
+      await protocol.send('Emulation.setEmulatedOSTextScale', { scale: 2 });
+      for (const [width, height] of [[667, 320], [568, 280]]) {
+        await page.setViewportSize({ width, height });
+        const area = viewer.getByRole('region', {name: /inspection area/});
+        await page.clock.runFor(400);
+        const actualArea = await area.boundingBox();
+        assert.ok(actualArea.height >= height - 20, `Expected a full-height image at ${width}×${height}, saw ${JSON.stringify(actualArea)}`);
+        assert.ok(await viewer.locator('h2').evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 36), 'System text size applies to the caption');
+        await viewer.getByRole('button', {name: 'Zoom in'}).click();
+        await viewer.getByRole('button', {name: isIllustration ? 'Fit illustration' : 'Fit photo'}).click();
+        await viewer.getByText('100%', {exact: true}).waitFor();
+        const reachable = await viewer.evaluate(el => [...el.querySelectorAll('button')].every(button => {
+          const box = button.getBoundingClientRect();
+          return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.top >= 0 &&
+            box.right <= innerWidth && box.bottom <= innerHeight &&
+            button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        }));
+        assert.ok(reachable, 'Every viewer control remains visible and tappable');
+        if (isIllustration) {
+          const description = viewer.locator('.cc-photo-description');
+          await description.locator('summary').press('Enter');
+          assert.match(await description.locator('p').innerText(), /fresh herbs\./);
+          const canReachEnd = await description.evaluate(el => {
+            const caption = el.parentElement;
+            caption.scrollTop = caption.scrollHeight;
+            return el.querySelector('p').getBoundingClientRect().bottom <= caption.getBoundingClientRect().bottom + 1;
+          });
+          assert.ok(canReachEnd, 'Long descriptions can be read to the final line');
+          await description.locator('summary').press('Enter');
+        } else {
+          assert.ok(await viewer.getByRole('button', {name: /Previous photo|Next photo/}).count() > 0, 'Adjacent originals remain reachable');
+        }
+      }
+      const close = viewer.getByRole('button', {name: isIllustration ? 'Back to meal' : 'Close', exact: true});
+      await close.click();
+      await viewer.waitFor({state: 'hidden'});
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    } finally {
+      await protocol.send('Emulation.setEmulatedOSTextScale', { scale: 1 });
+      await protocol.detach();
+      await page.setViewportSize(initialSize);
+    }
+  }
   await waitForFoodCalories('540');
   assert.equal(await bands.count(), 0);
   await today();
@@ -162,6 +209,9 @@ try {
   await older.locator('summary').click();
   await older.getByRole('button',{name:'View meal details'}).click();
   const dialog = page.getByRole('dialog', { name: 'Meal details' }).filter({ hasText: 'Lentil bowl' });
+  const originalTrigger = dialog.locator('.cc-meal-photo-btn');
+  await originalTrigger.click();
+  await checkShortLandscape(page.locator('.cc-photo-viewer'), originalTrigger, false);
   await dialog.getByRole('button', { name: 'Half', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('dialog button[aria-label="Half"]')?.getAttribute('aria-pressed') === 'true');
   await dialog.getByRole('button', { name: 'Close meal details' }).click();
@@ -279,6 +329,9 @@ try {
       await viewer.getByText('100%', { exact: true }).waitFor();
       await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await session.detach();
+      await checkShortLandscape(viewer, detailArt, true);
+      await detailArt.click();
+      await close.waitFor();
     }
     const mealUrl = page.url();
     await page.goBack();
