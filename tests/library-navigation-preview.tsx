@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import AccountRecordingArchive from '../src/components/cupcake/AccountRecordingArchive';
 import LibraryWorkspace from '../src/components/cupcake/LibraryWorkspace';
 import { ACCOUNT_SESSIONS } from '../src/components/cupcake/accountMode';
 import { restoreSession } from '../src/components/cupcake/accountSession';
@@ -35,6 +36,7 @@ window.fetch = async (input, init) => {
     const older = { ...demoCall, id:'fixture_older_phone', createdAt:'2026-10-01T12:00:00Z', providerEndedReason:'silence-timed-out' };
     return ok({ documents:[body.cursor ? older : demoCall], browseTotal:2, nextCursor:body.cursor ? null : 'synthetic-next' });
   }
+  if (route === '/api/account/recordings/list' && ACCOUNT_SESSIONS && context === identity.account_id) return ok({ recordings: [] });
   if (route === '/api/account/session') return ok({ identity });
   if (ACCOUNT_SESSIONS ? route !== '/api/account/data' || context !== identity.account_id : route !== '/cupcake-library') throw Error('Incorrect transport or account context.');
   if (action === 'list' && body.sourceFilter === 'artifacts' && new URLSearchParams(location.search).has('artifactPages')) {
@@ -84,7 +86,8 @@ async function mount() {
     const [talks, setTalks] = useState(archivedFixture);
     return <LibraryWorkspace active onOpenRecording={id => fixture.recordings.push(id)} onWork={() => {}} archivedTalks={talks} onRestoreTalk={talk => setTalks(current => current.filter(row => row.id !== talk.id))} />;
   }
-  const workspace = params.has('archived') ? <WithArchive /> : <LibraryWorkspace active onOpenRecording={id => fixture.recordings.push(id)} onWork={() => {}} />;
+  const savedAudio = ACCOUNT_SESSIONS ? <AccountRecordingArchive active version={0} requested={null} /> : undefined;
+  const workspace = params.has('archived') ? <WithArchive /> : <LibraryWorkspace active savedAudio={savedAudio} onOpenRecording={id => fixture.recordings.push(id)} onWork={() => {}} />;
   createRoot(document.getElementById('root')!).render(<div className="cc-app" data-appearance={appearance}><main className="cc-shell"><section className="cc-studio">{workspace}{params.has('two') && <LibraryWorkspace active onOpenRecording={() => {}} onWork={() => {}} />}</section></main></div>);
 }
 void mount();
