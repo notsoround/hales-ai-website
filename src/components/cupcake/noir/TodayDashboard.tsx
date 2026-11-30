@@ -226,6 +226,16 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
 }) {
   const reviewCalls = useLab('missed-call-review');
+  const stepsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (window.history.state?.cupcakeReturnControl === 'steps') {
+      stepsButton.current?.focus({ preventScroll: true });
+    }
+  }, []);
+  const openSteps = () => {
+    window.history.replaceState({ ...window.history.state, cupcakeReturnControl: 'steps' }, '');
+    onOpenFitness?.();
+  };
   useScrollAtmosphere();
   const nowMs = useNowMinute();
   const signals = useSignals();
@@ -454,9 +464,10 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
           <button
             type="button"
             className="nx-steps-mini"
+            ref={stepsButton}
             data-goal-met={stepGoalMet}
             style={{ '--step-ink': stepInk(stepsToday ? stepFraction : null) } as CSSProperties}
-            onClick={stepsError ? signals.retrySteps : onOpenFitness}
+            onClick={stepsError ? signals.retrySteps : openSteps}
             aria-label={
               stepsError
                 ? "Steps · Couldn't load · Retry"
