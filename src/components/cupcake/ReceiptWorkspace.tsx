@@ -41,11 +41,11 @@ function writeIdSet(key: string, values: Set<string>) {
 }
 
 function groceriesHref() {
-  if (typeof location === 'undefined') return '?tab=snap';
-  const url = new URL(location.href);
-  url.search = new URLSearchParams({ tab: 'snap' }).toString();
-  url.hash = '';
-  return url.pathname + url.search;
+  const params = new URLSearchParams({ tab: 'snap', view: 'groceries' });
+  if (typeof location === 'undefined') return '?' + params;
+  const persona = new URLSearchParams(location.search).get('assistant');
+  if (persona) params.set('assistant', persona);
+  return location.pathname + '?' + params;
 }
 type BankRefresh = { notice: string; incomplete: boolean };
 type Props = { active?: boolean; onWork?: (busy: boolean) => void };
@@ -475,6 +475,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
 
   const selectedIsCash = selected ? isCash(selected) : false;
   const selectedIsGrocery = selected ? isGroceryReceipt(selected) : false;
+  const pantryLink = ACCOUNT_SESSIONS && <a className="cc-receipt-pantry-jump" href={groceriesHref()}><ShoppingBasket size={14} aria-hidden="true" />Groceries &amp; pantry</a>;
   const selectedInPantry = selected ? pantryRoutedIds.has(selected.id) : false;
 
   const searched = searchedAt > 0;
@@ -506,12 +507,11 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   return <section ref={workspace} className="cc-studio cc-library-workspace cc-receipts" aria-busy={busy}
     onClickCapture={event => { launcher.current = (event.target as Element).closest<HTMLElement>('button[data-receipt-control], a[href]'); }}>
     {active && !route.receipt && !route.transaction && history.state?.ccCaptureReviewParent && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={() => history.back()}><ArrowLeft size={16} aria-hidden="true"/>Back to capture review</button>}
-    <div className="cc-receipt-top-row">
+    <div className={ACCOUNT_SESSIONS && !route.receipt && !route.transaction ? "cc-receipt-top-row is-index" : "cc-receipt-top-row"}>
       <div>
         <h2>{ACCOUNT_SESSIONS ? 'Receipts & bank purchases' : 'Receipts'}</h2>
         {!ACCOUNT_SESSIONS && <p className="cc-muted">Save a receipt photo and match it to a bank purchase.</p>}
       </div>
-      {ACCOUNT_SESSIONS && !route.receipt && !route.transaction && <a className="cc-receipt-pantry-jump" href={groceriesHref()}><ShoppingBasket size={14} aria-hidden="true" />Groceries &amp; pantry</a>}
     </div>
     {ACCOUNT_SESSIONS && !route.receipt && !route.transaction && <div className="cc-receipt-views" role="group" aria-label="Receipt workspace">
       <button type="button" aria-pressed={!bankView} onClick={() => navigate({})}>Receipts</button>
@@ -647,14 +647,15 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
               <button type="button" className="cc-secondary" disabled={busy} onClick={() => sendToPantry(selected)}>
                 {selectedInPantry ? 'Restock pantry again' : `Send ${selected.lineItems.length} ${selected.lineItems.length === 1 ? 'item' : 'items'} to pantry`}
               </button>
-              <a className="cc-text-button" href={groceriesHref()}>Open groceries →</a>
             </div>
             {pantryNotice && <p role="status" className="cc-receipt-pantry-status">{pantryNotice}</p>}
           </div>
         )}
+        {pantryLink}
         {ACCOUNT_SESSIONS && ['extracted', 'matched'].includes(selected.status) && <ReceiptMealLink receiptId={selected.id}/>}
       </details>
     </div>}
     </>}
+    {!route.receipt && !route.transaction && pantryLink}
   </section>;
 }

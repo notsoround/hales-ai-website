@@ -145,7 +145,7 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
   const several = receipts.length > 1;
   return <section className="cc-deck" aria-label="Match receipts" aria-roledescription="carousel" onKeyDown={onKey}>
     <header className="cc-deck-head">
-      <div>
+      <div className="cc-deck-title">
         <h3>Match receipts</h3>
         <p className="cc-deck-count">{receipts.length} to match{done > 0 && <> · <span className="cc-deck-streak">{done} matched just now</span></>}</p>
       </div>

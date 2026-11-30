@@ -4,9 +4,10 @@
   border: 1px solid var(--nx-hair, rgba(255,255,255,.12));
   background: var(--nx-surface, rgba(255,255,255,.03));
 }
+.cc-deck-title { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
 .cc-deck-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.cc-deck-head h3 { margin: 0; font: 400 1.25rem/1.2 var(--nx-display, inherit); letter-spacing: -.01em; }
-.cc-deck-count { margin: 3px 0 0; font-size: .8rem; color: var(--nx-ink-3, #b6a7bf); }
+.cc-receipts .cc-deck-head h3 { margin: 0; font: 400 1.25rem/1.2 var(--nx-display, inherit); letter-spacing: -.01em; }
+.cc-receipts .cc-deck-count { margin: 0; font-size: .8rem; color: var(--nx-ink-3, #b6a7bf); }
 .cc-deck-streak { color: var(--nx-good, #6be08a); }
 .cc-deck-pager { display: inline-flex; align-items: center; gap: 4px; flex: none; font: 500 .78rem/1 var(--nx-text, inherit); color: var(--nx-ink-3, #b6a7bf); font-variant-numeric: tabular-nums; }
 .cc-deck-pager button {
@@ -24,7 +25,7 @@
 .cc-deck-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 8px; }
 .cc-deck-side {
   display: grid; align-content: start; gap: 5px; min-width: 0; padding: 14px; border-radius: 18px;
-  border: 1px solid var(--nx-hair, rgba(255,255,255,.12)); background: var(--nx-bg, rgba(0,0,0,.25));
+  border: 1px solid var(--nx-hair, rgba(255,255,255,.12)); background: var(--nx-card, rgba(0,0,0,.25));
 }
 .cc-deck-side.is-bank { border-color: color-mix(in oklab, var(--nx-a, #39e6d2) 45%, transparent); background: color-mix(in oklab, var(--nx-a, #39e6d2) 7%, transparent); }
 .cc-deck-side.is-empty, .cc-deck-side.is-waiting { border-style: dashed; border-color: var(--nx-hair, rgba(255,255,255,.2)); background: none; }
@@ -60,7 +61,11 @@
 .cc-deck-actions button { white-space: nowrap; }
 /* Phones: the receipt sits above its possible match, each as one row with the amount on the right. */
 @media (max-width: 560px) {
-  .cc-deck { padding: 16px; }
+  .cc-deck { padding: 14px; }
+  .cc-deck-card { gap: 8px; }
+  .cc-deck-checks { gap: 4px; }
+  .cc-deck-checks li { gap: 3px; padding: 4px 6px; }
+  .cc-deck-side { padding: 10px 12px; }
   .cc-deck-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .cc-deck-link { justify-self: center; margin: -8px 0; z-index: 1; transform: rotate(90deg); background: var(--nx-bg, #0a0e10); }
   .cc-deck-side { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }

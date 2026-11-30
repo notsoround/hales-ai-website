@@ -42,6 +42,7 @@ function sectionFromHistory(): Section {
   if (params.get('view') === 'receipts') return 'receipts';
   if (params.get('view') === 'review' || params.has('meal') || params.has('mealDraft')
     || location.hash === '#meal-energy-clock' || location.hash === '#fasting-schedule') return 'log';
+  if (params.get('view') === 'groceries') return 'groceries';
   const section = history.state?.foodSection;
   return section === 'groceries' || section === 'plan' ? section : 'log';
 }
@@ -77,7 +78,7 @@ function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpe
     if (writeHistory) {
       const url = new URL(location.href);
       if (key === 'receipts') url.searchParams.set('view', 'receipts');
-      else if (['receipts', 'review'].includes(url.searchParams.get('view') || '')) {
+      else if (['receipts', 'review', 'groceries'].includes(url.searchParams.get('view') || '')) {
         for (const param of ['view', 'receipt', 'transaction', 'receiptTab']) url.searchParams.delete(param);
       }
       const isPlan = key === 'plan' || key === 'groceries';
