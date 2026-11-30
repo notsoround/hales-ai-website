@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { photoDraftStore, type PhotoIntent } from './accountFoodPhotoDraft';
+import { nearbyMealsWithoutPhoto } from './mealOverlap';
+import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { prepareFoodImage } from './prepareFoodImage';
 import { MealTimeInput } from './MealTimeInput';
 import { MealCamera } from './MealCamera';
@@ -25,6 +27,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const [note, setNote] = useState(''), [fileTime, setFileTime] = useState(true), [consumedAt, setConsumedAt] = useState('');
   const [backgroundTick, setBackgroundTick] = useState(0);
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [missing, setMissing] = useState(false);
+  const [choice,setChoice] = useState<{photo:PhotoIntent; meals:FoodHistoryMeal[] | null} | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraIntent, setCameraIntent] = useState<CaptureIntent>('meal');
   const picker = useRef<HTMLInputElement>(null), sending = useRef(false), alive = useRef(true);
@@ -70,7 +73,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
 
   // Other photos continue to finish when the owner starts the next meal.
   useEffect(() => {
-    const pending = drafts.filter(row => row.request_id !== intent?.request_id && !terminal.current.has(row.request_id));
+    const pending = drafts.filter(row => !row.attach_to_meal_id && row.request_id !== intent?.request_id && !terminal.current.has(row.request_id));
     if (!pending.length) return;
     let cancelled = false;
     const scheduled = setTimeout(() => { void (async () => {
@@ -90,12 +93,25 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const upload = async (original: PhotoIntent) => {
     if (sending.current) return;
     sending.current = true; setBusy(true); setError(''); setMissing(false);
-    try { active(); await store.save(original); active(); current.current = original; setIntent(original); await reloadDrafts(); await accept(await accountFoodPhoto<PhotoResult>({ ...original }), original); }
+    try {
+      active(); await store.save(original); active();
+      current.current = original; setIntent(original); setChoice(null); await reloadDrafts();
+      if (original.attach_to_meal_id) {
+        const result = await accountFoodPhoto<{request_id:string; attachedMealId:string}>({...original}); active();
+        if (result.request_id !== original.request_id || result.attachedMealId !== original.attach_to_meal_id)
+          throw Error('The photo attachment could not be confirmed. Check it again.');
+        const saved = await accountData<{meal:FoodMeal}>({action:'food_get',mealId:result.attachedMealId}); active();
+        if (saved.meal?.id !== result.attachedMealId || !saved.meal.imageStored) throw Error('The original photo is not available yet. Check it again.');
+        await store.remove(original.request_id); active();
+        void removeReviewPhoto(original.request_id,captureStorageScope()).catch(()=>undefined);
+        completed.current.add(original.request_id); setReceipt(saved.meal); await reloadDrafts(); notifyDataChanged('food'); onSavedRef.current();
+      } else await accept(await accountFoodPhoto<PhotoResult>({ ...original }), original);
+    }
     catch (cause) { if (alive.current) { setError(errorText(cause)); setMissing(false); } }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
   const chooseFile = async (file: File) => {
-    if (sending.current) return;
+    if (sending.current || choice) return;
     setError(''); setReceipt(null); setRequest(null); setMissing(false);
     const hasFileTime = Number.isFinite(file.lastModified) && file.lastModified >= 946684800000 && file.lastModified <= Date.now() + 300000;
     const photoAt = hasFileTime ? new Date(file.lastModified).toISOString() : null;
@@ -105,6 +121,19 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     try {
       const image = await prepareFoodImage(file); active();
       const original: PhotoIntent = { request_id: captureLabel(file)?.reviewId || crypto.randomUUID(), image, consumed_at: eatenAt, photo_taken_at: photoAt, photo_time_basis: photoAt ? 'file_last_modified' : 'unknown', confirm_consumed: true, estimate_visible_portion: true, ...(note.trim() ? { note: note.trim() } : {}) };
+      const previous = (await store.list()).find(row => row.request_id === original.request_id); active();
+      if (previous) {
+        if (previous.attach_to_meal_id) { sending.current = false; await upload(previous); }
+        else { current.current=previous; setIntent(previous); await check(previous); }
+        return;
+      }
+      let meals:FoodHistoryMeal[] | null = null;
+      try {
+        const history = await accountData<{meals:FoodHistoryMeal[]}>({action:'food_history',limit:80});
+        if (Array.isArray(history.meals)) meals = nearbyMealsWithoutPhoto(history.meals,Date.parse(eatenAt));
+      } catch { /* Offer an explicit new-meal choice if recent history is offline. */ }
+      active();
+      if (!meals || meals.length) { setChoice({photo:original, meals}); return; }
       sending.current = false; await upload(original);
     } catch (cause) { if (alive.current) setError(errorText(cause)); }
     finally { sending.current = false; if (alive.current) setBusy(false); }
@@ -112,10 +141,10 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   // A photo taken from Today's one-tap camera continues here with the default file time.
   const chooseRef = useRef(chooseFile); chooseRef.current = chooseFile;
   // Food opened from the tab bar starts in the live camera.
-  useEffect(() => { if (loading || busy) return; const open = () => { const intent = takeFoodCameraRequest(); if (intent) { setCameraIntent(intent); setCameraOpen(true); } }; open(); window.addEventListener(FOOD_CAMERA_REQUESTED, open); return () => window.removeEventListener(FOOD_CAMERA_REQUESTED, open); }, [loading, busy]);
+  useEffect(() => { if (loading || busy || choice) return; const open = () => { const intent = takeFoodCameraRequest(); if (intent) { setCameraIntent(intent); setCameraOpen(true); } }; open(); window.addEventListener(FOOD_CAMERA_REQUESTED, open); return () => window.removeEventListener(FOOD_CAMERA_REQUESTED, open); }, [loading, busy, choice]);
   // The live camera can also hand over a photo while Food is already open.
-  useEffect(() => { if (loading || busy) return; const take = () => { if (sending.current) return; const file = takeQueuedAccountMealPhoto(); if (file) void chooseRef.current(file); }; take(); window.addEventListener(MEAL_PHOTO_QUEUED, take); return () => window.removeEventListener(MEAL_PHOTO_QUEUED, take); }, [loading, busy]);
-  const resume = (original: PhotoIntent) => { terminal.current.delete(original.request_id); current.current = original; setIntent(original); setRequest(null); setReceipt(null); setMissing(false); void check(original); };
+  useEffect(() => { if (loading || busy || choice) return; const take = () => { if (sending.current) return; const file = takeQueuedAccountMealPhoto(); if (file) void chooseRef.current(file); }; take(); window.addEventListener(MEAL_PHOTO_QUEUED, take); return () => window.removeEventListener(MEAL_PHOTO_QUEUED, take); }, [loading, busy, choice]);
+  const resume = (original: PhotoIntent) => { terminal.current.delete(original.request_id); current.current = original; setIntent(original); setRequest(null); setReceipt(null); setMissing(false); if (original.attach_to_meal_id) void upload(original); else void check(original); };
   const another = () => { current.current = null; setIntent(null); setRequest(null); setReceipt(null); setError(''); setMissing(false); setNote(''); setFileTime(true); setConsumedAt(''); };
   const retry = async () => {
     if (!intent || sending.current) return;
@@ -125,11 +154,20 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
   const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file); }}/>;
-  const isActive = !!(intent || receipt || busy || error);
+  const isActive = !!(intent || receipt || choice || busy || error);
   const resumable = drafts.filter(row => row.request_id !== intent?.request_id);
   return <section className="cc-card cc-account-photo" data-compact={compact || undefined} data-active={isActive ? 'true' : undefined} aria-label="Photo meal logging">
     {(!compact || intent) && <div className="cc-account-photo-head"><h3>Log a food photo</h3>{!intent && !receipt && <p className="cc-muted cc-small">Snap it and you’re done. The whole plate is estimated and logged for you.</p>}</div>}
-    {!intent && !receipt && <>
+    {choice && <div className="cc-account-photo-progress">
+      <img src={choice.photo.image} alt="Selected meal photo"/>
+      <strong>{choice.meals ? 'Photo of a meal you already logged?' : 'Couldn’t check for a recent meal.'}</strong>
+      {choice.meals && <><p className="cc-muted cc-small">Attach the photo to keep its original calories.</p>
+        {choice.meals.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
+          onClick={()=>void upload({...choice.photo,attach_to_meal_id:meal.id})}>Attach to {meal.description} · {mealTimeLabel(meal.consumedAt,false)}</button>)}</>}
+      <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(choice.photo)}>Log as a new meal</button>
+      <button type="button" className="cc-text-button" disabled={busy} onClick={()=>setChoice(null)}>Cancel</button>
+    </div>}
+    {!choice && !intent && !receipt && <>
       <div className="cc-snap-actions">{!compact && <button type="button" className="cc-primary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => setCameraOpen(true)}><Camera size={17}/>Take meal photo</button>}<button type="button" className="cc-secondary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => picker.current?.click()}>Choose meal photo</button></div>
       <details className="cc-account-photo-adjustments"><summary>{compact ? 'Portion & meal time' : 'Portions, meal time & how it works'}</summary><div>
         <p className="cc-muted cc-small">Full photo = full meal. Uses the photo’s file time by default. Nutrition is estimated; unknown values stay unknown.</p>
@@ -148,10 +186,11 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     {intent && <div className="cc-account-photo-progress">
       <img src={intent.image} alt="Selected meal photo"/>
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
-      {receipt ? <div role="status" className="cc-account-photo-receipt"><h4>Meal saved to your food log</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
+      {receipt ? <div role="status" className="cc-account-photo-receipt"><h4>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : 'Meal saved to your food log'}</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
+        {intent.attach_to_meal_id ? <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(intent)}>Check photo attachment</button> : <>
         {request && <p role="status">{request.status === 'queued' ? 'Photo saved. Waiting to estimate your meal…' : request.status === 'running' ? 'Estimating your meal…' : request.status === 'uncertain' ? 'The estimate outcome is uncertain. Your original is kept; checking status will not request another estimate.' : request.status === 'failed' ? 'This meal was not logged. You can retry only if no estimate was sent.' : 'Confirming your saved meal…'}</p>}
         {missing && <p role="status">The server has no matching request. Send the original photo again using the same request key.</p>}
-        <div className="cc-snap-actions"><button type="button" className="cc-secondary" disabled={busy} onClick={() => void check(intent)}>Check saved photo</button>{missing && <button type="button" className="cc-primary" disabled={busy} onClick={() => void upload(intent)}>Retry same upload</button>}{request?.status === 'failed' && <button type="button" className="cc-secondary" disabled={busy} onClick={() => void retry()}>Retry unsent estimate</button>}</div>
+        <div className="cc-snap-actions"><button type="button" className="cc-secondary" disabled={busy} onClick={() => void check(intent)}>Check saved photo</button>{missing && <button type="button" className="cc-primary" disabled={busy} onClick={() => void upload(intent)}>Retry same upload</button>}{request?.status === 'failed' && <button type="button" className="cc-secondary" disabled={busy} onClick={() => void retry()}>Retry unsent estimate</button>}</div></>}
       </>}
       <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt ? 'Log another photo' : 'Keep this request and log another photo'}</button>
     </div>}

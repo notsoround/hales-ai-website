@@ -80,6 +80,7 @@ window.fetch = async (input, init) => {
     case 'glucose_add': return response({ entry: { id: body.requestId }, replayed: false });
     case 'food_settings_get': return response({ settings: fixture.settings });
     case 'food_settings_save': { fixture.settings = { calorieTarget: body.calorieTarget, expenditureEstimate: body.expenditureEstimate, effectiveFrom: body.effectiveFrom }; return response({ settings: fixture.settings }); }
+    case 'food_history':
     case 'food_list': return response({ meals: fixture.meals });
     case 'food_get': { const meal = body.mealId===describedMeal.id ? describedMeal : fixture.meals.find(m => m.id === body.mealId); return meal ? response({ meal }) : response({ error: 'meal_not_found' }, 404); }
     case 'food_portion_set': { const meal = fixture.meals.find(m => m.id === body.mealId)!; meal.portion = { editable: true, fraction: body.fraction }; meal.total = { calories: Math.round(900 * body.fraction) }; return response({ meal, unchanged: false }); }

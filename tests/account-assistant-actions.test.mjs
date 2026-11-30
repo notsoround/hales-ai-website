@@ -40,7 +40,7 @@ async function ask(page, text, reply) {
 try {
   const m = await server.ssrLoadModule('/src/components/cupcake/assistantActionsModel.ts');
   const now = Date.now(), wrapped = m.wrapMessage('Log my lunch', { mealPlan: { meals: [] } });
-  assert.ok(wrapped.startsWith(m.ACTIONS_MARK)); assert.ok(wrapped.length <= 8000); assert.equal(m.shownMessage(wrapped), 'Log my lunch'); assert.equal(m.shownMessage('plain'), 'plain');
+  assert.match(wrapped,/Ordering or paying for food alone does not establish that I ate it/); assert.ok(wrapped.startsWith(m.ACTIONS_MARK)); assert.ok(wrapped.length <= 8000); assert.equal(m.shownMessage(wrapped), 'Log my lunch'); assert.equal(m.shownMessage('plain'), 'plain');
   assert.ok(m.wrapMessage('x'.repeat(m.MAX_WRAPPED_INPUT), { mealPlan: { groceries: 'y'.repeat(20000) } }).length <= 8000, 'a long plan is cut so the message fits the 8000-character limit');
   const found = m.suggestionsFrom(REPLY, now);
   assert.deepEqual(found.map(s => s.proposal?.type ?? null), ['log_meal', 'log_workout', 'add_groceries', 'record_outcome', null]);
@@ -226,8 +226,22 @@ try {
   assert.deepEqual(estimates.map(r=>r.description),['Something','One synthetic plum and a small yogurt']);
   assert.notEqual(estimates[0].request_id,estimates[1].request_id);
   assert.equal((await byAction('food_manual_log')).length,0);
+  await spoken.evaluate(when=>window.suggestFixture.meals.push({id:'meal_'+'f'.repeat(32),source:'account-photo-estimate',description:'Plum yogurt photographed at lunch',
+    consumedAt:when,sheetLoggedAt:when,imageStored:true,total:{calories:240},portion:{editable:true}}),callTime);
+  await voiceCard.getByRole('button',{name:'Save meal',exact:true}).click();
+  await voiceCard.getByText('Plum yogurt photographed at lunch').waitFor();
+  assert.equal((await byAction('food_manual_log')).length,0,'the possible match itself cannot save a meal');
+  await voiceCard.getByRole('button',{name:'Keep existing meal'}).click();
+  await voiceCard.getByText('Kept your existing meal.',{exact:false}).waitFor();
+  assert.equal((await byAction('food_manual_log')).length,0);
+  await voiceCard.getByRole('button',{name:'Review again'}).click();
+  await voiceCard.getByRole('button',{name:'Edit description'}).click();
+  await voiceCard.getByLabel('Food and portion').fill('One synthetic plum and a small yogurt');
+  await voiceCard.getByRole('button',{name:'Estimate again'}).click();
+  await voiceCard.getByText('180 kcal · Estimated').waitFor();
   await spoken.evaluate(()=>{window.suggestFixture.loseMealAck=true;});
   await voiceCard.getByRole('button',{name:'Save meal',exact:true}).click();
+  await voiceCard.getByRole('button',{name:'Save as a separate meal'}).click();
   await spoken.getByRole('switch',{name:'Generate illustrations for described meals'}).uncheck();
   await voiceCard.getByRole('button',{name:'Check meal save'}).click();
   await voiceCard.getByText('Saved to your food log · 180 kcal.').waitFor();
@@ -242,7 +256,7 @@ try {
   await spoken.getByRole('button',{name:'Reopen Assistant'}).click();
   await spoken.getByLabel('Saved conversations').selectOption(mealThread.threadId);
   await spoken.getByRole('region',{name:'Suggested changes'}).first().getByText('Already saved.',{exact:true}).waitFor();
-  assert.equal((await byAction('food_description_estimate')).length,2);
+  assert.equal(new Set((await byAction('food_description_estimate')).map(req=>req.request_id)).size,2);
 
   await spoken.getByRole('button',{name:'Open old snack'}).click();
   const savedDialog=spoken.getByRole('dialog');

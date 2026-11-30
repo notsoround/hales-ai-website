@@ -8,11 +8,11 @@ import { notifyDataChanged } from './dataChanges';
 import { PORTION_LABEL, PURCHASE_LABEL, EDITS, changedArea, describe, groceriesWith, mealPlanWith, requestFor, stableHex, suggestionsFrom, type VoiceClock, type Proposal, type PurchaseStatus, type Suggestion } from './assistantActionsModel';
 import './account-labs.css';
 
-type State = 'new' | 'saving' | 'saved' | 'dismissed';
+type State = 'new' | 'saving' | 'saved' | 'dismissed' | 'existing';
 type Row = Record<string, unknown>;
 const stateKey = (hex: string) => `cupcake-assistant-suggestion-${hex.slice(0, 32)}`;
-const readState = (hex: string): State => { try { const v = personalStorage('localStorage').getItem(stateKey(hex)); return v === 'saved' || v === 'dismissed' ? v : 'new'; } catch { return 'new'; } };
-const writeState = (hex: string, state: 'saved' | 'dismissed') => { try { personalStorage('localStorage').setItem(stateKey(hex), state); } catch { /* The server still replays a repeated save. */ } };
+const readState = (hex: string): State => { try { const v = personalStorage('localStorage').getItem(stateKey(hex)); return v === 'saved' || v === 'dismissed' || v === 'existing' ? v : 'new'; } catch { return 'new'; } };
+const writeState = (hex: string, state: 'saved' | 'dismissed' | 'existing') => { try { personalStorage('localStorage').setItem(stateKey(hex), state); } catch { /* The server still replays a repeated save. */ } };
 const when = (iso: unknown) => typeof iso === 'string' && Number.isFinite(Date.parse(iso)) ? new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : '';
 const money = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(value) : 'amount unknown';
 const dayKey = (offset: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.now() + offset * 86400000));
@@ -127,8 +127,8 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
     const entry = suggestion.callTimeProposal;
     const text = describe(entry);
     // A previous build may have saved this card at the suggested wall time.
-    if (state === 'saved') return <li className="cc-suggestion" data-state="saved"><strong>{text.heading}</strong>
-      <p>{text.lines[0]}</p><p role="status" className="cc-small">Already saved.</p></li>;
+    if (state === 'saved' || state === 'existing') return <li className="cc-suggestion" data-state="saved"><strong>{text.heading}</strong>
+      <p>{text.lines[0]}</p><p role="status" className="cc-small">{state === 'existing' ? 'Kept your existing meal.' : 'Already saved.'}</p></li>;
     return <li className="cc-suggestion"><strong>{text.heading}</strong><p>{text.lines[0]}</p>
       <p className="cc-small">{suggestion.problem} The call was at {when(new Date(entry.at).toISOString())}.</p>
       <button type="button" className="cc-secondary" onClick={() => setUseCallTime(true)}>Use call time</button>
@@ -173,8 +173,10 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
     {edit && <span className="cc-suggestion-edit">Changes something already saved</span>}
     <ul className="cc-suggestion-details">{text.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
     {state === 'saved' ? <p role="status" className="cc-small">{message || 'Done.'}</p>
+      : state === 'existing' ? <p role="status" className="cc-small">Kept your existing meal. <button type="button" className="cc-text-button" onClick={()=>setState('new')}>Review again</button></p>
       : state === 'dismissed' ? <p className="cc-muted cc-small">Not saved. <button type="button" className="cc-text-button" onClick={() => setState('new')}>Show Save again</button></p>
         : proposal.type==='log_meal' ? hex && <DescriptionNutrition seed={hex} description={proposal.description} reported={proposal.total} editable
+            compareMeal={{eatenAt:proposal.at, keepExisting:()=>{writeState(hex,'existing');setState('existing');}}}
             autoStart={autoEstimate && proposal.total.calories==null} onSave={confirmMeal} onDismiss={()=>{writeState(hex,'dismissed');setState('dismissed');}}/>
         : blocked ? <p className="cc-muted cc-small">{blocked}</p>
           : <div className="cc-suggestion-actions">

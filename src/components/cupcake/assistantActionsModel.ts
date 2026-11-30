@@ -15,7 +15,7 @@ const PROTOCOL = 'The Cupcake app on my screen turns a suggestion of yours into 
   + 'Only when I clearly ask you to log, add, change, remove or plan something, first reply in plain words, then end with one block per change, exactly like this:\n'
   + '```cupcake-action\n{"type":"log_meal","description":"Turkey sandwich and an apple","when":"2026-01-05T12:30"}\n```\n'
   + 'Types (JSON fields):\n'
-  + '- log_meal: description (include the food, brand, preparation, portions and amounts I mentioned), when (my local time YYYY-MM-DDTHH:MM). Only include nutrient numbers I actually gave. The food analyzer will estimate the rest\n'
+  + '- log_meal: description (include the food, brand, preparation, portions and amounts I mentioned), when (my local time YYYY-MM-DDTHH:MM). Propose a meal only if I say I ate it or expressly ask to log it. Ordering or paying for food alone does not establish that I ate it. Only include nutrient numbers I actually gave. The food analyzer will estimate the rest\n'
   + '- log_workout: description, when, minutes, calories (estimated burn, 1-5000)\n'
   + '- log_weight: value, unit ("lb" or "kg"), when. Only a number I told you\n'
   + '- log_glucose: value, unit ("mg/dL" or "mmol/L"), method ("fingerstick" or "manual"), when. Only a reading I told you; never CGM data\n'

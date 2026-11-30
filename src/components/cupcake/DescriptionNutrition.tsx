@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { accountData, AccountRequestError } from './accountSession';
+import { matchingLoggedMeals } from './mealOverlap';
+import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { readLab } from './labsFlags';
 import { asUuid, stableHex } from './assistantActionsModel';
 import { captureStorageScope, assertStorageScope, personalStorage } from './personalStorage';
@@ -14,6 +16,7 @@ export type MealReview = { description:string; estimateId?:string; autoApplyEsti
 type Props = {
   seed:string; description:string; reported?: MealTotals; autoStart?:boolean; editable?:boolean; remoteDraft?:boolean;
   onSave:(value:MealReview)=>Promise<void>; onDismiss?:()=>void;
+  compareMeal?: { eatenAt:number; keepExisting:()=>void };
 };
 
 async function descriptionEstimateId(seed:string, description:string) {
@@ -38,7 +41,7 @@ function EstimateDetails({estimate,reported}:{estimate:Estimate;reported:MealTot
 }
 
 /** Preview is optional. Saving a new meal can bind the same estimate while it is still running. */
-export function DescriptionNutrition({seed,description,reported={},autoStart=false,editable=false,remoteDraft=false,onSave,onDismiss}:Props) {
+export function DescriptionNutrition({seed,description,reported={},autoStart=false,editable=false,remoteDraft=false,onSave,onDismiss,compareMeal}:Props) {
   const [store] = useState(()=>personalStorage('localStorage'));
   const [scope] = useState(captureStorageScope);
   const storageKey = 'cupcake-description-review-'+seed;
@@ -57,6 +60,9 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   const [result,setResult]=useState<Result|null>(null),[analysisError,setAnalysisError]=useState('');
   const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId, ...(restored.autoApplyEstimate ? {autoApplyEstimate:true} : {}), ...(restored.generateIllustration ? {generateIllustration:true} : {})}:null);
   const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
+  const [review,setReview]=useState<{value:MealReview; matches:FoodHistoryMeal[] | null} | null>(null);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const busy=useRef(false);
   const accepted=useRef(restored?.accepted ? restored.description : null);
   useEffect(()=>{
@@ -94,16 +100,27 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   const estimate=status==='completed'?result?.estimate:null;
   const numbers = remoteDraft && meal !== description ? {} : reported;
   const usable=!!estimate && Object.values(estimate.total).some(v=>typeof v==='number' && Number.isFinite(v));
-  async function save(estimateId?:string, autoApply=false) {
+  async function save(estimateId?:string, autoApply=false, separate=false) {
     if(busy.current)return;
     busy.current=true;setSaving(true);setSaveError('');
     try {
-      const value: MealReview = pendingSave ?? {
+      const value: MealReview = pendingSave ?? review?.value ?? {
         description:meal, estimateId:autoApply ? (estimateId || await descriptionEstimateId(seed,meal)) : estimateId,
         ...(autoApply ? {autoApplyEstimate:true} : {}),
         ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}),
       };
       assertStorageScope(scope);
+      if (compareMeal && !pendingSave && !separate) {
+        let matches: FoodHistoryMeal[] | null = null;
+        try {
+          const page = await accountData<{meals:FoodHistoryMeal[]}>({action:'food_history',limit:80});
+          if (Array.isArray(page.meals)) matches = matchingLoggedMeals(page.meals, value.description, compareMeal.eatenAt);
+        } catch { /* The owner can explicitly continue if history is unavailable. */ }
+        if (!mounted.current) return;
+        assertStorageScope(scope);
+        if (!matches || matches.length) { setReview({value,matches}); return; }
+      }
+      setReview(null);
       store.setItem(storageKey,JSON.stringify({...value,saving:true}));
       setPendingSave(value);
       await onSave(value);
@@ -113,6 +130,17 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   }
   if(pendingSave) return <div><p role="status">{saving?'Saving…':saveError || 'Check the previous save.'}</p>
     {!saving && <button type="button" className="cc-secondary" onClick={()=>void save()}>Check meal save</button>}</div>;
+  if (review && compareMeal) return <div className="cc-description-review" aria-live="polite">
+    <strong>{review.matches ? 'Already in Food?' : 'Couldn’t check your recent meals.'}</strong>
+    {review.matches?.map(candidate => <div key={candidate.id}><p>{candidate.description}<br/>
+      <small>{mealTimeLabel(candidate.consumedAt)}{candidate.total?.calories!=null && ` · ${candidate.total.calories} kcal`}</small></p></div>)}
+    <div className="cc-suggestion-actions">
+      {review.matches ? <button type="button" className="cc-secondary" onClick={()=>{assertStorageScope(scope);store.removeItem(storageKey);compareMeal.keepExisting();}}>Keep existing meal</button>
+        : <button type="button" className="cc-secondary" disabled={saving} onClick={()=>void save()}>Check again</button>}
+      <button type="button" className="cc-text-button" disabled={saving} onClick={()=>void save(undefined,false,true)}>Save as a separate meal</button>
+      <button type="button" className="cc-text-button" disabled={saving} onClick={()=>setReview(null)}>Back</button>
+    </div>{saveError && <p role="alert">{saveError}</p>}
+  </div>;
   function analyze(text:string) {
     setMeal(text);setDraft(text);setEditing(false);setAnalysisError('');setResult(null);start(true);retry(n=>n+1);
   }

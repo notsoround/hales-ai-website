@@ -38,6 +38,8 @@ type Entry = { body: PhotoIntent; status: 'queued' | 'running' | 'completed' | '
 const persisted = JSON.parse(sessionStorage.getItem('synthetic-photo-server') || '{}');
 const saved: Record<string, Map<string, Entry>> = { A: new Map(persisted.A || []), B: new Map(persisted.B || []) };
 const persist = () => sessionStorage.setItem('synthetic-photo-server', JSON.stringify({ A: [...saved.A], B: [...saved.B] }));
+const manualPizza = {id:'meal_'+'1'.repeat(32),source:'manual-entry',description:'Two slices of synthetic pizza',logState:'logged',countedInTotals:true,
+  consumedAt:new Date(Date.now()-15*60000).toISOString(),total:{calories:440},imageStored:false};
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
   held: null as 'upload' | 'get' | null,
@@ -62,10 +64,15 @@ window.fetch = async (input, init) => {
   const body = JSON.parse(String(init?.body || '{}'));
   fixture.requests.push({ owner: scope, route: url.pathname, body });
   const envelope = (entry: Entry) => ({ request: { request_id: entry.body.request_id, attempt: 'attempt_' + entry.body.request_id, meal_id: entry.meal.id, status: entry.status, error: entry.status === 'failed' ? 'account_budget_exceeded' : null, dispatched: entry.status !== 'failed' }, ...(entry.status === 'completed' ? { meal: entry.meal } : {}) });
+  if (body.action === 'food_history') return response({meals:fixture.mode==='existing'?[manualPizza]:[]});
   if (url.pathname.endsWith('/food/photo/analyze')) {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
     if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw Error('Synthetic upload lost before persistence'); }
     const intent = body as PhotoIntent;
+    if (intent.attach_to_meal_id === manualPizza.id) {
+      manualPizza.imageStored=true;
+      return response({request_id:intent.request_id,attachedMealId:manualPizza.id});
+    }
     const previous = saved[scope].get(intent.request_id);
     const entry: Entry = previous || { body: intent, status: fixture.mode === 'uncertain' ? 'uncertain' : fixture.mode === 'failed' ? 'failed' : 'queued', meal: { id: 'meal_' + intent.request_id.replaceAll('-', ''), status: 'ready', description, source: 'account-photo-estimate', logDestination: 'account-local', accountLoggedAt: new Date().toISOString(), consumedAt: intent.consumed_at, logState: 'logged', countedInTotals: true, total: { calories: null, protein_g: 20 }, totalIsPartial: true, imageStored: true } };
     saved[scope].set(intent.request_id, entry); persist();
@@ -90,7 +97,7 @@ window.fetch = async (input, init) => {
   }
   if (body.action === 'food_get') {
     if (fixture.mode === 'holdGet') await hold('get');
-    return response({ meal: body.mealId === labelMeal?.id ? labelMeal : [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.meal });
+    return response({ meal: body.mealId === manualPizza.id ? manualPizza : body.mealId === labelMeal?.id ? labelMeal : [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.meal });
   }
   throw Error('Unexpected synthetic action blocked.');
 };
