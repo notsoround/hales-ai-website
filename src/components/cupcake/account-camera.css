@@ -233,3 +233,7 @@ dialog.cc-cam:has(.cc-capture-preview){display:grid;place-items:center}
 
 .cc-camera-links { display: grid; justify-items: end; justify-self: end; }
 .cc-camera-links .cc-cam-text { min-width: 64px; }
+
+.cc-capture-preview > .cc-capture-actions { flex-wrap: wrap; gap: .5rem; }
+.cc-capture-actions > button { min-height: 44px; }
+.cc-capture-retake:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

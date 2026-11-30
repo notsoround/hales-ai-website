@@ -34,8 +34,16 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (shots) await page.screenshot({ path: `${shots}/camera-live-${width}.png` });
     await camera.getByRole('button', { name: 'Take meal photo' }).click();
+    if (width === 390) {
+      const review = page.getByRole('dialog', { name: 'Review capture' });
+      await review.getByRole('button', { name: 'Retake' }).click();
+      await page.waitForFunction(() => document.querySelector('.cc-cam-feed')?.videoWidth > 0);
+      await camera.getByRole('button', { name: 'Take meal photo' }).click();
+      await review.getByRole('button', { name: 'Save now' }).click();
+    }
     await camera.waitFor({ state: 'detached' });
     await page.waitForFunction(() => window.photoFixture.requests.some(row => row.route.endsWith('/food/photo/analyze')));
+    assert.equal(await page.evaluate(() => window.photoFixture.requests.filter(row => row.route.endsWith('/food/photo/analyze')).length), 1);
     assert.equal(await page.evaluate(() => !!navigator.mediaDevices && document.querySelectorAll('video').length), 0, 'camera released after capture');
     assert.deepEqual(errors, []);
     await context.close();

@@ -149,6 +149,8 @@ try {
   await history.getByText('0 of 30 complete phone days · Mon, Feb 16 – Tue, Mar 17').waitFor();
   assert.equal(await history.locator('.nx-step-history-stat strong').innerText(), '—');
   assert.equal(await history.getByRole('listitem').count(), 0);
+  await page.goBack();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('nx-steps-mini'));
   console.log('Passed: every day of the averaged window as a row (missing, other source, partial, zero, today), paging focus, date jump, mobile step goals, dated drill-down, 7/30-day logged averages, sparse/zero/absent data, rolling sources and 30-day boundary.');
 } finally {
   await browser?.close();

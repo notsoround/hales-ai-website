@@ -105,7 +105,12 @@ try {
   const draft=page.getByRole('textbox',{name:/Message /});
   await draft.waitFor();
   await page.waitForFunction(()=>document.querySelector('textarea[aria-label^="Message "]')?.value.includes('Bank purchase review'));
-  await page.getByRole('button',{name:'Dictate',exact:true}).waitFor();
+  for (const label of ['Dictate', 'Live voice']) {
+    const control = page.locator('.cc-chat-pill').getByRole('button', { name: label, exact: true });
+    assert.equal(await control.innerText(), label);
+    const rect = await control.boundingBox();
+    assert.ok(rect && rect.width >= 44 && rect.height >= 44, label + ' has a visible label and tap area');
+  }
   assert.ok(!(await page.evaluate(()=>window.fixtureCallReads)).some(([a])=>['quick_chat_begin','voice_session_start'].includes(a)));
   await page.goBack();
   await review.getByRole('button',{name:'Mark reviewed'}).click();

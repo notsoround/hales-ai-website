@@ -34,6 +34,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   const [saved, setSaved] = useState<{ id: string; image: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [replacing, setReplacing] = useState<ReceiptPhotoIntent | null>(null);
   const [expanded, setExpanded] = useState(false);
   const optionsId = useId();
   const recovery = useRef<HTMLElement>(null);
@@ -85,8 +86,11 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     sending.current = true; setBusy(true); setError('');
     try {
       active();
-      await store.save(original); active(); setIntent(original); await reloadDrafts();
-      const response = await accountReceiptPhoto<PhotoResponse>({ ...original }); active();
+      if (navigator.onLine === false) throw Error('You’re offline. Your photo is kept on this device.');
+      const claimed = await store.claimUpload(original);
+      active(); setIntent(claimed);
+      setDrafts(rows => rows.map(row => row.request_id === claimed.request_id ? claimed : row));
+      const response = await accountReceiptPhoto<PhotoResponse>({ request_id: claimed.request_id, image: claimed.image }); active();
       const requestedId = receiptIdFor(original.request_id);
       const receiptId = response.receipt?.id;
       if (response.ok !== true || !/^receipt_[a-f0-9]{32}$/.test(receiptId || '') ||
@@ -102,12 +106,18 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       }
     } finally { sending.current = false; if (alive.current) setBusy(false); }
   }
-  async function choose(file?: File) {
+  async function choose(file?: File, replace?: ReceiptPhotoIntent) {
     if (!file || busy || sending.current) return;
     sending.current = true; setBusy(true); setError(''); setSaved(null);
     try {
       const image = await prepareFoodImage(file); active();
-      const original = { request_id: captureLabel(file)?.reviewId || crypto.randomUUID(), image };
+      const original: ReceiptPhotoIntent = replace ? await store.replaceLocal(replace, image)
+        : { request_id: captureLabel(file)?.reviewId || crypto.randomUUID(), image, localOnly: true };
+      if (!replace) await store.save(original);
+      const rows = await reloadDrafts();
+      const stored = rows.find(row => row.request_id === original.request_id);
+      if (!stored || stored.image !== original.image) throw Error('Reopen the pending photo to see its current version.');
+      setIntent(stored);
       sending.current = false;
       await upload(original);
     } catch (cause) {
@@ -147,12 +157,13 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     <strong>Add a receipt photo</strong>
     <p className="cc-muted">Your photo will be saved to your account and sent to an AI provider to read the receipt. Compare it with your saved transactions afterward.</p>
     <div className="cc-action-row" id={optionsId}>
-      <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => setCameraOpen(true)}>Take photo</button>
+      <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => { setReplacing(null); setCameraOpen(true); }}>Take photo</button>
       <label className="cc-secondary cc-file">Choose image<input aria-label="Choose receipt image" disabled={busy || checking || loading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; void choose(file); }}/></label>
     </div>
     </>}
-    <MealCamera open={cameraOpen} intent="receipt" onClose={() => setCameraOpen(false)} onPhoto={file => {
-      if (captureLabel(file)?.kind === 'receipt') void choose(file);
+    <MealCamera open={cameraOpen} intent="receipt" replaceReceipt={!!replacing} onClose={() => { setCameraOpen(false); setReplacing(null); }} onPhoto={file => {
+      if (replacing) void choose(file, replacing);
+      else if (captureLabel(file)?.kind === 'receipt') void choose(file);
       else queueAccountMealPhoto(file);
     }}/>
     {loading && <p role="status">Checking saved photo requests…</p>}
@@ -160,6 +171,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     {saved && <div className="cc-receipt-photo-saved">
       <p role="status">Receipt photo saved to your account.</p>
       <img className="cc-receipt-photo" src={saved.image} alt="Saved receipt photo" />
+      <p className="cc-muted">Open this receipt to check the reading. Once it’s read, you can match a bank purchase.</p>
       <div className="cc-action-row">
         <a className="cc-primary" href={receiptWorkspaceUrl({ receipt: saved.id })} onClick={event => purchaseLinkClick(event, () => showReceipt(saved.id))}>Open receipt</a>
       </div>
@@ -167,10 +179,12 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     {error && <p role="alert" className="cc-error">{error}</p>}
     {intent && <div>
       <img className="cc-receipt-photo" src={intent.image} alt="Receipt photo waiting to save" />
-      <p className="cc-muted">Pending upload on this device. Retry to save it or open the receipt if the first upload already went through.</p>
+      <p className="cc-muted">{intent.localOnly ? 'On this device · ready to send.' : 'The original may already be saved. Open the receipt to check its details, or retry the same photo.'}</p>
       <div className="cc-action-row">
-        <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void upload(intent)}>Retry this photo</button>
-        <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void openPending(intent)}>{checking ? 'Checking…' : 'Open receipt'}</button>
+        <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void upload(intent)}>{intent.localOnly ? 'Send receipt photo' : 'Retry this photo'}</button>
+        {intent.localOnly
+          ? <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => { setReplacing(intent); setCameraOpen(true); }}>Retake receipt photo</button>
+          : <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void openPending(intent)}>{checking ? 'Checking…' : 'Open receipt'}</button>}
       </div>
     </div>}
     {drafts.filter(row => row.request_id !== intent?.request_id).length > 0 && <details>

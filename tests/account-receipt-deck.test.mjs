@@ -56,6 +56,28 @@ try {
       await deck.getByText(/identical to another purchase, told apart only by the Ref/).waitFor();
       assert.equal(await deck.getByRole('button', { name: 'Next receipt' }).count(), 0, 'one receipt needs no pager');
       await tidy(page, 'deck exact');
+      if (width === 390) {
+        const button = await deck.getByRole('button', { name: 'Yes, it’s a match' }).boundingBox();
+        const nav = await page.locator('nav.cc-nav').boundingBox();
+        assert.ok(button && nav && button.y + button.height <= nav.y,
+          'the confirm action is fully visible above the pinned mobile navigation before scrolling');
+        const checks = deck.getByRole('list', { name: 'How they compare' }).getByRole('listitem');
+        assert.equal(await checks.count(), 3);
+        for (const check of await checks.all()) {
+          const box = await check.boundingBox();
+          assert.ok(box && box.y >= 0 && box.y + box.height <= button.y, 'checks appear above confirmation');
+        }
+        await deck.getByRole('button', { name: 'Open receipt' }).click();
+        await workspace.locator('.cc-receipt-extra > summary').click();
+        const merchantUrl = page.url();
+        await workspace.getByRole('link', { name: 'Groceries & pantry' }).click();
+        await page.getByRole('tab', { name: 'Groceries', selected: true }).waitFor();
+        await page.goBack();
+        await workspace.locator('.cc-receipt-selected').getByRole('heading', { name: 'Marina Market' }).waitFor();
+        assert.equal(page.url(), merchantUrl);
+        await workspace.getByRole('button', { name: 'Close receipt', exact: true }).click();
+        await deck.getByRole('button', { name: 'Yes, it’s a match' }).waitFor();
+      }
       // "Not this one" shows the other candidate without leaving the card.
       await deck.getByRole('button', { name: 'Not this one' }).click();
       await bank.getByText('Possible match · 2 of 2').waitFor();

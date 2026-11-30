@@ -1,11 +1,12 @@
 import { assertStorageScope, captureStorageScope, type StorageScope } from './personalStorage';
 
-export type PhotoIntent = { request_id: string; image: string; consumed_at: string; photo_taken_at: string | null; photo_time_basis: 'file_last_modified' | 'user_entered' | 'unknown'; confirm_consumed: true; estimate_visible_portion: true; note?: string };
+export type PhotoIntent = { request_id: string; image: string; consumed_at: string; photo_taken_at: string | null; photo_time_basis: 'file_last_modified' | 'user_entered' | 'unknown'; confirm_consumed: true; estimate_visible_portion: true; note?: string; attach_to_meal_id?: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function validPhotoIntent(value: unknown): value is PhotoIntent {
   const row = value as PhotoIntent;
   return !!row && uuid.test(row.request_id) && typeof row.image === 'string' && row.image.length <= 1_700_000 && /^data:image\/(jpeg|png|webp);base64,/.test(row.image)
     && typeof row.consumed_at === 'string' && Number.isFinite(Date.parse(row.consumed_at)) && /(Z|[+-]\d\d:\d\d)$/.test(row.consumed_at)
+    && (row.attach_to_meal_id === undefined || /^meal_[a-f0-9]{32}$/.test(row.attach_to_meal_id))
     && row.confirm_consumed === true && row.estimate_visible_portion === true && (row.note === undefined || typeof row.note === 'string' && row.note.length <= 1000)
     && (row.photo_time_basis === 'unknown' ? row.photo_taken_at === null : ['file_last_modified', 'user_entered'].includes(row.photo_time_basis) && typeof row.photo_taken_at === 'string' && Number.isFinite(Date.parse(row.photo_taken_at)));
 }

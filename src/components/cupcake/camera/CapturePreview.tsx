@@ -9,7 +9,7 @@ const titles = { meal: 'Meal', receipt: 'Receipt', other: 'Other' };
 const actions = { meal: 'Log meal', receipt: 'Save and read receipt', other: 'Keep on this device' };
 const copy = {
   meal: 'Send to your meal estimator and log the visible portion.',
-  receipt: 'Send to your receipt reader. You can review and correct the amounts.',
+  receipt: 'Send to your receipt reader, then check the details and match a purchase.',
   other: 'Keep the original here privately. Find it under Capture review → Photos on this device.',
 };
 /** Labs "camera-autofile": where a confident guess is filed, and how long the person has to change it. */
@@ -18,26 +18,31 @@ const places = { meal: 'Food log', receipt: 'Receipts', other: 'Photos on this d
 const looks = { meal: 'a meal', receipt: 'a receipt', other: 'something else' };
 const fixes = { meal: 'It’s a meal', receipt: 'It’s a receipt', other: 'Just keep it' };
 
-export function CapturePreview({ file, intent, onRetake, onChoose }: {
-  file: File; intent: CaptureIntent; onRetake: () => void; onChoose: (kind: CaptureKind) => void;
+export function CapturePreview({ file, intent, replaceReceipt, paused, initialKind, onRetake, onChoose }: {
+  file: File; intent: CaptureIntent; replaceReceipt: boolean; paused: boolean; initialKind: CaptureKind | null;
+  onRetake: (kind: CaptureKind | null) => void; onChoose: (kind: CaptureKind) => void;
 }) {
   const [scope] = useState(captureStorageScope), [url, setUrl] = useState('');
   // From the Food button nothing is preselected: a photo the check could not place (or a check that
   // timed out) must be chosen, so one tap on the main button never keeps a receipt on the device only.
-  const [kind, setKind] = useState<CaptureKind | null>(intent === 'auto' ? null : intent);
-  const [checking, setChecking] = useState(intent === 'auto'), [error, setError] = useState('');
+  const [kind, setKind] = useState<CaptureKind | null>(initialKind ?? (intent === 'auto' ? null : intent));
+  const [checking, setChecking] = useState(intent === 'auto' && !paused), [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const chosen = useRef(false), busy = useRef(false);
+  const [retakePaused, setRetakePaused] = useState(false);
+  const chosen = useRef(paused), busy = useRef(false), mounted = useRef(true);
+  const retakeButton = useRef<HTMLButtonElement>(null);
   const detect = useRef<AbortController | null>(null);
   // With the Labs switch on, a confident guess from the Food button files itself after a short countdown.
   const autoFile = useLab('camera-autofile') && intent === 'auto';
-  const [guess, setGuess] = useState<CaptureKind | null>(null), [left, setLeft] = useState(AUTO_FILE_SECONDS);
+  const [guess, setGuess] = useState<CaptureKind | null>(intent === 'meal' && !paused ? 'meal' : null), [left, setLeft] = useState(AUTO_FILE_SECONDS);
   useEffect(() => {
+    mounted.current = true;
     const image = URL.createObjectURL(file); setUrl(image);
-    return () => URL.revokeObjectURL(image);
+    retakeButton.current?.focus({ preventScroll: true });
+    return () => { mounted.current = false; URL.revokeObjectURL(image); };
   }, [file]);
   useEffect(() => {
-    if (intent !== 'auto') return;
+    if (intent !== 'auto' || paused) return;
     const abort = new AbortController(); detect.current = abort;
     const limit = setTimeout(() => { abort.abort(); setChecking(false); }, 20_000);
     void import('./classifyCapture').then(module => module.classifyCapture(file, abort.signal))
@@ -48,44 +53,67 @@ export function CapturePreview({ file, intent, onRetake, onChoose }: {
       })
       .catch(() => undefined).finally(() => { clearTimeout(limit); if (!abort.signal.aborted) setChecking(false); });
     return () => { clearTimeout(limit); abort.abort(); };
-  }, [intent, file, autoFile]);
+  }, [intent, file, autoFile, paused]);
   // A hidden page (phone locked, app switched) holds the countdown, so nothing files unseen.
   useEffect(() => {
-    if (!guess || saving) return;
-    if (left <= 0) { void finishRef.current(guess); return; }
-    const tick = window.setTimeout(() => { if (document.visibilityState !== 'hidden') setLeft(value => value - 1); }, 1000);
-    return () => window.clearTimeout(tick);
-  }, [guess, left, saving]);
+    if (!guess || saving || retakePaused) return;
+    if (left <= 0) { if (!chosen.current) void finishRef.current(guess); return; }
+    let tick: number | undefined;
+    function schedule() {
+      window.clearTimeout(tick);
+      if (document.visibilityState !== 'hidden') tick = window.setTimeout(() => {
+        if (!chosen.current && document.visibilityState !== 'hidden') setLeft(value => value - 1);
+      }, 1000);
+    }
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => { window.clearTimeout(tick); document.removeEventListener('visibilitychange', schedule); };
+  }, [guess, left, saving, retakePaused]);
   const finishRef = useRef(finish); finishRef.current = finish;
   const stopAuto = () => { chosen.current = true; setGuess(null); };
+  // A click arrives on release. The countdown and recognizer must stop when the press begins.
+  function pauseForRetake() {
+    chosen.current = true;
+    detect.current?.abort();
+    setRetakePaused(true);
+  }
+  const retakeAction = <button ref={retakeButton} type="button" className="cc-secondary cc-capture-retake" disabled={saving}
+    onPointerDown={event => { if (event.button === 0 && event.isPrimary) pauseForRetake(); }}
+    onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') pauseForRetake(); }}
+    onClick={() => { if (!busy.current) { pauseForRetake(); onRetake(guess ?? kind); } }}>Retake</button>;
   async function finish(target: CaptureKind | null = kind) {
     if (busy.current || !target) return;
     busy.current = true; setSaving(true); setError(''); detect.current?.abort();
     try {
       if (target === 'other') await keepReviewPhoto(file, scope);
-      onChoose(target);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not keep this photo.'); }
-    finally { busy.current = false; setSaving(false); setChecking(false); setGuess(null); }
+      if (mounted.current) onChoose(target);
+    } catch (cause) {
+      busy.current = false;
+      if (mounted.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not keep this photo.');
+        setSaving(false); setChecking(false); setGuess(null);
+      }
+    }
   }
   if (guess) return <div className="cc-capture-preview" data-autofile={guess}>
     <img src={url || undefined} alt="New photo"/>
-    <p role="status" className="cc-capture-guess"><b>This looks like {looks[guess]}.</b> {saving ? `Saving to ${places[guess]}…` : `Saving to ${places[guess]} in ${left}…`}</p>
+    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {saving ? `Saving to ${places[guess]}…` : retakePaused ? 'Automatic saving paused.' : `Saving to ${places[guess]} in ${left}…`}</p>
     {error && <p role="alert">{error}</p>}
-    <div className="cc-capture-fix" role="group" aria-label="Wrong guess? File it somewhere else">
+    {intent === 'auto' && <div className="cc-capture-fix" role="group" aria-label="Wrong guess? File it somewhere else">
       {choices.filter(value => value !== guess).map(value => <button key={value} type="button" className="cc-secondary" disabled={saving} onClick={() => { stopAuto(); setKind(value); void finish(value); }}>{fixes[value]}</button>)}
-    </div>
-    <div><button type="button" className="cc-text-button" disabled={saving} onClick={() => { stopAuto(); setKind(guess); }}>Let me choose</button>
+    </div>}
+    <div className="cc-capture-actions">{retakeAction}<button type="button" className="cc-text-button" disabled={saving} onClick={() => { stopAuto(); setKind(guess); }}>Let me choose</button>
     <button type="button" className="cc-primary" disabled={saving} onClick={() => void finish(guess)}>Save now</button></div>
   </div>;
   return <div className="cc-capture-preview">
     <img src={url || undefined} alt="New photo"/>
-    <fieldset disabled={saving}><legend>Where does this photo belong?</legend>
+    {replaceReceipt ? <strong>New receipt photo</strong> : <fieldset disabled={saving}><legend>Where does this photo belong?</legend>
       {choices.map(value => <label key={value}><input type="radio" name="capture-kind" checked={kind === value}
         onChange={() => { stopAuto(); detect.current?.abort(); setChecking(false); setKind(value); }}/>{titles[value]}</label>)}
-    </fieldset>
-    <p role="status">{checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : kind ? copy[kind] : 'Couldn’t tell what this is. Choose Meal, Receipt or Other.'}</p>
+    </fieldset>}
+    <p role="status">{retakePaused && checking ? 'Checking paused. You can choose where to save.' : checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : kind ? copy[kind] : paused ? 'Choose where to save your original photo.' : 'Couldn’t tell what this is. Choose Meal, Receipt or Other.'}</p>
     {error && <p role="alert">{error}</p>}
-    <div><button type="button" className="cc-secondary" disabled={saving} onClick={onRetake}>Retake</button>
-    <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind)}>{kind ? actions[kind] : 'Choose where it goes'}</button></div>
+    <div className="cc-capture-actions">{retakeAction}
+    <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind)}>{replaceReceipt ? 'Use new receipt photo' : kind ? actions[kind] : 'Choose where it goes'}</button></div>
   </div>;
 }

@@ -125,6 +125,11 @@ html .cc-app[data-entry=account] .cc-chat select.cc-chat-saved.cc-chat-saved:foc
   transition: background .2s var(--ax-ease, ease), color .2s var(--ax-ease, ease), transform .15s var(--ax-ease, ease), box-shadow .2s;
 }
 .cc-app[data-entry=account] .cc-chat-pill .cc-chat-tool { background: transparent; color: var(--ax-ink-3, rgba(238,244,245,.58)); }
+.cc-app[data-entry=account] .cc-chat-pill .cc-chat-tool-labeled {
+  width: auto; min-width: 44px; height: 44px; border-radius: 9px; padding: 3px 5px;
+  align-content: center; gap: 3px; color: var(--ax-ink-2, currentColor);
+}
+.cc-app[data-entry=account] .cc-chat-tool-labeled span { font-size: .7rem; font-weight: 500; line-height: 1.1; }
 .cc-app[data-entry=account] .cc-chat-pill .cc-chat-tool:hover:not(:disabled) { background: rgba(255,255,255,.07); color: var(--ax-ink, #eef4f5); }
 .cc-app[data-entry=account] .cc-chat-pill .cc-chat-speak.is-on {
   background: color-mix(in oklab, var(--cc-pink) 16%, transparent); color: var(--cc-pink);

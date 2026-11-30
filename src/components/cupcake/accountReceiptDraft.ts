@@ -1,7 +1,7 @@
 import { assertStorageScope, captureStorageScope } from './personalStorage';
 
 export const RECEIPT_DRAFTS_CHANGED = 'cc-account-receipt-drafts-changed';
-export type ReceiptPhotoIntent = { request_id: string; image: string };
+export type ReceiptPhotoIntent = { request_id: string; image: string; localOnly?: true };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function validIntent(value: unknown): value is ReceiptPhotoIntent {
@@ -35,6 +35,25 @@ export function receiptDraftStore() {
       catch (error) { tx.abort(); reject(error); }
     });
   }
+  // Serialize retakes and uploads across tabs. Old drafts and ambiguous requests may already exist on the server.
+  async function claimOrReplace(expected: ReceiptPhotoIntent, newImage?: string) {
+    const next: ReceiptPhotoIntent = newImage === undefined
+      ? { request_id: expected.request_id, image: expected.image }
+      : { request_id: expected.request_id, image: newImage, localOnly: true };
+    if (!validIntent(next)) throw Error('The receipt photo is invalid.');
+    const updated = await transaction<boolean>('readwrite', (store, done) => {
+      const request = store.get(expected.request_id);
+      request.onsuccess = () => {
+        const current = request.result;
+        if (!validIntent(current) || current.image !== expected.image || (newImage !== undefined && current.localOnly !== true)) {
+          done(false); return;
+        }
+        store.put(next); done(true);
+      };
+    });
+    if (!updated) throw Error('This receipt changed in another window. Reopen the pending photo before continuing.');
+    return next;
+  }
   return {
     count: () => transaction<number>('readonly', (store, done) => {
       const request = store.count();
@@ -44,14 +63,19 @@ export function receiptDraftStore() {
       const request = store.getAll();
       request.onsuccess = () => done(request.result.filter(validIntent));
     }),
+    claimUpload: (intent: ReceiptPhotoIntent) => claimOrReplace(intent),
+    replaceLocal: (intent: ReceiptPhotoIntent, image: string) => claimOrReplace(intent, image),
     save: (intent: ReceiptPhotoIntent) => transaction<void>('readwrite', (store, done) => {
       if (!validIntent(intent)) throw Error('The receipt photo request is invalid.');
       const existing = store.get(intent.request_id);
       existing.onsuccess = () => {
-        if (existing.result && JSON.stringify(existing.result) !== JSON.stringify(intent)) { store.transaction.abort(); return; }
+        if (existing.result) {
+          if (validIntent(existing.result) && existing.result.image === intent.image) { done(undefined); return; }
+          store.transaction.abort(); return;
+        }
         const count = store.count();
         count.onsuccess = () => {
-          if (!existing.result && count.result >= 20) { store.transaction.abort(); return; }
+          if (count.result >= 20) { store.transaction.abort(); return; }
           store.put(intent); done(undefined);
         };
       };

@@ -64,6 +64,27 @@ try {
   }
   console.log('PASS: reload keeps originals behind explicit resume; lost accepted upload is not resubmitted; absent request retries the exact durable payload');
 
+  for (const separate of [false,true]) {
+    const test = await open(), p=test.page;
+    await mode(p,'existing'); await choose(p);
+    await p.getByText('Photo of a meal you already logged?').waitFor();
+    assert.equal((await uploads(p)).length,0);
+    if (separate) {
+      await p.getByRole('button',{name:'Log as a new meal'}).click();
+      await saved(p);
+      assert.equal((await uploads(p))[0].body.attach_to_meal_id,undefined);
+    } else {
+      await p.getByRole('button',{name:/Attach to Two slices/}).click();
+      await p.getByRole('heading',{name:'Photo attached to your logged meal'}).waitFor();
+      assert.equal((await uploads(p)).length,1);
+      assert.equal((await uploads(p))[0].body.attach_to_meal_id,'meal_'+'1'.repeat(32));
+      assert.equal(await p.evaluate(()=>window.photoFixture.savedCallbacks),1);
+      assert.equal((await p.evaluate(()=>window.photoFixture.drafts())).length,0);
+    }
+    assert.deepEqual(test.errors,[]); await test.context.close();
+  }
+  console.log('PASS: a photo after a described meal only attaches or logs another meal after the owner chooses.');
+
   const uncertain = await open(), u = uncertain.page; await mode(u, 'uncertain'); await choose(u);
   await u.getByText('The estimate outcome is uncertain.', { exact: false }).waitFor();
   await u.getByRole('button', { name: 'Check saved photo', exact: true }).click();

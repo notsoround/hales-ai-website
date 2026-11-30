@@ -52,7 +52,7 @@ try {
           if(url.origin!=='https://automate.hales.ai')return base(input,init);
           const body=JSON.parse(init?.body||'{}');
           if(['/api/account/receipts/photo','/api/account/food/photo/analyze'].includes(url.pathname)){
-            window.capturePosts.push({path:url.pathname,id:body.request_id});
+            window.capturePosts.push({path:url.pathname,id:body.request_id,image:body.image});
             // A stopped upload leaves the actual scoped draft available to retry.
             return Response.json({ok:false,error:'synthetic_upload_unavailable'},{status:503});
           }
@@ -69,43 +69,86 @@ try {
         return {receipt,blank:c.toDataURL('image/png').split(',')[1]};
       });
       const asFile=data=>({name:'capture.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
-      const routes=()=>page.evaluate(()=>window.accountFixture?.requests?.map(r=>r.route)||[]);
+      const routes=()=>page.evaluate(()=>window.capturePosts.map(r=>r.path));
       const choose=async data=>{await center.click();const camera=page.getByRole('dialog',{name:'Camera'});
         await camera.locator('input[type=file]:not([capture])').setInputFiles(asFile(data));};
       const preview=page.getByRole('dialog',{name:'Review capture'});
       await page.evaluate(()=>import('/src/components/cupcake/labsFlags.ts').then(m=>m.writeLab('camera-autofile',true)));
+      // Pause native recognition mid-read. Even a late confident result cannot submit the old shot.
+      await page.evaluate(()=>{window.TextDetector=class {detect(){return new Promise(resolve=>{window.releaseRecognition=()=>resolve([{rawValue:'RECEIPT TOTAL TAX 12.99'}]);});}};});
+      await choose(images.receipt);
+      await page.waitForFunction(()=>typeof window.releaseRecognition==='function');
+      await preview.getByRole('button',{name:'Retake'}).focus();
+      await page.keyboard.down('Space');
+      await page.evaluate(()=>{window.releaseRecognition();delete window.TextDetector;});
+      await page.waitForTimeout(3300);
+      assert.equal((await routes()).length,0,'holding Retake by keyboard blocks late recognition and automatic filing');
+      await page.keyboard.up('Space');
+      const retaking=page.getByRole('dialog',{name:'Camera',exact:true});
+      await retaking.getByLabel('Choose photo from library').dispatchEvent('cancel',{bubbles:true});
+      await preview.getByRole('button',{name:'Choose where it goes'}).waitFor();
+      await page.waitForTimeout(3300);
+      assert.equal((await routes()).length,0,'late recognizer cannot submit after cancelling the picker');
+      await page.keyboard.press('Escape');
       // 1. A receipt is recognised, announced, and filed in Receipts with no tap.
       await choose(images.receipt);
       await preview.getByText('This looks like a receipt.').waitFor({timeout:80000});
       await preview.getByText(/Saving to Receipts in [1-3]…/).waitFor();
-      await page.waitForFunction(()=>window.accountFixture?.requests?.some?.(r=>r.route==='receipts/photo')||document.body.innerText.includes('Retry this photo'),null,{timeout:15000});
+      await page.waitForFunction(()=>window.capturePosts.some(r=>r.path==='/api/account/receipts/photo'),null,{timeout:15000});
       assert.equal(await preview.count(),0,'the review closes after filing');
       assert.equal(await page.getByRole('tab',{name:'Receipts',exact:true}).getAttribute('aria-selected'),'true');
-      assert.ok(!(await routes()).includes('food/photo/analyze'),'nothing went to the meal estimator');
+      assert.ok(!(await routes()).includes('/api/account/food/photo/analyze'),'nothing went to the meal estimator');
       // 2. One tap on a correction files it elsewhere instead, before the countdown ends.
       await choose(images.receipt);
       await preview.getByText('This looks like a receipt.').waitFor({timeout:80000});
       await preview.getByRole('button',{name:'It’s a meal'}).click();
-      await page.waitForFunction(()=>window.accountFixture?.requests?.some?.(r=>r.route==='food/photo/analyze')||document.body.innerText.includes('Check saved photo'),null,{timeout:15000});
+      await page.waitForFunction(()=>window.capturePosts.some(r=>r.path==='/api/account/food/photo/analyze'),null,{timeout:15000});
       // 3. "Let me choose" stops the countdown and shows the usual chooser.
-      const before=(await routes()).filter(r=>r==='receipts/photo').length;
+      const posts=()=>page.evaluate(()=>window.capturePosts.length);
+      const before=await posts();
       await choose(images.receipt);
       await preview.getByText('This looks like a receipt.').waitFor({timeout:80000});
       await preview.getByRole('button',{name:'Let me choose'}).click();
       await page.waitForTimeout(4200);
       assert.equal(await preview.getByRole('radio',{name:'Receipt',exact:true}).isChecked(),true);
-      assert.equal((await routes()).filter(r=>r==='receipts/photo').length,before,'nothing filed while choosing');
+      assert.equal(await posts(),before,'nothing filed while choosing');
       await preview.getByRole('button',{name:'Retake'}).click();
       await page.keyboard.press('Escape');
-      // 4. When it cannot tell, it asks as before and files nothing.
-      await choose(images.blank);
+      assert.equal(await preview.getByRole('radio',{name:'Receipt',exact:true}).isChecked(),true,'abandoning a retake restores the original selection');
+      await preview.getByRole('button',{name:'Save and read receipt'}).waitFor();
+      await page.keyboard.press('Escape');
+      // 4. Retake during the confident countdown. Only the replacement can be sent.
+      await choose(images.receipt);
+      await preview.getByText('This looks like a receipt.').waitFor({timeout:80000});
+      await preview.getByText('Saving to Receipts in 1…',{exact:false}).waitFor();
+      const retake = await preview.getByRole('button',{name:'Retake'}).boundingBox();
+      assert.ok(retake);
+      await page.mouse.move(retake.x + retake.width / 2, retake.y + retake.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(1250);
+      assert.equal(await posts(),before,'a Retake press before the deadline blocks automatic submission while held');
+      await page.mouse.up();
+      const resumed=page.getByRole('dialog',{name:'Camera',exact:true});
+      await resumed.getByLabel('Choose photo from library').setInputFiles(asFile(images.blank));
       await preview.getByText(/Couldn’t tell what this is/).waitFor({timeout:80000});
       assert.equal(await preview.getByRole('radio',{name:'Other',exact:true}).isChecked(),false,'an unsure photo is not preselected as Other');
       assert.equal(await preview.getByRole('button',{name:'Choose where it goes'}).isDisabled(),true,'the main button waits for a choice');
       await page.waitForTimeout(3500);
       assert.equal(await preview.count(),1,'an unsure photo is never filed by itself');
+      assert.equal(await posts(),before,'a replaced countdown or classifier cannot file the discarded receipt');
+      await preview.getByRole('radio',{name:'Receipt',exact:true}).check();
+      await preview.getByRole('button',{name:'Save and read receipt'}).click();
+      await page.waitForFunction(expected=>window.capturePosts.length>=expected,before+1);
+      assert.equal(await posts(),before+1,'only one replacement upload');
+      const uploadedReplacement = await page.evaluate(async image => {
+        const {prepareFoodImage} = await import('/src/components/cupcake/prepareFoodImage.ts');
+        const bytes = Uint8Array.from(atob(image), ch => ch.charCodeAt(0));
+        const expected = await prepareFoodImage(new File([bytes], 'replacement.png', {type: 'image/png'}));
+        return window.capturePosts.at(-1).image === expected && window.capturePosts[0].image !== expected;
+      }, images.blank);
+      assert.ok(uploadedReplacement, 'the uploaded bytes are from the retake');
       assert.deepEqual(external,[]); assert.deepEqual(errors,[]);
-      console.log(name+' passed camera auto-file: receipt filed, one-tap correction, manual choice, unsure asks');
+      console.log(name+' passed camera auto-file: receipt filed, late OCR ignored on retake, cancelled picker restores original, countdown replacement uploads exactly once');
     } finally {await browser.close();}
   }
 } finally {await server.close();rmSync(cacheDir,{recursive:true,force:true});}
