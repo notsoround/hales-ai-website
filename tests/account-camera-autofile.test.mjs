@@ -52,7 +52,7 @@ try {
           if(url.origin!=='https://automate.hales.ai')return base(input,init);
           const body=JSON.parse(init?.body||'{}');
           if(['/api/account/receipts/photo','/api/account/food/photo/analyze'].includes(url.pathname)){
-            window.capturePosts.push({path:url.pathname,id:body.request_id});
+            window.capturePosts.push({path:url.pathname,id:body.request_id,image:body.image});
             // A stopped upload leaves the actual scoped draft available to retry.
             return Response.json({ok:false,error:'synthetic_upload_unavailable'},{status:503});
           }
@@ -78,11 +78,15 @@ try {
       await page.evaluate(()=>{window.TextDetector=class {detect(){return new Promise(resolve=>{window.releaseRecognition=()=>resolve([{rawValue:'RECEIPT TOTAL TAX 12.99'}]);});}};});
       await choose(images.receipt);
       await page.waitForFunction(()=>typeof window.releaseRecognition==='function');
-      await preview.getByRole('button',{name:'Retake'}).click();
+      await preview.getByRole('button',{name:'Retake'}).focus();
+      await page.keyboard.down('Space');
+      await page.evaluate(()=>{window.releaseRecognition();delete window.TextDetector;});
+      await page.waitForTimeout(3300);
+      assert.equal((await routes()).length,0,'holding Retake by keyboard blocks late recognition and automatic filing');
+      await page.keyboard.up('Space');
       const retaking=page.getByRole('dialog',{name:'Camera',exact:true});
       await retaking.getByLabel('Choose photo from library').dispatchEvent('cancel',{bubbles:true});
       await preview.getByRole('button',{name:'Choose where it goes'}).waitFor();
-      await page.evaluate(()=>{window.releaseRecognition();delete window.TextDetector;});
       await page.waitForTimeout(3300);
       assert.equal((await routes()).length,0,'late recognizer cannot submit after cancelling the picker');
       await page.keyboard.press('Escape');
@@ -116,7 +120,14 @@ try {
       // 4. Retake during the confident countdown. Only the replacement can be sent.
       await choose(images.receipt);
       await preview.getByText('This looks like a receipt.').waitFor({timeout:80000});
-      await preview.getByRole('button',{name:'Retake'}).click();
+      await preview.getByText('Saving to Receipts in 1…',{exact:false}).waitFor();
+      const retake = await preview.getByRole('button',{name:'Retake'}).boundingBox();
+      assert.ok(retake);
+      await page.mouse.move(retake.x + retake.width / 2, retake.y + retake.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(1250);
+      assert.equal(await posts(),before,'a Retake press before the deadline blocks automatic submission while held');
+      await page.mouse.up();
       const resumed=page.getByRole('dialog',{name:'Camera',exact:true});
       await resumed.getByLabel('Choose photo from library').setInputFiles(asFile(images.blank));
       await preview.getByText(/Couldn’t tell what this is/).waitFor({timeout:80000});
@@ -129,6 +140,13 @@ try {
       await preview.getByRole('button',{name:'Save and read receipt'}).click();
       await page.waitForFunction(expected=>window.capturePosts.length>=expected,before+1);
       assert.equal(await posts(),before+1,'only one replacement upload');
+      const uploadedReplacement = await page.evaluate(async image => {
+        const {prepareFoodImage} = await import('/src/components/cupcake/prepareFoodImage.ts');
+        const bytes = Uint8Array.from(atob(image), ch => ch.charCodeAt(0));
+        const expected = await prepareFoodImage(new File([bytes], 'replacement.png', {type: 'image/png'}));
+        return window.capturePosts.at(-1).image === expected && window.capturePosts[0].image !== expected;
+      }, images.blank);
+      assert.ok(uploadedReplacement, 'the uploaded bytes are from the retake');
       assert.deepEqual(external,[]); assert.deepEqual(errors,[]);
       console.log(name+' passed camera auto-file: receipt filed, late OCR ignored on retake, cancelled picker restores original, countdown replacement uploads exactly once');
     } finally {await browser.close();}

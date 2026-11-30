@@ -28,6 +28,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   const [kind, setKind] = useState<CaptureKind | null>(initialKind ?? (intent === 'auto' ? null : intent));
   const [checking, setChecking] = useState(intent === 'auto' && !paused), [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [retakePaused, setRetakePaused] = useState(false);
   const chosen = useRef(paused), busy = useRef(false), mounted = useRef(true);
   const retakeButton = useRef<HTMLButtonElement>(null);
   const detect = useRef<AbortController | null>(null);
@@ -55,7 +56,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   }, [intent, file, autoFile, paused]);
   // A hidden page (phone locked, app switched) holds the countdown, so nothing files unseen.
   useEffect(() => {
-    if (!guess || saving) return;
+    if (!guess || saving || retakePaused) return;
     if (left <= 0) { if (!chosen.current) void finishRef.current(guess); return; }
     let tick: number | undefined;
     function schedule() {
@@ -67,16 +68,19 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
     schedule();
     document.addEventListener('visibilitychange', schedule);
     return () => { window.clearTimeout(tick); document.removeEventListener('visibilitychange', schedule); };
-  }, [guess, left, saving]);
+  }, [guess, left, saving, retakePaused]);
   const finishRef = useRef(finish); finishRef.current = finish;
   const stopAuto = () => { chosen.current = true; setGuess(null); };
-  function retake() {
-    if (busy.current) return;
+  // A click arrives on release. The countdown and recognizer must stop when the press begins.
+  function pauseForRetake() {
     chosen.current = true;
     detect.current?.abort();
-    onRetake(guess ?? kind);
+    setRetakePaused(true);
   }
-  const retakeAction = <button ref={retakeButton} type="button" className="cc-secondary cc-capture-retake" disabled={saving} onClick={retake}>Retake</button>;
+  const retakeAction = <button ref={retakeButton} type="button" className="cc-secondary cc-capture-retake" disabled={saving}
+    onPointerDown={event => { if (event.button === 0 && event.isPrimary) pauseForRetake(); }}
+    onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') pauseForRetake(); }}
+    onClick={() => { if (!busy.current) { pauseForRetake(); onRetake(guess ?? kind); } }}>Retake</button>;
   async function finish(target: CaptureKind | null = kind) {
     if (busy.current || !target) return;
     busy.current = true; setSaving(true); setError(''); detect.current?.abort();
@@ -93,7 +97,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   }
   if (guess) return <div className="cc-capture-preview" data-autofile={guess}>
     <img src={url || undefined} alt="New photo"/>
-    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {saving ? `Saving to ${places[guess]}…` : `Saving to ${places[guess]} in ${left}…`}</p>
+    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {saving ? `Saving to ${places[guess]}…` : retakePaused ? 'Automatic saving paused.' : `Saving to ${places[guess]} in ${left}…`}</p>
     {error && <p role="alert">{error}</p>}
     {intent === 'auto' && <div className="cc-capture-fix" role="group" aria-label="Wrong guess? File it somewhere else">
       {choices.filter(value => value !== guess).map(value => <button key={value} type="button" className="cc-secondary" disabled={saving} onClick={() => { stopAuto(); setKind(value); void finish(value); }}>{fixes[value]}</button>)}
@@ -107,7 +111,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
       {choices.map(value => <label key={value}><input type="radio" name="capture-kind" checked={kind === value}
         onChange={() => { stopAuto(); detect.current?.abort(); setChecking(false); setKind(value); }}/>{titles[value]}</label>)}
     </fieldset>}
-    <p role="status">{checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : kind ? copy[kind] : paused ? 'Choose where to save your original photo.' : 'Couldn’t tell what this is. Choose Meal, Receipt or Other.'}</p>
+    <p role="status">{retakePaused && checking ? 'Checking paused. You can choose where to save.' : checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : kind ? copy[kind] : paused ? 'Choose where to save your original photo.' : 'Couldn’t tell what this is. Choose Meal, Receipt or Other.'}</p>
     {error && <p role="alert">{error}</p>}
     <div className="cc-capture-actions">{retakeAction}
     <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind)}>{replaceReceipt ? 'Use new receipt photo' : kind ? actions[kind] : 'Choose where it goes'}</button></div>
