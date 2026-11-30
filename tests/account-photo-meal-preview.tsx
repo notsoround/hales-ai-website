@@ -43,11 +43,12 @@ const manualPizza = {id:'meal_'+'1'.repeat(32),source:'manual-entry',description
   consumedAt:new Date(Date.now()-15*60000).toISOString(),total:{calories:440},imageStored:false};
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
-  held: null as 'upload' | 'get' | null,
+  held: null as 'upload' | 'get' | 'history' | null,
   async switchOwner(value: 'A' | 'B') { owner = value; await restoreSession(); },
   async drafts() { return await photoDraftStore().list(); },
+  async choices() { return (await photoDraftStore().recover()).choices; },
 };
-async function hold(kind: 'upload' | 'get') {
+async function hold(kind: 'upload' | 'get' | 'history') {
   fixture.mode = 'normal';
   await new Promise<void>(resolve => { fixture.release = resolve; fixture.held = kind; });
   fixture.held = null;
@@ -67,7 +68,10 @@ window.fetch = async (input, init) => {
   const envelope = (entry: Entry) => ({ request: { request_id: entry.body.request_id, attempt: 'attempt_' + entry.body.request_id, meal_id: entry.meal.id, status: entry.status, error: entry.status === 'failed' ? 'account_budget_exceeded' : null, dispatched: entry.status !== 'failed' }, ...(entry.status === 'completed' ? { meal: entry.meal } : {}) });
   if (url.pathname.endsWith('/receipts/photo')) return response({duplicate:false,receipt:{id:'receipt_'+body.request_id.replaceAll('-',''),status:'saved_unread'}});
   if (body.action === 'receipt_get') return response({receipt:{id:body.receiptId,status:'saved_unread'}});
-  if (body.action === 'food_history') return response({meals:fixture.mode==='existing'?[manualPizza]:[]});
+  if (body.action === 'food_history') {
+    if (fixture.mode === 'holdHistory') await hold('history');
+    return response({meals:fixture.mode==='existing'?[manualPizza]:[]});
+  }
   if (url.pathname.endsWith('/food/photo/analyze')) {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
     if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw Error('Synthetic upload lost before persistence'); }

@@ -22,7 +22,7 @@ async function open(search = '') {
 }
 const mode = (page, value) => page.evaluate(value => { window.photoFixture.mode = value; }, value);
 const uploads = page => page.evaluate(() => window.photoFixture.requests.filter(row => row.route.endsWith('/food/photo/analyze')));
-async function choose(page) { const data = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 16; const context = canvas.getContext('2d'); context.fillStyle = '#4db6ac'; context.fillRect(0, 0, 16, 16); return canvas.toDataURL('image/png').split(',')[1]; }); await page.getByLabel('Choose meal photo file').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }); }
+async function choose(page, picker = page.getByLabel('Choose meal photo file')) { const data = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 16; const context = canvas.getContext('2d'); context.fillStyle = '#4db6ac'; context.fillRect(0, 0, 16, 16); return canvas.toDataURL('image/png').split(',')[1]; }); await picker.setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }); }
 async function resume(page) {
   const disclosure = page.getByText('Resume saved photo requests (1)', { exact: true });
   await disclosure.waitFor();
@@ -113,6 +113,50 @@ try {
     assert.deepEqual(test.errors,[]); await test.context.close();
   }
   console.log('PASS: a photo after a described meal only attaches or logs another meal after the owner chooses.');
+
+  // Shutter/picker -> confirmation -> nearby-meal lookup. Leaving between these
+  // steps must preserve one account-owned capture without starting an estimate.
+  for (const interrupted of ['during lookup', 'at choice', 'discard']) {
+    const test = await open(), p = test.page;
+    await mode(p, interrupted === 'during lookup' ? 'holdHistory' : 'existing');
+    await p.getByRole('button',{name:'Take meal photo',exact:true}).click();
+    await choose(p, p.getByLabel('Choose meal photo from library'));
+    await p.getByRole('button',{name:'Save now'}).click();
+    if (interrupted === 'during lookup') await p.waitForFunction(() => window.photoFixture.held === 'history');
+    else await p.getByText('Photo of a meal you already logged?').waitFor();
+    const [original] = await p.evaluate(() => window.photoFixture.choices());
+    assert.ok(original?.image && original.request_id);
+    assert.equal((await uploads(p)).length,0);
+    await p.reload();
+    const review = p.getByRole('button',{name:/Review unsent meal photo/});
+    await review.waitFor();
+    await p.evaluate(() => window.photoFixture.switchOwner('B'));
+    await p.getByRole('button',{name:'Take meal photo',exact:true}).waitFor();
+    assert.equal((await p.evaluate(() => window.photoFixture.choices())).length,0);
+    assert.equal(await review.count(),0);
+    await p.evaluate(() => window.photoFixture.switchOwner('A'));
+    await review.waitFor();
+    if (interrupted === 'during lookup') await mode(p,'existing');
+    await review.click();
+    assert.equal((await uploads(p)).length,0,'reviewing the draft must not post a meal');
+    if (interrupted === 'during lookup') {
+      await p.getByRole('button',{name:/Attach to Two slices/}).click();
+      await p.getByRole('heading',{name:'Photo attached to your logged meal'}).waitFor();
+      assert.deepEqual((await uploads(p)).map(row=>row.body),[{...original,attach_to_meal_id:'meal_'+'1'.repeat(32)}]);
+    } else if (interrupted === 'discard') {
+      await p.getByRole('button',{name:'Discard this draft'}).click();
+      await p.waitForFunction(async () => (await window.photoFixture.choices()).length === 0);
+      assert.equal((await uploads(p)).length, 0);
+    } else {
+      await p.getByText('Ready to log this saved photo?').waitFor();
+      await p.getByRole('button',{name:'Log as a new meal'}).click();
+      await saved(p);
+      assert.deepEqual((await uploads(p)).map(row=>row.body),[original]);
+    }
+    assert.equal((await p.evaluate(() => window.photoFixture.choices())).length,0);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+  }
+  console.log('PASS: camera capture recovers across reload during lookup and before decision; owner-only, original bytes/time/key, one explicit save.');
 
   const uncertain = await open(), u = uncertain.page; await mode(u, 'uncertain'); await choose(u);
   await u.getByText('The estimate outcome is uncertain.', { exact: false }).waitFor();
