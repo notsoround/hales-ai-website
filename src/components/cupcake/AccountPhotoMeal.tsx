@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
+import { receiptWorkspaceUrl } from './receiptNavigation';
 import { receiptDraftStore } from './accountReceiptDraft';
 import { photoDraftStore, type PhotoIntent } from './accountFoodPhotoDraft';
 import { nearbyMealsWithoutPhoto } from './mealOverlap';
@@ -16,7 +17,8 @@ import type { FoodMeal } from './DashboardView';
 import './account-photo-meal.css';
 
 type PhotoRequest = { request_id: string; attempt: string; meal_id: string; status: 'queued' | 'running' | 'completed' | 'failed' | 'uncertain'; error: string | null; dispatched: boolean };
-type PhotoResult = { request: PhotoRequest; meal?: FoodMeal };
+type ReceiptCorrection = { kind: 'receipt'; receiptId: string; mealId: string };
+type PhotoResult = { request: PhotoRequest; meal?: FoodMeal; correction?: ReceiptCorrection };
 const states = new Set(['queued', 'running', 'completed', 'failed', 'uncertain']);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The photo save could not be confirmed. Check the same request again.';
 function validTime(value: string) { const now = Date.now(), time = Date.parse(value); return Number.isFinite(time) && time >= now - 400 * 86400000 && time <= now + 300000; }
@@ -25,6 +27,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const [store] = useState(photoDraftStore), [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<PhotoIntent[]>([]), [intent, setIntent] = useState<PhotoIntent | null>(null);
   const [request, setRequest] = useState<PhotoRequest | null>(null), [receipt, setReceipt] = useState<FoodMeal | null>(null);
+  const [filedReceipt,setFiledReceipt] = useState<{requestId:string; receiptId:string} | null>(null);
   const [note, setNote] = useState(''), [fileTime, setFileTime] = useState(true), [consumedAt, setConsumedAt] = useState('');
   const [backgroundTick, setBackgroundTick] = useState(0);
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [missing, setMissing] = useState(false);
@@ -47,6 +50,19 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     if (['failed', 'uncertain'].includes(row.status)) terminal.current.add(original.request_id);
     if (current.current?.request_id === original.request_id) { setRequest(row); setMissing(false); }
     if (row.status !== 'completed') return;
+    if (result.correction) {
+      const correction=result.correction;
+      if (correction.kind!=='receipt' || correction.mealId!==row.meal_id || !/^receipt_[a-f0-9]{32}$/.test(correction.receiptId))
+        throw Error('The receipt correction could not be verified. Check the saved photo again.');
+      const verified=await accountData<{receipt:{id:string}}>({action:'receipt_get',receiptId:correction.receiptId}); active();
+      if (verified.receipt?.id!==correction.receiptId) throw Error('The corrected receipt could not be opened.');
+      if (foreground && current.current?.request_id!==original.request_id) return;
+      await store.remove(original.request_id); active();
+      void removeReviewPhoto(original.request_id,captureStorageScope()).catch(()=>undefined);
+      completed.current.add(original.request_id);
+      if (current.current?.request_id===original.request_id) setFiledReceipt({requestId:original.request_id,receiptId:correction.receiptId});
+      await reloadDrafts(); notifyDataChanged('food'); return;
+    }
     if (result.meal?.id !== row.meal_id) throw Error('The completed photo returned no matching meal. Check the saved request again.');
     const saved = await accountData<{ meal: FoodMeal }>({ action: 'food_get', mealId: row.meal_id }); active();
     if (foreground && current.current?.request_id !== original.request_id) return;
@@ -207,7 +223,8 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     {intent && <div className="cc-account-photo-progress">
       <img src={intent.image} alt="Selected meal photo"/>
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
-      {receipt ? <div role="status" className="cc-account-photo-receipt"><h4>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : 'Meal saved to your food log'}</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
+      {filedReceipt?.requestId===intent.request_id ? <div role="status">Filed as a receipt. No meal counted.{' '}
+        <a href={receiptWorkspaceUrl({receipt:filedReceipt.receiptId})}>Open receipt</a></div> : receipt ? <div role="status" className="cc-account-photo-receipt"><h4>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : 'Meal saved to your food log'}</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
         {intent.attach_to_meal_id ? <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(intent)}>Check photo attachment</button> : <>
         {receiptOnly && <><p role="status">This photo shows a receipt. No calories added.</p>
           <button type="button" className="cc-primary" disabled={busy} onClick={() => void sendReceipt()}>Send to Receipts</button></>}
@@ -216,7 +233,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
         {missing && <p role="status">The server has no matching request. Send the original photo again using the same request key.</p>}
         {!receiptOnly && !nonfood && <div className="cc-snap-actions"><button type="button" className="cc-secondary" disabled={busy} onClick={() => void check(intent)}>Check saved photo</button>{missing && <button type="button" className="cc-primary" disabled={busy} onClick={() => void upload(intent)}>Retry same upload</button>}{request?.status === 'failed' && !request.dispatched && <button type="button" className="cc-secondary" disabled={busy} onClick={() => void retry()}>Retry unsent estimate</button>}</div>}</>}
       </>}
-      <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt ? 'Log another photo' : 'Keep this request and log another photo'}</button>
+      <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt || filedReceipt?.requestId===intent.request_id ? 'Log another photo' : 'Keep this request and log another photo'}</button>
     </div>}
     {error && <p role="alert" className="cc-error">{error}</p>}
     {resumable.length > 0 && <details className="cc-account-photo-adjustments">

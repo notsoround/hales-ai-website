@@ -72,6 +72,11 @@ window.fetch = async (input, init) => {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
     if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw Error('Synthetic upload lost before persistence'); }
     const intent = body as PhotoIntent;
+    if (fixture.mode === 'corrected') {
+      const mealId='meal_'+'c'.repeat(32);
+      return response({request:{request_id:intent.request_id,attempt:'synthetic',meal_id:mealId,status:'completed',error:null,dispatched:true},
+        correction:{kind:'receipt',mealId,receiptId:'receipt_'+'d'.repeat(32)}});
+    }
     if (fixture.mode === 'receipt') return response({request:{request_id:intent.request_id,attempt:'synthetic',meal_id:'meal_'+'c'.repeat(32),status:'failed',error:'photo_receipt_only',dispatched:true}});
     if (intent.attach_to_meal_id === manualPizza.id) {
       manualPizza.imageStored=true;

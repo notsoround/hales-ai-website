@@ -68,6 +68,18 @@ try {
     console.log('PASS: receipt-only decision preserves exact photo bytes and key in Receipts, with no retry or meal save.');
   }
 
+  {
+    const test=await open(), p=test.page;
+    await mode(p,'corrected'); await choose(p);
+    await p.getByText('Filed as a receipt. No meal counted.',{exact:false}).waitFor();
+    assert.match(await p.getByRole('link',{name:'Open receipt'}).getAttribute('href'),/receipt=receipt_d{32}/);
+    assert.equal(await p.evaluate(()=>window.photoFixture.drafts().then(rows=>rows.length)),0);
+    assert.equal(await p.evaluate(()=>window.photoFixture.savedCallbacks),0);
+    assert.equal(await p.evaluate(()=>window.photoFixture.requests.filter(r=>r.body.action==='receipt_get').length),1);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: historical corrected meal validates the owned receipt before clearing the pending meal draft.');
+  }
+
   for (const failure of ['lost', 'beforeUpload']) {
     const test = await open(), p = test.page; await mode(p, failure); await choose(p); await p.getByRole('alert').waitFor();
     const original = (await uploads(p))[0].body;
