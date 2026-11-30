@@ -32,6 +32,10 @@ export function photoDraftStore() {
     });
   }
   return {
+    listRequestIds: () => transaction<string[]>('readonly', (store, done) => {
+      const query = store.getAllKeys();
+      query.onsuccess = () => done(query.result.filter((key): key is string => typeof key === 'string' && uuid.test(key)));
+    }),
     list: () => transaction<PhotoIntent[]>('readonly', (store, done) => { const query = store.getAll(); query.onsuccess = () => done(query.result.filter(validPhotoIntent)); }),
     save: (intent: PhotoIntent) => transaction<void>('readwrite', (store, done) => {
       if (!validPhotoIntent(intent)) throw Error('The photo request could not be confirmed.');

@@ -8,6 +8,7 @@ import { createServer } from 'vite';
 
 const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-meal-clock-'));
 const server = await createServer({
+  optimizeDeps: { entries: ['tests/account-browser-preview.tsx'] },
   cacheDir, envDir: false, define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
   server: { host: '127.0.0.1', port: 0, hmr: false },
   plugins: [{ name: 'synthetic-food-route', configureServer(vite) {
@@ -38,7 +39,10 @@ try {
       logState: 'logged', countedInTotals: true, imageStored: true, total: { calories: portions[i] },
       portion: { editable: true, fraction: 1, label: 'full', choices: [0.25, 0.5, 0.75, 1], adjusted: false },
     }));
-    const mixed = new URLSearchParams(location.search).has('mixedClock');
+    const query = new URLSearchParams(location.search);
+    const foodRead = query.has('holdMeals') ? new Promise(resolve => { window.releaseMealHistory = resolve; }) : null;
+    if (query.has('emptyMeals')) meals.length = 0;
+    const mixed = query.has('mixedClock');
     if (mixed) {
       const [known, unknown] = meals;
       const caption = 'Cinnamon pear with yogurt, oats, sliced almonds, toasted coconut and a spoonful of apple compote. '
@@ -59,6 +63,17 @@ try {
     window.syntheticWalk = { steps: 0, reads: 0, workoutKcal: 0 };
     const pendingDate = new URLSearchParams(location.search).get('pendingDate');
     const pending = pendingDate ? { pendingCount: 2, pendingByDay: { [pendingDate]: 2 } } : { pendingCount: 0 };
+    let photoRequest;
+    let photoMeal;
+    window.photoUploads=0;
+    window.syntheticMealUpload = input => {
+      window.photoUploads++;
+      photoMeal = { ...meals[0], id:'meal_'+'a'.repeat(32), description:'Synthetic soup photo', consumedAt:input.consumed_at,
+        accountLoggedAt:input.consumed_at, total:{calories:330} };
+      photoRequest = {request_id:input.request_id, meal_id:photoMeal.id, attempt:'synthetic-photo-attempt', status:'queued', dispatched:false, error:null};
+      return {request:photoRequest};
+    };
+    window.finishPhotoAnalysis = () => { photoRequest.status='completed'; meals.push(photoMeal); };
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner) return;
       if (['food_description_estimate','food_description_estimate_apply','food_manual_log'].includes(body.action)) window.clockNutritionWrites++;
@@ -67,8 +82,14 @@ try {
         canvas.width = canvas.height = 12;
         return { illustration: { status: 'ready', dataUrl: canvas.toDataURL('image/webp') } };
       }
+      if (body.action === 'food_photo_status' && photoRequest && body.request_id===photoRequest.request_id) {
+        return {request:photoRequest, ...(photoRequest.status==='completed'?{meal:photoMeal}:{})};
+      }
       if (body.action === 'food_history' && window.mealHistoryOffline) throw Error('Synthetic interrupted meal read');
-      if (body.action === 'food_history') return { meals, total: meals.length, ...pending, undatedLoggedCount: 0 };
+      if (body.action === 'food_history') {
+        const result = { meals, total: meals.length, ...pending, undatedLoggedCount: 0 };
+        return foodRead ? foodRead.then(() => result) : result;
+      }
       if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: expenditure, effectiveFrom: '2026-11-01' } };
       if (body.action === 'food_get') return { meal: meals.find(m => m.id === body.mealId) };
       if (body.action === 'food_portion_set') {
@@ -97,6 +118,44 @@ try {
       }
     };
   });
+  // An unread meal history cannot establish zero calories or an empty fasting record.
+  // Leave Food while its actual upload is queued. Today must pick up the worker result by reading it.
+  await page.goto(base + '/cupcake/account?tab=snap');
+  const fileInput=page.getByLabel('Choose meal photo file');
+  await fileInput.waitFor({state:'attached'});
+  await page.getByRole('region',{name:'Food calendar'}).waitFor();
+  await fileInput.evaluate(async input=>{
+    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=24;
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([blob],'soup.png',{type:'image/png',lastModified:Date.now()}));
+    input.files=transfer.files;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  await page.getByText('Photo saved. Waiting to estimate your meal…',{exact:true}).waitFor();
+  await page.locator('button[data-nav="feed"]').click();
+  await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,660kcal');
+  await page.evaluate(()=>window.finishPhotoAnalysis());
+  await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,990kcal');
+  assert.equal(await page.evaluate(()=>window.photoUploads),1);
+  for (const empty of [false, true]) {
+    await page.goto(base + '/cupcake/account?tab=feed&holdMeals=1&noTarget=1' + (empty ? '&emptyMeals=1' : ''));
+    const face = page.locator('.nx-md-face');
+    const tray = page.locator('.nx-md-tray');
+    await face.getByText('Loading food log…').waitFor();
+    assert.match(await face.getAttribute('aria-label'), /Loading food log/);
+    await page.locator('.nx-md-drill').click();
+    assert.doesNotMatch(await tray.innerText(), /Meals logged|0 kcal/);
+    await page.getByRole('tab', { name: /^Fasting/i }).click();
+    await face.getByText('Loading food log…').waitFor();
+    assert.doesNotMatch(await tray.innerText(), /None yet/);
+    await page.evaluate(() => window.releaseMealHistory());
+    await face.getByText(empty ? 'No meal logged yet' : /Since your last logged meal/).waitFor();
+    await page.getByRole('tab', { name: /^Calories/i }).click();
+    await page.waitForFunction(expected => document.querySelector('.nx-md-face .nx-big')?.textContent === expected, empty ? '0kcal' : '1,660kcal');
+    await tray.getByText('Meals logged', {exact:true}).waitFor();
+  }
+  console.log('Today calorie and fasting dials distinguish loading from confirmed meals and a genuinely empty day.');
   await page.goto(base + '/cupcake/account?tab=snap');
   await page.getByRole('region', { name: 'Food calendar' }).waitFor();
   const card = page.getByRole('region', { name: 'Meal energy clock' });
