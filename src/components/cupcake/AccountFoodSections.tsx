@@ -35,6 +35,16 @@ function useDesktop() {
   }, []);
   return wide;
 }
+// Explicit Food deep links win over the remembered tab of this browser history entry.
+function sectionFromHistory(): Section {
+  const params = new URLSearchParams(location.search);
+  if (params.get('tab') && params.get('tab') !== 'snap') return 'log';
+  if (params.get('view') === 'receipts') return 'receipts';
+  if (params.get('view') === 'review' || params.has('meal') || params.has('mealDraft')
+    || location.hash === '#meal-energy-clock' || location.hash === '#fasting-schedule') return 'log';
+  const section = history.state?.foodSection;
+  return section === 'groceries' || section === 'plan' ? section : 'log';
+}
 /** Compose the pinned page's existing controls into the account Food workspace. */
 function arrangeFoodLog(children: ReactNode, active: boolean) {
   const parts = Children.toArray(children);
@@ -56,13 +66,9 @@ function arrangeFoodLog(children: ReactNode, active: boolean) {
 function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpenReceipts?: () => void }) {
   const id = useId(), buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const wide = useDesktop(), sections = wide ? desktopSections : phoneSections, count = sections.length;
-  const atReceipts = () => {
-    const p = new URLSearchParams(location.search);
-    return p.get('tab') === 'snap' && p.get('view') === 'receipts';
-  };
-  const [chosen, setSection] = useState<Section>(() => atReceipts() || pendingCaptureKind() === 'receipt' ? 'receipts' : 'log');
+  const [chosen, setSection] = useState<Section>(() => pendingCaptureKind() === 'receipt' ? 'receipts' : sectionFromHistory());
   const section: Section = wide && chosen === 'groceries' ? 'plan' : chosen;
-  const [planOpened, setPlanOpened] = useState(false);
+  const [planOpened, setPlanOpened] = useState(chosen === 'plan' || chosen === 'groceries');
   const [receiptsOpened, setReceiptsOpened] = useState(chosen === 'receipts');
   const choose = useCallback((key: Section, writeHistory = true) => {
     setSection(key);
@@ -74,7 +80,16 @@ function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpe
       else if (['receipts', 'review'].includes(url.searchParams.get('view') || '')) {
         for (const param of ['view', 'receipt', 'transaction', 'receiptTab']) url.searchParams.delete(param);
       }
-      if (url.href !== location.href) history.pushState(history.state, '', url);
+      const isPlan = key === 'plan' || key === 'groceries';
+      if (isPlan) {
+        if (url.hash === '#meal-energy-clock' || url.hash === '#fasting-schedule') url.hash = '';
+        url.searchParams.delete('meal');
+        url.searchParams.delete('mealDraft');
+      }
+      if (url.href !== location.href || sectionFromHistory() !== key) {
+        history.replaceState({ ...history.state, scroll: window.scrollY }, '');
+        history.pushState({ ...history.state, foodSection: key, scroll: 0 }, '', url);
+      }
     }
     if (key === 'log' && receiptsOpened) window.dispatchEvent(new Event(FOOD_LOG_FOCUSED_EVENT));
   }, [receiptsOpened]);
@@ -103,7 +118,7 @@ function FoodSections({ children, onOpenReceipts }: { children: ReactNode; onOpe
       choose('receipts', false);
     };
     const log = () => choose('log');
-    const restore = () => choose(atReceipts() ? 'receipts' : 'log', false);
+    const restore = () => choose(sectionFromHistory(), false);
     if (pendingCaptureKind() === 'receipt') receipt();
     window.addEventListener(RECEIPT_PHOTO_QUEUED, receipt);
     window.addEventListener(MEAL_PHOTO_QUEUED, log);
