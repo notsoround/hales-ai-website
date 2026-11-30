@@ -32,6 +32,7 @@ try {
       localStorage.setItem('cupcake-account-v1:'+owner+':cupcake-labs-spending-summary','1');
       const entries = [{id:'cash-a',date:today,merchant:'Sample Bistro',amountCents:1250,category:'food',receiptId:null}];
       window.cashWrites = []; window.simulateLostReply = true;
+      const pair = {receiptId:'r-retake', originalReceiptId:'r-original', merchant:'Fictional Corner Cafe', amountCents:350, decision:'review'};
       window.concurrentArrival = () => entries.push({id:'concurrent-cash',date:today,merchant:'Sample fair',amountCents:400,category:'other',receiptId:null});
       window.syntheticReceiptNavigation = (id,b) => {
         if (id !== owner) throw Error('Unexpected account');
@@ -41,6 +42,13 @@ try {
           return {summary:{period:b.period,end:b.date,start:b.period === 'week'?'2026-11-09':b.date,currency:'USD',
             postedCents:1000,cashCents:sum,refundCents:200,pendingCents:700,netCents:b.date === today ? 800+sum : 0,
             foodNetCents:b.date === today ? sum:0,coverage:{status,bankComplete:status==='complete',unclassifiedCount:0,unresolvedCount:0}}};
+        }
+        if (b.action === 'cash_receipt_review_list') return {pairs:b.date === today ? [{...pair}] : []};
+        if (b.action === 'cash_receipt_review_set') {
+          if (b.receiptId !== pair.receiptId || b.originalReceiptId !== pair.originalReceiptId || b.expectedDecision !== pair.decision)
+            throw Error('Stale comparison');
+          pair.decision = b.decision === 'undo' ? 'review' : b.decision;
+          return {ok:true};
         }
         if (b.action === 'cash_purchase_list') return {purchases:entries.filter(p => p.date===b.date)};
         if (b.action === 'receipt_list') return {receipts:['mixed','card','cash'].map((t,i) => ({
@@ -121,6 +129,15 @@ try {
     await d.getByRole('button',{name:'Save cash purchase'}).click();
     await d.locator('.cc-spend-total').filter({hasText:'$41.00'}).waitFor();
     assert.deepEqual(await page.evaluate(()=>window.cashWrites.at(-1).separateFromIds),['concurrent-cash']);
+    await d.locator('summary').filter({hasText:'Compare receipt photos'}).click();
+    const comparisons = d.getByRole('region',{name:'Cash receipt comparisons'});
+    await comparisons.getByText('Fictional Corner Cafe · $3.50').waitFor();
+    assert.match(await comparisons.getByRole('link',{name:'Compare photo'}).getAttribute('href'), /receipt=r-retake/);
+    await comparisons.getByRole('button',{name:'Same purchase'}).click();
+    await comparisons.getByText('Both photos kept under one purchase.').waitFor();
+    await comparisons.getByRole('button',{name:'Undo decision'}).click();
+    await comparisons.getByRole('button',{name:'Two purchases'}).click();
+    await comparisons.getByText('Separate purchases',{exact:true}).waitFor();
     await d.getByRole('button',{name:'Back to Today'}).click();
     await page.getByRole('button',{name:/Spent today \$41.00/}).waitFor();
     await page.close();

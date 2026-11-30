@@ -7,6 +7,7 @@ import { addDays, validDay } from '../nutritionModel';
 import { SignalSheet } from '../SignalSheet';
 import { checkedSummary, dateLabel, spendMoney, type Period, type Summary } from '../spendingSummary';
 import { CashEntries } from './CashEntries';
+import { CashReceiptReview } from './CashReceiptReview';
 import './today-spending.css';
 
 export function TodaySpending({date, onOpenBank, children}: {date: string; onOpenBank: () => void; children: ReactNode}) {
@@ -94,11 +95,12 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
             {!!covered?.unclassifiedCount && <p>{covered.unclassifiedCount} uncategorized {covered.unclassifiedCount === 1 ? 'purchase' : 'purchases'}.</p>}
             {!!covered?.unresolvedCount && <p>{covered.unresolvedCount} unresolved.</p>}
             {!!covered?.excludedNonUsdCount && <p>{covered.excludedNonUsdCount} outside USD.</p>}
-            {!!covered?.possibleDuplicateCashCount && <p>{spendMoney(summary.provisionalCashCents)} in possible duplicate cash receipts awaits review. Open Cash entries to attach a receipt.</p>}
+            {!!covered?.possibleDuplicateCashCount && <p>{spendMoney(summary.provisionalCashCents)} in possible duplicate cash receipts awaits review. Open Compare receipt photos to review retakes, or attach a first receipt under Cash entries.</p>}
             {!!covered?.unverifiedCurrencyCount && <p>{covered.unverifiedCurrencyCount} with unverified currency.</p>}
           </details>
         </>}
         <CashEntries key={date} date={date} />
+        <CashReceiptReview key={'receipts/'+date} date={date} />
         <button type="button" className="cc-secondary" onClick={() => { setOpen(false); onOpenBank(); }}>Open bank purchases</button>
       </div>
     </SignalSheet>
