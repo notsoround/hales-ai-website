@@ -11,12 +11,12 @@ const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-photo
 await server.listen();
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ headless: true });
-async function open() {
+async function open(search = '') {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage(); page.setDefaultTimeout(12000);
   await page.route('**/*', route => new URL(route.request().url()).origin === base || route.request().url().startsWith('data:') ? route.continue() : route.abort());
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base + '/cupcake/account'); await page.getByRole('button', { name: 'Take meal photo', exact: true }).waitFor();
+  await page.goto(base + '/cupcake/account' + search); await page.getByRole('button', { name: 'Take meal photo', exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('button')?.disabled);
   return { page, context, errors };
 }
@@ -50,6 +50,35 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(normal.errors, []); await normal.context.close();
   console.log('PASS: auto full-portion logging, immutable durable request before upload, true file-time basis, note, readback-before-success and unknown nutrition at phone/desktop widths');
+
+  {
+    const test = await open('?receipt'), p=test.page;
+    await mode(p,'receipt'); await choose(p);
+    await p.getByText('This photo shows a receipt. No calories added.').waitFor();
+    assert.equal(await p.getByRole('button',{name:'Retry unsent estimate'}).count(),0);
+    await p.getByRole('button',{name:'Send to Receipts'}).click();
+    await p.getByText('Receipt photo saved to your account.').waitFor();
+    const calls=await p.evaluate(()=>window.photoFixture.requests);
+    const original=calls.find(row=>row.route.endsWith('/food/photo/analyze')).body;
+    const receiptWrites=calls.filter(row=>row.route.endsWith('/receipts/photo'));
+    assert.equal(receiptWrites.length,1);
+    assert.deepEqual(receiptWrites[0].body,{request_id:original.request_id,image:original.image});
+    assert.equal(await p.evaluate(()=>window.photoFixture.savedCallbacks),0);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: receipt-only decision preserves exact photo bytes and key in Receipts, with no retry or meal save.');
+  }
+
+  {
+    const test=await open(), p=test.page;
+    await mode(p,'corrected'); await choose(p);
+    await p.getByText('Filed as a receipt. No meal counted.',{exact:false}).waitFor();
+    assert.match(await p.getByRole('link',{name:'Open receipt'}).getAttribute('href'),/receipt=receipt_d{32}/);
+    assert.equal(await p.evaluate(()=>window.photoFixture.drafts().then(rows=>rows.length)),0);
+    assert.equal(await p.evaluate(()=>window.photoFixture.savedCallbacks),0);
+    assert.equal(await p.evaluate(()=>window.photoFixture.requests.filter(r=>r.body.action==='receipt_get').length),1);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: historical corrected meal validates the owned receipt before clearing the pending meal draft.');
+  }
 
   for (const failure of ['lost', 'beforeUpload']) {
     const test = await open(), p = test.page; await mode(p, failure); await choose(p); await p.getByRole('alert').waitFor();

@@ -1,3 +1,4 @@
+import type { ReceiptPhotoIntent } from './accountReceiptDraft';
 import { assertStorageScope, captureStorageScope } from './personalStorage';
 
 export type CaptureKind = 'meal' | 'receipt' | 'other';
@@ -11,7 +12,13 @@ export const captureLabel = (file: File) => labels.get(file);
 export const MEAL_PHOTO_QUEUED = 'cc-account-meal-photo-queued';
 export const RECEIPT_PHOTO_QUEUED = 'cc-account-receipt-photo-queued';
 export const LOCAL_PHOTOS_CHANGED = 'cc-local-camera-photos-changed';
-const pending: { file: File; kind: CaptureKind; scope: Scope }[] = [];
+type Capture = { file: File; kind: CaptureKind; scope: Scope } | { prepared: ReceiptPhotoIntent; kind: 'receipt'; scope: Scope };
+const pending: Capture[] = [];
+
+export function queuePreparedReceipt(prepared: ReceiptPhotoIntent) {
+  pending.push({prepared, kind:'receipt', scope:captureStorageScope()});
+  window.dispatchEvent(new Event(RECEIPT_PHOTO_QUEUED));
+}
 
 export function pendingCaptureKind(): CaptureKind | undefined {
   while (pending.length) {
@@ -60,9 +67,12 @@ function take(kind: CaptureKind) {
   const index = pending.findIndex(row => row.kind === kind);
   if (index < 0) return null;
   const [row] = pending.splice(index,1);
-  try { assertStorageScope(row.scope); return row.file; } catch { return null; }
+  try { assertStorageScope(row.scope); return row; } catch { return null; }
 }
-export const takeQueuedAccountMealPhoto = () => take('meal');
+export const takeQueuedAccountMealPhoto = () => {
+  const row = take('meal');
+  return row && 'file' in row ? row.file : null;
+};
 export const takeQueuedReceiptPhoto = () => take('receipt');
 
 export const FOOD_CAMERA_REQUESTED = 'cc-account-food-camera-requested';

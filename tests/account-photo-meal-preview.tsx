@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Timeline } from '../src/components/cupcake/TodayPulse';
 import { SavedMealDialog } from '../src/components/cupcake/SavedMealDialog';
 import { useCupcakeViewport } from '../src/components/cupcake/useCupcakeViewport';
+import { AccountReceiptPhoto } from '../src/components/cupcake/AccountReceiptPhoto';
 import { AccountPhotoMeal } from '../src/components/cupcake/AccountPhotoMeal';
 import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { photoDraftStore, type PhotoIntent } from '../src/components/cupcake/accountFoodPhotoDraft';
@@ -64,11 +65,19 @@ window.fetch = async (input, init) => {
   const body = JSON.parse(String(init?.body || '{}'));
   fixture.requests.push({ owner: scope, route: url.pathname, body });
   const envelope = (entry: Entry) => ({ request: { request_id: entry.body.request_id, attempt: 'attempt_' + entry.body.request_id, meal_id: entry.meal.id, status: entry.status, error: entry.status === 'failed' ? 'account_budget_exceeded' : null, dispatched: entry.status !== 'failed' }, ...(entry.status === 'completed' ? { meal: entry.meal } : {}) });
+  if (url.pathname.endsWith('/receipts/photo')) return response({duplicate:false,receipt:{id:'receipt_'+body.request_id.replaceAll('-',''),status:'saved_unread'}});
+  if (body.action === 'receipt_get') return response({receipt:{id:body.receiptId,status:'saved_unread'}});
   if (body.action === 'food_history') return response({meals:fixture.mode==='existing'?[manualPizza]:[]});
   if (url.pathname.endsWith('/food/photo/analyze')) {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
     if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw Error('Synthetic upload lost before persistence'); }
     const intent = body as PhotoIntent;
+    if (fixture.mode === 'corrected') {
+      const mealId='meal_'+'c'.repeat(32);
+      return response({request:{request_id:intent.request_id,attempt:'synthetic',meal_id:mealId,status:'completed',error:null,dispatched:true},
+        correction:{kind:'receipt',mealId,receiptId:'receipt_'+'d'.repeat(32)}});
+    }
+    if (fixture.mode === 'receipt') return response({request:{request_id:intent.request_id,attempt:'synthetic',meal_id:'meal_'+'c'.repeat(32),status:'failed',error:'photo_receipt_only',dispatched:true}});
     if (intent.attach_to_meal_id === manualPizza.id) {
       manualPizza.imageStored=true;
       return response({request_id:intent.request_id,attachedMealId:manualPizza.id});
@@ -110,6 +119,7 @@ function Preview() {
   const count = params.get('count') === '0' ? 0 : params.get('count') === '1' ? 1 : 300;
   const items = Array.from({ length: count }, (_, index) => ({ id: 'synthetic_signal_' + index, type: 'food', date: '2026-11-08', time: '12:00', title: 'Synthetic signal ' + (index + 1), body: 'Retained timestamp and detail ' + (index + 1), calories: index + 1 }));
   return <div className="cc-app" data-appearance={params.get('theme') === 'caribbean' ? 'caribbean' : 'rose'}><main style={{ maxWidth: 900, padding: 16, margin: 'auto' }}><p>Isolated synthetic photo preview. No real uploads or provider calls.</p>{session.identity && <AccountPhotoMeal key={session.generation} onSaved={() => { fixture.savedCallbacks += 1; savedVersion(value => value + 1); }}/>}
+    {params.has('receipt') && <AccountReceiptPhoto compact onSaved={() => {}}/>}
     {layout && <>
       {meals.map(meal => <button type="button" className="cc-secondary" key={meal.id} onClick={() => setSelectedMeal(meal.id)}>View saved meal</button>)}
       <SavedMealDialog mealId={selectedMeal} meals={[]} onSelect={setSelectedMeal} onClose={() => setSelectedMeal(null)}/>
