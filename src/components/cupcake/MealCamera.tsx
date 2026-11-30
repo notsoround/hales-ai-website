@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Flashlight, FlashlightOff, Images, SwitchCamera, X } from 'lucide-react';
 import { Reticle } from './camera/Reticle';
 import { CameraQuip } from './camera/CameraQuip';
@@ -8,7 +8,7 @@ import { useCameraStream } from './camera/useCameraStream';
 import { useStillness } from './camera/useStillness';
 import { clockTime, mealForTime, wholeNumber } from './camera/mealContext';
 import { useScreenAwake } from './nativeFeel';
-import { labelCapture, openCaptureReview, type CaptureIntent } from './accountMealPhotoHandoff';
+import { labelCapture, openCaptureReview, type CaptureKind, type CaptureIntent } from './accountMealPhotoHandoff';
 import { CapturePreview } from './camera/CapturePreview';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { assertGeneration, sessionSnapshot } from './accountSession';
@@ -34,6 +34,7 @@ export type MealCameraContext = {
 
 type Props = {
   intent?: CaptureIntent;
+  replaceReceipt?: boolean;
   open: boolean;
   onClose: () => void;
   onPhoto: (file: File) => void;
@@ -51,12 +52,16 @@ const STATUS = {
 } as const;
 const statusVoice = () => typeof document !== 'undefined' && document.querySelector('.cc-app')?.getAttribute('data-appearance') === 'caribbean' ? STATUS.cupcake : STATUS.calm;
 
-export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, intent = 'meal' }: Props) {
+export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, intent = 'meal', replaceReceipt = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null), video = useRef<HTMLVideoElement>(null);
   const native = useRef<HTMLInputElement>(null), library = useRef<HTMLInputElement>(null);
   const swipe = useRef<{ id: number; y: number; dy: number } | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [preview, setPreview] = useState<File | null>(null);
+  const [reviewMode, setReviewMode] = useState<'normal' | 'retaking' | 'paused'>('normal');
+  const [previousKind, setPreviousKind] = useState<CaptureKind | null>(null);
+  const reviewing = !!preview && reviewMode !== 'retaking';
+  const shutter = useRef<HTMLButtonElement>(null);
   const captureCycle = useRef<number>(0);
   const ownerGeneration = useRef<number>(0);
   // Between the tap and the photo: the phone is still focusing and exposing, so the view stays live and asks you to hold still.
@@ -64,7 +69,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   const [focus, setFocus] = useState<{ x: number; y: number; key: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
   useScreenAwake(open);
-  const camera = useCameraStream(open && !preview, video);
+  const camera = useCameraStream(open && !reviewing, video);
   const { state } = camera;
   const quips = useLab('camera-quips');
   // With comments on, fetch the on-device models while the phone is idle, so the first comment does not wait for a download.
@@ -78,8 +83,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   useEffect(() => {
     const node = dialog.current;
     if (!open || !node) return;
-    const cycle = captureCycle.current + 1;
-    captureCycle.current = cycle;
+    captureCycle.current++;
     ownerGeneration.current = sessionSnapshot().generation;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const overflow = document.body.style.overflow;
@@ -87,15 +91,34 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     if (!node.open) node.showModal();
     setCapturing(false); setTaking(false); setNow(new Date());
     const clock = window.setInterval(() => setNow(new Date()), 20_000);
-    return () => { captureCycle.current = cycle + 1; window.clearInterval(clock); if (node.open) node.close(); document.body.style.overflow = overflow; previous?.focus({ preventScroll: true }); };
+    return () => { captureCycle.current++; window.clearInterval(clock); if (node.open) node.close(); document.body.style.overflow = overflow; previous?.focus({ preventScroll: true }); };
   }, [open]);
 
-  useEffect(() => { if (!open) setPreview(null); }, [open]);
+  useEffect(() => { if (!open) { setPreview(null); setReviewMode('normal'); setPreviousKind(null); } }, [open]);
   const deliver = (file: File) => {
     try { if (ACCOUNT_SESSIONS) assertGeneration(ownerGeneration.current); } catch { return; }
-    if (intent !== 'meal') { setPreview(file); return; }
-    onPhoto(file); onClose();
+    captureCycle.current++;
+    setPreviousKind(null); setReviewMode('normal'); setPreview(file);
   };
+
+  const keepOriginal = useCallback(() => {
+    captureCycle.current++;
+    setTaking(false); setCapturing(false); setReviewMode('paused');
+  }, []);
+  function cancelShot() {
+    if (reviewMode === 'retaking') keepOriginal();
+    else onClose();
+  }
+  useEffect(() => {
+    if (reviewMode === 'retaking' && state !== 'starting') shutter.current?.focus({ preventScroll: true });
+  }, [reviewMode, state]);
+
+  useEffect(() => {
+    if (!open || reviewMode !== 'retaking') return;
+    const inputs = [native.current, library.current];
+    inputs.forEach(input => input?.addEventListener('cancel', keepOriginal));
+    return () => inputs.forEach(input => input?.removeEventListener('cancel', keepOriginal));
+  }, [open, reviewMode, keepOriginal]);
 
   const shoot = () => {
     const el = video.current;
@@ -110,7 +133,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     const frame = () => { const canvas = document.createElement('canvas'); canvas.width = el.videoWidth; canvas.height = el.videoHeight; canvas.getContext('2d')?.drawImage(el, 0, 0, canvas.width, canvas.height); return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92)); };
     // A real still (full sensor, focused for the shot) where the phone offers one. The preview keeps running until it returns.
     const photo = camera.frameOnly ? Promise.resolve(null) : camera.takeStill();
-    void photo.then(async still => { const image = still || await frame(); el.pause(); setTaking(false); setCapturing(true); await settle(); return image; }).then(image => {
+    void photo.then(async still => { if (cycle !== captureCycle.current) return null; const image = still || await frame(); if (cycle !== captureCycle.current) return null; el.pause(); setTaking(false); setCapturing(true); await settle(); return image; }).then(image => {
       if (cycle !== captureCycle.current) return;
       if (!image) { setCapturing(false); void el.play().catch(() => undefined); return; }
       const stamp = Date.now();
@@ -122,6 +145,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     const file = event.target.files?.[0];
     event.currentTarget.value = '';
     if (file) deliver(file);
+    else if (reviewMode === 'retaking') cancelShot();
   };
 
   // Downward swipe anywhere on the viewfinder (not on a control) backs out.
@@ -145,7 +169,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     swipe.current = null;
     const el = event.currentTarget;
     el.style.transition = '';
-    if (s.dy > SWIPE_CLOSE && event.type === 'pointerup') { onClose(); return; }
+    if (s.dy > SWIPE_CLOSE && event.type === 'pointerup') { cancelShot(); return; }
     if (s.dy < 6 && event.type === 'pointerup' && state === 'live' && camera.canFocus) {
       const box = el.getBoundingClientRect(), x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
       camera.focusAt(x, y); setFocus({ x: event.clientX - box.left, y: event.clientY - box.top, key: Date.now() });
@@ -162,8 +186,10 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     intent === 'meal' ? statusVoice()[track] : track === 'locked' ? 'Ready' : 'Hold steady';
   const announce = state === 'blocked' ? 'Camera access is off. The shutter opens your phone camera.' : live ? 'Camera ready.' : '';
 
-  return <dialog ref={dialog} className="cc-cam" aria-label={preview ? 'Review capture' : intent === 'meal' ? 'Meal camera' : intent === 'receipt' ? 'Receipt camera' : 'Camera'} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    {preview ? <CapturePreview file={preview} intent={intent} onRetake={() => { setPreview(null); setTaking(false); setCapturing(false); }} onChoose={kind => {
+  return <dialog ref={dialog} className="cc-cam" aria-label={reviewing ? 'Review capture' : intent === 'meal' ? 'Meal camera' : intent === 'receipt' ? 'Receipt camera' : 'Camera'} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); cancelShot(); } }} onClick={event => { if (event.target === event.currentTarget) cancelShot(); }}>
+    {reviewing && preview ? <CapturePreview file={preview} intent={intent} replaceReceipt={replaceReceipt} initialKind={previousKind} paused={reviewMode === 'paused'} onRetake={kind => {
+      setPreviousKind(kind); setReviewMode('retaking'); setTaking(false); setCapturing(false);
+    }} onChoose={kind => {
       if (ACCOUNT_SESSIONS) assertGeneration(ownerGeneration.current);
       labelCapture(preview, kind); onPhoto(preview); setPreview(null); onClose();
     }}/> :
@@ -179,7 +205,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
       {focus && <i key={focus.key} className="cc-cam-focus" style={{ left: focus.x, top: focus.y }} aria-hidden="true" onAnimationEnd={() => setFocus(null)}/>}
 
       <header className="cc-cam-top">
-        <button type="button" className="cc-cam-glass cc-cam-close" aria-label="Close camera" onClick={onClose}><X size={20} strokeWidth={1.75}/></button>
+        <button type="button" className="cc-cam-glass cc-cam-close" aria-label={reviewMode === 'retaking' ? 'Back to original photo' : 'Close camera'} onClick={cancelShot}><X size={20} strokeWidth={1.75}/></button>
         <p className="cc-cam-context"><span>{meal}</span><span className="cc-cam-sep" aria-hidden="true"/><time dateTime={now.toISOString()}>{clockTime(now)}</time></p>
         <div className="cc-cam-top-end">
           {camera.torchAvailable && <button type="button" className="cc-cam-glass" aria-label="Light" aria-pressed={camera.torchOn} onClick={camera.toggleTorch}>{camera.torchOn ? <Flashlight size={19} strokeWidth={1.75}/> : <FlashlightOff size={19} strokeWidth={1.75}/>}</button>}
@@ -195,8 +221,8 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
           {protein !== null && <li><b>{protein.toLocaleString()}</b> g protein</li>}
         </ul>}
         <div className="cc-cam-controls">
-          <button type="button" className="cc-cam-library" aria-label="Choose from library" onClick={() => library.current?.click()}><Images size={22} strokeWidth={1.6}/></button>
-          <button type="button" className="cc-cam-shutter" aria-label={state === 'blocked' ? 'Open phone camera' : intent === 'meal' ? 'Take meal photo' : 'Take photo'} disabled={state === 'starting' || capturing || taking} onClick={shoot}><span/></button>
+          <button type="button" className="cc-cam-library" disabled={taking || capturing} aria-label="Choose from library" onClick={() => library.current?.click()}><Images size={22} strokeWidth={1.6}/></button>
+          <button type="button" className="cc-cam-shutter" ref={shutter} aria-label={state === 'blocked' ? 'Open phone camera' : intent === 'meal' ? 'Take meal photo' : 'Take photo'} disabled={state === 'starting' || capturing || taking} onClick={shoot}><span/></button>
           {onOpenFoodLog
             ? <div className="cc-camera-links">
                 <button type="button" className="cc-cam-text" onClick={() => { onClose(); onOpenFoodLog(); }}>Food log</button>
