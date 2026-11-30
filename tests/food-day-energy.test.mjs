@@ -52,6 +52,22 @@ test('unresolved food history withholds comparisons and still displays known int
     assert.ok(result.issue);
   }
 });
+test('verified pending photo dates affect only their own Chicago day', () => {
+  const previousDay = { ...loaded, pendingCount: 2, pendingByDay: { '2026-11-28': 2 } };
+  const good = reading([meal(400)], { coverage: previousDay });
+  assert.equal(good.balance, -800);
+  assert.equal(good.partialIntake, false);
+  const review = reading([meal(400, { consumedAt: '2026-11-28T16:00:00Z' })], { coverage: previousDay, day: '2026-11-28' });
+  assert.equal(review.balance, null);
+  assert.equal(review.partialIntake, true);
+  for (const invalid of [
+    { pendingByDay: { '2026-11-28': 1 } }, { pendingByDay: { '2026-02-31': 2 } },
+    { pendingByDay: { '2026-11-28': -1 } }, { pendingByDay: { '2026-11-28': 1, '2026-11-29': 1 } },
+    { pendingByDay: null }, { pendingByDay: undefined }, { pendingCount: undefined }, { complete: false }, { undatedLoggedCount: 1 },
+  ]) {
+    assert.equal(reading([meal(400)], { coverage: { ...previousDay, ...invalid } }).balance, null);
+  }
+});
 test('a missing applicable target or maintenance only removes the comparison needing it', () => {
   const noBurn = reading([meal(941)], { basis: { ...settings, expenditureEstimate: null } });
   assert.equal(noBurn.targetLeft, 1059);

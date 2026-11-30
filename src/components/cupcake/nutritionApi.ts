@@ -33,7 +33,7 @@ export function useNutritionSnapshot() {
   return useSyncExternalStore(subscribeNutritionSnapshot, getNutritionSnapshot, () => EMPTY_SHARED);
 }
 
-export type FoodArchivePage = { meals: FoodHistoryMeal[]; total: number; nextCursor?: string | null; hasMore?: boolean; pendingCount: number; undatedLoggedCount: number; undatedMealIds?: string[]; coverageNote?: string };
+export type FoodArchivePage = { meals: FoodHistoryMeal[]; total: number; nextCursor?: string | null; hasMore?: boolean; pendingCount: number; pendingByDay?: NutritionHistory['pendingByDay']; undatedLoggedCount: number; undatedMealIds?: string[]; coverageNote?: string };
 export type FoodLedgerEntry = { id: string; type: string; date: string; time?: string; title?: string; calories?: number | null; details?: { mealId?: string | null; protein?: number | null; carbs?: number | null; fat?: number | null; sugar?: number | null } };
 export type FoodLedgerPage = { items?: FoodLedgerEntry[]; nextCursor?: string | null; coverage?: { scope?: string; complete?: boolean; notes?: string[] } };
 
@@ -71,9 +71,11 @@ export function mergeFoodHistory(archive: FoodArchivePage, ledger: FoodLedgerEnt
       consumedAt: foodLedgerTime(entry.date, entry.time), sheetLoggedAt: 'canonical_food_sheet', countedInTotals: true, imageStored: false,
       total: { calories, protein_g: entry.details?.protein ?? null, carbs_g: entry.details?.carbs ?? null, fat_g: entry.details?.fat ?? null, sugar_g: entry.details?.sugar ?? null }, totalIsPartial: calories === null });
   }
-  const undated = archive.undatedMealIds ? archive.undatedMealIds.filter(id => !datedLedgerIds.has(id)).length : archive.undatedLoggedCount;
+  const ids = archive.undatedMealIds;
+  const undated = Array.isArray(ids) && new Set(ids).size === archive.undatedLoggedCount && ids.length === archive.undatedLoggedCount
+    ? ids.filter(id => !datedLedgerIds.has(id)).length : archive.undatedLoggedCount;
   const values = [...meals.values()].filter(meal => !!mealDay(meal));
-  return { meals: values, complete, pendingCount: archive.pendingCount, undatedLoggedCount: undated, unknownTimeCount: values.filter(m => !m.consumedAt).length,
+  return { meals: values, complete, pendingCount: archive.pendingCount, pendingByDay: archive.pendingByDay, undatedLoggedCount: undated, unknownTimeCount: values.filter(m => !m.consumedAt).length,
     scope: 'canonical_food_and_saved_photos', coverageNote: 'Saved photo meals and canonical Food ledger rows, matched once by meal ID. Calories are logged estimates; meals you did not log may be missing.' };
 }
 
@@ -90,6 +92,8 @@ export async function loadNutritionHistory(request = libraryRequest, readLedger 
     const seen = new Set<string>(); let cursor: string | undefined;
     do {
       const page = await request<FoodArchivePage>({ action: 'food_history', limit: 200, ...(cursor ? { cursor } : {}) });
+      if (cursor && (archive.pendingCount !== page.pendingCount || archive.undatedLoggedCount !== page.undatedLoggedCount ||
+        JSON.stringify(archive.pendingByDay) !== JSON.stringify(page.pendingByDay))) throw Error('Saved meal coverage changed while loading. Refresh to finish.');
       archive = { ...page, meals: [...archive.meals, ...page.meals] };
       if (page.hasMore && !page.nextCursor) throw Error('Saved meal pagination did not finish.');
       cursor = page.nextCursor || undefined;

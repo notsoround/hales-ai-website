@@ -71,6 +71,16 @@ assert.equal(archiveCalls, 3); assert.equal(ledgerCalls, 3); assert.equal(loaded
 const failed = await api.loadNutritionHistory(async () => ({ meals: [eaten], total: 1, pendingCount: 0, undatedLoggedCount: 0 }), async () => { throw Error('Fixture offline'); });
 assert.equal(failed.history.complete, false); assert.equal(failed.history.meals.length, 1); assert.match(failed.error, /offline/);
 
+const scoped = await api.loadNutritionHistory(async () => ({ meals: [eaten], total: 1, pendingCount: 1,
+  pendingByDay: { '2026-10-16': 1 }, undatedLoggedCount: 0 }), async () => ({ items: [] }));
+assert.equal(model.foodDayCoverageReady(scoped.history, '2026-10-17'), true);
+const invalidUndated = api.mergeFoodHistory({ meals: [eaten], total: 1, pendingCount: 0, undatedLoggedCount: 1, undatedMealIds: [] }, [], true);
+assert.equal(model.foodDayCoverageReady(invalidUndated, '2026-10-17'), false);
+const moved = await api.loadNutritionHistory(async ({ cursor }) => ({ meals: [eaten], total: 1, pendingCount: 1,
+  pendingByDay: { [cursor ? '2026-10-17' : '2026-10-16']: 1 }, undatedLoggedCount: 0, nextCursor: cursor ? null : 'next' }), async () => ({ items: [] }));
+assert.equal(moved.history.complete, false);
+assert.match(moved.error, /coverage changed/);
+
 // Render the real components with minimal hooks. No network, real records, or writes.
 const jsx = (type, props) => typeof type === 'function' ? type(props || {}) : ({ type, props: props || {} });
 const text = node => node == null || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.props?.children);

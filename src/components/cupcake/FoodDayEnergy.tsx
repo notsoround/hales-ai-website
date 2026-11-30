@@ -17,7 +17,7 @@ export function FoodDayEnergy({ day, now, history }: { day: NutritionDay; now: D
         <span>Estimated balance{reading.today ? ' so far' : ''}</span>
         <strong>{status}</strong><ChevronDown size={16} aria-hidden="true"/>
       </span>
-      <small>{intake}{reading.recorded !== null && (day.partial || !history.complete || history.pendingCount > 0 || history.undatedLoggedCount > 0) ? ' (partial)' : ''}{dailyTarget && <> · {dailyTarget}</>}</small>
+      <small>{intake}{reading.recorded !== null && reading.partialIntake ? ' (partial)' : ''}{dailyTarget && <> · {dailyTarget}</>}</small>
       {reading.targetFraction !== null && <span className="cc-food-day-energy-track" aria-hidden="true"><i style={{ width: `${reading.targetFraction * 100}%` }}/></span>}
     </summary>
     <div className="cc-food-day-energy-detail">

@@ -57,6 +57,8 @@ try {
     const target = new URLSearchParams(location.search).has('noTarget') ? null : 2200;
     const expenditure = new URLSearchParams(location.search).has('withBurn') ? 3050 : null;
     window.syntheticWalk = { steps: 0, reads: 0, workoutKcal: 0 };
+    const pendingDate = new URLSearchParams(location.search).get('pendingDate');
+    const pending = pendingDate ? { pendingCount: 2, pendingByDay: { [pendingDate]: 2 } } : { pendingCount: 0 };
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner) return;
       if (['food_description_estimate','food_description_estimate_apply','food_manual_log'].includes(body.action)) window.clockNutritionWrites++;
@@ -66,7 +68,7 @@ try {
         return { illustration: { status: 'ready', dataUrl: canvas.toDataURL('image/webp') } };
       }
       if (body.action === 'food_history' && window.mealHistoryOffline) throw Error('Synthetic interrupted meal read');
-      if (body.action === 'food_history') return { meals, total: meals.length, pendingCount: 0, undatedLoggedCount: 0 };
+      if (body.action === 'food_history') return { meals, total: meals.length, ...pending, undatedLoggedCount: 0 };
       if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: expenditure, effectiveFrom: '2026-11-01' } };
       if (body.action === 'food_get') return { meal: meals.find(m => m.id === body.mealId) };
       if (body.action === 'food_portion_set') {
@@ -424,7 +426,7 @@ try {
     assert.equal(await page.evaluate(()=>window.clockNutritionWrites),0);
   }
   await page.setViewportSize({width: 390, height: 844});
-  await page.goto(base + '/cupcake/account?tab=snap&withBurn=1');
+  await page.goto(base + '/cupcake/account?tab=snap&withBurn=1&pendingDate=2026-11-11');
   await segments.nth(5).waitFor();
   const summaryBalance = page.locator('.cc-food-dial-day small');
   await summaryBalance.filter({hasText:/^Est. [\d,]+ kcal deficit so far$/}).waitFor();
@@ -432,6 +434,9 @@ try {
   if (process.env.CUPCAKE_RING_SCREENSHOTS) {
     await page.locator('.nx-food-hero').screenshot({ path: join(process.env.CUPCAKE_RING_SCREENSHOTS, 'food-rings-mobile.png'), animations: 'disabled' });
   }
+  await page.goto(base + '/cupcake/account?tab=snap&withBurn=1&pendingDate=2026-11-12');
+  await page.locator('.cc-food-day-energy-heading strong').getByText('Unavailable').waitFor();
+  assert.equal(await summaryBalance.count(), 0, 'Today’s pending photo keeps the Today balance unavailable');
   await page.goto(base + '/cupcake/account?tab=snap&withBurn=1&mixedClock=1');
   await foodFace.filter({hasText:'150'}).waitFor();
   assert.equal(await summaryBalance.count(), 0, 'Incomplete calories must not imply a deficit');

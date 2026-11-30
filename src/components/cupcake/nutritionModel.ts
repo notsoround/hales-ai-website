@@ -7,7 +7,7 @@ export type FoodHistoryMeal = {
   total?: { calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; sugar_g?: number | null; fiber_g?: number | null };
   totalIsPartial?: boolean; calorieRange?: { low: number; high: number } | null; imageStored?: boolean; illustrationRequested?: boolean;
 };
-export type NutritionHistory = { meals: FoodHistoryMeal[]; complete: boolean; pendingCount: number; undatedLoggedCount: number; unknownTimeCount?: number; scope?: string; coverageNote?: string };
+export type NutritionHistory = { meals: FoodHistoryMeal[]; complete: boolean; pendingCount: number; pendingByDay?: Record<string, number>; undatedLoggedCount: number; unknownTimeCount?: number; scope?: string; coverageNote?: string };
 export type NutritionSettingVersion = { calorieTarget: number | null; expenditureEstimate: number | null; effectiveFrom: string | null; updatedAt?: string | null };
 export type NutritionSettings = NutritionSettingVersion & { versions?: NutritionSettingVersion[] };
 export const EMPTY_NUTRITION_SETTINGS: NutritionSettings = { calorieTarget: null, expenditureEstimate: null, effectiveFrom: null, versions: [] };
@@ -20,6 +20,17 @@ export function nutritionDay(value: string | Date = new Date()): string {
   return ['year', 'month', 'day'].map(part => parts.find(p => p.type === part)?.value).join('-');
 }
 export function validDay(day: string): boolean { return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) === day; }
+/** Unassigned review photos only constrain dates they could belong to. Older servers
+ * supplied just a total; stick with the all-dates gate if the breakdown is missing or inconsistent. */
+export function foodDayCoverageReady(history: Pick<NutritionHistory, 'complete' | 'pendingCount' | 'pendingByDay' | 'undatedLoggedCount'>, day: string): boolean {
+  if (!history.complete || history.undatedLoggedCount !== 0 || !validDay(day)) return false;
+  const pending = history.pendingCount, byDay = history.pendingByDay;
+  if (byDay === undefined) return pending === 0;
+  if (!Number.isSafeInteger(pending) || pending < 0 || !byDay || typeof byDay !== 'object' || Array.isArray(byDay)) return false;
+  const entries = Object.entries(byDay);
+  if (entries.length > 400 || entries.some(([date, count]) => !validDay(date) || !Number.isSafeInteger(count) || count < 1)) return false;
+  return entries.reduce((total, [, count]) => total + count, 0) === pending && !byDay[day];
+}
 export function addDays(day: string, amount: number): string { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + amount); return d.toISOString().slice(0, 10); }
 export function dayLabel(day: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }): string {
   return new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
