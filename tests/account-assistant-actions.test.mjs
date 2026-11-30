@@ -209,9 +209,14 @@ try {
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await accountAnswer.getByText('$14.60 recorded subtotal.').waitFor();
   assert.equal(await accountAnswer.getByText('Coverage is incomplete.').count(),1);
+  await accountAnswer.getByText('Pending activity is excluded from food spending.').waitFor();
+  assert.equal(await accountAnswer.getByText(/Bank holds/).count(),0);
   assert.deepEqual((await requests(page)).slice(beforeLookup).map(r=>r.action),['spending_summary'],'An explicit money lookup only reads the signed-in aggregate');
   await ask(page,'Give me a quick update','Synthetic wellness recap');
   await accountAnswer.getByText('$41.32 recorded subtotal.').waitFor();
+  await accountAnswer.getByText(/Bank holds \(1\) \$1\.00 · Card alerts in USD \(2\) \$3\.00 · Of those, backed by receipts \(1\) \$1\.75/).waitFor();
+  await accountAnswer.getByText(/Cupcake checked bank data Nov 12, 9:30 AM CST/).last().waitFor();
+  await accountAnswer.getByText(/3 card alerts awaiting currency confirmation/).waitFor();
   const recapBody = (await requests(page)).filter(r=>r.action==='quick_chat_begin').at(-1).text;
   assert.doesNotMatch(recapBody,/4132|41\.32|lnk_syn_77|Synthetic Coffee Co/);
   await ask(page,'Can you review my transactions?', 'Synthetic review');

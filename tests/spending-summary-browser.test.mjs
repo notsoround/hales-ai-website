@@ -37,11 +37,18 @@ try {
       window.syntheticReceiptNavigation = (id,b) => {
         if (id !== owner) throw Error('Unexpected account');
         if (b.action === 'spending_summary') {
-          const status = b.date === today ? 'partial' : b.date === '2026-11-11' ? 'unavailable' : 'complete';
+          const status = b.date === '2026-11-11' ? 'unavailable' : b.date === '2026-11-10' ? 'complete' : 'partial';
           const sum = entries.reduce((n,p) => n+p.amountCents,0);
+          const current = b.date === today;
+          const split = {bankPendingCents:current ? 200 : 0,bankPendingCount:current ? 1 : 0,
+            alertPendingCents:current ? 500 : 0,alertPendingCount:current ? 2 : 0,
+            receiptBackedAlertPendingCents:current ? 300 : 0,receiptBackedAlertPendingCount:current ? 1 : 0,
+            unverifiedPendingAlertCount:3};
           return {summary:{period:b.period,end:b.date,start:b.period === 'week'?'2026-11-09':b.date,currency:'USD',
-            postedCents:1000,cashCents:sum,refundCents:200,pendingCents:700,netCents:b.date === today ? 800+sum : 0,
-            foodNetCents:b.date === today ? sum:0,coverage:{status,bankComplete:status==='complete',unclassifiedCount:0,unresolvedCount:0}}};
+            postedCents:current ? 1000 : 0,cashCents:current ? sum : 0,refundCents:current ? 200 : 0,pendingCents:current ? 700 : 0,
+            ...(b.date === '2026-11-10' ? {} : split),netCents:current ? 800+sum : 0,foodNetCents:current ? sum:0,
+            coverage:{status,bankComplete:status==='complete',bankCheckedAt:'2026-11-12T15:30:00Z',
+              unclassifiedCount:0,unresolvedCount:0,unverifiedCurrencyCount:status==='complete'?0:3}}};
         }
         if (b.action === 'cash_receipt_review_list') return {pairs:b.date === today ? [{...pair}] : []};
         if (b.action === 'cash_receipt_review_set') {
@@ -67,13 +74,23 @@ try {
     },scheme);
     await page.goto(base+'/cupcake/account?tab=feed');
     const trigger = page.getByRole('button',{name:/Spent today \$20.50. Recorded subtotal/});
+    await trigger.getByText('$7.00 pending · 3 card alerts awaiting currency confirmation').waitFor();
     await trigger.click();
     const d=page.getByRole('dialog',{name:'Spending breakdown'});
+    const activity = d.getByRole('region',{name:'Pending activity'});
+    const amountAt = label => activity.locator('dl > div').filter({has:page.getByText(label,{exact:true})}).locator('dd').textContent();
+    assert.equal(await amountAt('Bank holds (1)'),'$2.00');
+    assert.equal(await amountAt('Card alerts in USD (2)'),'$5.00');
+    assert.equal(await amountAt('Of those, backed by receipts (1)'),'$3.00');
+    assert.equal(await amountAt('Pending in verified USD'),'$7.00');
+    await activity.getByText('3 card alerts awaiting currency confirmation.').waitFor();
+    await d.getByText(/Cupcake checked bank data Nov 12, 9:30 AM CST/).waitFor();
     await d.getByRole('button',{name:'Week',exact:true}).click();
     await d.getByText('Nov 9 – Nov 12 · Chicago').waitFor();
     await d.getByRole('button',{name:'Food',exact:true}).click();
     await d.getByText('$12.50',{exact:true}).waitFor();
     assert.equal(await d.getByText('Posted charges').count(),0,'All-spending components must not masquerade as food amounts');
+    assert.equal(await activity.count(),0);
     await d.getByRole('button',{name:'All',exact:true}).click();
     await d.getByRole('button',{name:'Day',exact:true}).click();
     await d.getByRole('button',{name:'Previous day'}).click();
@@ -81,6 +98,10 @@ try {
     assert.equal(await d.getByText('$0.00',{exact:true}).count(),0);
     await d.getByRole('button',{name:'Previous day'}).click();
     await d.locator('.cc-spend-total').filter({hasText:'$0.00'}).waitFor();
+    assert.equal(await activity.getByText(/Bank holds|Card alerts/).count(),0,'Legacy response has no source breakdown');
+    await d.getByRole('button',{name:'Previous day'}).click();
+    await activity.getByText('3 card alerts awaiting currency confirmation.').waitFor();
+    assert.equal(await amountAt('Pending in verified USD'),'$0.00');
     await d.getByLabel('Spending through date').fill('2026-11-12');
     await d.getByText('Cash entries',{exact:false}).filter({has:page.locator('small')}).last().click();
     await d.getByRole('button',{name:'Attach receipt to Sample Bistro'}).click();
