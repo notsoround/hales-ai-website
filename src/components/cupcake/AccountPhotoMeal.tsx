@@ -26,6 +26,7 @@ function validTime(value: string) { const now = Date.now(), time = Date.parse(va
 export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { compact?: boolean; onSaved: () => void; onOpenMeal?: (mealId: string) => void }) {
   const [store] = useState(photoDraftStore), [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<PhotoIntent[]>([]), [intent, setIntent] = useState<PhotoIntent | null>(null);
+  const [savedChoices, setSavedChoices] = useState<PhotoIntent[]>([]);
   const [request, setRequest] = useState<PhotoRequest | null>(null), [receipt, setReceipt] = useState<FoodMeal | null>(null);
   const [filedReceipt,setFiledReceipt] = useState<{requestId:string; receiptId:string} | null>(null);
   const [note, setNote] = useState(''), [fileTime, setFileTime] = useState(true), [consumedAt, setConsumedAt] = useState('');
@@ -39,7 +40,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const current = useRef<PhotoIntent | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(), onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   const active = useCallback(() => { assertGeneration(generation); if (!alive.current) throw new DOMException('The food screen was closed.', 'AbortError'); }, [generation]);
-  const reloadDrafts = useCallback(async () => { const saved = await store.list(); active(); setDrafts(saved); return saved; }, [store, active]);
+  const reloadDrafts = useCallback(async () => { const saved = await store.recover(); active(); setDrafts(saved.uploads); setSavedChoices(saved.choices); }, [store, active]);
 
   const accept = useCallback(async (result: PhotoResult, original: PhotoIntent, foreground = true) => {
     active();
@@ -127,6 +128,31 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     catch (cause) { if (alive.current) { setError(errorText(cause)); setMissing(false); } }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
+  const checkNearby = async (photo: PhotoIntent, allowAutomaticUpload: boolean) => {
+    let meals: FoodHistoryMeal[] | null = null;
+    try {
+      const history = await accountData<{meals: FoodHistoryMeal[]}>({action:'food_history',limit:80});
+      if (Array.isArray(history.meals)) meals = nearbyMealsWithoutPhoto(history.meals, Date.parse(photo.consumed_at));
+    } catch { /* The owner can still decide to log a new meal after a failed lookup. */ }
+    active();
+    if (!meals || meals.length || !allowAutomaticUpload) { setChoice({photo, meals}); return; }
+    sending.current = false;
+    await upload(photo);
+  };
+  const reviewChoice = async (photo: PhotoIntent) => {
+    if (sending.current) return;
+    sending.current = true; setBusy(true); setError('');
+    try { await checkNearby(photo, false); }
+    catch (cause) { if (alive.current) setError(errorText(cause)); }
+    finally { sending.current = false; if (alive.current) setBusy(false); }
+  };
+  const discardChoice = async (photo: PhotoIntent) => {
+    if (sending.current) return;
+    sending.current = true; setBusy(true);
+    try { await store.discardChoice(photo.request_id); active(); setChoice(null); await reloadDrafts(); }
+    catch (cause) { if (alive.current) setError(errorText(cause)); }
+    finally { sending.current = false; if (alive.current) setBusy(false); }
+  };
   const chooseFile = async (file: File) => {
     if (sending.current || choice) return;
     setError(''); setReceipt(null); setRequest(null); setMissing(false);
@@ -138,20 +164,14 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     try {
       const image = await prepareFoodImage(file); active();
       const original: PhotoIntent = { request_id: captureLabel(file)?.reviewId || crypto.randomUUID(), image, consumed_at: eatenAt, photo_taken_at: photoAt, photo_time_basis: photoAt ? 'file_last_modified' : 'unknown', confirm_consumed: true, estimate_visible_portion: true, ...(note.trim() ? { note: note.trim() } : {}) };
-      const previous = (await store.list()).find(row => row.request_id === original.request_id); active();
-      if (previous) {
+      const staged = await store.stage(original); active();
+      if (staged.submitted) {
+        const previous = staged.photo;
         if (previous.attach_to_meal_id) { sending.current = false; await upload(previous); }
         else { current.current=previous; setIntent(previous); await check(previous); }
         return;
       }
-      let meals:FoodHistoryMeal[] | null = null;
-      try {
-        const history = await accountData<{meals:FoodHistoryMeal[]}>({action:'food_history',limit:80});
-        if (Array.isArray(history.meals)) meals = nearbyMealsWithoutPhoto(history.meals,Date.parse(eatenAt));
-      } catch { /* Offer an explicit new-meal choice if recent history is offline. */ }
-      active();
-      if (!meals || meals.length) { setChoice({photo:original, meals}); return; }
-      sending.current = false; await upload(original);
+      await checkNearby(staged.photo, true);
     } catch (cause) { if (alive.current) setError(errorText(cause)); }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
@@ -191,18 +211,18 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const receiptOnly = request?.status === 'failed' && request.error === 'photo_receipt_only';
   const nonfood = request?.status === 'failed' && request.error === 'photo_nonfood';
   const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file); }}/>;
-  const isActive = !!(intent || receipt || choice || busy || error);
+  const isActive = !!(intent || receipt || choice || busy || error || savedChoices.length);
   const resumable = drafts.filter(row => row.request_id !== intent?.request_id);
   return <section className="cc-card cc-account-photo" data-compact={compact || undefined} data-active={isActive ? 'true' : undefined} aria-label="Photo meal logging">
     {(!compact || intent) && <div className="cc-account-photo-head"><h3>Log a food photo</h3>{!intent && !receipt && <p className="cc-muted cc-small">Snap it and you’re done. The whole plate is estimated and logged for you.</p>}</div>}
     {choice && <div className="cc-account-photo-progress">
       <img src={choice.photo.image} alt="Selected meal photo"/>
-      <strong>{choice.meals ? 'Photo of a meal you already logged?' : 'Couldn’t check for a recent meal.'}</strong>
-      {choice.meals && <><p className="cc-muted cc-small">Attach the photo to keep its original calories.</p>
-        {choice.meals.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
-          onClick={()=>void upload({...choice.photo,attach_to_meal_id:meal.id})}>Attach to {meal.description} · {mealTimeLabel(meal.consumedAt,false)}</button>)}</>}
+      <strong>{choice.meals === null ? 'Couldn’t check for a recent meal.' : choice.meals.length ? 'Photo of a meal you already logged?' : 'Ready to log this saved photo?'}</strong>
+      <p className="cc-muted cc-small">Saved on this device until you choose.{choice.meals?.length ? ' Attaching it keeps the original meal’s calories.' : ''}</p>
+      {choice.meals?.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
+        onClick={()=>void upload({...choice.photo,attach_to_meal_id:meal.id})}>Attach to {meal.description} · {mealTimeLabel(meal.consumedAt,false)}</button>)}
       <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(choice.photo)}>Log as a new meal</button>
-      <button type="button" className="cc-text-button" disabled={busy} onClick={()=>setChoice(null)}>Cancel</button>
+      <button type="button" className="cc-text-button" disabled={busy} onClick={()=>void discardChoice(choice.photo)}>Discard this draft</button>
     </div>}
     {!choice && !intent && !receipt && <>
       <div className="cc-snap-actions">{!compact && <button type="button" className="cc-primary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => setCameraOpen(true)}><Camera size={17}/>Take meal photo</button>}<button type="button" className="cc-secondary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => picker.current?.click()}>Choose meal photo</button></div>
@@ -236,6 +256,10 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
       <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt || filedReceipt?.requestId===intent.request_id ? 'Log another photo' : 'Keep this request and log another photo'}</button>
     </div>}
     {error && <p role="alert" className="cc-error">{error}</p>}
+    {savedChoices.filter(row => row.request_id !== choice?.photo.request_id).map(row =>
+      <button key={row.request_id} type="button" className="cc-secondary" disabled={busy || !!choice} onClick={() => void reviewChoice(row)}>
+        Review unsent meal photo · {mealTimeLabel(row.consumed_at)}
+      </button>)}
     {resumable.length > 0 && <details className="cc-account-photo-adjustments">
       <summary>Resume saved photo requests ({resumable.length})</summary>
       {resumable.map(row => <button key={row.request_id} className="cc-text-button" disabled={busy} onClick={() => resume(row)}>Check meal photo · {new Date(row.consumed_at).toLocaleString()}</button>)}

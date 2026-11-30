@@ -145,6 +145,11 @@ window.fetch=async(input,init)=>{
     const result=await remote(owner.account_id,route,body);
     return response(result.status,{...result.value,identity:fixture.wrongEcho?(owner===A?B:A):owner});
   }
+  if(route==='food/photo/analyze') {
+    const upload = (window as unknown as {syntheticMealUpload?: (input:Record<string,unknown>)=>object}).syntheticMealUpload;
+    if (!upload || headers['x-cupcake-account-context']!==owner.account_id) throw Error('Unexpected synthetic photo upload');
+    return response(200,{ok:true,identity:owner,...upload(body)});
+  }
   if(route!=='data')throw Error('Unknown synthetic account route '+route);
   if(headers['x-cupcake-account-context']!==owner.account_id)return response(409,{ok:false,error:'account_context_changed'});
   if(fixture.delay&&body.action==='fetch'&&body.id==='deferred-test')await new Promise<void>(resolve=>{fixture.release=resolve;});
@@ -162,7 +167,7 @@ window.fetch=async(input,init)=>{
     return response(503,{ok:false,error:'account_action_not_ready',identity});
   }
   const receiptNavigation = (window as unknown as {syntheticReceiptNavigation?: (owner:string,body:Record<string,unknown>)=>object|undefined}).syntheticReceiptNavigation;
-  if (receiptNavigation) { const result=receiptNavigation(owner.account_id,body); if(result)return ok(result); }
+  if (receiptNavigation) { const result=await receiptNavigation(owner.account_id,body); if(result)return ok(result); }
   if(RICH){const rich=richData(String(body.action));if(rich)return ok(rich);}
   if(['feed_get','outcome_list','exercise_list','exercise_log','exercise_delete'].includes(body.action)) {
     const remote=(window as unknown as {syntheticFeedServer?:(owner:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticFeedServer;

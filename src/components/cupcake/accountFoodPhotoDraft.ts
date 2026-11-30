@@ -10,6 +10,12 @@ export function validPhotoIntent(value: unknown): value is PhotoIntent {
     && row.confirm_consumed === true && row.estimate_visible_portion === true && (row.note === undefined || typeof row.note === 'string' && row.note.length <= 1000)
     && (row.photo_time_basis === 'unknown' ? row.photo_taken_at === null : ['file_last_modified', 'user_entered'].includes(row.photo_time_basis) && typeof row.photo_taken_at === 'string' && Number.isFinite(Date.parse(row.photo_taken_at)));
 }
+const choiceKey = (id: string) => 'choice:' + id;
+type PendingChoice = { request_id: string; choice: PhotoIntent };
+function isPendingChoice(value: unknown): value is PendingChoice {
+  const row = value as PendingChoice | undefined;
+  return !!row && validPhotoIntent(row.choice) && row.request_id === choiceKey(row.choice.request_id) && !row.choice.attach_to_meal_id;
+}
 /** Browser recovery is bound to the account captured when the component mounted. */
 export function photoDraftStore() {
   const scope: StorageScope = captureStorageScope();
@@ -31,19 +37,69 @@ export function photoDraftStore() {
       try { assertStorageScope(scope); run(tx.objectStore('drafts'), result => { value = result; }); } catch (error) { tx.abort(); reject(error); }
     });
   }
+  const recover = () => transaction<{ uploads: PhotoIntent[]; choices: PhotoIntent[] }>('readonly', (store, done) => {
+    const query = store.getAll();
+    query.onsuccess = () => done({
+      uploads: query.result.filter(validPhotoIntent),
+      choices: query.result.filter(isPendingChoice).map(row => row.choice),
+    });
+  });
   return {
-    list: () => transaction<PhotoIntent[]>('readonly', (store, done) => { const query = store.getAll(); query.onsuccess = () => done(query.result.filter(validPhotoIntent)); }),
-    save: (intent: PhotoIntent) => transaction<void>('readwrite', (store, done) => {
-      if (!validPhotoIntent(intent)) throw Error('The photo request could not be confirmed.');
-      const query = store.get(intent.request_id);
-      query.onsuccess = () => {
-        if (query.result && JSON.stringify(query.result) !== JSON.stringify(intent)) { store.transaction.abort(); return; }
-        const count = store.count(); count.onsuccess = () => {
-          if (!query.result && count.result >= 20) { store.transaction.abort(); return; }
-          store.put(intent); done(undefined);
+    recover,
+    listRequestIds: () => transaction<string[]>('readonly', (store, done) => {
+      const query = store.getAllKeys();
+      query.onsuccess = () => done(query.result.filter((key): key is string => typeof key === 'string' && uuid.test(key)));
+    }),
+    list: async () => (await recover()).uploads,
+    // Preserve the prepared bytes before looking for nearby meals. The wrapped row is
+    // deliberately not a valid upload until the owner or the normal no-match path files it.
+    stage: (photo: PhotoIntent) => transaction<{ photo: PhotoIntent; submitted: boolean }>('readwrite', (store, done) => {
+      if (!validPhotoIntent(photo) || photo.attach_to_meal_id) throw Error('Invalid meal capture.');
+      const uploaded = store.get(photo.request_id);
+      const waiting = store.get(choiceKey(photo.request_id));
+      waiting.onsuccess = () => {
+        const existing = uploaded.result ?? waiting.result;
+        if (existing !== undefined) {
+          const submitted = validPhotoIntent(existing);
+          const prior = submitted ? existing : isPendingChoice(existing) ? existing.choice : undefined;
+          if (!prior || prior.image !== photo.image) { store.transaction.abort(); return; }
+          done({photo: prior, submitted});
+          return;
+        }
+        const count = store.count();
+        count.onsuccess = () => {
+          if (count.result >= 20) { store.transaction.abort(); return; }
+          store.add({request_id: choiceKey(photo.request_id), choice: photo});
+          done({photo, submitted: false});
         };
       };
     }),
-    remove: (id: string) => transaction<void>('readwrite', (store, done) => { store.delete(id); done(undefined); }),
+    save: (intent: PhotoIntent) => transaction<void>('readwrite', (store, done) => {
+      if (!validPhotoIntent(intent)) throw Error('The photo request could not be confirmed.');
+      const uploaded = store.get(intent.request_id);
+      const waiting = store.get(choiceKey(intent.request_id));
+      waiting.onsuccess = () => {
+        if (uploaded.result !== undefined) {
+          if (JSON.stringify(uploaded.result) !== JSON.stringify(intent)) { store.transaction.abort(); return; }
+          store.delete(choiceKey(intent.request_id));
+          done(undefined);
+          return; // Identical retry uses the existing immutable intent.
+        }
+        const capture = { ...intent };
+        delete capture.attach_to_meal_id;
+        if (!isPendingChoice(waiting.result) || JSON.stringify(capture) !== JSON.stringify(waiting.result.choice)) {
+          store.transaction.abort(); return;
+        }
+        store.add(intent);
+        store.delete(choiceKey(intent.request_id));
+        done(undefined);
+      };
+    }),
+    discardChoice: (id: string) => transaction<void>('readwrite', (store, done) => {
+      store.delete(choiceKey(id)); done(undefined);
+    }),
+    remove: (id: string) => transaction<void>('readwrite', (store, done) => {
+      store.delete(id); store.delete(choiceKey(id)); done(undefined);
+    }),
   };
 }
