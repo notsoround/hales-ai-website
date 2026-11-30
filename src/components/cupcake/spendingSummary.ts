@@ -2,7 +2,13 @@ import { validDay } from './nutritionModel';
 import type { Receipt } from './receiptMatching';
 
 export type Period = 'day' | 'week';
-export type Summary = {
+type PendingSources = {
+  bankPendingCents: number; bankPendingCount: number;
+  alertPendingCents: number; alertPendingCount: number;
+  receiptBackedAlertPendingCents: number; receiptBackedAlertPendingCount: number;
+  unverifiedPendingAlertCount: number;
+};
+export type Summary = Partial<PendingSources> & {
   period: Period; start: string; end: string; currency: 'USD';
   postedCents: number | null; cashCents: number | null; refundCents: number | null; pendingCents: number | null;
   netCents: number | null; foodNetCents: number | null; provisionalCashCents?: number | null;
@@ -16,6 +22,35 @@ export type CashReceipt = Pick<Receipt, 'id'|'merchant'|'date'|'currency'|'total
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 export const spendMoney = (value: number | null | undefined) => typeof value === 'number' && Number.isSafeInteger(value) ? dollars.format(value / 100) : '—';
 export const dateLabel = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00Z'));
+const bankCheckTime = new Intl.DateTimeFormat('en-US', {timeZone:'America/Chicago', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short'});
+export function bankCheckLabel(checkedAt?: string | null) {
+  const time = checkedAt ? Date.parse(checkedAt) : NaN;
+  return Number.isFinite(time) ? 'Cupcake checked bank data ' + bankCheckTime.format(time) + '.' : '';
+}
+function hasPendingSources(summary: Summary): summary is Summary & PendingSources {
+  const fields = [summary.bankPendingCents,summary.bankPendingCount,summary.alertPendingCents,summary.alertPendingCount,
+    summary.receiptBackedAlertPendingCents,summary.receiptBackedAlertPendingCount,summary.unverifiedPendingAlertCount];
+  return fields.every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0);
+}
+
+export function pendingActivity(summary: Summary) {
+  const lines: {label: string; value: string}[] = [];
+  if (summary.pendingCents === null || summary.coverage.status === 'unavailable') return {lines, note:'', preview:''};
+  lines.push({label:'Pending in verified USD',value:spendMoney(summary.pendingCents)});
+  const split = hasPendingSources(summary);
+  if (split) {
+    lines.push({label:`Bank holds (${summary.bankPendingCount})`,value:spendMoney(summary.bankPendingCents)},
+      {label:`Card alerts in USD (${summary.alertPendingCount})`,value:spendMoney(summary.alertPendingCents)});
+    if (summary.receiptBackedAlertPendingCount > 0)
+      lines.push({label:`Of those, backed by receipts (${summary.receiptBackedAlertPendingCount})`,value:spendMoney(summary.receiptBackedAlertPendingCents)});
+  }
+  const count = split ? summary.unverifiedPendingAlertCount : summary.coverage.unverifiedCurrencyCount;
+  const noun = split ? 'card alert' : 'record';
+  const note = count > 0 ? `${count} ${noun}${count === 1 ? '' : 's'} awaiting currency confirmation` : '';
+  const preview = [summary.pendingCents > 0 ? spendMoney(summary.pendingCents) + ' pending' : '',note].filter(Boolean).join(' · ');
+  return {lines,note,preview};
+}
+
 export function checkedSummary(value: Summary | undefined, period: Period, date: string) {
   if (!value || value.currency !== 'USD' || value.period !== period || value.end !== date ||
       !validDay(value.start) || value.start > date || !['complete','partial','unavailable'].includes(value.coverage?.status)) throw Error('Spending summary unavailable');

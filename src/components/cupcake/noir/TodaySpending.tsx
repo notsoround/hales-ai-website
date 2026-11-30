@@ -5,7 +5,7 @@ import { useDataChanged } from '../dataChanges';
 import { useLab } from '../labsFlags';
 import { addDays, validDay } from '../nutritionModel';
 import { SignalSheet } from '../SignalSheet';
-import { checkedSummary, dateLabel, spendMoney, type Period, type Summary } from '../spendingSummary';
+import { bankCheckLabel, checkedSummary, dateLabel, pendingActivity, spendMoney, type Period, type Summary } from '../spendingSummary';
 import { CashEntries } from './CashEntries';
 import { CashReceiptReview } from './CashReceiptReview';
 import './today-spending.css';
@@ -46,7 +46,9 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
   const {summary, failed} = same ? day : historical;
   const amount = food ? summary?.foodNetCents : summary?.netCents;
   const covered = summary?.coverage;
-  const checkedAt = covered?.bankCheckedAt ? Date.parse(covered.bankCheckedAt) : NaN;
+  const pending = summary && pendingActivity(summary);
+  const todayPending = day.summary && pendingActivity(day.summary).preview;
+  const bankCheck = bankCheckLabel(covered?.bankCheckedAt);
   const label = day.failed ? 'Couldn’t load spending' : !day.summary ? 'Checking…' : day.summary.netCents === null ? 'No total available'
     : day.summary.coverage.status === 'complete' ? 'Net spending' : 'Recorded subtotal';
   const showDetails = () => { setDate(today); setPeriod('day'); setFood(false); setOpen(true); };
@@ -57,9 +59,10 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
   return <>
     <div className="nx-spend" role="group" aria-label="Spent today">
       <button type="button" className="nx-spend-main" onClick={showDetails} aria-haspopup="dialog"
-        aria-label={`Spent today ${spendMoney(day.summary?.netCents)}. ${label}. Open spending breakdown`}>
+        aria-label={[`Spent today ${spendMoney(day.summary?.netCents)}`, label, todayPending, 'Open spending breakdown'].filter(Boolean).join('. ')}>
         <small>Spent today</small><b>{spendMoney(day.summary?.netCents)}</b><span>{label}</span>
         <ChevronRight size={16} className="nx-spend-chevron" aria-hidden="true"/>
+        {todayPending && <span className="cc-spend-pending-preview">{todayPending}</span>}
       </button>
       <button type="button" className="nx-spend-refresh" onClick={refresh} aria-label="Refresh spending"><RotateCw size={15} aria-hidden="true"/></button>
     </div>
@@ -86,12 +89,19 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
           </>}
         </div>
         {summary && <>
-          {!food && <dl className="cc-spend-lines">{([['Posted charges',summary.postedCents],['Cash',summary.cashCents],['Refunds',summary.refundCents],['Pending · excluded from net',summary.pendingCents]] as const).map(([title,value]) =>
+          {!food && <dl className="cc-spend-lines">{([['Posted charges',summary.postedCents],['Cash',summary.cashCents],['Refunds',summary.refundCents]] as const).map(([title,value]) =>
             <div key={title}><dt>{title}</dt><dd>{spendMoney(value)}</dd></div>)}</dl>}
+          {!food && pending && pending.lines.length > 0 && <section aria-label="Pending activity">
+            <h3>Pending activity</h3><p className="cc-muted cc-small">Excluded from net spending.</p>
+            <dl className="cc-spend-lines">{pending.lines.map(({label,value}) =>
+              <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            {pending.note && <p>{pending.note}.</p>}
+          </section>}
+          {food && pending?.preview && <p className="cc-muted cc-small">See All for pending activity.</p>}
+          {bankCheck && <p className="cc-muted cc-small"><time dateTime={covered?.bankCheckedAt || undefined}>{bankCheck}</time></p>}
           <details className="cc-spend-coverage"><summary>What’s included</summary>
             <p>{food ? 'Food uses purchases classified as food, including reported cash and refunds.' : 'Net spending counts posted charges and reported cash, less refunds.'} Pending charges are shown separately.</p>
-            <p>{covered?.bankComplete ? 'Bank coverage is complete for these dates.' : 'Bank coverage is incomplete for these dates.'} Cash includes saved entries and confirmed cash receipts.</p>
-            {Number.isFinite(checkedAt) && <p>Bank last checked <time dateTime={covered?.bankCheckedAt || undefined}>{new Intl.DateTimeFormat('en-US', {timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(checkedAt)}</time>.</p>}
+            <p>{covered?.bankComplete ? 'Bank records cover these dates as of the last check.' : 'Bank coverage is incomplete for these dates.'} Cash includes saved entries and confirmed cash receipts.</p>
             {!!covered?.unclassifiedCount && <p>{covered.unclassifiedCount} uncategorized {covered.unclassifiedCount === 1 ? 'purchase' : 'purchases'}.</p>}
             {!!covered?.unresolvedCount && <p>{covered.unresolvedCount} unresolved.</p>}
             {!!covered?.excludedNonUsdCount && <p>{covered.excludedNonUsdCount} outside USD.</p>}

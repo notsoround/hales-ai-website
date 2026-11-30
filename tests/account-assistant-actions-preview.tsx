@@ -47,7 +47,9 @@ window.fetch = async (input, init) => {
       if (body.period === 'week') start.setUTCDate(start.getUTCDate() - (start.getUTCDay()+6)%7);
       return response({summary:{period:body.period,start:start.toISOString().slice(0,10),end:body.date,currency:'USD',
         postedCents:3612,cashCents:620,refundCents:100,pendingCents:400,netCents:4132,foodNetCents:1460,
-        coverage:{status:'partial',bankComplete:false,unclassifiedCount:1,unresolvedCount:0}}});
+        bankPendingCents:100,bankPendingCount:1,alertPendingCents:300,alertPendingCount:2,
+        receiptBackedAlertPendingCents:175,receiptBackedAlertPendingCount:1,unverifiedPendingAlertCount:3,
+        coverage:{status:'partial',bankComplete:false,bankCheckedAt:'2026-11-12T15:30:00Z',unclassifiedCount:1,unresolvedCount:0}}});
     }
     case 'cash_purchase_save': {
       const replayed = saved.cash.has(body.requestId), purchase={id:body.requestId,date:body.date,merchant:body.merchant,category:body.category,amountCents:body.amountCents};
