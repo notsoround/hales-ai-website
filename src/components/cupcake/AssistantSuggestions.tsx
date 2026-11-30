@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { libraryRequest } from './library';
+import { useLab } from './labsFlags';
 import { AccountRequestError } from './accountSession';
 import { DescriptionNutrition, type MealReview } from './DescriptionNutrition';
 import { personalStorage } from './personalStorage';
@@ -19,6 +20,7 @@ const dayKey = (offset: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 
 const STATUS_OF: Record<string, PurchaseStatus> = { committed: 'confirmed', ignored: 'not_spending', pending: 'undecided' };
 
 function failure(cause: unknown): string {
+  if (cause instanceof AccountRequestError && cause.code === 'cash_possible_duplicate') return 'There is already a similar cash purchase that day. Open Spent today to use the existing entry or confirm these are separate purchases.';
   if (cause instanceof AccountRequestError && cause.code === 'plan_conflict') return 'Your meal plan changed on another screen at the same moment. Nothing was changed; tap again to use the latest plan.';
   if (cause instanceof AccountRequestError && /not_ready|disabled|unavailable|unknown|forbidden/.test(cause.code)) return 'This kind of change is not available for your account yet. Nothing was changed.';
   const text = cause instanceof Error ? cause.message.replace(/^Error: /, '') : '';
@@ -80,6 +82,14 @@ async function save(p: Exclude<Proposal,{type:'log_meal'}>, hex: string): Promis
     await libraryRequest({ action: 'food_settings_save', calorieTarget: p.calories, expenditureEstimate: expenditure, effectiveFrom: dayKey(0) }, { foodGesture: true });
     return `Daily target set to ${p.calories} kcal from today.`;
   }
+  if (p.type === 'log_cash') {
+    const body = requestFor(p, hex);
+    const result = await libraryRequest<{purchase?: {id?: string; date?: string; amountCents?: number; merchant?: string; category?: string}; replayed?: boolean}>(body);
+    const entry = result.purchase;
+    if (!entry || entry.id !== body.requestId || entry.date !== p.date || entry.amountCents !== p.amountCents ||
+        entry.merchant !== p.merchant || entry.category !== p.category) throw Error('The cash save could not be confirmed. Retry this card to check the same purchase.');
+    return result.replayed ? 'This cash purchase was already saved.' : 'Cash purchase saved.';
+  }
   const result = await libraryRequest<{ matchesRequest?: boolean; replayed?: boolean; deleted?: boolean; unchanged?: boolean; meal?: Row & { total?: Row } }>(requestFor(p, hex));
   switch (p.type) {
     case 'log_workout': return result.replayed ? 'Already saved to today’s workouts.' : 'Saved to today’s workouts.';
@@ -94,6 +104,7 @@ async function save(p: Exclude<Proposal,{type:'log_meal'}>, hex: string): Promis
 }
 
 function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestion: Suggestion; seed: string; reply: string; legacySeed?: string; autoEstimate: boolean }) {
+  const cashEnabled = useLab('spending-summary');
   const [hex, setHex] = useState(''), [state, setState] = useState<State>('new'), [message, setMessage] = useState(''), [error, setError] = useState('');
   const [target, setTarget] = useState(''), [blocked, setBlocked] = useState(''), [checked, setChecked] = useState(false);
   const [useCallTime, setUseCallTime] = useState(false);
@@ -135,6 +146,7 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
     </li>;
   }
   if (!proposal) return <li className="cc-suggestion" data-state="problem"><strong>Suggestion not shown</strong><p className="cc-muted cc-small">{suggestion.problem} Nothing was saved. Ask the assistant again with the details.</p></li>;
+  if (proposal.type === 'log_cash' && !cashEnabled) return <li className="cc-suggestion"><p>Enable Spending breakdown in Labs to review this cash purchase.</p></li>;
   const text = describe(proposal, target || (checked && blocked ? 'Record not found' : '')), edit = EDITS.has(proposal.type);
   const confirmMeal = async ({description,estimateId,autoApplyEstimate,generateIllustration}:MealReview) => {
     if(proposal.type!=='log_meal' || !hex) throw Error('Meal card is still loading.');

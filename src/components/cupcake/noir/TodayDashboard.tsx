@@ -35,6 +35,7 @@ import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
 import { useFastingSchedule } from '../useFastingSchedule';
 import { fastingWindow } from '../fastingScheduleModel';
+import { TodaySpending } from './TodaySpending';
 import { TodayScreenTime } from './TodayScreenTime';
 import './noir-elevate.css';
 import './noir-recap.css';
@@ -511,7 +512,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
           </a>
         )}
         <TodayScreenTime refreshDay={nutritionDay(new Date(nowMs))} />
-        {spend && <div className="nx-spend" role="group" aria-label="Spent today">
+        {spend && <TodaySpending date={today} onOpenBank={spend.onOpen}><div className="nx-spend" role="group" aria-label="Spent today">
           <button type="button" className="nx-spend-main" onClick={spend.onOpen} aria-label={`Spent today ${spend.amount !== null ? money(spend.amount) : 'not reported'}. ${spend.source ? spendSourceLabel(spend.source) : ''} Open bank purchases`}>
             <small>Spent today</small>
             <b>{spend.loading && spend.amount === null ? '—' : spend.amount !== null ? money(spend.amount) : '—'}</b>
@@ -521,7 +522,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
           <button type="button" className="nx-spend-refresh" onClick={spend.onRefresh} disabled={spend.loading} aria-label={`Refresh spending${spend.checkedAt ? `, checked ${clock(spend.checkedAt)}` : ''}`}>
             {spend.checkedAt && !spend.loading ? <span>Checked {clock(spend.checkedAt)}</span> : null}<RotateCw size={15} aria-hidden="true" className={spend.loading ? 'is-spinning' : undefined} />
           </button>
-        </div>}
+        </div></TodaySpending>}
         <button type="button" className="nx-spend nx-weightline" onClick={weightError ? signals.retrySignals : () => setWeighOpen(true)} aria-label={weightError ? "Weight · Couldn't load — Retry" : headlineW ? `Weight ${headlineW.valueLb.toFixed(1)} pounds, ${weightSub}. Log weigh-in or open history` : 'Weight, no weigh-in. Log weigh-in or open history'}>
           <span className="nx-spend-main"><small>Weight</small><b>{headlineW ? headlineW.valueLb.toFixed(1) : '—'}{headlineW ? <i> lb</i> : null}</b>
             <span>{weightSub}</span></span>

@@ -14,6 +14,8 @@ import type {ReportableReply} from './accountSession';
 import type {AssistantMode} from './AssistantShell';
 import {ACTIONS_MARK,MAX_WRAPPED_INPUT,VOICE_INTRO,voiceClockFor,type VoiceClock,replyText,shownMessage,wrapMessage} from './assistantActionsModel';
 import {currentAppState} from './assistantAppState';
+import {asksForPurchaseRecords, spendingQuestion, type SpendingQuestion} from './chatSpending';
+import {ChatSpendingAnswer} from './ChatSpendingAnswer';
 
 type Turn={id:string;text:string;status:string;response?:ChatReply;retryAfter:number;error?:string;alternatives?:{attemptId:string;response:ChatReply}[]};
 type Thread={id:string;title:string;turns:Turn[]};
@@ -40,6 +42,9 @@ const STARTERS=['How am I doing this week?','What should I eat for dinner?','Hel
 export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean;locked?:boolean;assistantName?:string;onMode?:(mode:AssistantMode)=>void;speakEnabled?:boolean;onSpeakChange?:(next:boolean)=>void}>=({speak,mediaBusy,active=true,locked=false,assistantName='Cupcake',onMode,speakEnabled,onSpeakChange})=>{
   const composerRef=useRef<HTMLTextAreaElement>(null);
   const canReport=useLab('reply-reports')&&ACCOUNT_SESSIONS&&active;
+  const cashSuggestions=useLab('spending-summary') && ACCOUNT_SESSIONS;
+  const [accountAnswer,setAccountAnswer]=useState<{request: SpendingQuestion; prompt: string; id: string} | null>(null);
+  useEffect(() => { if (!cashSuggestions) setAccountAnswer(null); }, [cashSuggestions]);
   const suggest=useLab('assistant-actions')&&ACCOUNT_SESSIONS;
   const [threads,setThreads]=useState<{id:string;title:string}[]>([]),[thread,setThread]=useState<Thread|null>(null);
   const [input,setInput]=useState(()=>readChatStorage(draftKey)||''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[listening,setListening]=useState(false);
@@ -80,6 +85,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   const refresh=async()=>{const d=await libraryRequest<{threads:{id:string;title:string}[]}>({action:'quick_chat_list'});if(mounted.current)setThreads(d.threads)};
   const selectThread=useCallback((value:Thread)=>{setThread(value);writeChatStorage(selectedKey,value.id);const pending=pendingBegin(value.id);if(pending&&value.turns.some(t=>t.id===pending.turnId))forgetBegin(value.id)},[]);
   const open=async(id:string)=>{
+    if (id !== thread?.id) setAccountAnswer(null);
     const gen=++loadGen.current;
     setBusy(true);setError('');setRetryable(null);
     try{const d=await libraryRequest<Result>({action:'quick_chat_get',threadId:id});if(mounted.current&&gen===loadGen.current)selectThread(d.thread)}catch(e){if(mounted.current&&gen===loadGen.current){setError(String(e));setRetryable({kind:'load',id})}}finally{if(mounted.current&&gen===loadGen.current)setBusy(false)}
@@ -109,6 +115,14 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   const send=async(regenerate?:Turn)=>{
     if(locked||busy||inFlight.current||unsaved.length)return;
     const typed=regenerate?.text||input.trim();if(!typed)return;
+    const lookup = cashSuggestions && !regenerate ? spendingQuestion(typed) : null;
+    if (!regenerate) {
+      setAccountAnswer(lookup ? {request:lookup,prompt:typed,id:crypto.randomUUID()} : null);
+      if (lookup && !lookup.overview) {
+        recognition.current?.stop(); setInput(''); setError(''); setRetryable(null);
+        return;
+      }
+    }
     if(suggest&&!regenerate&&typed.length>MAX_WRAPPED_INPUT){setError(`With assistant suggestions on, keep a message under ${MAX_WRAPPED_INPUT} characters.`);setRetryable(null);return}
     inFlight.current=true;
     setBusy(true);setSending(true);setError('');setRetryable(null);setUncertainSettled('');recognition.current?.stop();
@@ -143,7 +157,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
       // Labs: add the suggestion format and current plans. A pending identical message is reused as sent.
       let text=typed;
       if(!regenerate&&prior&&shownMessage(prior.text)===typed)text=prior.text;
-      else if(!regenerate&&suggest&&!typed.startsWith(ACTIONS_MARK))text=wrapMessage(typed,await currentAppState());
+      else if(!regenerate&&suggest&&!typed.startsWith(ACTIONS_MARK))text=wrapMessage(typed,await currentAppState(asksForPurchaseRecords(typed)),new Date(),cashSuggestions);
       const turnId=regenerate?.id||prior?.turnId||crypto.randomUUID();
       const begin={threadId:current.id,turnId,text,parentTurnId:current.turns[current.turns.length-1]?.id||null,...(regenerate?{requestId:prior?.requestId||crypto.randomUUID()}:{})};
       rememberBegin(begin); requestedTurn.current=turnId;
@@ -214,7 +228,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
     if(!next)window.speechSynthesis?.cancel();
     onSpeakChange(next);
   };
-  const startNew=()=>{loadGen.current++;setThread(null);newThreadId.current=crypto.randomUUID();writeChatStorage(newThreadKey,newThreadId.current);writeChatStorage(selectedKey,null);if(active)updateThreadUrl(null);setError('');setRetryable(null);setUncertainSettled('')};
+  const startNew=()=>{setAccountAnswer(null);loadGen.current++;setThread(null);newThreadId.current=crypto.randomUUID();writeChatStorage(newThreadKey,newThreadId.current);writeChatStorage(selectedKey,null);if(active)updateThreadUrl(null);setError('');setRetryable(null);setUncertainSettled('')};
   const retryLast=()=>{
     if(!retryable||busy)return;
     if(retryable.kind==='list'){
@@ -242,7 +256,8 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
       const detail=t.status==='queued'||t.status==='running'?'Your reply is being prepared on the server. You can close this page.':sending&&t.id===last?.id?'Working on your reply…':checkingUncertain?'Checking for your reply…':allowanceNotice||(t.status==='failed'?(t.error==='request_budget_exceeded'?'This conversation is too large for the pilot reply limit. Your message is saved. Start a shorter conversation.':'The reply service rejected this attempt. Your message is saved.'):t.retryAfter>0?'Waiting for this reply. Check status shortly.':'This reply did not finish confirming. Your message is saved—check status or try again.');
       return <div key={t.id} className="space-y-2"><p className="cc-chat-user ml-8 rounded-2xl bg-pink-700 p-4 whitespace-pre-wrap break-words"><span className="cc-chat-who block text-xs opacity-60">You · original message</span>{shownMessage(t.text)}</p>{t.response?<Answer response={t.response} seed={seed} legacySeed={fromVoice ? t.id : undefined} voiceClock={fromVoice ? voiceClockFor(t.text) : undefined} autoEstimate={active && requestedTurn.current===t.id} suggest={suggest} report={canReport&&t.status==='completed'?{kind:'quick_chat',threadId:thread.id,turnId:t.id}:undefined}/>:<div className={inProgress?'cc-chat-progress':'text-sm text-amber-200'} role={inProgress?'status':undefined}>{inProgress&&<span className="cc-chat-progress-label">Answer in progress</span>}<span className="text-sm text-amber-200">{detail}</span>{!busy&&<button className="underline ml-2" onClick={()=>void open(thread.id)}>Check status</button>}{!busy&&!unsaved.length&&t.retryAfter===0&&!['queued','running'].includes(t.status)&&!checkingUncertain&&<><button className="underline ml-2" onClick={()=>void send(t)}>Request another answer (may repeat the AI request)</button><button type="button" className="underline ml-2" onClick={startNew}>New chat</button></>}</div>}{t.alternatives?.map(a=><details key={a.attemptId}><summary className="text-sm text-amber-200 cursor-pointer">Another received AI answer</summary><Answer response={a.response} seed={seed} legacySeed={fromVoice ? t.id : undefined} voiceClock={fromVoice ? voiceClockFor(t.text) : undefined} suggest={suggest} report={canReport?{kind:'quick_chat',threadId:thread.id,turnId:t.id,attemptId:a.attemptId}:undefined}/></details>)}</div>;
     })}
-    {ACCOUNT_SESSIONS&&!thread&&!unsaved.length&&!locked&&<div className="nx-chat-empty"><strong>{assistantName==='Cupcake'?'Well? Out with it.':'What would you like to look at?'}</strong><span>{assistantName==='Cupcake'?'Your day, your numbers, what to eat next. I have opinions on all of it.':'Your day, your numbers, or what to eat next.'}</span></div>}
+    {cashSuggestions&&accountAnswer&&<ChatSpendingAnswer key={accountAnswer.id} request={accountAnswer.request} prompt={accountAnswer.prompt}/>}
+    {ACCOUNT_SESSIONS&&!accountAnswer&&!thread&&!unsaved.length&&!locked&&<div className="nx-chat-empty"><strong>{assistantName==='Cupcake'?'Well? Out with it.':'What would you like to look at?'}</strong><span>{assistantName==='Cupcake'?'Your day, your numbers, what to eat next. I have opinions on all of it.':'Your day, your numbers, or what to eat next.'}</span></div>}
     {ACCOUNT_SESSIONS&&!thread&&!input.trim()&&!unsaved.length&&!locked&&<div className="cc-chat-starters" role="group" aria-label="Conversation starters">{STARTERS.map(text=><button type="button" key={text} onClick={()=>{setInput(text);composerRef.current?.focus();}}>{text}</button>)}</div>}
     {showSending&&<p className="cc-chat-progress" role="status"><span className="cc-chat-progress-label">Answer in progress</span></p>}
     {unsaved.map(answer=><div key={answer.attemptId} className="rounded-xl border border-amber-400 p-4"><p className="whitespace-pre-wrap break-words">{replyText(answer.response.reply)}</p><p className="text-xs">Received answer awaiting save. It remains an AI interpretation.</p><button disabled={busy} onClick={async()=>{setBusy(true);setError('');setRetryable(null);try{await save(answer)}catch(e){setError(String(e));setRetryable(null)}finally{setBusy(false)}}} className="underline">Save answer again</button></div>)}

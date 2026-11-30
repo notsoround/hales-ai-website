@@ -19,7 +19,7 @@ const REPLY = ['Nice lunch! Here is everything ready for you to check and save.'
   block({ type: 'add_groceries', items: ['Bananas', 'Oats', 'Greek yogurt'] }),
   block({ type: 'record_outcome', outcome: 'win', title: 'Synthetic walk after lunch', date: today }),
   block({ type: 'delete_meal', mealId: 'meal_1' })].join('\n\n');
-const WRITES = new Set(['reconcile_resolve', 'food_manual_log', 'exercise_log', 'weight_add', 'outcome_record', 'coach_plan_set', 'exercise_delete', 'body_checkin_delete', 'weight_correct', 'food_portion_set']);
+const WRITES = new Set(['cash_purchase_save', 'reconcile_resolve', 'food_manual_log', 'exercise_log', 'weight_add', 'outcome_record', 'coach_plan_set', 'exercise_delete', 'body_checkin_delete', 'weight_correct', 'food_portion_set']);
 async function open(width = 390, query = '') {
   const context = await browser.newContext({ timezoneId: 'America/Chicago', viewport: { width, height: 900 } });
   const page = await context.newPage(); page.setDefaultTimeout(15000);
@@ -42,6 +42,19 @@ try {
   const now = Date.now(), wrapped = m.wrapMessage('Log my lunch', { mealPlan: { meals: [] } });
   assert.match(wrapped,/Ordering or paying for food alone does not establish that I ate it/); assert.ok(wrapped.startsWith(m.ACTIONS_MARK)); assert.ok(wrapped.length <= 8000); assert.equal(m.shownMessage(wrapped), 'Log my lunch'); assert.equal(m.shownMessage('plain'), 'plain');
   assert.ok(m.wrapMessage('x'.repeat(m.MAX_WRAPPED_INPUT), { mealPlan: { groceries: 'y'.repeat(20000) } }).length <= 8000, 'a long plan is cut so the message fits the 8000-character limit');
+  const {spendingQuestion,asksForPurchaseRecords} = await server.ssrLoadModule('/src/components/cupcake/chatSpending.ts');
+  const earlyMonday = new Date('2026-11-30T04:10:00Z'); // Still Sunday, Nov 29 in Chicago.
+  assert.deepEqual(spendingQuestion('How much have I spent on food this week?',earlyMonday),{date:'2026-11-29',period:'week',food:true,overview:false});
+  assert.deepEqual(spendingQuestion('What did I spend last week?',earlyMonday),{date:'2026-11-22',period:'week',food:false,overview:false});
+  assert.equal(spendingQuestion('How much did I spend yesterday?',earlyMonday).date,'2026-11-28');
+  assert.equal(spendingQuestion('Food spending on 2026-11-04',earlyMonday).date,'2026-11-04');
+  assert.equal(spendingQuestion('How much did I spend at a single store?',earlyMonday),null);
+  assert.equal(spendingQuestion('How much food did I eat today?',earlyMonday),null);
+  assert.equal(asksForPurchaseRecords('I spent $12 cash for lunch'),false);
+  assert.equal(asksForPurchaseRecords('Review my bank transactions'),true);
+  assert.equal(m.wrapMessage('I paid cash',{},earlyMonday,false).includes('log_cash'),false);
+  assert.equal(m.wrapMessage('Log my lunch',{},earlyMonday,true).includes('log_cash'),false);
+  assert.equal(m.wrapMessage('I paid cash',{},earlyMonday,true).includes('log_cash'),true);
   const found = m.suggestionsFrom(REPLY, now);
   assert.deepEqual(found.map(s => s.proposal?.type ?? null), ['log_meal', 'log_workout', 'add_groceries', 'record_outcome', null]);
   assert.match(found[4].problem, /does not allow/);
@@ -91,7 +104,7 @@ try {
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask(page, 'I had a turkey sandwich and an apple an hour ago and walked after', REPLY);
   sent = (await requests(page)).filter(r => r.action === 'quick_chat_begin').at(-1);
-  assert.ok(sent.text.startsWith('[Cupcake app: assistant suggestions are on]')); assert.match(sent.text, /Synthetic week/); assert.match(sent.text, /meal_syn_a1/); assert.match(sent.text, /ex_syn0001aaaa/); assert.match(sent.text, /lnk_syn_77/); assert.ok(sent.text.length <= 8000); assert.match(sent.text, /My message:\nI had a turkey sandwich/);
+  assert.ok(sent.text.startsWith('[Cupcake app: assistant suggestions are on]')); assert.match(sent.text, /Synthetic week/); assert.match(sent.text, /meal_syn_a1/); assert.match(sent.text, /ex_syn0001aaaa/); assert.doesNotMatch(sent.text, /lnk_syn_77|Synthetic Coffee Co/, 'meal prompts must omit financial records'); assert.ok(sent.text.length <= 8000); assert.match(sent.text, /My message:\nI had a turkey sandwich/);
   await page.locator('p', { hasText: 'I had a turkey sandwich and an apple an hour ago and walked after' }).first().waitFor();
   assert.equal(await page.getByText('[Cupcake app', { exact: false }).count(), 0, 'the format instructions never show in the chat');
   const latest = cards.last();
@@ -189,6 +202,39 @@ try {
   assert.equal(target.calorieTarget, 2000); assert.equal(target.expenditureEstimate, 2600, 'the energy estimate is kept'); assert.match(target.effectiveFrom, /^\d{4}-\d\d-\d\d$/);
   console.log('PASS: glucose needs its method; a calorie target change shows the current target and keeps the energy estimate');
 
+  await page.getByRole('switch',{name:'Spending breakdown'}).check();
+  const accountAnswer = page.getByRole('region',{name:'Account spending answer'});
+  const beforeLookup = (await requests(page)).length;
+  await page.getByLabel('Message Cupcake').fill('How much did I spend on food this week?');
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  await accountAnswer.getByText('$14.60 recorded subtotal.').waitFor();
+  assert.equal(await accountAnswer.getByText('Coverage is incomplete.').count(),1);
+  assert.deepEqual((await requests(page)).slice(beforeLookup).map(r=>r.action),['spending_summary'],'An explicit money lookup only reads the signed-in aggregate');
+  await ask(page,'Give me a quick update','Synthetic wellness recap');
+  await accountAnswer.getByText('$41.32 recorded subtotal.').waitFor();
+  const recapBody = (await requests(page)).filter(r=>r.action==='quick_chat_begin').at(-1).text;
+  assert.doesNotMatch(recapBody,/4132|41\.32|lnk_syn_77|Synthetic Coffee Co/);
+  await ask(page,'Can you review my transactions?', 'Synthetic review');
+  assert.match((await requests(page)).filter(r=>r.action==='quick_chat_begin').at(-1).text,/lnk_syn_77/);
+  const cashReply = block({type:'log_cash',date:today,merchant:'Synthetic soup stall',amountCents:620,category:'food'});
+  await ask(page,'I paid $6.20 cash at the soup stall. Log it.',cashReply);
+  const cashCard = page.locator('li.cc-suggestion').filter({hasText:'Synthetic soup stall'}).last();
+  const cashRequests = async ()=>(await requests(page)).filter(r=>r.action==='cash_purchase_save');
+  assert.deepEqual(await cashRequests(),[]);
+  await page.evaluate(()=>{window.suggestFixture.loseCashAck=true;});
+  await cashCard.getByRole('button',{name:'Save cash purchase'}).click();
+  await cashCard.getByRole('alert').waitFor();
+  await cashCard.getByRole('button',{name:'Save cash purchase'}).click();
+  await cashCard.getByText('This cash purchase was already saved.').waitFor();
+  const writesCash=await cashRequests();
+  assert.equal(writesCash.length,2); assert.deepEqual(writesCash[0],writesCash[1]);
+  assert.equal(await page.evaluate(()=>window.suggestFixture.saved.cash.size),1);
+  await page.getByRole('switch',{name:'Spending breakdown'}).uncheck();
+  assert.equal(await cashCard.getByRole('button',{name:'Save cash purchase'}).count(),0);
+  const aggregateCount=(await requests(page)).filter(r=>r.action==='spending_summary').length;
+  await ask(page,'How much did I spend yesterday?', 'Synthetic no aggregate available.');
+  assert.equal((await requests(page)).filter(r=>r.action==='spending_summary').length,aggregateCount);
+  console.log('PASS: Chat uses Chicago aggregate totals, isolates them from model prompts and gates owner-confirmed cash saves with idempotent replay.');
   if (process.env.AXE) {
     await page.addScriptTag({ path: process.env.AXE });
     const issues = await page.evaluate(async () => (await window.axe.run(document.querySelector('[aria-label="Suggested changes"]'), { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] })).violations.filter(v => ['serious', 'critical'].includes(v.impact)).map(v => v.id));

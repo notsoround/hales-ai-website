@@ -16,7 +16,7 @@ if (!import.meta.env.DEV) throw Error('Synthetic assistant suggestions preview i
 const identity = { account_id: 'acc_suggest_a', email: 'a@example.invalid', name: 'Synthetic A' };
 type Turn = { id: string; text: string; status: string; retryAfter: number; error?: string; response?: { reply: string; model: string } };
 const threads = new Map<string, { id: string; title: string; turns: Turn[] }>();
-const saved = { meals: new Map<string, unknown>(), exercise: new Map<string, unknown>(), weights: new Map<string, unknown>(), outcomes: new Map<string, unknown>() };
+const saved = { cash: new Map<string, Record<string, unknown>>(), meals: new Map<string, unknown>(), exercise: new Map<string, unknown>(), weights: new Map<string, unknown>(), outcomes: new Map<string, unknown>() };
 const estimates = new Map<string, string>();
 const describedMeal = {id:'meal_synthetic_blank',status:'logged',source:'manual-entry',logState:'logged',countedInTotals:true,
   description:'One small synthetic plum',consumedAt:'2026-01-01T13:00:00Z',imageStored:false,total:{calories:null,protein_g:0}} as Record<string,unknown>;
@@ -24,7 +24,7 @@ function syntheticEstimate(description:string) {
   return description==='Something' ? {total:{calories:null},needsClarification:true,clarification:'What food and portion did you have?'}
     : {total:{calories:180,protein_g:9,carbs_g:22},calorieRange:{low:140,high:210},items:[{name:'Synthetic food',portionAssumption:'One small serving.'}]};
 }
-const fixture = { loseMealAck:false, describedMeal, requests: [] as Record<string, unknown>[], blocked: [] as string[], replies: [] as string[], failNext: '' as string,
+const fixture = { loseCashAck:false, loseMealAck:false, describedMeal, requests: [] as Record<string, unknown>[], blocked: [] as string[], replies: [] as string[], failNext: '' as string,
   plan: { title: 'Synthetic week', meals: [{ name: 'Mon dinner', items: ['salmon', 'rice'] }], groceries: '- [ ] Oats\n- [x] Rice' } as Record<string, unknown> | null,
   answer() { for (const thread of threads.values()) for (const turn of thread.turns) if (turn.status === 'queued') { turn.status = 'completed'; turn.response = { reply: fixture.replies.shift() || 'Okay.', model: 'synthetic' }; } },
   saved, workoutPlan: null as unknown, settings: { calorieTarget: 2200, expenditureEstimate: 2600, effectiveFrom: '2026-01-01' } as Record<string, unknown>,
@@ -42,6 +42,19 @@ window.fetch = async (input, init) => {
   fixture.requests.push(body);
   if (fixture.failNext && body.action === fixture.failNext) { fixture.failNext = ''; return response({ error: 'synthetic_failure' }, 500); }
   switch (body.action) {
+    case 'spending_summary': {
+      const end = new Date(body.date + 'T12:00:00Z'), start = new Date(end);
+      if (body.period === 'week') start.setUTCDate(start.getUTCDate() - (start.getUTCDay()+6)%7);
+      return response({summary:{period:body.period,start:start.toISOString().slice(0,10),end:body.date,currency:'USD',
+        postedCents:3612,cashCents:620,refundCents:100,pendingCents:400,netCents:4132,foodNetCents:1460,
+        coverage:{status:'partial',bankComplete:false,unclassifiedCount:1,unresolvedCount:0}}});
+    }
+    case 'cash_purchase_save': {
+      const replayed = saved.cash.has(body.requestId), purchase={id:body.requestId,date:body.date,merchant:body.merchant,category:body.category,amountCents:body.amountCents};
+      saved.cash.set(body.requestId,purchase);
+      if(fixture.loseCashAck) { fixture.loseCashAck=false; throw Error('Lost synthetic cash receipt'); }
+      return response({purchase,replayed});
+    }
     case 'quick_chat_list': return response({ threads: [...threads.values()].map(t => ({ id: t.id, title: t.title })) });
     case 'quick_chat_create': threads.set(body.threadId, { id: body.threadId, title: body.title, turns: [] }); return response({ thread: structuredClone(threads.get(body.threadId)) });
     case 'quick_chat_begin': { const thread = threads.get(body.threadId)!; thread.turns.push({ id: body.turnId, text: body.text, status: 'queued', retryAfter: 0 }); return response({ thread: structuredClone(thread), acquired: true, execution: 'server' }); }

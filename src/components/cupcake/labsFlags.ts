@@ -7,6 +7,7 @@ export const LABS = [
   { key: 'custom-meal-illustrations', label: 'Generate illustrations for described meals', detail: 'When you save a meal on this device by description, Cupcake sends its food description to the image provider and uses your AI allowance. The finished illustration appears on Today and Food across your signed-in devices.' },
   { key: 'meal-illustrations', label: 'Illustrate meals without photos', detail: 'Use a built-in food illustration when your latest meal has no photo or generated illustration.' },
   { key: 'fasting-schedule', label: 'Weekly fasting schedule', detail: 'Set your weekdays, evening cutoff and hours in Food. See the planned window alongside your last logged meal on Today.' },
+  { key: 'spending-summary', label: 'Spending breakdown', detail: 'Tap Spent today for daily and weekly spending, food purchases and cash entries.' },
   { key: 'today-screen-time', label: 'Screen time on Today', detail: 'See tracked app time since midnight and tap for today’s and yesterday’s breakdowns.' },
   { key: 'meal-energy-clock', label: 'Meal energy clock', detail: 'Shows recent meal photos in Food and tracks their logged calories against estimated burn over the last 16 hours.' },
   { key: 'plan-builder', label: 'Build a plan by talking with the assistant', detail: 'Adds “Build it with the assistant” under Food → Meal plan → Paste or upload a plan. The assistant drafts meals from what you tell it; you review them before anything is saved. It cannot search the web yet.' },

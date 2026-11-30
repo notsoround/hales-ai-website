@@ -43,8 +43,9 @@ export const localStamp = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth()
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 16) + '…(cut)' : text;
 
 /** The text sent to the chat. Budget: the server accepts 8000 characters per message. */
-export function wrapMessage(text: string, snapshot: AppSnapshot, now = new Date()): string {
-  const head = `${ACTIONS_MARK}\n${PROTOCOL}\nNow, my local time: ${localStamp(now)} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}).\nMy app data, read just now from my own account:`;
+export function wrapMessage(text: string, snapshot: AppSnapshot, now = new Date(), cashEnabled = false): string {
+  const cashRule = cashEnabled && /\bcash\b/i.test(text) ? '\n- log_cash: use only for a purchase I explicitly said I paid for in cash. Supply the exact USD amount in integer amountCents, merchant or description, date (Chicago YYYY-MM-DD) and category ("food" or "other"). Ask for any missing amount or currency. An ATM withdrawal, card charge or plan to spend is not a cash purchase. Paying for food alone does not log eating it.' : '';
+  const head = `${ACTIONS_MARK}\n${PROTOCOL}${cashRule}\nNow, my local time: ${localStamp(now)} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}).\nMy app data, read just now from my own account:`;
   let room = 8000 - head.length - SEPARATOR.length - text.length - 40;
   const parts: string[] = [];
   for (const [key, label, budget] of SECTIONS) {
@@ -74,6 +75,7 @@ type Nutrients = Partial<Record<'calories' | 'protein_g' | 'carbs_g' | 'fat_g' |
 export type PlanMeal = { name: string; items: string[]; kcal?: number };
 export type PurchaseStatus = 'confirmed' | 'not_spending' | 'undecided';
 export type Proposal =
+  | { type: 'log_cash'; merchant: string; amountCents: number; date: string; category: 'food' | 'other' }
   | { type: 'log_meal'; description: string; at: number; total: Nutrients }
   | { type: 'log_workout'; description: string; at: number; minutes: number; kcal: number }
   | { type: 'log_weight'; value: number; unit: 'lb' | 'kg'; at: number }
@@ -119,6 +121,14 @@ export function parseProposal(raw: unknown, now = Date.now()): { proposal: Propo
   const ok = (proposal: Proposal) => ({ proposal, problem: '' });
   if (!record(raw) || typeof raw.type !== 'string') return bad('This suggestion was not in a format the app understands.');
   switch (raw.type) {
+    case 'log_cash': {
+      const merchant = words(raw.merchant, 160), amount = raw.amountCents, date = raw.date;
+      const instant = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date + 'T12:00:00Z') : NaN;
+      if (!merchant || typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0 || amount > 999999999
+          || typeof date !== 'string' || !Number.isFinite(instant) || new Date(instant).toISOString().slice(0, 10) !== date
+          || (raw.category !== 'food' && raw.category !== 'other')) return bad('A cash purchase needs a description, date, exact dollar amount and category.');
+      return ok({type:'log_cash', merchant, amountCents:amount, date, category:raw.category});
+    }
     case 'log_meal': {
       const description = words(raw.description, 300), at = parseWhen(raw.when, now);
       if (!description) return bad('The meal needs a description of up to 300 characters.');
@@ -266,6 +276,7 @@ export function describe(p: Proposal, target = ''): { heading: string; lines: st
       return { heading: 'Log a meal', lines: [p.description, fmtTime(p.at), ...(parts.length ? [`From the description · ${parts.join(' · ')}`] : [])], save: 'Save meal' };
     }
     case 'log_workout': return { heading: 'Log a workout', lines: [p.description, `${fmtTime(p.at)} · ${p.minutes} min`, `Estimated burn: ${p.kcal} kcal`], save: 'Save workout' };
+    case 'log_cash': return { heading: 'Log cash spending', lines: [p.merchant, new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(p.amountCents / 100), fmtDay(p.date), p.category === 'food' ? 'Food spending' : 'Other spending'], save: 'Save cash purchase' };
     case 'log_weight': return { heading: 'Log a weight', lines: [`${p.value} ${p.unit}`, fmtTime(p.at)], save: 'Save weight' };
     case 'log_glucose': return { heading: 'Log a glucose reading', lines: [`${p.value} ${p.unit} · ${p.method === 'fingerstick' ? 'fingerstick' : 'manual meter'}`, fmtTime(p.at)], save: 'Save reading' };
     case 'set_calorie_target': return { heading: 'Change your daily calorie target', lines: [target || 'Looking up your current target…', `New target: ${p.calories} kcal a day, starting today. Earlier days keep their old target.`], save: 'Change target' };
@@ -287,13 +298,14 @@ export async function stableHex(seed: string): Promise<string> {
 export const asUuid = (hex: string) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${((parseInt(hex[16], 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 const SOURCE = (seed: string) => ({ type: 'owner-request', reference: `cupcake-assistant:${seed}`.slice(0, 200), description: 'Suggested by the assistant in chat; saved only after the owner tapped Save.' });
 
-type Direct = Extract<Proposal, { type: 'log_meal' | 'log_workout' | 'log_weight' | 'log_glucose' | 'record_outcome' | 'set_portion' | 'remove_workout' | 'review_purchase' | 'save_workout_plan' }>;
+type Direct = Extract<Proposal, { type: 'log_cash' | 'log_meal' | 'log_workout' | 'log_weight' | 'log_glucose' | 'record_outcome' | 'set_portion' | 'remove_workout' | 'review_purchase' | 'save_workout_plan' }>;
 /** The exact existing account data request for a suggestion (groceries and meal plans need the latest plan). */
 export function requestFor(p: Direct, hex: string): Record<string, unknown> {
   const id = asUuid(hex);
   switch (p.type) {
     case 'log_meal': return { action: 'food_manual_log', source: 'manual-entry', dedupeKey: id, confirmConsumed: true, description: p.description, consumedAt: new Date(p.at).toISOString(), total: p.total };
     case 'log_workout': return { action: 'exercise_log', requestId: `ex_${hex.slice(0, 32)}`, description: p.description, performedAt: new Date(p.at).toISOString(), minutes: p.minutes, kcal: p.kcal, basis: 'assistant-estimate' };
+    case 'log_cash': return { action: 'cash_purchase_save', requestId: id, date: p.date, amountCents: p.amountCents, merchant: p.merchant, category: p.category };
     case 'log_weight': return { action: 'weight_add', requestId: id, value: p.value, unit: p.unit, observedAt: new Date(p.at).toISOString(), source: SOURCE(id) };
     case 'log_glucose': return { action: 'glucose_add', requestId: id, value: p.value, unit: p.unit, method: p.method, observedAt: new Date(p.at).toISOString(), source: SOURCE(id) };
     case 'record_outcome': return { action: 'outcome_record', id, date: p.date, title: p.title, outcome: p.outcome, note: p.note, source: SOURCE(id), metrics: {} };
@@ -320,7 +332,7 @@ export function groceriesWith(current: string, items: string[]): { text: string;
 }
 
 /** Which screens should reload after a confirmed save. */
-export const changedArea = (p: Proposal) => ({ log_glucose: 'glucose', set_calorie_target: 'food', log_meal: 'food', log_workout: 'exercise', log_weight: 'weight', add_groceries: 'plan', record_outcome: 'outcome',
+export const changedArea = (p: Proposal) => ({ log_cash: 'purchase', log_glucose: 'glucose', set_calorie_target: 'food', log_meal: 'food', log_workout: 'exercise', log_weight: 'weight', add_groceries: 'plan', record_outcome: 'outcome',
   save_meal_plan: 'plan', save_workout_plan: 'workout-plan', set_portion: 'food', remove_workout: 'exercise', review_purchase: 'purchase' } as const)[p.type];
 
 /** Compact snapshot rows (ids the assistant may name, nothing else). */
