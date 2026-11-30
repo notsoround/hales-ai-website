@@ -1,7 +1,7 @@
 import { MaintenanceEstimator } from './MaintenanceEstimator';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ArrowUpRight, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
-import { dayLabel, elapsedLabel, lastLoggedMeal, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
+import { dayLabel, elapsedLabel, foodDayCoverageReady, lastLoggedMeal, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { requestFoodCamera } from './accountMealPhotoHandoff';
 import { AccountFoodReview } from './AccountFoodReview';
@@ -70,7 +70,7 @@ function LastMeal({ meals, now, onOpenMeal }: { meals: FoodHistoryMeal[]; now: D
 const DIAL_START = 225, DIAL_SWEEP = 270;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOpenMeal, onOpenDay, mealClock }: {
+function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOpenMeal, onOpenDay, onSetBurn, mealClock }: {
   daySummary: NutritionDay | null;
   isToday: boolean;
   active: boolean;
@@ -79,6 +79,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   now: Date;
   onOpenMeal: CommonProps['onOpenMeal'];
   onOpenDay: () => void;
+  onSetBurn?: () => void;
   mealClock?: MealClockReading | null;
 }) {
   const backdrop = useDialMealBackdrop(history ?? null, daySummary?.day ?? '', active && !!daySummary);
@@ -161,6 +162,8 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
       {band && <MealClockDialSummary id={`${id}meal`} band={band} href="#meal-energy-clock"/>}
       {history && <div className="cc-food-dial-day">
         <button type="button" className="cc-text-button nx-food-day-drill" onClick={onOpenDay}>View meals <ChevronRight size={15} aria-hidden="true" /></button>
+        {isToday && hasKnown && daySummary?.expenditure === null && onSetBurn &&
+          <button type="button" className="cc-text-button" onClick={onSetBurn}>Set daily burn</button>}
         {energy && energy.balance !== null && <small data-balance={energy.direction}>
           Est. {energy.balance === 0 ? 'even' : `${Math.abs(energy.balance).toLocaleString('en-US')} kcal ${energy.direction}`}{energy.today ? ' so far' : ''}
         </small>}
@@ -197,7 +200,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
 export function NutritionTodayCard({ history, settings = EMPTY_NUTRITION_SETTINGS, loading, error, onRetry, onOpenMeal, onOpenCalendar, now: fixedNow, compact = false }: CommonProps & { onOpenCalendar: () => void; compact?: boolean }) {
   const now = useNutritionClock(fixedNow), day = nutritionDay(now);
   const summary = history ? nutritionDays(history.meals, [day], settings, now)[0] : null;
-  const comparisonReady = !!history?.complete && !history.pendingCount && !history.undatedLoggedCount;
+  const comparisonReady = !!history && foodDayCoverageReady(history, day);
   // One primary number: calories logged today (the same figure as "Eaten" in the energy chart). Balance lives in the chart.
   const targetReady = !!summary && summary.target !== null && summary.meals.length > 0 && comparisonReady && !summary.partial;
   const left = targetReady ? summary!.target! - summary!.calories : null;
@@ -229,12 +232,12 @@ export function NutritionTodayCard({ history, settings = EMPTY_NUTRITION_SETTING
         <div className="cc-nutrition-today-balance">{targetReady && <ProgressRing value={summary.calories / summary.target!} label={`${Math.round(summary.calories / summary.target! * 100)}% of the daily intake target`}/>}<div><small>Daily intake target</small><b>{targetReady ? (left! >= 0 ? `${Math.round(left!).toLocaleString()} kcal left` : `${Math.round(-left!).toLocaleString()} kcal over`) : 'Not available'}</b><span>{targetReady ? `of ${Math.round(summary.target!).toLocaleString()} kcal target` : summary.target === null ? 'Set a daily intake target in the calendar' : !summary.meals.length ? 'Log a meal to see what’s left today' : 'Some meals still need calories or a time. Review them in the calendar'}</span></div></div></div>
       <LastMeal meals={history.meals} now={now} onOpenMeal={onOpenMeal}/>
       </>}
-      {(!history.complete || history.pendingCount > 0 || history.undatedLoggedCount > 0) && <p className="cc-nutrition-note">{!history.complete ? 'Partial history. ' : ''}{history.pendingCount ? `${history.pendingCount} photos not logged. ` : ''}{history.undatedLoggedCount ? `${history.undatedLoggedCount} meals without eaten times. ` : ''}<button type="button" className="cc-nutrition-inline" onClick={onOpenCalendar}>Review coverage</button></p>}
+      {!comparisonReady && <p className="cc-nutrition-note">{!history.complete ? 'Partial history. ' : ''}{history.pendingCount ? `${history.pendingCount} photos not logged. ` : ''}{history.undatedLoggedCount ? `${history.undatedLoggedCount} meals without eaten times. ` : ''}<button type="button" className="cc-nutrition-inline" onClick={onOpenCalendar}>Review coverage</button></p>}
     </>}
   </section>;
 }
 
-function NutritionSettingsForm({ settings, onSave }: { settings: NutritionSettings; onSave: NonNullable<NutritionWorkspaceProps['onSaveSettings']> }) {
+function NutritionSettingsForm({ settings, onSave, disclosureRef }: { disclosureRef: RefObject<HTMLDetailsElement>; settings: NutritionSettings; onSave: NonNullable<NutritionWorkspaceProps['onSaveSettings']> }) {
   const [target, setTarget] = useState(settings.calorieTarget?.toString() || ''), [expenditure, setExpenditure] = useState(settings.expenditureEstimate?.toString() || ''), [effective, setEffective] = useState(nutritionDay()), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   useEffect(() => { setTarget(settings.calorieTarget?.toString() || ''); setExpenditure(settings.expenditureEstimate?.toString() || ''); }, [settings.calorieTarget, settings.expenditureEstimate]);
   const expenditureField = useRef<HTMLInputElement>(null);
@@ -247,7 +250,7 @@ function NutritionSettingsForm({ settings, onSave }: { settings: NutritionSettin
     catch (e) { setMessage(e instanceof Error ? e.message : 'Could not save nutrition settings.'); }
     finally { setBusy(false); }
   };
-  return <details className="cc-nutrition-settings"><summary><Settings2 size={17}/> Targets & estimates</summary><p>Both are optional. Your intake target is a food goal. Energy balance needs a separate estimate of calories your body uses per day.</p>
+  return <details ref={disclosureRef} className="cc-nutrition-settings"><summary><Settings2 size={17}/> Targets & estimates</summary><p>Both are optional. Your intake target is a food goal. Energy balance needs a separate estimate of calories your body uses per day.</p>
     {ACCOUNT_SESSIONS && <MaintenanceEstimator onUse={value => {
       setExpenditure(String(value));
       setMessage('Estimate filled in. Save settings to apply it.');
@@ -304,6 +307,14 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
   const heroDay = scale === 'day' ? days[0] : nutritionDays(history?.meals || [], [today], settings, now)[0];
   const heroIsToday = scale !== 'day' || anchor === today;
   const mealTimeline = useRef<HTMLDivElement>(null);
+  const settingsDisclosure = useRef<HTMLDetailsElement>(null);
+  const openBurnSettings = () => {
+    const details = settingsDisclosure.current;
+    if (!details) return;
+    details.open = true;
+    details.querySelector('summary')?.focus({ preventScroll: true });
+    details.scrollIntoView({ block: 'center' });
+  };
   const openMealHistory = (day: string) => {
     setAnchor(day);
     setScale('day');
@@ -317,7 +328,7 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
   return <section className="cc-nutrition-workspace" aria-label="Food calendar">
     {onBack && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={onBack}><ChevronLeft size={17}/> Back to Today</button>}
     {ACCOUNT_SESSIONS ? (
-      <NoirFoodHero daySummary={history ? heroDay : null} isToday={heroIsToday} active={foodLogActive} history={history} loading={loading} now={now} onOpenMeal={onOpenMeal} onOpenDay={() => openMealHistory(heroDay.day)} mealClock={mealClock} />
+      <NoirFoodHero daySummary={history ? heroDay : null} isToday={heroIsToday} active={foodLogActive} history={history} loading={loading} now={now} onOpenMeal={onOpenMeal} onOpenDay={() => openMealHistory(heroDay.day)} onSetBurn={onSaveSettings && openBurnSettings} mealClock={mealClock} />
     ) : (
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}
@@ -347,7 +358,7 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
       <Coverage history={history}/>
       <details className="cc-nutrition-method"><summary>How these numbers work</summary><p>Calories come from saved, confirmed parent meals, counted once on the date you ate them. Photo estimates can be inaccurate; meals you did not log are not included. An empty date means no saved log, never zero food eaten.</p><p>Your intake target is separate from expenditure. Estimated energy balance subtracts your configured daily expenditure estimate from logged intake. For today, expenditure is spread evenly across the elapsed Chicago day; previous days use the full daily estimate. This is a modelling assumption, not a measurement of energy use or fat loss. Comparisons are hidden when dates have no logs, estimates are unresolved, or loaded history is incomplete.</p><p>Settings apply from their saved start dates. Meal gaps measure time between logs. Elapsed time alone does not establish fasting, an empty stomach, or fat burning.</p></details>
     </>}
-    {onSaveSettings && <NutritionSettingsForm settings={settings} onSave={onSaveSettings}/>}
+    {onSaveSettings && <NutritionSettingsForm settings={settings} disclosureRef={settingsDisclosure} onSave={onSaveSettings}/>}
     {ACCOUNT_SESSIONS && foodLogActive && <FastingScheduleSettings now={now.getTime()}/>}
   </section>;
 }

@@ -34,6 +34,12 @@ try {
     window.syntheticReceiptNavigation = (owner, body) => {
       if (owner !== 'acc_synthetic_a') return;
       switch (body.action) {
+        case 'food_history': {
+          const stamp = new Date().toISOString();
+          return { meals: [{ id: 'meal_' + '0'.repeat(32), description: 'Synthetic oats', source: 'manual-entry', consumedAt: stamp, accountLoggedAt: stamp,
+            logDestination: 'account-local', logState: 'logged', countedInTotals: true, total: { calories: 300 } }],
+            total: 1, pendingCount: 0, undatedLoggedCount: 0 };
+        }
         case 'coach_plan_get': return { plan: { profile: { height_in: 68, age: 37, sex: 'female' } } };
         case 'weight_list': return { measurements: [{ measuredAt: new Date(Date.now() - 3600000).toISOString(), weightLb: 158.5 }] };
         case 'body_checkin_list': return { checkins: [] };
@@ -43,7 +49,8 @@ try {
   });
   await page.goto(base + '/cupcake/account?tab=snap');
   const settings = page.locator('details.cc-nutrition-settings');
-  await settings.locator(':scope > summary').click();
+  await page.getByRole('button', { name: 'Set daily burn', exact: true }).click();
+  assert.ok(await settings.evaluate(el => el.open && el.querySelector('summary') === document.activeElement));
   await settings.locator('.cc-maintenance-estimator > summary').click();
   await page.waitForFunction(() => document.querySelector('.cc-maintenance-fields input')?.value === '68');
   assert.equal(await settings.getByLabel('Weight (lb)').inputValue(), '158.5');

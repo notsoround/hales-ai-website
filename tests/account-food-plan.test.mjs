@@ -71,6 +71,24 @@ try {
   assert.throws(() => checklist.appendGroceryItems('Notes:\n```\nkept original', ['Spinach']), /unfinished code block/);
   assert.throws(() => checklist.appendGroceryItems('x'.repeat(10000), ['Spinach']), /limit/);
   const shoppingPlan = { title: 'Synthetic weekly plan', meals: [{ name: 'Breakfast', items: ['Oats', 'Milk', 'Bananas', 'Bananas'], kcal: null, provenance: 'keep' }, { name: 'Dinner', items: ['Spinach', 'Milk — 2 litres'], kcal: 0 }], groceries: rawGroceries, custom: { original: true } };
+  reset(shoppingPlan);
+  const navigation = await open(), route = navigation.page;
+  await tab(route, 'Meal plan');
+  await route.getByRole('button', { name: /Shop this plan/ }).click();
+  const selectedTab = name => route.getByRole('tab', { name, exact: true, selected: true }).waitFor();
+  await selectedTab('Groceries');
+  await route.reload();
+  await selectedTab('Groceries');
+  await route.getByRole('heading', { name: 'Shopping checklist' }).waitFor();
+  await route.goBack();
+  await selectedTab('Meal plan');
+  await route.goBack();
+  await selectedTab('Food log');
+  await route.goForward();
+  await selectedTab('Meal plan');
+  assert.equal(calls.filter(call => call.body.action === 'coach_plan_set').length, 0);
+  await navigation.context.close();
+
   reset(shoppingPlan); const shopping = await open(), s = shopping.page; await tab(s, 'Groceries');
   await s.getByRole('checkbox', { name: 'Oats', exact: true }).waitFor();
   const firstGroceryHeading = s.locator('.cc-grocery-checklist, .cc-shopping-builder').first().getByRole('heading');

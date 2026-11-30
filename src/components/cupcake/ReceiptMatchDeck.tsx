@@ -192,17 +192,17 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
       {error && <p className="cc-deck-caution" role="alert">{error}</p>}
 
       <div className="cc-deck-actions">
-        {option?.kind === 'review' ? <button type="button" className="cc-primary" disabled={saving || busy} onClick={() => onOpen(receipt, 'reconcile')}>Review this match</button>
+        {option?.kind === 'review' ? <button type="button" className="cc-primary" disabled={saving || busy} data-receipt-control={receipt.id + '-review'} onClick={() => onOpen(receipt, 'reconcile')}>Review this match</button>
           : option ? <button type="button" className="cc-primary" disabled={saving || busy} onClick={() => void confirm()}>{saving ? 'Linking…' : 'Yes, it’s a match'}</button>
-          : state && !state.error ? <button type="button" className="cc-primary" disabled={busy} onClick={() => onOpen(receipt, 'manual')}>Search bank purchases</button>
+          : state && !state.error ? <button type="button" className="cc-primary" disabled={busy} data-receipt-control={receipt.id + '-search-bank'} onClick={() => onOpen(receipt, 'manual')}>Search bank purchases</button>
           : state?.error ? <button type="button" className="cc-primary" onClick={() => load(receipt, true)}>Check again</button> : null}
         {option && <button type="button" className="cc-secondary" disabled={saving} onClick={() => { setError(''); setPick(all => ({ ...all, [receipt.id]: optionIndex + 1 })); }}>{optionIndex + 1 < options.length ? 'Not this one' : 'Not a match'}</button>}
         {!option && options.length > 0 && <button type="button" className="cc-secondary" onClick={() => setPick(all => ({ ...all, [receipt.id]: 0 }))}>Show them again</button>}
         {several && !option && <button type="button" className="cc-secondary" onClick={() => go(1)}>Next receipt</button>}
       </div>
       <div className="cc-deck-more">
-        <button type="button" className="cc-text-button" onClick={() => onOpen(receipt, 'receipt')}>Open receipt</button>
-        <button type="button" className="cc-text-button" onClick={() => onOpen(receipt, 'manual')}>Search myself</button>
+        <button type="button" className="cc-text-button" data-receipt-control={receipt.id + '-open'} onClick={() => onOpen(receipt, 'receipt')}>Open receipt</button>
+        <button type="button" className="cc-text-button" data-receipt-control={receipt.id + '-search'} onClick={() => onOpen(receipt, 'manual')}>Search myself</button>
         <button type="button" className="cc-text-button" disabled={saving || busy} onClick={() => { setLastMatched(''); onCash(receipt); }}>Paid with cash</button>
       </div>
     </div>

@@ -1,11 +1,11 @@
-import { nutritionDay, type NutritionDay, type NutritionHistory } from './nutritionModel.ts';
+import { foodDayCoverageReady, nutritionDay, type NutritionDay, type NutritionHistory } from './nutritionModel.ts';
 
-type Coverage = Pick<NutritionHistory, 'complete' | 'pendingCount' | 'undatedLoggedCount'>;
+type Coverage = Pick<NutritionHistory, 'complete' | 'pendingCount' | 'pendingByDay' | 'undatedLoggedCount'>;
 
 function comparisonIssue(day: NutritionDay, coverage: Coverage, now: Date, today: string) {
   if (day.day > today) return 'This date is still ahead.';
   if (!coverage.complete) return 'More saved meals are still loading.';
-  if (coverage.pendingCount || coverage.undatedLoggedCount) return 'Some food photos or meal dates still need review.';
+  if (!foodDayCoverageReady(coverage, day.day)) return 'Some food photos or meal dates still need review.';
   if (!day.meals.length) return 'No meals logged on this date.';
   if (day.partial || !day.knownCalorieCount) return 'One or more meals have incomplete calorie estimates.';
   if (day.day === today && day.meals.some(meal => {
@@ -37,6 +37,7 @@ export function foodDayEnergy(day: NutritionDay, coverage: Coverage, now: Date) 
     targetLeft,
     plannedDeficit,
     targetFraction: targetLeft !== null && day.target !== null ? Math.min(1, day.calories / day.target) : null,
+    partialIntake: day.partial || !foodDayCoverageReady(coverage, day.day),
     recorded: day.knownCalorieCount ? Math.round(day.calories) : null,
     direction: balance === null || balance === 0 ? 'neutral' : balance < 0 ? 'deficit' : 'surplus',
   };
