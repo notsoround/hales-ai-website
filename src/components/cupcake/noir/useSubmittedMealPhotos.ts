@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { photoDraftStore } from '../accountFoodPhotoDraft';
 import { accountData, AccountRequestError, sessionSnapshot } from '../accountSession';
 import { notifyDataChanged } from '../dataChanges';
@@ -8,6 +8,7 @@ type PhotoStatus = { request: { request_id: string; meal_id: string; status: str
 
 /** Food can unmount before its worker finishes. Today follows the original request without uploading a photo. */
 export function useSubmittedMealPhotos(history: NutritionHistory | null) {
+  const [processingFor, setProcessingFor] = useState<number | null>(null);
   const latest = useRef(history);
   latest.current = history;
   const { generation, identity } = sessionSnapshot();
@@ -23,7 +24,7 @@ export function useSubmittedMealPhotos(history: NutritionHistory | null) {
     async function check() {
       if (document.hidden || busy || controller.signal.aborted) return;
       busy = true;
-      let again = false, refresh = false;
+      let again = false, refresh = false, processing = false;
       try {
         // Only keys are needed here; original photos stay in IndexedDB.
         const ids = await store.listRequestIds();
@@ -36,6 +37,7 @@ export function useSubmittedMealPhotos(history: NutritionHistory | null) {
             if (request?.request_id !== id || !request.meal_id) continue;
             if (request.status === 'queued' || request.status === 'running') {
               again = true;
+              processing = true;
             } else {
               finished.add(id);
               if (request.status === 'completed' && !latest.current?.meals.some(meal => meal.id === request.meal_id)) {
@@ -55,6 +57,7 @@ export function useSubmittedMealPhotos(history: NutritionHistory | null) {
       } catch { /* Private storage can be unavailable. Normal account history still loads. */ }
       finally { busy = false; }
       if (controller.signal.aborted || generation !== sessionSnapshot().generation) return;
+      setProcessingFor(processing && Date.now() < deadline ? generation : null);
       if (refresh) notifyDataChanged('food');
       if (again && !document.hidden && Date.now() < deadline) {
         timer = window.setTimeout(check, delay);
@@ -81,5 +84,6 @@ export function useSubmittedMealPhotos(history: NutritionHistory | null) {
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
     };
-  }, [owner, generation]); // A new session has its own draft store and observations.
+  }, [owner, generation]);
+  return !!owner && processingFor === generation;
 }

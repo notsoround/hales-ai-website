@@ -135,9 +135,11 @@ try {
   await page.getByText('Photo saved. Waiting to estimate your meal…',{exact:true}).waitFor();
   await page.locator('button[data-nav="feed"]').click();
   await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,660kcal');
+  await page.getByRole('status').filter({hasText:'Estimating meal photo…'}).waitFor();
   await page.evaluate(()=>window.finishPhotoAnalysis());
   await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,990kcal');
   assert.equal(await page.evaluate(()=>window.photoUploads),1);
+  assert.equal(await page.getByText('Estimating meal photo…',{exact:true}).count(),0);
   for (const empty of [false, true]) {
     await page.goto(base + '/cupcake/account?tab=feed&holdMeals=1&noTarget=1' + (empty ? '&emptyMeals=1' : ''));
     const face = page.locator('.nx-md-face');

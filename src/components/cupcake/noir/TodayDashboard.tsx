@@ -227,7 +227,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   spend?: TodaySpend; name: string; assistantName: string; portrait: ReactNode; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
 }) {
-  useSubmittedMealPhotos(nutrition.history);
+  const photoProcessing = useSubmittedMealPhotos(nutrition.history);
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -463,6 +463,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <div className="nx-today-top">
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
+        {photoProcessing && metric === 'cal' && <small role="status" className="cc-muted">Estimating meal photo…</small>}
         <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
         {onOpenFitness && (
           <button
