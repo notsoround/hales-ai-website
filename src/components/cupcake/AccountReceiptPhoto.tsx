@@ -141,9 +141,17 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   }
 
   const chooseRef = useRef(choose); chooseRef.current = choose;
+  const uploadRef = useRef(upload); uploadRef.current = upload;
   useEffect(() => {
     if (busy || loading) return;
-    const take = () => { if (sending.current) return; const file = takeQueuedReceiptPhoto(); if (file) void chooseRef.current(file); };
+    const take = () => {
+      if (sending.current) return;
+      const captured = takeQueuedReceiptPhoto();
+      if (captured && 'prepared' in captured) {
+        setIntent(captured.prepared);
+        void uploadRef.current(captured.prepared);
+      } else if (captured) void chooseRef.current(captured.file);
+    };
     take(); window.addEventListener(RECEIPT_PHOTO_QUEUED, take);
     return () => window.removeEventListener(RECEIPT_PHOTO_QUEUED, take);
   }, [busy, loading]);

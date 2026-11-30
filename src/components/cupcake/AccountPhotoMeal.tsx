@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
+import { receiptDraftStore } from './accountReceiptDraft';
 import { photoDraftStore, type PhotoIntent } from './accountFoodPhotoDraft';
 import { nearbyMealsWithoutPhoto } from './mealOverlap';
 import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { prepareFoodImage } from './prepareFoodImage';
 import { MealTimeInput } from './MealTimeInput';
 import { MealCamera } from './MealCamera';
-import { captureLabel, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
+import { captureLabel, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queuePreparedReceipt, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
 import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
 import { notifyDataChanged } from './dataChanges';
@@ -153,6 +154,26 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     catch (cause) { if (alive.current) setError(errorText(cause)); }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
+  const sendReceipt = async () => {
+    if (!intent || request?.error !== 'photo_receipt_only' || sending.current) return;
+    sending.current = true; setBusy(true); setError('');
+    try {
+      active();
+      const original = { request_id: intent.request_id, image: intent.image, localOnly: true as const };
+      await receiptDraftStore().save(original); active();
+      await store.remove(intent.request_id); active();
+      await reloadDrafts();
+      another();
+      queuePreparedReceipt(original);
+    } catch (cause) {
+      if (alive.current && sessionSnapshot().generation === generation) setError(errorText(cause));
+    } finally {
+      sending.current = false;
+      if (alive.current) setBusy(false);
+    }
+  };
+  const receiptOnly = request?.status === 'failed' && request.error === 'photo_receipt_only';
+  const nonfood = request?.status === 'failed' && request.error === 'photo_nonfood';
   const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file); }}/>;
   const isActive = !!(intent || receipt || choice || busy || error);
   const resumable = drafts.filter(row => row.request_id !== intent?.request_id);
@@ -188,9 +209,12 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
       {receipt ? <div role="status" className="cc-account-photo-receipt"><h4>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : 'Meal saved to your food log'}</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
         {intent.attach_to_meal_id ? <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(intent)}>Check photo attachment</button> : <>
-        {request && <p role="status">{request.status === 'queued' ? 'Photo saved. Waiting to estimate your meal…' : request.status === 'running' ? 'Estimating your meal…' : request.status === 'uncertain' ? 'The estimate outcome is uncertain. Your original is kept; checking status will not request another estimate.' : request.status === 'failed' ? 'This meal was not logged. You can retry only if no estimate was sent.' : 'Confirming your saved meal…'}</p>}
+        {receiptOnly && <><p role="status">This photo shows a receipt. No calories added.</p>
+          <button type="button" className="cc-primary" disabled={busy} onClick={() => void sendReceipt()}>Send to Receipts</button></>}
+        {nonfood && <p role="status">No food was visible. No calories added.</p>}
+        {request && !receiptOnly && !nonfood && <p role="status">{request.status === 'queued' ? 'Photo saved. Waiting to estimate your meal…' : request.status === 'running' ? 'Estimating your meal…' : request.status === 'uncertain' ? 'The estimate outcome is uncertain. Your original is kept; checking status will not request another estimate.' : request.status === 'failed' ? 'This meal was not logged. You can retry only if no estimate was sent.' : 'Confirming your saved meal…'}</p>}
         {missing && <p role="status">The server has no matching request. Send the original photo again using the same request key.</p>}
-        <div className="cc-snap-actions"><button type="button" className="cc-secondary" disabled={busy} onClick={() => void check(intent)}>Check saved photo</button>{missing && <button type="button" className="cc-primary" disabled={busy} onClick={() => void upload(intent)}>Retry same upload</button>}{request?.status === 'failed' && <button type="button" className="cc-secondary" disabled={busy} onClick={() => void retry()}>Retry unsent estimate</button>}</div></>}
+        {!receiptOnly && !nonfood && <div className="cc-snap-actions"><button type="button" className="cc-secondary" disabled={busy} onClick={() => void check(intent)}>Check saved photo</button>{missing && <button type="button" className="cc-primary" disabled={busy} onClick={() => void upload(intent)}>Retry same upload</button>}{request?.status === 'failed' && !request.dispatched && <button type="button" className="cc-secondary" disabled={busy} onClick={() => void retry()}>Retry unsent estimate</button>}</div>}</>}
       </>}
       <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt ? 'Log another photo' : 'Keep this request and log another photo'}</button>
     </div>}
