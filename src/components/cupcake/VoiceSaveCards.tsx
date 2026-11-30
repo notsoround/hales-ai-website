@@ -1,3 +1,5 @@
+import { asksForPurchaseRecords } from './chatSpending';
+import { readLab } from './labsFlags';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
 import { libraryRequest } from './library';
@@ -48,7 +50,8 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt }
     if (busy || working(last)) return;
     setBusy(true); setError(''); requested.current=true;
     try {
-      const loaded = await recovery.ask(async () => wrapMessage(voiceCardsRequest(transcriptText, recordedAt), await currentAppState()));
+      const callerWords = transcriptText.split('\n').filter(line => /^You:\s/i.test(line)).join('\n');
+      const loaded = await recovery.ask(async () => wrapMessage(voiceCardsRequest(transcriptText, recordedAt), await currentAppState(asksForPurchaseRecords(callerWords)),new Date(),readLab('spending-summary') && /\bcash\b/i.test(callerWords)));
       if (mounted.current && loaded) setThread(loaded);
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error && /budget/.test(cause.message) ? 'There is no reply allowance for this right now. Nothing was saved.' : 'The saved cards request could not be confirmed. Check the same request; no extra reply will be requested.');
