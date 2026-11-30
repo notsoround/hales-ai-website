@@ -11,6 +11,7 @@ import { FactText } from './ReceiptFact';
 import { ReceiptMatchDeck, type DeckOpen } from './ReceiptMatchDeck';
 import { BankPurchaseBrowser } from './BankPurchaseBrowser';
 import { currentReceiptRoute, purchaseLinkClick, receiptWorkspaceUrl, type ReceiptRoute } from './receiptNavigation';
+import { receiptControlKey, restoreReceiptControl } from './receiptFocus';
 import { AccountReceiptReader } from './AccountReceiptReader';
 import { accountData } from './accountSession';
 import { notifyDataChanged } from './dataChanges';
@@ -104,7 +105,11 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const lastComparison = useRef<string | null>(null);
   const [unlinkPrompt, setUnlinkPrompt] = useState(false);
   const selectionVersion = useRef(0);
-  const selectedCard = useRef<HTMLDivElement>(null);
+  const workspace = useRef<HTMLElement>(null);
+  const merchantHeading = useRef<HTMLHeadingElement>(null);
+  const launcher = useRef<HTMLElement | null>(null);
+  const currentPage = useRef(location.pathname + location.search);
+  const returnControl = useRef<string | null>(null);
   const bankRefresh = useRef<Promise<BankRefresh> | null>(null);
   const work = useCallback((value: boolean) => { setBusy(value); onWork?.(value); }, [onWork]);
 
@@ -204,8 +209,14 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   useEffect(() => {
     if (!active) return;
     void refresh().catch(e => setError((e as Error).message));
-    const restore = () => setRoute(currentReceiptRoute());
-    restore();
+    const restore = () => {
+      const saved = history.state?.ccReceiptFocus;
+      returnControl.current = saved?.child === currentPage.current ? saved.key : null;
+      currentPage.current = location.pathname + location.search;
+      setRoute(currentReceiptRoute());
+    };
+    currentPage.current = location.pathname + location.search;
+    setRoute(currentReceiptRoute());
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, [active, refresh]);
@@ -227,14 +238,29 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const navigate = (next: ReceiptRoute, replace = false) => {
     const href = receiptWorkspaceUrl(next);
     if (location.pathname + location.search !== href) {
+      returnControl.current = null;
+      currentPage.current = href;
       if (replace) history.replaceState({ ...history.state, ccReceiptParent: null }, '', href);
       else {
-        history.replaceState({ ...history.state, scroll: window.scrollY }, '');
+        const key = next.receipt || next.transaction ? receiptControlKey(launcher.current) : null;
+        history.replaceState({ ...history.state, scroll: window.scrollY, ccReceiptFocus: key ? { child: href, key } : null }, '');
         history.pushState({ scroll: 0, ccReceiptParent: location.pathname + location.search, ccReceiptPage: href }, '', href);
       }
     }
+    launcher.current = null;
     setRoute(currentReceiptRoute());
   };
+  useEffect(() => {
+    if (active && workspace.current && returnControl.current) {
+      return restoreReceiptControl(workspace.current, returnControl.current);
+    }
+  }, [active, route]);
+  const receiptId = selected?.id;
+  useEffect(() => {
+    if (active && route.receipt && route.receipt === receiptId && !returnControl.current && merchantHeading.current?.getClientRects().length) {
+      merchantHeading.current.focus();
+    }
+  }, [active, route.receipt, route.transaction, receiptId]);
   const goBack = () => {
     if (history.state?.ccReceiptPage === location.pathname + location.search && history.state?.ccReceiptParent) history.back();
     else navigate(route.receipt && route.transaction ? { transaction: route.transaction } : route.transaction ? { bank: true } : {}, true);
@@ -245,7 +271,6 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     loadedReceiptId.current = receipt.id; setReceiptLoading(false);
     setSelected(receipt); setPreview(''); setOriginal(''); resetMatches(); setStatus(''); setError(''); setPantryNotice('');
     navigate({ receipt: receipt.id });
-    requestAnimationFrame(() => selectedCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   // From the match deck: open the full receipt, optionally straight into its reconcile or manual-search step.
   const openFromDeck = (receipt: Receipt, where: DeckOpen) => {
@@ -478,7 +503,8 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const nearbyTwins = lookAlikes([...leads, ...nearby.map(row => row.purchase)]);
   const allSameMerchant = nearby.length > 0 && nearby.every(row => row.sameMerchant);
   useEffect(() => { if (bankListVisible) setBankListOpened(true); }, [bankListVisible]);
-  return <section className="cc-studio cc-library-workspace cc-receipts" aria-busy={busy}>
+  return <section ref={workspace} className="cc-studio cc-library-workspace cc-receipts" aria-busy={busy}
+    onClickCapture={event => { launcher.current = (event.target as Element).closest<HTMLElement>('button[data-receipt-control], a[href]'); }}>
     {active && !route.receipt && !route.transaction && history.state?.ccCaptureReviewParent && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={() => history.back()}><ArrowLeft size={16} aria-hidden="true"/>Back to capture review</button>}
     <div className="cc-receipt-top-row">
       <div>
@@ -527,7 +553,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     {listLoading && !receipts.length ? <p className="cc-muted" role="status">Loading receipts…</p> : listFailed && !receipts.length ? <div><p className="cc-muted">Receipts could not load.</p><button className="cc-secondary" onClick={() => void refresh().catch(e => setError((e as Error).message))}>Retry</button></div> : !receipts.length ? <p className="cc-muted">Your saved receipts will appear here.</p> : !visibleReceipts.length ? <div className="cc-receipt-filter-empty"><p className="cc-muted">{activeFilter === 'unmatched' ? 'All saved receipts are matched or marked cash.' : activeFilter === 'cash' ? 'No receipts marked as paid with cash.' : 'No matched receipts yet.'}</p><button type="button" className="cc-secondary" onClick={() => setFilterChoice('all')}>Show all receipts ({counts.all})</button></div> : <div className="cc-receipt-saved">{visibleReceipts.map(receipt => {
       const cash = isCash(receipt), matched = isMatched(receipt);
       const badgeLabel = receiptState(receipt, matched, cash);
-      return <button disabled={busy} className={`cc-library-item ${selected?.id === receipt.id ? 'is-current' : ''}`} key={receipt.id} onClick={() => openReceipt(receipt)}>
+      return <button disabled={busy} className={`cc-library-item ${selected?.id === receipt.id ? 'is-current' : ''}`} key={receipt.id} data-receipt-control={receipt.id} onClick={() => openReceipt(receipt)}>
         <span>
           <strong>{receipt.merchant || (receipt.status === 'saved_unread' ? 'Receipt photo' : 'Merchant not read')}</strong>
           <small>{dateLabel(receipt.date)} · <em className={`cc-receipt-pill is-${matched ? 'matched' : cash ? 'cash' : 'unmatched'}`}>{badgeLabel}</em></small>
@@ -538,12 +564,12 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     </div>
     {receiptDetail && !selected && <div className="cc-card"><button className="cc-text-button" onClick={goBack}>Back</button>{receiptLoading ? <p role="status">Loading receipt…</p> : <button className="cc-secondary" onClick={() => setReceiptRetry(n => n + 1)}>Retry receipt</button>}</div>}
     {status && <p className={busy ? 'cc-thinking' : 'cc-notice'} role="status" aria-live="polite">{status}</p>}
-    {selected && <div key={selected.id} className="cc-card cc-receipt-selected" ref={selectedCard}>
+    {selected && <div key={selected.id} className="cc-card cc-receipt-selected">
       <div className="cc-receipt-nav">
         <button type="button" className="cc-text-button cc-receipt-back" onClick={stepBack}>{step === 'receipt' && !route.transaction ? <X size={15} aria-hidden="true" /> : <ArrowLeft size={15} aria-hidden="true" />}{backLabel}</button>
         {step !== 'receipt' && <button type="button" className="cc-receipt-x" aria-label="Close receipt" title="Close receipt" onClick={goBack}><X size={18} aria-hidden="true" /></button>}
       </div>
-      <div className="cc-receipt-heading"><div><span className="cc-kind">Saved receipt · {searched && !reconciling && !candidates.length && !isMatched(selected) && !selectedIsCash ? 'No bank match yet' : receiptState(selected, isMatched(selected), selectedIsCash)}</span><h3>{selected.merchant || 'Merchant not read'}</h3><p className="cc-muted cc-receipt-fact"><FactText fact={whileChecking(dateFact)} /></p></div><div className="cc-receipt-total"><small>Expected charge</small><strong>{amountFact.text}</strong>{whileChecking(amountFact).tag && <span className="cc-receipt-tag">{amountFact.tag}</span>}</div></div>
+      <div className="cc-receipt-heading"><div><span className="cc-kind">Saved receipt · {searched && !reconciling && !candidates.length && !isMatched(selected) && !selectedIsCash ? 'No bank match yet' : receiptState(selected, isMatched(selected), selectedIsCash)}</span><h3 ref={merchantHeading} tabIndex={-1}>{selected.merchant || 'Merchant not read'}</h3><p className="cc-muted cc-receipt-fact"><FactText fact={whileChecking(dateFact)} /></p></div><div className="cc-receipt-total"><small>Expected charge</small><strong>{amountFact.text}</strong>{whileChecking(amountFact).tag && <span className="cc-receipt-tag">{amountFact.tag}</span>}</div></div>
       {ACCOUNT_SESSIONS && ['saved_unread', 'extracting', 'extraction_failed'].includes(selected.status) ? <AccountReceiptReader key={selected.id} receiptId={selected.id} autoStart={autoReadId === selected.id} canStart={selected.status !== 'extracting'} onFinished={() => void readingFinished(selected.id)}/> : selected.status === 'extraction_failed' ? <><p className="cc-notice">The photo is saved. Reading it needs another try.</p><button className="cc-primary" disabled={busy} onClick={() => void retry()}>Retry saved receipt</button></> : selected.matchedTransactionId ? <div className="cc-receipt-confirmed"><strong>{selected.matchMethod === 'automatic' ? 'Automatically matched to a bank purchase.' : selected.matchMethod === 'confirmed' ? 'Matched to the transaction you confirmed.' : 'Matched to a bank purchase.'}</strong>
         {bank && <p className="cc-receipt-bank-line">Bank purchase: {bank.merchant || 'Merchant unavailable'} · {bank.authorizedDate && bank.authorizedDate !== bank.date && <>Bought {dateText(bank.authorizedDate)} · </>}{bank.pending ? 'Pending' : 'Posted'} {dateText(bank.date)} · <span className="cc-receipt-nowrap">{purchaseMoney(bank.amount, bank.currency)}</span> · <span className="cc-receipt-nowrap">Ref {bank.transactionId.slice(-8)}</span></p>}
         {ACCOUNT_SESSIONS && <a className="cc-secondary" href={receiptWorkspaceUrl({transaction:selected.matchedTransactionId})} onClick={e => purchaseLinkClick(e, () => navigate({ transaction: selected.matchedTransactionId! }))}>Open matched bank purchase</a>}<details className="cc-receipt-evidence cc-receipt-source"><summary>Bank reference</summary><code>{selected.matchedTransactionId}</code></details>
