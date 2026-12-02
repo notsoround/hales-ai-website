@@ -42,7 +42,7 @@ const fixture = {
 
 const nativeFetch = window.fetch.bind(window);
 const routes = new Set(['recordings/list', 'recordings/get', 'recordings/original-link', 'recordings/transcription-status']);
-const actions = new Set(['recording_summary_get', 'recording_summary_begin', 'list', 'fetch', 'projects', 'analysis_list', 'decision_list']);
+const actions = new Set(['recording_summary_get', 'recording_summary_begin', 'list', 'fetch', 'projects', 'analysis_list', 'decision_list', 'receipt_list', 'bank_purchase_list']);
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
   if (url.origin === location.origin) return nativeFetch(input, init);
@@ -53,7 +53,7 @@ window.fetch = async (input, init) => {
   if (route === 'session') return Response.json({ ok: true, identity });
   const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
   if (!routes.has(route) && !(route === 'data' && typeof body.action === 'string' && actions.has(body.action))) {
-    fixture.blocked.push(url.href); throw Error('Unexpected synthetic account action.');
+    fixture.blocked.push(url.href + ':' + String(body.action)); throw Error('Unexpected synthetic account action.');
   }
   const headers = Object.fromEntries(new Headers(init?.headers));
   if (headers['x-cupcake-request'] !== 'account' || headers['x-cupcake-account-context'] !== identity.account_id) {

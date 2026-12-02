@@ -133,3 +133,15 @@
 :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-shell .cc-receipt-pantry-jump {
   background-color: transparent; color: var(--cc-pink-bright, var(--nx-a));
 }
+
+.cc-app[data-entry=account] .cc-saved-thinking-refresh { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+.cc-app[data-entry=account] .nx-food-retry { font-size: 14px; line-height: 1.5; color: var(--nx-ink-2); }
+.cc-app[data-entry=account] #cc-fitness-weight { scroll-margin-top: 20px; }
+.cc-app[data-entry=account] .cc-year-current { min-height: 44px; margin: 8px 0; }
+
+@media(max-width:600px) {
+  .cc-app[data-entry=account] .cc-meal-dialog > h3 { font-size: 23px; line-height: 1.2; text-wrap: initial; }
+  .cc-app[data-entry=account] .cc-meal-macros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cc-app[data-entry=account] .cc-meal-macros > div { border-left: 0; padding: 14px 8px 14px 0; }
+  .cc-app[data-entry=account] .cc-meal-macros small { line-height: 1.35; letter-spacing: .08em; }
+}

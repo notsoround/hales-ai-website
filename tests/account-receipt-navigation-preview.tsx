@@ -7,11 +7,13 @@ const transactions = ['synthetic-a-1041', 'synthetic-b-1042', 'synthetic-c-1043'
 const original = { id: receiptId, merchant: 'Marina Market', date: today, createdAt: today + 'T11:00:00Z', subtotal: 21, tax: 1, total: 22, tip: 2, totalIncludesTip: false, grandTotal: 24, currency: 'USD', lineItems: [{ description:'Lunch',quantity:1,amount:24 }], status: 'extracted' };
 const standard = { id: matchedAtStart, merchant: 'Harbor Bakery', date: today, createdAt: today + 'T08:00:00Z', total: 8, currency:'USD',tax:null,tip:null,lineItems:[],status:'matched',matchedTransactionId:transactions[2],matchMethod:'automatic' };
 const partial = new URLSearchParams(location.search).get('reconcile') === 'partial';
+const weak = new URLSearchParams(location.search).get('reconcile') === 'weak';
+const oldDay = new Date(Date.parse(today + 'T12:00:00Z') - 13 * 86400000).toISOString().slice(0, 10);
 const chosen = () => sessionStorage.getItem('synthetic-receipt-match');
 const receipts = () => [{ ...original, ...(partial && {date:null, currency:null}), status: chosen() ? 'matched' : 'extracted', matchedTransactionId: chosen(), matchMethod: chosen() ? 'confirmed' : null },standard];
-const purchases = () => transactions.map((transactionId, index) => ({ transactionId, merchant: index < 2 ? 'Marina Market' : 'Harbor Bakery', date: today, amount:index < 2 ? 24 : 8,currency:'USD',pending:false,matchedReceiptId:index === 2 ? matchedAtStart : chosen() === transactionId ? receiptId : null }));
+const purchases = () => transactions.map((transactionId, index) => ({ transactionId, merchant: index < 2 ? 'Marina Market' : 'Harbor Bakery', date: weak && index < 2 ? oldDay : today, amount:index < 2 ? weak ? 31 : 24 : 8,currency:'USD',pending:false,matchedReceiptId:index === 2 ? matchedAtStart : chosen() === transactionId ? receiptId : null }));
 const confirms: string[] = [];
-const noSuggestedMatch = new URLSearchParams(location.search).get('reconcile') === 'empty';
+const noSuggestedMatch = ['empty','weak'].includes(new URLSearchParams(location.search).get('reconcile') || '');
 const scope = 'acc_synthetic_a';
 function respond(owner: string, body: Record<string, unknown>): object | undefined {
   if (owner !== scope) return;

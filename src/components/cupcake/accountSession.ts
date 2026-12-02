@@ -262,6 +262,7 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
     const retryableRead = isDedupableRead(route, body);
     let sessionTransientAttempt = 0;
     let readNetworkAttempt = 0;
+    let readGatewayAttempt = 0;
     let edgeAttempt = 0;
     for (;;) {
       try {
@@ -298,6 +299,13 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       if (wait !== null) {
         edgeAttempt++;
         await abortableDelay(wait, controller.signal);
+        assertGeneration(generation);
+        continue;
+      }
+      // Retry one transient gateway failure for allowlisted reads only. Writes/AI starts are never replayed here.
+      if (retryableRead && [502, 503, 504].includes(response.status) && !result?.error && readGatewayAttempt < 1) {
+        readGatewayAttempt++;
+        await abortableDelay(600, controller.signal);
         assertGeneration(generation);
         continue;
       }

@@ -13,6 +13,9 @@ import { RingconnUnavailableError, hoursMinutes, latestRingconnNight, nightSumma
 import { estimateExerciseBurn } from './exerciseEstimate';
 import { speechDictationSupported, startDictation, type DictationSession } from './speechDictation';
 import './energy.css';
+import { MealDialog } from './MealDialog';
+import { useBackClose } from './nativeFeel';
+import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from './useDailySleep';
 import AccountCGMCard from './AccountCGMCard';
 import { ToneIcon } from './design/ToneIcon';
 import { exerciseCoverageNote, exerciseStat } from './dataState';
@@ -65,12 +68,15 @@ function LastNightCard({ day }: { day: string }) {
     return () => { live = false; };
   }, [day]);
   const n = state.night;
-  return <div className="cc-card cc-last-night" aria-live="polite" data-empty={state.status === 'unavailable' || state.status === 'ready' && !n ? '' : undefined}>
+  const dailySleep = useDailySleep(day);
+  const fallbackMinutes = recordedSleepMinutes(dailySleep.sleep);
+  const fallback = fallbackMinutes !== null && (n?.asleepMinutes == null || dailySleep.sleep?.source !== 'ringconn' || Math.round(n.asleepMinutes) !== Math.round(fallbackMinutes));
+  return <div className="cc-card cc-last-night" aria-live="polite" data-empty={!fallback && (state.status === 'unavailable' || state.status === 'ready' && !n) ? '' : undefined}>
     <span className="cc-eyebrow" role="heading" aria-level={3}><ToneIcon tone="sleep"/>Last night</span>
-    {state.status === 'loading' ? <p className="cc-muted">Loading…</p>
+    {fallback ? <><p className="cc-sleep-main">{hoursMinutes(fallbackMinutes!)} <small>asleep</small></p><p className="cc-muted">{sleepSourceLabel(dailySleep.sleep!)} · detailed sleep stages aren’t available for this reading.</p></> : state.status === 'loading' || dailySleep.loading ? <p className="cc-muted">Loading…</p>
       : state.status === 'unavailable' ? <p className="cc-muted">RingConn nights are not available from the library yet.</p>
         : state.status === 'error' ? <p className="cc-muted">RingConn night could not load.</p>
-          : !n ? <p className="cc-muted">No RingConn night uploaded yet today.</p>
+          : !n ? <p className="cc-muted">{dailySleep.sleep?.reason === 'collecting' ? 'Phone sleep is still collecting.' : dailySleep.error || dailySleep.sleep?.status === 'unavailable' ? 'Sleep could not load.' : dailySleep.sleep?.status === 'recorded' ? 'A sleep session is saved; time asleep is unavailable. Open the dated Recap for details.' : 'No sleep recorded for last night.'}{dailySleep.error && <button type="button" className="cc-text-button" onClick={dailySleep.retry}>Retry sleep</button>}</p>
             : <><SleepSummary n={n}/><p className="cc-muted cc-last-night-src">RingConn via Health Connect{n.nightId !== day ? ` · ${stepsDayLabel(n.nightId)}` : ''} · snapshot {clock(Date.parse(n.capturedAt))}{n.complete ? '' : ` · partial${n.failed.length ? `: ${n.failed.join(', ')} unavailable` : ''}`} · provider estimates; HRV not exported</p></>}
   </div>;
 }
@@ -241,11 +247,12 @@ function ExerciseQuickLog({ state, openRequest = 0 }: { state: ExerciseState; op
   const [whenPick, setWhenPick] = useState<{ when: ExerciseWhen; time: string } | null>(null);
   // Partial: null = follow the text ("about half"), 100 = full, otherwise the % Matt picked.
   const [partialPick, setPartialPick] = useState<number | null>(null);
-  const dictation = useRef<DictationSession | null>(null), root = useRef<HTMLDivElement>(null);
+  const dictation = useRef<DictationSession | null>(null), returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => () => dictation.current?.abort(), []);
   // The Today header's "Log exercise" quick action opens this same form.
-  useEffect(() => { if (!openRequest) return; setOpen(true); root.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, [openRequest]);
+  useEffect(() => { if (!openRequest) return; returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setOpen(true); }, [openRequest]);
   const close = () => { dictation.current?.abort(); setOpen(false); setText(''); setWhenPick(null); setPartialPick(null); };
+  useBackClose(open, close);
   const estimate = text.trim() ? estimateExerciseBurn(text, { fraction: partialPick === null ? null : partialPick / 100 }) : null;
   const recognised = !!estimate && estimate.items.length > 0 && estimate.kcal >= 1;
   const detected = estimate?.when ?? null;
@@ -282,13 +289,13 @@ function ExerciseQuickLog({ state, openRequest = 0 }: { state: ExerciseState; op
     const session = startDictation({ onTranscript: setText, onEnd: final => { setListening(false); dictation.current = null; if (final) setText(final); }, onError: () => { setListening(false); setMessage('Dictation stopped. You can type instead.'); } }, 'en-US');
     if (session) { dictation.current = session; setListening(true); }
   };
-  return <div className="cc-exercise" ref={root} id="cc-exercise-log">
-    {!open ? <button type="button" className="cc-secondary" disabled={state.status === 'loading'} onClick={() => setOpen(true)}><Activity size={18}/>Log exercise</button>
-      : <form className="cc-exercise-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+  return <div className="cc-exercise" id="cc-exercise-log">
+    {!open ? <button type="button" className="cc-secondary" disabled={state.status === 'loading'} onClick={event => { returnFocus.current = event.currentTarget; setOpen(true); }}><Activity size={18}/>Log exercise</button>
+      : <MealDialog open={open} onClose={close} returnFocus={returnFocus} heading="Log exercise" closeLabel="Close exercise"><form className="cc-exercise-form" onSubmit={event => { event.preventDefault(); void save(); }}>
         <div className="cc-exercise-chips" role="group" aria-label="Routines">{ROUTINE_CHIPS.map(chip => <button key={chip.label} type="button" className={text === chip.text ? 'cc-chip cc-chip-on' : 'cc-chip'} aria-pressed={text === chip.text} onClick={() => { setText(chip.text); setMessage(''); }}>{chip.label}</button>)}</div>
         <label className="cc-label" htmlFor="cc-exercise-text">What did you do?</label>
         <div className="cc-exercise-row">
-          <input id="cc-exercise-text" value={text} maxLength={300} placeholder="10 kettlebell squats, 20 min rowing" onChange={event => setText(event.target.value)} autoFocus/>
+          <input id="cc-exercise-text" value={text} maxLength={300} placeholder="10 kettlebell squats, 20 min rowing" onChange={event => setText(event.target.value)}/>
           {speechDictationSupported() && <button type="button" className="cc-secondary" aria-pressed={listening} aria-label={listening ? 'Stop dictation' : 'Dictate'} onClick={listen}>{listening ? <Square size={16}/> : <Mic size={16}/>}</button>}
         </div>
         {estimate && (recognised
@@ -310,7 +317,7 @@ function ExerciseQuickLog({ state, openRequest = 0 }: { state: ExerciseState; op
           </div>
         </fieldset>
         <div className="cc-exercise-row"><button type="submit" className="cc-primary" disabled={busy || !recognised}>{busy ? 'Saving…' : 'Save'}</button><button type="button" className="cc-text-button" onClick={close}>Cancel</button></div>
-      </form>}
+      </form></MealDialog>}
     {state.status === 'error' && <p className="cc-muted" role="alert">Exercise could not load. <button type="button" className="cc-text-button" onClick={state.reload}>Retry</button></p>}
     {message && <p className="cc-muted" role="status">{message}</p>}
     {state.entries.length > 0 && <ul className="cc-exercise-list">{state.entries.map(e => <li key={e.id}><span className="cc-exercise-entry"><span>{e.description}</span>{e.items.length > 0 && <small className="cc-exercise-items">{e.items.map(formatExerciseItem).join(' · ')}</small>}</span><span className="cc-exercise-burn">{burnedLabel(e.kcal)} · {clock(e.at)}</span><button type="button" className="cc-text-button" disabled={busy} onClick={() => void undo(e)}>Undo</button></li>)}</ul>}

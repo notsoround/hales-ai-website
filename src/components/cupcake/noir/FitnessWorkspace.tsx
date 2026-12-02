@@ -209,6 +209,22 @@ export function FitnessWorkspace({
     stepsHeading.current?.scrollIntoView({ block: 'start' });
   }
 
+  useEffect(() => {
+    let frame = 0;
+    const focusWeight = () => {
+      if (weightState.loading || history.state?.cupcakeFitnessTarget !== 'weight') return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const card = document.getElementById('cc-fitness-weight');
+        if (!card) return;
+        card.scrollIntoView({ block: 'start', behavior: 'instant' }); card.focus({ preventScroll: true });
+        const next = { ...history.state }; delete next.cupcakeFitnessTarget; history.replaceState(next, '');
+      });
+    };
+    focusWeight();
+    window.addEventListener('cupcake:fitness-weight', focusWeight);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('cupcake:fitness-weight', focusWeight); };
+  }, [weightState.loading]);
   const measurements = useMemo(() => normalizeWeightMeasurements(weightState.page), [weightState.page]);
   const headlineW = useMemo(() => resolveHeadlineWeight(weightState.page, weightState.body), [weightState.page, weightState.body]);
   const trend30 = useMemo(() => {
@@ -375,7 +391,7 @@ export function FitnessWorkspace({
         )}
       </article>
 
-      <article className="cc-card nx-fitness-weight" aria-label="Weight">
+      <article className="cc-card nx-fitness-weight" aria-label="Weight" id="cc-fitness-weight" tabIndex={-1}>
         <div className="cc-heading-row">
           <h3 className="cc-card-title">
             <Scale size={16} aria-hidden="true" />

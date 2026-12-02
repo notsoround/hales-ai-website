@@ -123,11 +123,20 @@ try {
       await deck.getByRole('button', { name: 'Search bank purchases' }).click();
       await workspace.getByRole('search', { name: 'Find a bank purchase' }).waitFor();
       await workspace.getByRole('button', { name: 'Close receipt' }).click();
-      // A lead is linked with one tap and the deck moves on to what is left.
+      // A lead requires deliberate manual review; opening it never silently acknowledges differences.
       await deck.getByRole('button', { name: 'Show them again' }).click();
-      await deck.getByRole('button', { name: 'Yes, it’s a match' }).click();
-      await deck.getByText('Marina Market matched. 1 to go.').waitFor();
+      assert.equal(await deck.getByRole('button', { name: 'Yes, it’s a match' }).count(), 0);
+      await deck.getByRole('button', { name: 'Review differences' }).click();
+      const manual = workspace.getByRole('search', { name: 'Find a bank purchase' });
+      await manual.waitFor();
+      assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms), []);
+      await manual.getByRole('searchbox').fill('marina');
+      await manual.getByRole('button', { name: 'Search purchases' }).click();
+      await workspace.locator('button.cc-bank-purchase-row').filter({hasText:'1041'}).click();
+      const review = workspace.getByRole('region', { name: 'Confirm a manual match' });
+      await review.getByRole('button', { name: 'Confirm this match' }).click();
       assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms), ['synthetic-a-1041']);
+      await workspace.getByRole('button', { name: 'Close receipt' }).click();
       await card.getByText('Cash only fixture').waitFor();
       // Cash and the full receipt stay one tap away.
       await deck.getByRole('button', { name: 'Open receipt' }).click();
@@ -136,6 +145,20 @@ try {
       await deck.getByRole('button', { name: 'Paid with cash' }).click();
       await deck.getByText('All caught up.').waitFor();
       assert.deepEqual(failures, []); await context.close();
+    }
+
+    // A weak same-merchant lead is explicitly neutral and cannot be linked from the deck.
+    {
+      const { context, page, workspace, deck, failures } = await open('weak');
+      await deck.getByText('Amount differs', {exact:true}).waitFor();
+      await deck.getByText('13 days apart', {exact:true}).waitFor();
+      assert.equal(await deck.getByRole('button', {name:'Yes, it’s a match'}).count(), 0);
+      const review = deck.getByRole('button', {name:'Review differences'});
+      assert.equal(await review.evaluate(el=>el.classList.contains('cc-primary')),false);
+      await review.click();
+      await workspace.getByRole('search', {name:'Find a bank purchase'}).waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.receiptNavFixture.confirms),[]);
+      assert.deepEqual(failures,[]); await context.close();
     }
 
     // 3. A receipt with gaps shows them as gaps on the card, beside the lead the server offered.
@@ -149,5 +172,5 @@ try {
       void workspace;
     }
   }
-  console.log('PASS: match deck shows one receipt with its possible bank match, confirms in one tap, cycles candidates, moves by arrows, keys and swipe, routes to search, cash and the full receipt, at 320, 390 and 1280 px. Synthetic only.');
+  console.log('PASS: match deck shows one receipt with its possible bank match, confirms exact candidates in one tap, requires manual review for leads, cycles candidates, moves by arrows, keys and swipe, routes to search, cash and the full receipt, at 320, 390 and 1280 px. Synthetic only.');
 } finally { await browser.close(); await server.close(); rmSync(cacheDir, { recursive: true, force: true }); }

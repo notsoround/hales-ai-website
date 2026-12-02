@@ -10,14 +10,14 @@ const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-food-plan-'));
 const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-food-plan', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-food-plan-preview.html'; next(); }); } }], define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen(); const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ headless: true });
-let plans, calls, behavior, release;
+let plans, calls, behavior, release, readbackFailures = 0;
 const normalized = value => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
-function reset(plan = null) { plans = { A: structuredClone(plan), B: null }; calls = []; behavior = 'normal'; release = () => {}; }
+function reset(plan = null) { plans = { A: structuredClone(plan), B: null }; calls = []; behavior = 'normal'; readbackFailures = 0; release = () => {}; }
 async function syntheticPlanServer(owner, body) {
   calls.push({ owner, body: structuredClone(body) });
   if (body.action === 'coach_plan_get') {
     if (behavior === 'holdReadback' && calls.some(call => call.body.action === 'coach_plan_set')) { behavior = 'normal'; await new Promise(resolve => { release = resolve; }); }
-    if (behavior === 'readbackFail' && calls.some(call => call.body.action === 'coach_plan_set')) { behavior = 'normal'; return { status: 503, value: { ok: false } }; }
+    if (behavior === 'readbackFail' && calls.some(call => call.body.action === 'coach_plan_set')) { if (++readbackFailures >= 2) behavior = 'normal'; return { status: 503, value: { ok: false } }; }
     return { status: 200, value: { ok: true, plan: plans[owner] ? { meal_plan: structuredClone(plans[owner]) } : {} } };
   }
   assert.equal(body.action, 'coach_plan_set'); assert.equal(body.kind, 'meal_plan');

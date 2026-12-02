@@ -81,3 +81,9 @@
   .cc-deck-card, .cc-deck-looking { animation: none; }
   .cc-deck-meter span { transition: none; }
 }
+
+@media(max-width:600px) {
+  .cc-app[data-entry=account] .cc-deck-actions { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 3; padding: 10px 0; background: var(--nx-surface, var(--cc-bg)); border-top: 1px solid var(--nx-hair, var(--cc-border)); }
+  .cc-app[data-entry=account] .cc-deck-name { font-size: 17px; line-height: 1.25; }
+  .cc-app[data-entry=account] .cc-deck-amount { font-size: 24px; }
+}

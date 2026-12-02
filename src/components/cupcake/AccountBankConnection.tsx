@@ -229,7 +229,7 @@ export function AccountBankConnection() {
     {!status && <button className="cc-secondary" type="button" disabled={busy} onClick={() => void refresh().catch(cause => setError(cause instanceof Error ? cause.message : 'Bank status is unavailable.'))}>Check bank connections</button>}
     {status && <>
       {!status.configured ? <p className="cc-muted">Bank connections are not available yet.</p> : <>
-        {!status.connections.length && <p className="cc-muted">No bank is connected to this account.</p>}
+        {!status.connections.length && <p className="cc-muted">No bank is connected through these account settings. Previously saved purchases and any separately managed owner feed can still appear in Library → Bank purchases.</p>}
         {status.connections.map(connection => <article className="cc-card" key={connection.connectionId}>
           <strong>{connection.institutionName || 'Bank connection'}</strong>
           <p className="cc-muted">{connection.status === 'connected' ? 'Connected' : connection.status === 'reconnect_required' ? 'Sign-in needs attention' : connection.status === 'disconnecting' ? 'Disconnecting' : connection.status === 'disconnect_uncertain' ? 'Disconnection unconfirmed' : connection.status === 'disconnected' ? 'Disconnected' : 'Status unavailable'}{syncTime(connection.lastSyncAt) ? ` · Last refreshed ${syncTime(connection.lastSyncAt)}` : ''}</p>

@@ -53,4 +53,21 @@ assert.equal(calls.length, 5);
 script = [() => json(429, { ok: false, error: 'web_search_daily_limit' })]; calls.length = 0;
 await assert.rejects(session.accountData({ action: 'food_history', limit: 200 }), /10 web searches/);
 assert.equal(calls.length, 1);
-console.log('PASS account-edge-throttle: bare proxy 429s are resent with backoff (max 4), Cupcake 429s and credentials are not. All data synthetic.');
+// One gateway retry for reads, never for an action that can save data or start paid work.
+for (const action of ['food_history', 'spending_summary', 'daily_recap']) {
+  script = [() => html(503), () => json(200, {ok:true,identity,verified:true})]; calls.length = 0;
+  assert.equal((await session.accountData({action})).verified, true);
+  assert.equal(calls.length, 2);
+}
+script = [() => html(502), () => html(502)]; calls.length = 0;
+await assert.rejects(session.accountData({action:'food_history'}));
+assert.equal(calls.length, 2, 'gateway retries are bounded');
+for (const action of ['quick_chat_begin','food_manual_log','receipt_manual_match']) {
+  script = [() => html(503)]; calls.length = 0;
+  await assert.rejects(session.accountData({action}));
+  assert.equal(calls.length, 1, 'writes are not replayed');
+}
+script = [() => json(503, {ok:false,error:'account_action_not_ready'})]; calls.length = 0;
+await assert.rejects(session.accountData({action:'food_history'}));
+assert.equal(calls.length, 1, 'an explicit capability failure is not a gateway hiccup');
+console.log('PASS: bounded edge/network/gateway read recovery; credentials, writes and AI starts are not replayed. Synthetic only.');

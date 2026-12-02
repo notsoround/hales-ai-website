@@ -1,0 +1,45 @@
+import sampleMeal from '../src/components/cupcake/noir/scenes/meal-art/salad.webp?inline';
+// Local development fixture. Never connects to production or uses a real record.
+import { nutritionDay } from '../src/components/cupcake/nutritionModel';
+if (!import.meta.env.DEV) throw Error('Development fixture only');
+await import('./account-receipt-navigation-preview');
+const today = nutritionDay();
+const threadId = '10000000-0000-4000-8000-000000000077';
+const longTitle = 'Save cards from a voice conversation';
+const state = { failFood: new URLSearchParams(location.search).has('foodError'), reads: 0, actions: [] as string[] };
+const host = window as unknown as {
+  a55Fixture: typeof state;
+  syntheticReceiptNavigation: (owner: string, body: Record<string, unknown>) => object | undefined;
+  syntheticQuickChatServer: (owner: string, body: Record<string, unknown>) => Promise<object>;
+};
+const original = host.syntheticReceiptNavigation;
+host.a55Fixture = state;
+const description = 'A saved meal with vegetables, rice, beans and a long description that should never consume the whole phone screen before showing its nutrition. Full original wording is retained here.';
+const meal = { id: 'meal_' + '7'.repeat(32), status: 'ready', source: 'account-photo-estimate', description,
+  createdAt: today + 'T12:00:00-06:00', consumedAt: today + 'T12:00:00-06:00', sheetLoggedAt: today + 'T12:00:00-06:00',
+  countedInTotals: true, total: { calories: 540, protein_g: 23, carbs_g: 67, fat_g: 17 }, totalIsPartial: false, items: [] };
+host.syntheticReceiptNavigation = (owner, body) => {
+  state.actions.push(String(body.action));
+  if (body.action === 'food_history') {
+    state.reads++;
+    if (state.failFood) throw TypeError('Synthetic food read unavailable');
+    return { meals: [meal], total: 1, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0 };
+  }
+  if (body.action === 'food_get') return { meal };
+  if (body.action === 'food_photo') return { photo: { dataUrl: sampleMeal } };
+  if (body.action === 'ringconn_night_list') return { entries: [] };
+  if (body.action === 'daily_recap') return { recap: { date: body.date, timezone: 'America/Chicago',
+    meals: { status:'recorded',entries:[],recordCount:1,loggedCalories:540 }, exercise: {status:'no_record',entries:[],recordCount:0},
+    sleep: { status:'recorded',asleepMinutes:428,estimated:true,source:'google_sleep_api_phone' }, steps: {status:'no_record'}, weight: {status:'no_record'} } };
+  if (body.action === 'notifications_summary') return { staleSyncs:1,items:[{id:'weight-stale',kind:'stale_sync',count:1,title:'Weight needs a check',detail:'Review the last saved reading',targetTab:'fitness'}] };
+  if (body.action === 'analysis_list') return { analyses: [{id:'saved-closeout',date:today,mode:'closeout',reply:'## A useful day\n\n**Saved evidence** remains available.',createdAt:new Date().toISOString()}] };
+  if (body.action === 'analysis_get') return {analysis:{id:'saved-closeout',date:today,reply:'## A useful day\n\n**Saved evidence** remains available.'}};
+  if (body.action === 'coach_plan_get') return {plan:{meal_plan:{title:'Fictional plan',groceries:'Groceries are handled by an external grocery bot; no shopping lists here.',meals:[]}}};
+  return original(owner,body);
+};
+host.syntheticQuickChatServer = async (_owner, body) => {
+  state.actions.push(String(body.action));
+  if (body.action === 'quick_chat_list') return { status:200,value:{ok:true,threads:[{id:threadId,title:longTitle,createdAt:1796216400},{id:threadId+'b',title:longTitle,createdAt:1796302800}]} };
+  if (body.action === 'quick_chat_get') return {status:200,value:{ok:true,thread:{id:threadId,title:longTitle,turns:[{id:'uncertain-turn',text:'My original unsent-again question',status:'uncertain',retryAfter:0}]}}};
+  throw Error('The preview must not start AI work: '+body.action);
+};

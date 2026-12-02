@@ -476,7 +476,13 @@ export function NotificationsPopover({
       if (item.count === 1) void singleUnmatchedReceiptId().then(id => openLibraryReceipts(id ? { receipt: id } : {}));
       else openLibraryReceipts();
     }
-    else onNavigate(item.target);
+    else {
+      onNavigate(item.target);
+      if (item.target === 'fitness' && /weight/i.test(item.id + ' ' + item.title)) {
+        history.replaceState({ ...history.state, cupcakeFitnessTarget: 'weight' }, '');
+        window.dispatchEvent(new Event('cupcake:fitness-weight'));
+      }
+    }
   };
 
   return (

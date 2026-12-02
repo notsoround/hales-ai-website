@@ -2,3 +2,5 @@
 .cc-weight-history .cc-dashboard-range{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;gap:4px}.cc-weight-history .cc-dashboard-range button{min-width:0;padding:10px 5px;font-size:13px}.cc-weight-history .cc-heading-row{flex-wrap:wrap}.cc-weight-history .cc-heading-row>div{flex:1;min-width:200px}.cc-weight-history .cc-heading-row>button{margin-left:auto}@media(max-width:480px){.cc-weight-history{padding:0!important}.cc-weight-history .cc-heading-row>div{min-width:180px}.cc-weight-history .cc-heading-row h2{font-size:32px}.cc-weight-history .cc-heading-row>.cc-secondary{padding:10px}}
 
 @media(max-width:480px){.cc-weight-glass svg text{font-size:23px}}
+
+.cc-app[data-entry=account] .cc-weight-history .cc-dashboard-range button[aria-pressed=true] { background: var(--nx-surface-2, var(--cc-accent-wash)); color: var(--nx-ink, var(--cc-text)); box-shadow: inset 0 0 0 1px var(--cc-pink); font-weight: 650; }
