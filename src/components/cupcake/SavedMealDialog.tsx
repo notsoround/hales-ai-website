@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import './noir/noir-pages.css';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { MealCaloriesEditor } from './MealCaloriesEditor';
+import { MealExplanationEditor } from './MealExplanationEditor';
 import { DescriptionNutrition } from './DescriptionNutrition';
 import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { MealDialog } from './MealDialog';
@@ -86,6 +87,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const [retry, setRetry] = useState(0);
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
   const [portionBusy, setPortionBusy] = useState(false), [portionError, setPortionError] = useState('');
+  const [explanationOpen,setExplanationOpen] = useState(false);
   const historical = meals.find(m => m.id === mealId && m.source === 'food_sheet');
   const legacy = historical && !historical.id.startsWith('meal_') ? historical : undefined;
   const currentMeal = meal?.id === mealId ? meal : null;
@@ -132,7 +134,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const portion: Portion | undefined = !ACCOUNT_SESSIONS || !currentMeal ? undefined : served
     || { editable: false, blockedReason: historical || currentMeal.source === 'food_sheet' ? 'sheet_backed' : logged ? 'unavailable' : 'not_logged', fraction: 1, label: 'full', choices: PORTION_CHOICES, adjusted: false };
   const setPortion = async (fraction: number) => {
-    if (!currentMeal || portionBusy) return;
+    if (!currentMeal || portionBusy || explanationOpen) return;
     setPortionBusy(true); setPortionError('');
     try {
       const result = await accountData<{ meal: FoodMeal; unchanged?: boolean }>({ action: 'food_portion_set', mealId: currentMeal.id, fraction });
@@ -187,13 +189,15 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
           notifyDataChanged('food'); onUpdated?.();
         }}/>}
       {portion && <div className="cc-portion" role="group" aria-label="Portion you ate" aria-describedby={!portion.editable && portion.blockedReason ? 'cc-portion-note' : undefined}>
-        <span className="cc-portion-label">Portion you ate</span>
-        <div className="cc-portion-chips">{portion.choices.map(choice => { const [short, long] = PORTION_TEXT[String(choice)] || [`${Math.round(choice * 100)}%`, `${Math.round(choice * 100)} percent`]; return <button key={choice} type="button" aria-label={long} aria-pressed={portion.fraction === choice} disabled={!portion.editable || portionBusy} onClick={() => void setPortion(choice)}>{short}</button>; })}</div>
+        <span className="cc-portion-label">{currentMeal.adjustment?.adjusted?'Portion of your revised meal':'Quick portion · same fraction of every food'}</span>
+        <div className="cc-portion-chips">{portion.choices.map(choice => { const [short, long] = PORTION_TEXT[String(choice)] || [`${Math.round(choice * 100)}%`, `${Math.round(choice * 100)} percent`]; return <button key={choice} type="button" aria-label={long} aria-pressed={portion.fraction === choice} disabled={!portion.editable || portionBusy || explanationOpen} onClick={() => void setPortion(choice)}>{short}</button>; })}</div>
         {portionBusy && <p role="status" className="cc-muted cc-small">Saving portion…</p>}
         {portion.adjusted && portion.originalTotal?.calories != null && <p className="cc-muted cc-small">Original estimate: {Math.round(portion.originalTotal.calories).toLocaleString()} kcal</p>}
         {!portion.editable && portion.blockedReason && <p id="cc-portion-note" className="cc-muted cc-small">{PORTION_BLOCKED[portion.blockedReason]}</p>}
         {portionError && <p role="alert" className="cc-error">{portionError}</p>}
       </div>}
+      {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
+        onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
       {currentMeal.calorieRange && <p className="cc-muted">Estimated range: {currentMeal.calorieRange.low}–{currentMeal.calorieRange.high} kcal.</p>}
       {currentMeal.totalIsPartial && <p className="cc-error">{manual && !estimatedDescription ? 'Partial entry' : 'Partial estimate'}: some nutrition is missing. This is not a complete meal total.</p>}
       {manual && !estimatedDescription && <p className="cc-muted">Manually entered meal{noPhoto ? ' · no photo' : ''}. Nutrition values were entered by you; missing values remain unknown.</p>}
