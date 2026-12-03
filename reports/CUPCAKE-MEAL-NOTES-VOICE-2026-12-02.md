@@ -2,6 +2,8 @@
 
 ## Release state
 
+Draft reviews: [website #190](https://github.com/notsoround/hales-ai-website/pull/190) and [backend #282](https://github.com/notsoround/voice-vault/pull/282). Source changes are pushed for review; no merge, deployment or new OAuth grant has occurred.
+
 Prepared locally; not deployed. Website worktree: `/Users/halesai/website-worktrees/a55-experience-fixes`, branch `codex/a55-experience-fixes`, candidate version `2026.12.02-2`. Backend worktree: `/Users/halesai/voice-vault-meal-explanations`, branch `codex/meal-explanation-adjustments`.
 
 ## Food log
