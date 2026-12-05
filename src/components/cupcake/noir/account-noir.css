@@ -30,7 +30,7 @@
 .cc-app[data-entry=account] .cc-account-identity { font: 500 15px/1.2 var(--nx-text); letter-spacing: -.005em; }
 .cc-app[data-entry=account] .cc-top small { font: 400 12px/1.3 var(--nx-text); color: var(--nx-ink-3); }
 .cc-app[data-entry=account] .cc-version { font: 500 10px/1 var(--nx-text); letter-spacing: .04em; color: rgba(238,244,245,.62); border: 0; padding: 0; background: none; }
-.cc-app[data-entry=account] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button),
+.cc-app[data-entry=account] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button:not(.cc-header-chat)),
 .cc-app[data-entry=account] .cc-top > .cc-settings > summary { border-color: var(--nx-hair); background: var(--nx-surface); box-shadow: none; }
 .cc-app[data-entry=account] .cc-top > .cc-settings > summary:focus:not(:focus-visible),
 .cc-app[data-entry=account] .nx-notif-btn:focus:not(:focus-visible) { outline: none; box-shadow: none; }
@@ -59,23 +59,6 @@
 
 /* Section headings in the Today grid line up with the dashboard. */
 .cc-app[data-entry=account] .cc-today-grid { gap: 14px; }
-
-/* ---------- Phone tab bar: glass, a dot for the active tab ---------- */
-@media (max-width: 1023px) {
-  .cc-app[data-entry=account] .cc-nav { background: linear-gradient(180deg, rgba(4,7,10,.55), rgba(4,7,10,.92)); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); border-top: 1px solid var(--nx-hair); }
-  .cc-app[data-entry=account][data-appearance=rose] .cc-nav { background: linear-gradient(180deg, rgba(7,6,11,.55), rgba(7,6,11,.92)); }
-  .cc-app[data-entry=account] .cc-nav button { font: 500 10.5px/1 var(--nx-text); letter-spacing: .02em; color: var(--nx-ink-3); }
-  .cc-app[data-entry=account] .cc-nav button::before { top: auto; bottom: 5px; width: 4px; height: 4px; background: var(--cc-pink); transform: translateX(-50%) scale(0); }
-  .cc-app[data-entry=account] .cc-nav button:is([aria-current=page], [aria-expanded=true]) { color: var(--nx-ink); }
-  .cc-app[data-entry=account] .cc-nav button:is([aria-current=page], [aria-expanded=true])::before { transform: translateX(-50%) scale(1); }
-}
-
-/* ---------- Desktop sidebar ---------- */
-@media (min-width: 1024px) {
-  .cc-app[data-entry=account] .cc-nav { background: rgba(255,255,255,.012); border-right: 1px solid var(--nx-hair); }
-  .cc-app[data-entry=account] .cc-nav button { font: 500 14px/1 var(--nx-text); color: rgba(238,244,245,.66); border-radius: 12px; }
-  .cc-app[data-entry=account] .cc-nav button:is([aria-current=page], [aria-expanded=true]) { color: var(--nx-ink); background: var(--nx-surface-2); box-shadow: none; }
-}
 
 /* ---------- Today drill-down cards: same quiet surface as the dashboard ---------- */
 .cc-app[data-entry=account] .cc-shell .cc-today-grid :is(.cc-nutrition-today, .cc-weight-card, .cc-energy-curve, .cc-last-night, .cc-sugar, .cc-cgm, .cc-signals, .cc-card, .cc-dashboard-card) {
