@@ -80,7 +80,7 @@ export function AccountAppleHealth() {
 
   return <section id="account-health-connection" tabIndex={-1} className="cc-account-controls" aria-label="Apple Health connection">
     <h3>Apple Health connection</h3>
-    <p>Connect Health Auto Export with a separate upload credential for this account. Adding Matthieu to your Home Screen does not grant access to Apple Health.</p>
+    <p>Connect Health Auto Export with a separate upload credential for this account. Adding a Home Screen icon does not grant access to Apple Health.</p>
     <button type="button" className="cc-secondary" disabled={busy} onClick={() => void refresh()}>Check connection</button>
     {!sync && <p className="cc-muted cc-small">No successful connection check yet. No sync is confirmed by this screen.</p>}
     {sync && <div role="status"><p><strong>Last upload received:</strong> {received(sync.last_received_at)}<br/><strong>Latest observation:</strong> {observed(sync.last_observed_at)}</p><p className="cc-muted cc-small">{sync.coverage_note} {sync.metrics.length ? `Received metrics: ${sync.metrics.join(', ')}.` : 'No supported metrics received yet.'}</p></div>}

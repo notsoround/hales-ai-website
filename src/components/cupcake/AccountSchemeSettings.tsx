@@ -1,7 +1,7 @@
 import { CloudSun, Minus, Moon, Smartphone, Sun } from 'lucide-react';
 import type { SchemeChoice } from './accountScheme';
 import { useAccountSky, type SkyPreference } from './accountSkyPreference';
-import { useTodayGuidance, writeTodayGuidance, useNextStepVisible, writeNextStepVisible } from './todayGuidancePreference';
+import { useTodayGuidance, writeTodayGuidance, useNextStepVisible, writeNextStepVisible, useSimpleToday, writeSimpleToday } from './todayGuidancePreference';
 import './account-scheme.css';
 
 const CHOICES: { value: SchemeChoice; label: string; Icon: typeof Sun }[] = [
@@ -20,6 +20,7 @@ export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoi
   const [skyPref, setSkyPref] = useAccountSky();
   const guidance=useTodayGuidance();
   const nextStep = useNextStepVisible();
+  const simpleToday = useSimpleToday();
   return <div className="cc-scheme">
     <span className="cc-scheme-label" id="cc-scheme-label">Theme</span>
     <div className="cc-scheme-options" role="group" aria-labelledby="cc-scheme-label">
@@ -35,5 +36,7 @@ export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoi
     <p className="cc-scheme-note">Acknowledge your latest logged meal and open it from Today. Saved for this account on this device.</p>
     <label className="cc-today-guidance-switch"><span>Next right step</span><input type="checkbox" role="switch" checked={nextStep} onChange={event => writeNextStepVisible(event.target.checked)}/></label>
     <p className="cc-scheme-note">Show one optional action on Today.</p>
+    <label className="cc-today-guidance-switch"><span>Simplified Today</span><input type="checkbox" role="switch" checked={simpleToday} onChange={event => writeSimpleToday(event.target.checked)}/></label>
+    <p className="cc-scheme-note">Keep Camera and Live voice up front. Find charts, activity and other cards under More on Today. Saved for this account in this browser.</p>
   </div>;
 }
