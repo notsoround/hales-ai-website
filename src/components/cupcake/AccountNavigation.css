@@ -36,20 +36,42 @@
   color: var(--cc-pink);
 }
 
-.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk[aria-expanded] {
+.cc-app[data-entry=account] .cc-account-nav :is(.cc-account-nav-camera, .cc-account-nav-talk[aria-expanded]) {
   color: var(--cc-text);
   font-weight: 750;
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera .cc-account-nav-icon {
+  inline-size: 44px;
+  block-size: 44px;
+  color: var(--cc-ink);
+  background: var(--cc-pink);
+}
+
+.cc-account-nav-camera[aria-current=page] .cc-account-nav-icon {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: 2px;
 }
 
 .cc-account-nav-talk .cc-account-nav-icon {
   inline-size: 36px;
   block-size: 36px;
-  color: var(--cc-ink);
-  background: var(--cc-pink);
+  color: var(--cc-pink);
+  background: var(--cc-accent-wash);
 }
 
 .cc-account-nav-talk[aria-expanded=true] .cc-account-nav-icon {
   box-shadow: 0 0 0 2px var(--cc-bg), 0 0 0 3px var(--cc-pink);
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk:disabled {
+  color: var(--cc-text-3);
+  cursor: not-allowed;
+}
+
+.cc-account-nav-talk:disabled .cc-account-nav-icon {
+  color: var(--cc-text-3);
+  background: var(--cc-surface-2);
 }
 
 .cc-account-nav-talk-copy {
@@ -99,13 +121,22 @@
     letter-spacing: 0;
   }
 
-  .cc-account-nav-button:not(.cc-account-nav-talk) .cc-account-nav-icon {
+  .cc-account-nav-button:not(.cc-account-nav-talk, .cc-account-nav-camera) .cc-account-nav-icon {
     inline-size: 42px;
     block-size: 32px;
   }
 
   .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
     gap: 3px;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera {
+    gap: 0;
+  }
+
+  .cc-app[data-entry=account]:not(:has(.cc-assistant-workspace.is-panel:not([hidden]))) .cc-account-nav-camera .cc-account-nav-icon {
+    box-shadow: 0 0 0 3px var(--cc-bg);
+    transform: translateY(-8px);
   }
 
   .cc-account-nav-talk .cc-account-nav-icon {
@@ -117,7 +148,7 @@
     gap: 2px;
   }
 
-  .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
+  .cc-account-nav-button[aria-current=page]:not(.cc-account-nav-camera) .cc-account-nav-icon {
     background: var(--cc-accent-wash);
   }
 
@@ -140,7 +171,7 @@
     font-size: 14px;
   }
 
-  .cc-account-nav-button:not(.cc-account-nav-talk) .cc-account-nav-icon {
+  .cc-account-nav-button:not(.cc-account-nav-talk, .cc-account-nav-camera) .cc-account-nav-icon {
     inline-size: 36px;
     block-size: 32px;
   }
@@ -149,8 +180,8 @@
     background: var(--cc-accent-wash);
   }
 
-  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
-    min-block-size: 58px;
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera {
+    min-block-size: 62px;
     margin-block: 4px;
     border: 1px solid var(--cc-border);
     background: var(--cc-accent-wash);
@@ -163,12 +194,12 @@
 }
 
 @media (hover: hover) {
-  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:hover {
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:hover:not(:disabled) {
     background: var(--cc-accent-wash);
     color: var(--cc-text);
   }
 
-  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk:hover .cc-account-nav-icon {
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera:hover .cc-account-nav-icon {
     background: var(--cc-pink-bright);
   }
 }
