@@ -38,12 +38,13 @@ try {
     await page.goto(base+'/cupcake/account?tab=feed');
     await page.locator('.cc-account-identity').filter({hasText:'Synthetic A'}).waitFor();
     const tabs=page.getByRole('tablist',{name:'Reading on the dial'});
-    await tabs.getByRole('tab').first().focus();
-    await page.keyboard.press('ArrowRight');
-    const fast=tabs.getByRole('tab',{name:/Fasting/i});
-    assert.equal(await fast.getAttribute('aria-selected'),'true');
-    await page.locator('.nx-md-drill').click();
-    const link=page.getByRole('button',{name:'Fasting schedule',exact:true});
+    const unavailable=page.locator('.nx-md-unavailable');
+    const disclosure=unavailable.locator('summary').first();
+    const fasting=unavailable.getByRole('region',{name:'Fasting',exact:true});
+    assert.equal(await tabs.getByRole('tab',{name:/Fasting/i}).count(),0);
+    await disclosure.press('Enter');
+    await fasting.getByText('No meal logged yet',{exact:true}).waitFor();
+    const link=fasting.getByRole('button',{name:'Fasting schedule',exact:true});
     assert.equal(await link.count(),0);
     await openAccountSettings(page);
     const panel=page.getByRole('dialog',{name:'Settings',exact:true});
@@ -66,13 +67,13 @@ try {
     await editor.getByText(/7:00 PM.*9:00 AM CT · 14 hours/i).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.goto(base+'/cupcake/account?tab=feed');
-    await fast.click(); await page.locator('.nx-md-drill').click();
-    await page.getByText(/Current planned fast|Next planned fast/).waitFor();
+    await disclosure.press('Enter');
+    await fasting.getByText(/Current planned fast|Next planned fast/).waitFor();
     await link.click();
     await editor.getByRole('button',{name:'Edit schedule'}).click();
     await editor.getByRole('button',{name:'Turn off schedule'}).click();
     await editor.getByRole('button',{name:'Set a schedule'}).waitFor();
     await page.close();
   }
-  console.log('Fasting calendar, dial keyboard navigation, saved preferences, turn off and opt-in passed on mobile dark and desktop light.');
+  console.log('Fasting calendar, unavailable-reading keyboard disclosure, saved preferences, turn off and opt-in passed on mobile dark and desktop light.');
 } finally { await browser?.close(); await server.close(); rmSync(cacheDir,{force:true,recursive:true}); }

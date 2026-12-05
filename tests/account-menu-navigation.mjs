@@ -32,3 +32,7 @@ export async function openAccountLibrary(page) {
   if (await menu.isVisible()) await openMenuItem(page, menu, 'Library');
   else await library.click();
 }
+
+export function openAccountChat(page) {
+  return openMenuItem(page, page.locator(menuSelector), 'Text chat');
+}

@@ -98,7 +98,7 @@
 }
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class] .cc-shell .cc-secondary,
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class] .cc-settings-panel .cc-secondary,
-:root[data-cc-scheme=light] .cc-app[data-entry=account][class] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button):not(.cc-header-chat),
+:root[data-cc-scheme=light] .cc-app[data-entry=account][class] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button):not(.cc-header-home),
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class] .cc-top > .cc-settings > summary {
   color: var(--nx-ink); background-color: var(--nx-card); border-color: var(--nx-hair); box-shadow: 0 1px 2px rgba(16,30,36,.06);
 }
@@ -390,12 +390,6 @@
 }
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-commit-form button:disabled {
   background: var(--nx-surface-2); color: var(--nx-ink-3); border: 1px solid var(--nx-hair);
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-recap-chip[data-mood=rain] {
-  border-color: rgba(84, 136, 194, .32);
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-recap-chip[data-mood=sunbreak] {
-  border-color: rgba(206, 146, 56, .36);
 }
 /* Honest telemetry error, retry & staleness contrast on Porcelain */
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-fitness-error {

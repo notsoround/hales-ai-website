@@ -11,6 +11,8 @@ import type { LiveVoiceQuoteState, VoiceConfig, VoiceMessage, VoiceSession } fro
 import type { CallReviewActivity, VoicePostCall } from '../src/components/cupcake/accountVoicePostCall';
 import '../src/index.css';
 import '../src/components/cupcake/assistant-appearance.css';
+import '../src/components/cupcake/account-menu.css';
+import '../src/components/cupcake/noir/noir-light.css';
 
 if (!import.meta.env.DEV || !ACCOUNT_SESSIONS) throw Error('Local account voice test build required.');
 const owners = { A: { account_id: 'acc_voice_a', email: 'a@example.invalid', name: 'Synthetic A' }, B: { account_id: 'acc_voice_b', email: 'b@example.invalid', name: 'Synthetic B' } };
@@ -29,6 +31,7 @@ type WireVoiceSession = Omit<VoiceSession, 'postCall'> & {postCall?: WirePostCal
 type RecordRow = { owner: string; requestId: string; session: WireVoiceSession };
 type SyntheticCall = { emit: (name: string, value: unknown) => void; options: Record<string, unknown> };
 const params = new URLSearchParams(location.search);
+if (params.has('light')) document.documentElement.dataset.ccScheme = 'light';
 const maxSeconds = params.has('minute') ? 60 : 180;
 const fixture = {
   requests: [] as { route: string; body: Record<string, unknown>; owner: string; headers: Record<string, string>; credentials?: RequestCredentials; recovery: unknown }[],
@@ -37,6 +40,8 @@ const fixture = {
   postCallMode: params.get('postCall'),
   micRequests: 0, tracksCreated: 0, tracksStopped: 0, activeTracks: 0, micRecovery: [] as unknown[], recorderStops: 0,
   capturedTracks: [] as MediaStreamTrack[],
+  allowRemotePlayback: false,
+  detachRemoteTrack: () => {},
   behavior: params.get('behavior') || 'normal', available: !params.has('off'), micMode: 'normal', holdJoin: false, holdLeave: false,
   holdQuote: false, failQuote: false, releaseQuote: () => {}, quoteCap: Number(params.get('voiceCap') || 5000000),
   held: false, release: () => {}, releaseMic: () => {}, releaseJoin: () => {},
@@ -48,6 +53,13 @@ const fixture = {
   statusCalls: 0,
   confirmEnd() { const rows = this.records(); for (const row of rows) if (row.session.state !== 'ended') row.session = ended(row.session); this.persist(rows); },
   remote(name: string, value: unknown) { this.calls.at(-1)?.emit(name, value); },
+  attachRemoteTrack() {
+    const context = new AudioContext();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0]!;
+    this.remote('track-started', { track, participant: { session_id: 'synthetic-assistant', local: false } });
+    this.detachRemoteTrack = () => { this.remote('track-stopped', { track }); track.stop(); void context.close(); };
+  },
   emit(text: string) { this.calls.at(-1)?.emit('app-message', { data: { type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: text, id: text } }); },
   utterance(text: string, role = 'user', transcriptType = 'final') {
     this.remote('app-message', { data: { type: 'transcript', transcriptType, role, transcript: text, id: crypto.randomUUID() } });
@@ -59,6 +71,20 @@ const fixture = {
   },
 };
 (window as unknown as { voiceFixture: typeof fixture }).voiceFixture = fixture;
+if (params.has('orbAudio')) {
+  const nativeAudio = window.Audio;
+  window.Audio = function () {
+    const element = new nativeAudio();
+    let playing = false;
+    Object.defineProperty(element, 'paused', { get: () => !playing });
+    element.play = async () => {
+      if (!fixture.allowRemotePlayback) throw new DOMException('Synthetic browser blocked playback', 'NotAllowedError');
+      playing = true;
+    };
+    element.pause = () => { playing = false; };
+    return element;
+  } as typeof Audio;
+}
 const currentOwner = () => localStorage.getItem(OWNER) === 'B' ? owners.B : owners.A;
 const saved = (): WireVoiceSession => ({ sessionId: HIST, state: 'ended', expiresAt: Date.now() / 1000 + 100, maxSeconds: 180, createdAt: Date.now() / 1000 - 3600,
   documentId: 'doc_' + 'a'.repeat(32), result: { source: 'vapi_authenticated_call_read', evidenceType: 'speech-to-text estimate', providerCallId: CALL,
@@ -283,7 +309,7 @@ function LiveControlPreview() {
   const [terms, setTerms] = useState<LiveVoiceQuoteState>({ state: 'checking' });
   const firstQuote = useRef<Readonly<VoiceConfig> | undefined>(undefined);
   const [confirmedEnds, setConfirmedEnds] = useState(0);
-  return <div className="cc-app" data-entry="account">
+  return <div className="cc-app" data-entry="account" data-appearance={params.get('theme') === 'rose' ? 'rose' : 'caribbean'}>
     <nav aria-label="Synthetic live controls">
       <p>{terms.state === 'ready' ? `Vapi · ${terms.quote.maxSeconds}s · ${terms.quote.reservedMicros} micros` : terms.state}</p>
       <button disabled={terms.state !== 'ready'} onClick={event => {
@@ -299,7 +325,9 @@ function LiveControlPreview() {
     </nav>
     <label>Library draft<input defaultValue="" /></label>
     <output aria-label="Confirmed live ends">{confirmedEnds}</output>
-    <div ref={setHost} aria-label="Live call controls" role="region" hidden={!compact}/>
+    <section className="cc-call-overlay cc-call-overlay--orb" aria-label="Live call controls" hidden={!compact}>
+      <div ref={setHost} />
+    </section>
     <div hidden={compact || (!history && !manual)}>
       {!!session.identity && <AccountLiveVoice key={session.generation} assistantName="Cupcake" active={compact || history || manual}
         disabled={false} compact={compact} compactHost={host} historyOnly={history} keepMediaOnHide startIntent={intent}

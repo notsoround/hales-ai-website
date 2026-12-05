@@ -30,7 +30,7 @@
 .cc-app[data-entry=account] .cc-account-identity { font: 500 15px/1.2 var(--nx-text); letter-spacing: -.005em; }
 .cc-app[data-entry=account] .cc-top small { font: 400 12px/1.3 var(--nx-text); color: var(--nx-ink-3); }
 .cc-app[data-entry=account] .cc-version { font: 500 10px/1 var(--nx-text); letter-spacing: .04em; color: rgba(238,244,245,.62); border: 0; padding: 0; background: none; }
-.cc-app[data-entry=account] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button):not(.cc-header-chat),
+.cc-app[data-entry=account] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button):not(.cc-header-home),
 .cc-app[data-entry=account] .cc-top > .cc-settings > summary { border-color: var(--nx-hair); background: var(--nx-surface); box-shadow: none; }
 .cc-app[data-entry=account] .cc-top > .cc-settings > summary:focus:not(:focus-visible),
 .cc-app[data-entry=account] .nx-notif-btn:focus:not(:focus-visible) { outline: none; box-shadow: none; }

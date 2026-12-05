@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -49,12 +50,19 @@ page.on('response', response => {
 const openToday = (owner = 'A') => page.goto(base + 'cupcake/account?tab=feed&rich=1&syntheticOwner=' + owner);
 const writes = () => page.evaluate(() => window.accountFixture.requests.filter(row => row.body.action === 'intake_save'));
 
+async function setupEntry(label) {
+  const settings = await openAccountSettings(page);
+  const group = settings.locator('.cc-settings-group').filter({has:page.getByText('Personal setup',{exact:true})});
+  if (await group.getAttribute('open') === null) await group.locator('summary').click();
+  return group.getByRole('button',{name:label,exact:true});
+}
 try {
   await openToday();
   const invitation = page.getByRole('complementary', { name: 'Personal setup' });
-  await invitation.waitFor();
+  await page.getByRole('button',{name:'Go to Today'}).waitFor();
+  assert.equal(await invitation.count(),0);
   assert.equal((await writes()).length, 0);
-  await invitation.getByRole('button', { name: 'Personalize Cupcake' }).click();
+  await (await setupEntry('Personalize Cupcake')).click();
   const modal = page.getByRole('dialog', { name: 'Personal setup' });
   await modal.getByRole('button', { name: 'Enter my answers' }).click();
   const goal = modal.getByRole('textbox', { name: 'Your goal' });
@@ -68,7 +76,7 @@ try {
   await modal.getByRole('button', { name: 'Save draft' }).click();
   await page.getByText('Your setup draft is saved.').waitFor();
   assert.equal((await writes()).length, 1);
-  await invitation.getByRole('button', { name: 'Continue setup' }).click();
+  await (await setupEntry('Continue setup')).click();
   assert.equal(await goal.inputValue(), 'Make time for an afternoon walk');
   await modal.getByRole('button', { name: 'Save my preferences' }).click();
   await page.getByText('Your preferences are saved.').waitFor();
@@ -84,9 +92,9 @@ try {
     coachingStyle: 'practical', dietaryPreferences: ['Tomatoes', 'black beans'], foodsToAvoid: [] });
 
   await openToday('B');
-  await invitation.getByRole('button', { name: 'Personalize Cupcake' }).waitFor();
+  await (await setupEntry('Personalize Cupcake')).waitFor();
   assert.equal((await writes()).length, 0);
-  await invitation.getByRole('button', { name: 'Later', exact: true }).click();
+  await page.getByRole('button',{name:'Close settings',exact:true}).click();
   await invitation.waitFor({ state: 'detached' });
   await openToday('B');
   await page.getByRole('button', { name: 'Camera' }).first().waitFor();
@@ -94,7 +102,7 @@ try {
   assert.equal((await writes()).length, 0);
   assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS fictional intake draft, explicit save, isolated second account and persistent Later on ' + engine.name());
+  console.log('PASS fictional intake draft, explicit save, isolated second account and optional setup in Settings on ' + engine.name());
 } catch (error) {
   console.error('Fictional fixture errors:', errors, (await page.locator('body').innerText()).slice(0, 900), diagnostics, await page.title());
   throw error;

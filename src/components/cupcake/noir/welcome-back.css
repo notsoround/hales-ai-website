@@ -1,60 +1,77 @@
-/* Welcome-back recap: a portrait chip beside the greeting and a small status card. Visual layer may be refined by the design pass. */
-.nx-today .nx-today-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.nx-today .nx-today-head > div { display: grid; gap: 4px; min-width: 0; }
-.nx-recap { position: relative; flex: none; }
-.nx-today .nx-recap span { letter-spacing: 0; text-transform: none; }
-.cc-app .nx-recap-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 14px 4px 4px; border-radius: 99px; cursor: pointer;
-  font: 500 12.5px/1 var(--nx-text); color: var(--nx-ink); background: rgba(255,255,255,.04); border: 1px solid var(--nx-hair); }
-.cc-app .nx-recap-chip:focus-visible { outline: 2px solid var(--nx-ink); outline-offset: 2px; }
-.nx-recap-portrait { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; flex: none; transition: box-shadow .35s ease; }
-.nx-recap-portrait[data-mood=rain] { box-shadow: 0 0 0 1.5px rgba(132,168,216,.55), 0 0 12px -2px rgba(114,158,216,.38); }
-.nx-recap-portrait[data-mood=mist] { box-shadow: 0 0 0 1.5px rgba(182,206,216,.32); }
-.nx-recap-portrait[data-mood=sunbreak] { box-shadow: 0 0 0 1.5px rgba(255,204,116,.68), 0 0 14px -2px rgba(255,204,116,.44); }
-.nx-recap-portrait[data-mood=clear] { box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--nx-a) 72%, transparent), 0 0 14px -2px color-mix(in oklab, var(--nx-a) 42%, transparent); }
-.nx-recap-portrait[data-mood=radiant] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--nx-a) 85%, #ffe09a), 0 0 18px -1px rgba(255,212,132,.55); }
-.nx-recap-chip[data-mood=rain] { border-color: rgba(132,168,216,.28); }
-.nx-recap-chip[data-mood=sunbreak] { border-color: rgba(255,204,116,.32); }
-.nx-recap-chip[data-mood=radiant] { border-color: color-mix(in oklab, var(--nx-a) 38%, transparent); }
-.nx-recap-portrait > * { width: 100% !important; height: 100% !important; }
-.nx-recap-portrait.is-large { width: 44px; height: 44px; }
-.nx-recap-chip.is-pulsing .nx-recap-portrait { overflow: visible; }
-.nx-recap-chip.is-pulsing .nx-recap-portrait::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--nx-a); }
-.nx-recap-chip.is-pulsing::after { content: ""; position: absolute; top: 2px; left: 28px; width: 9px; height: 9px; border-radius: 50%; background: var(--nx-a); box-shadow: 0 0 0 2px #04070a; }
-@media (prefers-reduced-motion: no-preference) {
-  .nx-recap-chip.is-pulsing .nx-recap-portrait::after { animation: nx-recap-pulse 2.2s ease-out infinite; }
+.nx-notif-recap {
+  margin-block-end: 12px;
+  border: 1px solid var(--nx-hair);
+  border-radius: 12px;
+  background: var(--nx-surface);
 }
-@keyframes nx-recap-pulse { 0% { transform: scale(.9); opacity: .9; } 70%, 100% { transform: scale(1.35); opacity: 0; } }
-.nx-recap-card { box-sizing: border-box; width: min(380px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); margin: auto; padding: 18px; border-radius: 22px; outline: none; overflow: auto; overscroll-behavior: contain;
-  background: #0c1216; border: 1px solid rgba(255,255,255,.1);
-  box-shadow: 0 30px 80px -20px rgba(0,0,0,.8), 0 0 0 1px rgba(0,0,0,.4); color: var(--nx-ink); font-family: var(--nx-text); }
-.nx-recap-card:not([open]) { display: none; }
-.nx-recap-card::backdrop { background: rgba(3,6,8,.68); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-.cc-app[data-appearance=rose] .nx-recap-card { background: #120d1a; }
-@media (prefers-reduced-motion: no-preference) { .nx-recap-card[open] { animation: nx-recap-in .22s cubic-bezier(.2,.8,.2,1); } }
-@keyframes nx-recap-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
-.nx-recap-card header { display: flex; align-items: center; gap: 12px; }
-.nx-recap-card header > div { display: grid; gap: 3px; flex: 1; min-width: 0; }
-.nx-recap-card header small { font: 500 10.5px/1 var(--nx-text); letter-spacing: .12em; text-transform: uppercase; color: var(--nx-a); }
-.nx-recap-card header strong { font: 400 17px/1.25 var(--nx-display); letter-spacing: -.01em; }
-.cc-app .nx-recap-close { all: unset; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; color: var(--nx-ink-3); background: rgba(255,255,255,.05); align-self: flex-start; }
-.nx-recap-card dl { margin: 14px 0 0; display: grid; }
-.nx-recap-card dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--nx-hair); font-size: 13px; }
-.nx-recap-card dt { color: var(--nx-ink-3); }
-.nx-recap-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.nx-recap-loading { margin: 14px 0 0; font-size: 13px; color: var(--nx-ink-3); }
-.nx-recap-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.cc-app .nx-recap-actions button { all: unset; box-sizing: border-box; flex: 1 1 128px; display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 46px; padding: 10px 14px; border-radius: 14px; cursor: pointer; font: 600 14px/1.25 var(--nx-text); white-space: normal; overflow-wrap: break-word;
-  color: var(--nx-ink); background: rgba(255,255,255,.06); border: 1px solid var(--nx-hair); }
-.cc-app .nx-recap-actions button.is-primary { color: #021412; background: var(--nx-a); border-color: transparent; }
-.cc-app[data-appearance=rose] .nx-recap-actions button.is-primary { color: #12081f; }
-.cc-app .nx-recap-actions button:focus-visible { outline: 2px solid var(--nx-ink); outline-offset: 2px; }
-.nx-today .nx-recap-chip > span:last-child { color: var(--nx-ink); font-size: 12.5px; font-weight: 500; }
 
-.nx-daily-recap { margin-top: 16px; }
-.nx-daily-recap label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.nx-daily-recap label span, .nx-daily-recap [role=status] { color: var(--nx-ink-2); font-size: 12px; }
-.nx-daily-recap input { margin-left: auto; min-height: 44px; max-width: 100%; padding: 4px 10px; color: var(--nx-ink); background: transparent; border: 1px solid var(--nx-hair); border-radius: 10px; font: inherit; }
-.nx-daily-recap summary, .nx-recap-snapshot > summary { align-content: center; min-height: 44px; color: var(--nx-a); cursor: pointer; }
-.nx-daily-recap ul { margin: 0 0 8px; padding-inline-start: 20px; overflow-wrap: anywhere; }
-.nx-daily-recap li + li { margin-top: 6px; }
-.nx-recap-snapshot { margin-top: 14px; border-top: 1px solid var(--nx-hair); }
+.cc-app .nx-notif-recap-toggle {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-block-size: 44px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--nx-ink);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.nx-notif-recap-toggle[aria-expanded=true] svg { rotate: 90deg; }
+.nx-notif-recap-toggle:focus-visible,
+.nx-notif-recap summary:focus-visible,
+.nx-header-recap button:focus-visible {
+  outline: 2px solid var(--nx-a);
+  outline-offset: -2px;
+}
+
+.nx-header-recap { padding: 0 12px 12px; }
+.nx-header-recap p { margin: 0 0 8px; color: var(--nx-ink-2); font-size: 13px; }
+.nx-header-recap dl { margin: 0; }
+.nx-header-recap dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
+  border-block-start: 1px solid var(--nx-hair);
+  font-size: 12px;
+}
+.nx-header-recap dt { color: var(--nx-ink-2); }
+.nx-header-recap dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.nx-recap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-start: 10px; }
+.cc-app .nx-recap-actions button {
+  min-block-size: 44px;
+  padding: 5px 10px;
+  border: 1px solid var(--nx-hair);
+  border-radius: 9px;
+  background: var(--nx-surface-2);
+  color: var(--nx-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.nx-recap-actions button:disabled { color: var(--nx-ink-3); cursor: not-allowed; }
+.nx-daily-recap > label { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 8px; font-size: 12px; }
+.nx-daily-recap > label input {
+  min-width: 0;
+  min-block-size: 44px;
+  border: 1px solid var(--nx-hair);
+  border-radius: 8px;
+  background: var(--nx-surface-2);
+  color: var(--nx-ink);
+}
+.nx-daily-recap details ul { margin: 5px 0; padding-inline-start: 20px; font-size: 12px; }
+.nx-daily-recap summary, .nx-recap-snapshot > summary {
+  min-block-size: 44px;
+  box-sizing: border-box;
+  padding-block: 11px;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+  font-size: 12px;
+}
+.nx-recap-snapshot { margin-top: 8px; border-block-start: 1px solid var(--nx-hair); }

@@ -102,12 +102,12 @@ test('Today screen: units, age, source, one sleep target, and Energy agrees with
       await page.route('**/*', r => { const u = new URL(r.request().url()); return u.origin === base || u.protocol === 'data:' || u.protocol === 'blob:' ? r.continue() : r.abort(); });
       await page.goto(base + '/cupcake/account?tab=feed&rich=1');
       const key = tone => page.locator('.nx-md-key.is-' + tone);
-      await key('glucose').locator('small').waitFor();
+      await Promise.all(['cal', 'fast', 'glucose', 'sleep'].map(tone => key(tone).locator('small').waitFor()));
       // Every chip: a number, then its unit in words, and an age where the reading is timestamped. Readable without tapping.
       assert.match(await key('cal').innerText(), /^CALORIES\n[\d,]+\nkcal eaten$/i);
       assert.match(await key('fast').innerText(), /^FASTING\n(\d+ h )?\d+ m\nfasted$/i);
       assert.match(await key('glucose').innerText(), /^GLUCOSE\n\d+\nmg\/dL · (just now|\d+ [mh] ago)$/i);
-      assert.match(await key('sleep').innerText(), /^SLEEP\n\d+ h \d+ m\nslept · estimate$/i);
+      assert.match(await key('sleep').innerText(), /^SLEEP\n\d+ h \d+ m\nRingConn estimate$/i);
       // Chips keep their class names and fit the phone.
       assert.equal(await page.locator('.nx-md-keys .nx-md-key').count(), 4);
       assert.deepEqual(await page.locator('.nx-md-key > *').evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)), [], 'chip text is not clipped');
@@ -130,11 +130,11 @@ test('Today screen: units, age, source, one sleep target, and Energy agrees with
       await key('sleep').click();
       await centre.getByText('Slept last night').waitFor();
       const sleepLine = await page.locator('.nx-md-detail').innerText();
-      assert.match(sleepLine, /^Ring estimate · (\d+ h )?\d+ m under 8 h target$|^Ring estimate · 8 h target reached$/);
+      assert.match(sleepLine, /^RingConn estimate · (\d+ h )?\d+ m under 8 h target$|^RingConn estimate · 8 h target reached$/);
       assert.doesNotMatch(sleepLine + await tray.innerText(), /Under 7 h|7–9|Above 9 h|Against 8 hours/);
       const short = /· (.+) under 8 h target/.exec(sleepLine)?.[1];
       assert.equal(await fact('Against 8 h target'), short ? `${short} short` : 'Reached', 'dial and Details agree');
-      assert.equal(await fact('Source'), 'Ring estimate');
+      assert.equal(await fact('Source'), 'RingConn estimate');
 
       // Fasting: elapsed time, with how long is left to the 16-hour mark.
       await key('fast').click();

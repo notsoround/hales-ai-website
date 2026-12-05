@@ -22,6 +22,15 @@ const meal = { id: 'meal_' + '7'.repeat(32), status: 'ready', source: 'account-p
   countedInTotals: true, total: { calories: 540, protein_g: 23, carbs_g: 67, fat_g: 17, fiber_g: 9 }, totalIsPartial: false, items: [] };
 host.syntheticReceiptNavigation = (owner, body) => {
   state.actions.push(String(body.action));
+  if (body.action === 'weight_list' && params.has('weightReadFailure')) throw TypeError('Synthetic weight read unavailable');
+  if (body.action === 'weight_list' && params.has('weighedToday')) {
+    const reading = { id: 'synthetic-weigh-in', kind: 'measurement', weightLb: 180, measuredAt: today + 'T07:00:00-06:00',
+      source: 'health-connect', recordId: 'synthetic-scale' };
+    return { measurements: [reading], latestMeasurement: reading, total: 1, nextCursor: null, coverage: {} };
+  }
+  if (body.action === 'steps_list' && params.has('testedSteps')) {
+    return { entries: [{ date: today, count: 500, source: 'galaxy_a55', windowBasis: 'calendar_day' }] };
+  }
   if (body.action === 'food_history') {
     state.reads++;
     if (state.failFood) throw TypeError('Synthetic food read unavailable');

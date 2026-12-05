@@ -14,9 +14,13 @@ export function TodayScreenTime({ refreshDay }: { refreshDay: string }) {
   return enabled ? <AccountScreenTime refreshDay={refreshDay} /> : null;
 }
 
-export function AccountScreenTime({ refreshDay, expanded = false }: { refreshDay: string; expanded?: boolean }) {
+export type ScreenTimeCoverage = 'checking' | 'recorded' | 'no_report' | 'unavailable';
+
+export function AccountScreenTime({ refreshDay, expanded = false, compact = false, onCoverage }: {
+  refreshDay: string; expanded?: boolean; compact?: boolean; onCoverage?: (coverage: ScreenTimeCoverage) => void;
+}) {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
-  return session.identity ? <ScreenTimeReading key={session.generation} refreshDay={refreshDay} initiallyExpanded={expanded} /> : null;
+  return session.identity ? <ScreenTimeReading key={session.generation} refreshDay={refreshDay} initiallyExpanded={expanded} compact={compact} onCoverage={onCoverage} /> : null;
 }
 
 function timeTotal(report: ScreenTimeReport) {
@@ -52,7 +56,9 @@ function AppBreakdown({ report }: { report: ScreenTimeReport }) {
   </>;
 }
 
-function ScreenTimeReading({ refreshDay, initiallyExpanded }: { refreshDay: string; initiallyExpanded: boolean }) {
+function ScreenTimeReading({ refreshDay, initiallyExpanded, compact, onCoverage }: {
+  refreshDay: string; initiallyExpanded: boolean; compact: boolean; onCoverage?: (coverage: ScreenTimeCoverage) => void;
+}) {
   const [reports, setReports] = useState<ScreenTimeReport[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [refresh, reload] = useReducer(value => value + 1, 0);
@@ -78,8 +84,11 @@ function ScreenTimeReading({ refreshDay, initiallyExpanded }: { refreshDay: stri
 
   const icon = <Smartphone className="nx-screen-time-icon" size={19} aria-hidden="true" />;
   const retry = <button type="button" className="nx-screen-time-retry" onClick={reload}>Retry</button>;
-  const report = reports[0];
+  const report = compact ? reports.find(row => row.totalMinutes !== null) : reports[0];
+  const coverage = state === 'error' ? 'unavailable' : report ? 'recorded' : state === 'ready' ? 'no_report' : 'checking';
+  useEffect(() => { onCoverage?.(coverage); }, [coverage, onCoverage]);
   if (!report) {
+    if (compact) return null;
     const status = state === 'ready' ? 'No report in the last 7 days' : state === 'error' ? 'Couldn’t load report' : 'Loading report…';
     return <div className="nx-screen-time nx-screen-time-empty">
       {icon}<span><strong>Screen time</strong><small role="status">{status}</small></span>
@@ -89,7 +98,7 @@ function ScreenTimeReading({ refreshDay, initiallyExpanded }: { refreshDay: stri
   const yesterdayDay = addDays(refreshDay, -1);
   const yesterday = reports.find(row => row.date === yesterdayDay);
   const hasToday = report.date === refreshDay && report.windowKind === 'day_to_now';
-  return <details className="nx-screen-time" open={initiallyExpanded}>
+  return <details className={compact ? "nx-screen-time cc-time-reading-panel" : "nx-screen-time"} open={initiallyExpanded}>
     <summary>
       {icon}
       <span className="nx-screen-time-title"><strong>Screen time</strong><small><time dateTime={report.date}>{reportCaption(report, refreshDay)}</time></small></span>

@@ -1,5 +1,5 @@
 // Full account UI with synthetic chat, voice history, and report receipts. No external network or microphone.
-import { openAccountSettings } from '../account-menu-navigation.mjs';
+import { openAccountSettings, openAccountChat } from '../account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -98,9 +98,8 @@ try {
   await page.getByLabel('Email', { exact: true }).fill('a@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  const chatNav = page.locator('.cc-header-chat');
   const main = reply(page, primaryText), alt = reply(page, alternativeText);
-  if (await chatNav.getAttribute('aria-expanded') !== 'true') await chatNav.click();
+  if (!(await page.getByRole('button',{name:'Minimize assistant'}).isVisible())) await openAccountChat(page);
   await main.waitFor();
   const alternativeSummary = page.getByText('Another received AI answer', { exact: true });
   await alternativeSummary.click();
@@ -119,7 +118,7 @@ try {
     assert.equal(await toggle.isChecked(), !enabled);
     await toggle.setChecked(enabled);
     await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
-    if (await chatNav.getAttribute('aria-expanded') !== 'true') await chatNav.click();
+    if (!(await page.getByRole('button',{name:'Minimize assistant'}).isVisible())) await openAccountChat(page);
   };
   await setReports(true);
   await reportButton(main).waitFor();

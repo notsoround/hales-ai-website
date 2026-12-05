@@ -1,3 +1,4 @@
+import { openAccountChat } from './account-menu-navigation.mjs';
 // Local-only normal account shell. The printed receipt is generated on a canvas.
 // No camera permission, actual documents, external inference or bank traffic.
 import assert from 'node:assert/strict';
@@ -89,7 +90,7 @@ try {
       await cancelFromHere();
       await page.goBack();
       assert.equal(page.url(),messagesUrl,'Back after Cancel returns directly to the previous Library subview');
-      await page.getByRole('button',{name:/^Chat with /}).click();
+      await openAccountChat(page);
       const draft=page.getByRole('textbox',{name:/^Message /});
       await draft.fill('Synthetic unsent message');
       await cancelFromHere();

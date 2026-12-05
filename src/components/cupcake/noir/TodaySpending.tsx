@@ -1,11 +1,12 @@
-import { useEffect, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowLeft, ChevronRight, RotateCw } from 'lucide-react';
-import { accountData, sessionSnapshot, subscribeSession } from '../accountSession';
+import { sessionSnapshot, subscribeSession } from '../accountSession';
 import { useDataChanged } from '../dataChanges';
 import { useLab } from '../labsFlags';
 import { addDays, validDay } from '../nutritionModel';
 import { SignalSheet } from '../SignalSheet';
-import { bankCheckLabel, checkedSummary, dateLabel, pendingActivity, spendMoney, type Period, type Summary } from '../spendingSummary';
+import { bankCheckLabel, dateLabel, pendingActivity, spendMoney, type Period } from '../spendingSummary';
+import { useSpendingSummary } from '../useSpendingSummary';
 import { CashEntries } from './CashEntries';
 import { CashReceiptReview } from './CashReceiptReview';
 import './today-spending.css';
@@ -18,21 +19,6 @@ export function TodaySpending({date, onOpenBank, children}: {date: string; onOpe
     : <>{children}</>;
 }
 
-function useSummary(date: string | null, period: Period, revision: number) {
-  const [result, setResult] = useState<{key: string; summary: Summary | null; failed: boolean}>();
-  const key = date + '/' + period + '/' + revision;
-  useEffect(() => {
-    if (!date) return;
-    const controller = new AbortController();
-    accountData<{summary: Summary}>({action:'spending_summary', date, period}, controller.signal)
-      .then(response => checkedSummary(response.summary, period, date))
-      .then(summary => { if (!controller.signal.aborted) setResult({key,summary,failed:false}); })
-      .catch(() => { if (!controller.signal.aborted) setResult({key,summary:null,failed:true}); });
-    return () => controller.abort();
-  }, [date, period, key]);
-  return result?.key === key ? result : {summary:null, failed:false};
-}
-
 function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => void}) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today);
@@ -40,9 +26,9 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
   const [food, setFood] = useState(false);
   const [revision, refresh] = useReducer((n: number) => n + 1, 0);
   useDataChanged(['purchase'], refresh);
-  const day = useSummary(today, 'day', revision);
+  const day = useSpendingSummary(today, 'day', revision);
   const same = period === 'day' && date === today;
-  const historical = useSummary(open && !same ? date : null, period, revision);
+  const historical = useSpendingSummary(open && !same ? date : null, period, revision);
   const {summary, failed} = same ? day : historical;
   const amount = food ? summary?.foodNetCents : summary?.netCents;
   const covered = summary?.coverage;

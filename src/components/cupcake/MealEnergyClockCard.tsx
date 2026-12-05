@@ -16,10 +16,11 @@ function kcal(value: number) {
   return value > 0 && value < 1 ? '<1' : Math.round(value).toLocaleString();
 }
 
-function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
-  row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; onOpenMeal: (id: string, trigger: HTMLButtonElement) => void;
+function MealRow({ row, now, photo, generation, illustrated, onOpenMeal, showProtein }: {
+  row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; showProtein: boolean; onOpenMeal: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   const { meal, remainingKcal, finish } = row;
+  const protein = meal.total?.protein_g;
   const described = meal.source === 'manual-entry' && !meal.imageStored;
   const art = useSavedMealIllustration(described && meal.illustrationRequested ? meal.id : null, generation);
   const illustration = art?.url || (described && illustrated ? mealIllustration(meal.description) : undefined);
@@ -42,6 +43,7 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
       <p>{finish ? (finish.clipped ? `Leaves the 16-hour view in ${clockDuration(finish.inMs)}.` : `About ${clockDuration(finish.inMs)} to zero at the current baseline.`)
         : meal.nutritionEstimateStatus==='pending' ? 'The meter starts when your calorie estimate is ready.' : row.kcal === null ? 'A calorie estimate is needed to start this meter.' : 'More burn data is needed to estimate a finish time.'}</p>
       {image && !photo && <p>{art?.url ? 'AI meal illustration' : 'Meal illustration'}</p>}
+      {showProtein && typeof protein === 'number' && Number.isFinite(protein) && protein >= 0 && <p>{Math.round(protein * 10) / 10} g protein logged</p>}
       {row.kcal !== null && <p>{remainingKcal !== null ? `${kcal(remainingKcal)} of ${kcal(row.kcal)} kcal remaining` : `${kcal(row.kcal)} kcal logged`} · eaten {elapsedLabel(now - row.at)} ago</p>}
       <button type="button" className="cc-text-button cc-meal-clock-more" onClick={event => onOpenMeal(meal.id, event.currentTarget)}>
         {described && row.kcal === null && !meal.nutritionEstimateStatus ? 'Estimate nutrition' : 'View meal details'} <ChevronRight size={14} aria-hidden="true"/>
@@ -50,7 +52,7 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
   </details></li>;
 }
 
-export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing, initiallyExpanded = false }: {
+export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing, initiallyExpanded = false, compact = false }: {
   clock: ClockEstimate;
   now: number;
   onOpenMeal: (mealId: string, trigger: HTMLButtonElement) => void;
@@ -58,6 +60,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
   historyComplete: boolean;
   timeMissing: boolean;
   initiallyExpanded?: boolean;
+  compact?: boolean;
   activity: {
     restingSource: 'scale' | 'weight' | null;
     walkingStatus: 'available' | 'unavailable';
@@ -99,13 +102,14 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
     <details className="cc-meal-clock-disclosure" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="cc-meal-clock-heading">
         <ClockMeter fraction={knownKcal && balance !== null ? balance / knownKcal : 0}/>
-        <span className="cc-meal-clock-detail"><strong id={heading}>Meal energy clock</strong><span>{headline}</span></span>
+        <span className="cc-meal-clock-detail"><strong id={heading}>{compact ? 'Meal details' : 'Meal energy clock'}</strong>{!compact && <span>{headline}</span>}</span>
         <ChevronDown className="cc-meal-clock-arrow" size={17} aria-hidden="true"/>
       </summary>
       {expanded && <div className="cc-meal-clock-expanded">
+        {compact && !clock.rows.length && <p className="cc-meal-clock-note">{headline}</p>}
         <p className="cc-meal-clock-note">Last 16 hours{unknownMeals > 0 && ` · ${unknownMeals} ${unknownMeals === 1 ? 'meal needs' : 'meals need'} calories`}</p>
         {visible.length > 0 && <ul className="cc-meal-clock-list">
-          {visible.map(row => <MealRow key={row.meal.id} row={row} now={now} photo={photos.get(row.meal.id)} generation={generation} illustrated={illustrated} onOpenMeal={onOpenMeal}/>)}
+          {visible.map(row => <MealRow key={row.meal.id} row={row} now={now} photo={photos.get(row.meal.id)} generation={generation} illustrated={illustrated} onOpenMeal={onOpenMeal} showProtein={compact}/>)}
         </ul>}
         {olderMeal && olderDay && <div className="cc-meal-clock-note">
           <p>{olderMeal.description || 'Logged meal'} · Outside the 16-hour view</p>

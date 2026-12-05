@@ -64,8 +64,8 @@ async function measure(page, width, count, account) {
   const layout = await page.evaluate(() => {
     const rect = element => {const r = element.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height};};
     const navigation = document.querySelector('.cc-nav');
-    const headerControls = ['.cc-header-chat', '.nx-notif-btn', 'button[aria-label="Open menu"]'].map(selector => document.querySelector(selector));
-    const chatLabel = document.querySelector('.cc-header-chat-copy small');
+    const headerControls = ['.cc-header-home', '.nx-notif-btn', 'button[aria-label="Open menu"]'].map(selector => document.querySelector(selector));
+    const homeLabel = document.querySelector('.cc-header-home-copy small');
     const cameraIcon = navigation.querySelector('[data-nav=snap] .cc-account-nav-icon');
     const talkIcon = navigation.querySelector('[data-nav=talk] .cc-account-nav-icon');
     const items = navigation.querySelector('.cc-account-nav-items');
@@ -74,7 +74,7 @@ async function measure(page, width, count, account) {
       buttons: [...navigation.querySelectorAll('button')].map(element => ({...rect(element), name: element.textContent.trim(), scroll: element.scrollWidth, client: element.clientWidth})),
       cameraIcon: cameraIcon && rect(cameraIcon), talkIcon: talkIcon && rect(talkIcon),
       items: items && rect(items), notice: notice && rect(notice),
-      headerControls: headerControls.filter(Boolean).map(rect), chatLabel: chatLabel && rect(chatLabel),
+      headerControls: headerControls.filter(Boolean).map(rect), homeLabel: homeLabel && {...rect(homeLabel), text:homeLabel.textContent.trim()},
       shell: rect(document.querySelector('.cc-shell')), header: rect(document.querySelector('.cc-top'))};
   });
   assert.equal(layout.inner, width, 'CSS viewport width');
@@ -90,7 +90,8 @@ async function measure(page, width, count, account) {
       assert.ok(target.left >= 0 && target.right <= width, 'header controls stay within the viewport');
       if (index) assert.ok(target.left >= layout.headerControls[index - 1].right, 'header controls do not overlap');
     }
-    assert.ok(layout.chatLabel.width >= 56 && layout.chatLabel.height >= 11, 'Text chat label remains visible');
+    assert.equal(layout.homeLabel.text, 'Today');
+    assert.ok(layout.homeLabel.width >= 32 && layout.homeLabel.height >= 11, 'Home label remains visible');
   }
   if (width < 1024) {
     closeTo(layout.nav.right, width, 'bottom navigation fills viewport');
@@ -315,10 +316,9 @@ try {
           await assertPalette(page, light, 'Today', false, account);
         }
         await page.setViewportSize({width: 320, height: 900});
-        const chat = page.getByRole('button', {name: 'Chat with Cupcake', exact: true});
-        await chat.click();
+        await openMenuChoice(page, 'Text chat');
         await page.locator('#cupcake-assistant.is-panel').waitFor();
-        assert.equal(await chat.getAttribute('aria-expanded'), 'true');
+        await page.getByRole('button', {name: 'Return to Today', exact:true}).waitFor();
         assert.equal(await talk.getAttribute('aria-expanded'), 'false');
         await page.getByRole('button', {name: 'Minimize assistant', exact: true}).press('Enter');
         await assertPalette(page, light, 'Today', false, account);

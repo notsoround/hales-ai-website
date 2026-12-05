@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
@@ -14,6 +14,9 @@ const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-v
 await server.listen();
 const base = server.resolvedUrls.local[0], browser = await engine.launch({ headless: true });
 let completed = 0;
+const orbOnly = process.argv.includes('--orb-only'), liveOnly = process.argv.includes('--live-control-only');
+const orbScreenshots = process.env.CUPCAKE_ORB_SCREENSHOTS;
+if (orbScreenshots) mkdirSync(orbScreenshots, { recursive: true });
 const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
@@ -24,7 +27,7 @@ const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
   if (query.includes('liveControl')) {
     const controls = page.getByRole('region', { name: 'Live call controls' });
-    await page.getByText(/Vapi · .* micros/).waitFor();
+    await page.getByText(new URLSearchParams(query).has('off') ? /^unavailable$/ : /Vapi · .* micros/).waitFor();
     return { context, page, panel, controls, errors };
   }
   await panel.getByText(query.includes('allowance=empty') ? /AI allowance is used or reserved/ : query.includes('allowance')
@@ -51,6 +54,108 @@ const promptReview = async (page, text = 'Can you mark my six missed calls as re
   await page.evaluate(command => window.voiceFixture.utterance(command), text);
   await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).waitFor();
 };
+async function voiceOrbCases() {
+  const shot = (controls, name) => orbScreenshots && controls.screenshot({ path: path.join(orbScreenshots, `${engine.name()}-${name}.png`) });
+  {
+    const view = await open('liveControl&allowance&minute&orbAudio', 390, { virtualClock: true }), { page, controls } = view;
+    const orb = controls.locator('.cc-voice-orb');
+    const phase = async (value, text) => {
+      await orb.locator(`[role=status]`).getByText(text, { exact: true }).waitFor();
+      assert.equal(await orb.getAttribute('data-phase'), value);
+    };
+    await voice(page, () => { window.voiceFixture.holdQuote = true; window.voiceFixture.micMode = 'hold'; });
+    await page.getByRole('button', { name: 'Live call', exact: true }).click();
+    await phase('checking', 'Checking your voice allowance…');
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal(await controls.getByRole('button', { name: 'Cancel start' }).count(), 1);
+    assert.equal(await controls.getByText('Call details').count(), 0);
+    await shot(controls, 'caribbean-mobile-checking');
+    await voice(page, () => { window.voiceFixture.holdQuote = false; window.voiceFixture.releaseQuote(); });
+    await phase('connecting', 'Connecting…');
+    await wait(page, () => window.voiceFixture.micRequests === 1);
+    assert.equal((await counts(page)).starts, 0);
+    await voice(page, () => window.voiceFixture.releaseMic());
+    await phase('listening', 'Listening');
+    assert.equal(await voice(page, () => window.voiceFixture.calls.at(-1).audioLevelInterval), 200);
+    assert.equal(await controls.getByRole('button', { name: 'Resume audio' }).count(), 0);
+    assert.equal(await controls.getByText('Vapi receives your microphone audio and saved account context.').isVisible(), false);
+    await shot(controls, 'caribbean-mobile-listening');
+    await controls.getByText('Call details', { exact: true }).click();
+    await controls.getByText('Vapi receives your microphone audio and saved account context.').waitFor();
+    await controls.getByText('Call details', { exact: true }).click();
+    await voice(page, () => {
+      window.voiceFixture.emit('A simulated caption cannot imply active speech.');
+      window.voiceFixture.remote('remote-participants-audio-level', { participantsAudioLevel: { unknown: 0.9 } });
+      window.voiceFixture.attachRemoteTrack();
+    });
+    await phase('audio-paused', 'Audio paused');
+    await voice(page, () => {
+      window.voiceFixture.remote('remote-participants-audio-level', { participantsAudioLevel: { 'synthetic-assistant': 0.9 } });
+    });
+    await phase('audio-paused', 'Audio paused');
+    await voice(page, () => { window.voiceFixture.allowRemotePlayback = true; });
+    await controls.getByRole('button', { name: 'Resume audio' }).click();
+    await phase('listening', 'Listening');
+    await voice(page, () => {
+      window.voiceFixture.remote('remote-participants-audio-level', { participantsAudioLevel: { 'synthetic-assistant': 0.24 } });
+    });
+    await phase('speaking', 'Cupcake speaking');
+    await shot(controls, 'caribbean-mobile-speaking');
+    await page.clock.fastForward(600);
+    await phase('listening', 'Listening');
+    await controls.getByRole('button', { name: 'Mute microphone', exact: true }).click();
+    await phase('muted', 'Microphone muted');
+    assert.deepEqual(await voice(page, () => window.voiceFixture.capturedTracks.map(track => track.enabled)), [false]);
+    await shot(controls, 'caribbean-mobile-muted');
+    await controls.getByRole('button', { name: 'Unmute microphone', exact: true }).click();
+    await phase('listening', 'Listening');
+    await voice(page, () => { window.voiceFixture.detachRemoteTrack(); window.voiceFixture.behavior = 'slowEnd'; });
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await phase('ending', 'Ending call…');
+    assert.equal((await counts(page)).active, 0);
+    assert.equal(await voice(page, () => window.voiceFixture.calls.at(-1).audioLevelInterval), 0);
+    await voice(page, () => window.voiceFixture.confirmEnd());
+    await controls.getByRole('button', { name: 'Check status now', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    await finish(view, 'compact orb follows actual simulated remote playback, recovery, mute and authoritative ending');
+  }
+  {
+    const view = await open('liveControl&theme=rose&light', 320), { page, controls } = view;
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Live call', exact: true }).click();
+    await controls.getByText('Listening', { exact: true }).waitFor();
+    const sphere = controls.locator('.cc-voice-orb__sphere');
+    assert.equal(await sphere.evaluate(element => getComputedStyle(element).animationName), 'none');
+    assert.equal(await sphere.evaluate(element => getComputedStyle(element).getPropertyValue('--voice-mid').trim()), '#be87dc');
+    const box = await controls.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= 320);
+    await shot(controls, 'rose-light-narrow-reduced-motion');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const desktop = await controls.boundingBox();
+    assert.ok(desktop && desktop.width <= 352 && desktop.x > 800);
+    assert.equal((await counts(page)).starts, 1);
+    await shot(controls, 'rose-light-desktop-reduced-motion');
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({state:'hidden'});
+    await finish(view, 'compact orb respects reduced motion and fits the narrow Rose light scheme');
+  }
+  {
+    const view = await open('liveControl&off'), { page, controls } = view;
+    await page.getByRole('button', { name: 'Open current call' }).click();
+    await controls.getByText('Live voice is currently unavailable.', { exact: true }).waitFor();
+    assert.equal((await counts(page)).mic, 0);
+    await voice(page, () => { window.voiceFixture.available = true; });
+    await controls.getByRole('button', { name: 'Check voice availability' }).click();
+    await page.getByText(/Vapi · .* micros/).waitFor();
+    assert.equal((await counts(page)).starts, 0);
+    assert.equal((await counts(page)).mic, 0);
+    await page.getByRole('button', { name: 'Live call', exact: true }).click();
+    await controls.getByText('Listening', { exact: true }).waitFor();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    await finish(view, 'unavailable orb offers a read-only retry and waits for a new explicit tap');
+  }
+}
 async function liveControlCases() {
   const live = page => page.getByRole('button', { name: 'Live call', exact: true });
   const confirmedEnds = page => page.getByLabel('Confirmed live ends');
@@ -746,7 +851,7 @@ async function fullVoiceSuite() {
 }
 
 try {
-  if (!process.argv.includes('--live-control-only')) for (const [query, optIn, extra] of [
+  if (!orbOnly && !liveOnly) for (const [query, optIn, extra] of [
     ['intake', false, { purpose: 'intake' }],
     ['setup', false, {}],
     ['setup', true, { includeSetup: true }],
@@ -765,9 +870,10 @@ try {
     assert.deepEqual(sent, extra);
     await finish(view, 'Explicit Start with ' + JSON.stringify(extra));
   }
-  if (!process.argv.includes('--live-control-only')) await savedConversationCases();
-  if (!process.argv.includes('--live-control-only') && !process.argv.includes('--saved-only')) await fullVoiceSuite();
-  if (!process.argv.includes('--saved-only')) await liveControlCases();
+  if (!orbOnly && !liveOnly) await savedConversationCases();
+  if (!orbOnly && !liveOnly && !process.argv.includes('--saved-only')) await fullVoiceSuite();
+  if (!orbOnly && !process.argv.includes('--saved-only')) await liveControlCases();
+  if (!process.argv.includes('--saved-only')) await voiceOrbCases();
   console.log(`PASS ${completed} focused account-voice scenarios on ${engine.name()}. All media, accounts, transcripts and API replies simulated; no live calls, deployment or provider requests.`);
 } catch (error) {
   const page = browser.contexts().at(-1)?.pages().at(-1);

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Today dial fixture</title></head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import { createElement, useState } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { MultiDial } from '../src/components/cupcake/noir/MultiDial';
+    import '../src/index.css';
+    import '../src/components/cupcake/design/tokens.css';
+    import '../src/components/cupcake/design/cupcake-theme.css';
+    import '../src/components/cupcake/noir/noir-charts.css';
+    import '../src/components/cupcake/noir/noir-elevate.css';
+
+    if (!import.meta.env.DEV) throw Error('This fixture requires the local development server.');
+    const record = (key, label, chip, detail, facts, destination, fraction = null) => ({
+      key, tone: key, label, fraction, state: chip === null ? 'empty' : 'normal',
+      scale: ['0', '50%', '100%'], eyebrow: label, value: chip ?? '—', chip: chip ?? '—', detail, facts,
+      spoken: chip === null ? label + ': ' + detail : label + ' ' + chip,
+      drill: { label: destination, run: () => document.documentElement.dataset.destination = key },
+    });
+    const empty = [
+      record('cal', 'Calories', null, 'Food log could not load', [{ k: 'Read', v: 'Try again in Food' }], 'Food log'),
+      record('fast', 'Fasting', null, 'No meal logged yet', [], 'Meals'),
+      record('glucose', 'Glucose', null, 'No reading in the last 24 h', [{ k: 'Last reading', v: '62 mg/dL yesterday' }], 'Readings'),
+      record('sleep', 'Sleep', null, 'Couldn’t load sleep', [], 'Sleep in Fitness'),
+    ];
+    empty[1].scheduleLink = () => document.documentElement.dataset.destination = 'fasting-schedule';
+    const available = [
+      record('cal', 'Calories', '0', '0 kcal logged. No calorie target saved.', [], 'Food log'),
+      record('fast', 'Fasting', '45 m', 'Since your last logged meal', [], 'Meals', .1),
+      record('glucose', 'Glucose', '110', 'Manual reading', [], 'Readings', .8),
+      record('sleep', 'Sleep', '7 h 30 m', 'Known sleep estimate', [], 'Sleep in Fitness', .9),
+    ];
+    const cases = { empty, mixed: [available[0], available[1], empty[2], empty[3]], full: available,
+      one: [empty[0], empty[1], empty[2], available[3]],
+      partial: [record('cal', 'Calories', '290', 'Partial calorie total', [], 'Food log'), ...empty.slice(1)] };
+
+    function Fixture() {
+      const [mode, setMode] = useState('mixed');
+      const [selected, setSelected] = useState('cal');
+      window.setDialFixture = setMode;
+      return createElement('main', { className: 'cc-app', 'data-entry': 'account', 'data-appearance': 'caribbean' },
+        createElement(MultiDial, { metrics: cases[mode], selected, onSelect: setSelected, onOpenMeal: () => {} }));
+    }
+    createRoot(document.getElementById('root')).render(createElement(Fixture));
+  </script>
+</body>
+</html>

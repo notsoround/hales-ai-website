@@ -53,7 +53,7 @@ export function pendingActivity(summary: Summary) {
 
 export function checkedSummary(value: Summary | undefined, period: Period, date: string) {
   if (!value || value.currency !== 'USD' || value.period !== period || value.end !== date ||
-      !validDay(value.start) || value.start > date || !['complete','partial','unavailable'].includes(value.coverage?.status)) throw Error('Spending summary unavailable');
+      !validDay(value.start) || value.start > date || (period === 'day' && value.start !== date) || !['complete','partial','unavailable'].includes(value.coverage?.status)) throw Error('Spending summary unavailable');
   for (const amount of [value.postedCents,value.cashCents,value.refundCents,value.pendingCents,value.netCents,value.foodNetCents]) {
     if (amount !== null && !Number.isSafeInteger(amount)) throw Error('Missing spending amount');
   }

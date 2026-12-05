@@ -11,7 +11,7 @@ export function ClockMeter({ fraction }: { fraction: number }) {
 }
 
 export function MealClockDialBand({ band, size, radius, onOpenMeal }: {
-  band: MealClockBandData; size: number; radius: number; onOpenMeal: (id: string) => void;
+  band: MealClockBandData; size: number; radius: number; onOpenMeal?: (id: string) => void;
 }) {
   const count = band.segments.length;
   if (!count) return null;
@@ -29,9 +29,9 @@ export function MealClockDialBand({ band, size, radius, onOpenMeal }: {
       return <g key={meal.id} data-meal-id={meal.id} data-radius={r} data-remaining-kcal={meal.remaining} stroke={mealDialColor(meal.id)}>
         <path className="cc-clock-band-track" d={d}/>
         <path className="cc-clock-band-fill" d={d} opacity={count < 2 ? 1 : .64 + .36 * index / (count - 1)} pathLength={1} strokeDasharray={`${fraction} 1`}/>
-        <path className="cc-clock-ring-hit" d={d} stroke="transparent" strokeWidth={count === 1 ? size * .049 : spacing}
+        {onOpenMeal && <path className="cc-clock-ring-hit" d={d} stroke="transparent" strokeWidth={count === 1 ? size * .049 : spacing}
           onPointerDown={event => event.stopPropagation()}
-          onClick={event => { event.stopPropagation(); onOpenMeal(meal.id); }}/>
+          onClick={event => { event.stopPropagation(); onOpenMeal(meal.id); }}/>}
       </g>;
     })}
   </g>;

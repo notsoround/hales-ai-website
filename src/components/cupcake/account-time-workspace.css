@@ -1,82 +1,268 @@
 .cc-time-workspace {
   display: grid;
-  gap: 14px;
+  gap: 12px;
+  width: min(100%, 640px);
+  margin-inline: auto;
   min-width: 0;
   color: var(--cc-text);
 }
 .cc-time-header {
-  padding: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 4px 2px;
 }
 .cc-time-header h1 {
-  margin: 0 0 4px;
-  font-size: clamp(1.8rem, 5vw, 2.5rem);
-  letter-spacing: -.03em;
-}
-.cc-time-header p,
-.cc-time-card p {
   margin: 0;
-  color: var(--cc-text-2);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+  font-size: clamp(1.8rem, 6vw, 2.45rem);
+  letter-spacing: -.045em;
+  line-height: 1.08;
 }
-.cc-time-header p,
-.cc-time-card h2 {
+.cc-time-header time {
+  font-size: .82rem;
+  color: var(--cc-text-2);
+}
+.cc-time-workspace .cc-time-hero.cc-card {
+  min-width: 0;
+  padding: 14px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--cc-pink) 14%, transparent), transparent 67%), var(--cc-surface);
+}
+.cc-time-hero h2 {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
+  margin: 0;
+  font-size: .95rem;
 }
-.cc-time-card {
+.cc-time-hero h2 svg {
+  color: var(--cc-pink);
+}
+.cc-time-dial {
+  position: relative;
+  width: min(100%, 324px);
+  margin-inline: auto;
+  aspect-ratio: 256 / 220;
+}
+.cc-time-dial svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cc-time-arc-track,
+.cc-time-arc-fill {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.cc-time-arc-track {
+  stroke: color-mix(in srgb, var(--cc-text) 15%, transparent);
+}
+.cc-time-arc-fill {
+  stroke: var(--cc-pink);
+  transition: stroke-dasharray .35s ease-out;
+}
+.cc-time-dial .cc-clock-band-fill {
+  transition: stroke-dasharray .35s ease-out;
+}
+.cc-time-dial-reading {
+  position: absolute;
+  inset: 36% 11% auto;
   display: grid;
-  align-content: start;
-  gap: 7px;
-  min-width: 0;
-  padding: 16px;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
 }
-.cc-time-card h2 {
-  margin: 0 0 3px;
-  font-size: 1.03rem;
-}
-.cc-time-card .cc-time-reading {
-  color: var(--cc-text);
-  font-size: clamp(1.65rem, 6vw, 2.15rem);
+.cc-time-dial-reading strong {
+  font-size: clamp(1.95rem, 8vw, 3.45rem);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  line-height: 1.18;
+  line-height: 1;
+  letter-spacing: -.05em;
 }
-.cc-time-reading small {
+.cc-time-dial-reading span,
+.cc-time-dial-reading small,
+.cc-time-latest small {
   color: var(--cc-text-2);
-  font-size: 1rem;
-  font-weight: 500;
+  font-size: .77rem;
 }
-.cc-time-plan {
-  margin-top: 6px;
-  padding-top: 10px;
+.cc-time-dial-reading small b {
+  color: var(--cc-text);
+}
+.cc-time-meal-summary {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: -10px 0 12px;
+  font-size: .75rem;
+  color: var(--cc-text-2);
+}
+.cc-time-latest,
+.cc-time-reading-panel > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  color: var(--cc-text);
+}
+.cc-time-latest {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--cc-border);
+  border-radius: 0;
+  background: transparent;
+  text-align: start;
+}
+.cc-time-latest span,
+.cc-time-reading-panel > summary span {
+  min-width: 0;
+}
+.cc-time-latest strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .84rem;
+}
+.cc-time-latest time {
+  color: var(--cc-text-2);
+  font-size: .74rem;
+  white-space: nowrap;
+}
+.cc-time-hero .cc-meal-clock {
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--cc-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cc-time-hero .cc-meal-clock > details > summary {
+  min-height: 44px;
+}
+.cc-time-readings {
+  display: grid;
+  align-items: start;
+  gap: 8px;
+}
+.cc-time-readings:not(:has(> *)) {
+  display: none;
+}
+.cc-app .cc-time-workspace .cc-time-reading-panel {
+  min-width: 0;
+  padding: 0 12px;
+}
+.cc-time-workspace .nx-screen-time.cc-time-reading-panel {
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+}
+.cc-time-workspace :is(.cc-time-reading-panel, .cc-time-sources) > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.cc-time-workspace :is(.cc-time-reading-panel, .cc-time-sources) > summary::-webkit-details-marker {
+  display: none;
+}
+.cc-time-reading-panel > summary small {
+  display: block;
+  color: var(--cc-text-2);
+  font-size: .73rem;
+}
+.cc-time-reading-panel > summary > :is(strong, b) {
+  font-size: .98rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cc-time-reading-panel > summary > svg:first-child,
+.cc-time-latest > svg,
+.cc-time-sources > summary > svg {
+  color: var(--cc-pink);
+}
+.cc-time-reading-panel[open] > summary > svg:last-child,
+.cc-time-sources[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.cc-time-reading-body {
+  display: grid;
+  gap: 8px;
+  padding: 0 0 12px;
+  color: var(--cc-text-2);
+  font-size: .84rem;
+  line-height: 1.45;
+}
+.cc-time-reading-body :is(p, dl, dd) {
+  margin: 0;
+}
+.cc-time-reading-body dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-time-reading-body button {
+  justify-self: start;
+  min-height: 44px;
+}
+.cc-time-target {
+  justify-self: start;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-weight: 600;
+}
+.cc-time-target[data-reached=true] {
+  background: color-mix(in srgb, var(--nx-good, var(--cc-pink)) 17%, var(--cc-surface));
+  color: var(--nx-good, var(--cc-pink));
+}
+.cc-time-reading-panel > summary .cc-time-target-reached {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--nx-good, var(--cc-pink));
+  font-weight: 650;
+}
+.cc-time-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cc-time-sources {
   border-top: 1px solid var(--cc-border);
 }
-.cc-time-actions {
+.cc-time-sources > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: .87rem;
+}
+.cc-time-links {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 5px;
 }
-.cc-time-actions button,
-.cc-time-date-controls button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 44px;
-}
-.cc-time-date-field {
+.cc-time-sleep-history {
   display: grid;
+  gap: 7px;
   justify-items: start;
-  gap: 5px;
-  margin-bottom: 4px;
+  border-top: 1px solid var(--cc-border);
+  padding-top: 12px;
 }
-.cc-time-date-field label {
-  color: var(--cc-text-2);
-  font-size: .9rem;
+.cc-time-sleep-history h2 {
+  margin: 0;
+  color: var(--cc-text);
+  font-size: 1rem;
 }
 .cc-time-date-controls {
   display: grid;
@@ -85,6 +271,9 @@
   gap: 6px;
 }
 .cc-time-date-controls button {
+  display: grid;
+  width: 100%;
+  place-items: center;
   padding: 0;
 }
 .cc-time-date-controls input {
@@ -98,4 +287,20 @@
   color: var(--cc-text);
   font: inherit;
   font-size: 16px;
+}
+.cc-time-workspace :is(summary, button, input):focus-visible {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+@media (min-width: 700px) {
+  .cc-time-readings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-time-arc-fill,
+  .cc-time-dial .cc-clock-band-fill {
+    transition: none;
+  }
 }

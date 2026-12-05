@@ -1,3 +1,4 @@
+import { openAccountChat } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -40,7 +41,7 @@ async function syntheticQuickChatServer(owner,body){
 }
 async function open(context){await context.exposeFunction('syntheticQuickChatServer',syntheticQuickChatServer);const page=await context.newPage();page.setDefaultTimeout(12000);page.on('dialog',dialog=>dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());await page.goto(base+'/cupcake/account');await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();return page;}
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic '+who.toUpperCase(),{exact:true}).first().waitFor();}
-async function assistant(page){await page.getByRole('button', { name: 'Chat with Cupcake', exact: true }).click();await page.getByLabel('Message Cupcake',{exact:true}).waitFor();}
+async function assistant(page){await openAccountChat(page);await page.getByLabel('Message Cupcake',{exact:true}).waitFor();}
 async function logout(page){
   const minimize=page.getByRole('button',{name:'Minimize assistant'});
   if(await minimize.isVisible())await minimize.click();

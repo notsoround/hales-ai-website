@@ -37,8 +37,6 @@ const voiceRegion = page => page.getByRole('region', { name: 'Account live voice
 const start = page => voiceRegion(page).getByRole('button', { name: /^Start (another )?conversation$/ });
 const end = page => voiceRegion(page).getByRole('button', { name: 'End conversation', exact: true });
 const overlay = page => page.getByRole('region', {name:'Live conversation', exact:true});
-const todayActions = page => page.getByRole('group', { name: 'Today actions', exact: true });
-const todayTalk = page => todayActions(page).getByRole('button', { name: /^Live conversation\b/ });
 const today = page => navigation(page).getByRole('button', { name: 'Today', exact: true });
 const ticks = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const metrics = page => page.evaluate(() => ({
@@ -221,7 +219,11 @@ async function fitnessDetail(view) {
 
 async function scrollDetail(page) {
   await page.waitForFunction(() => document.documentElement.scrollHeight > innerHeight + 2);
-  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await page.evaluate(() => {
+    const extent = document.documentElement.scrollHeight - innerHeight;
+    // Use a reading position inside long mobile histories, away from viewport clamping at the end.
+    window.scrollTo({top:innerWidth < 600 && extent > 500 ? Math.floor(extent * 0.65) : extent, behavior:'instant'});
+  });
   await page.waitForFunction(() => scrollY > 0);
 }
 
@@ -231,7 +233,9 @@ async function scrolledTalk(view) {
   assert.deepEqual(await navigation(page).locator('[data-nav]').evaluateAll(nodes => nodes.map(n=>n.dataset.nav)),
     ['feed','clock','snap','talk','fitness']);
   assert.equal(await dockTalk.getAttribute('aria-controls'),'cupcake-live-call');
-  const original=page.url(), scroll=await page.evaluate(()=>scrollY);
+  const original=page.url();
+  const measure = () => page.evaluate(() => ({top:scrollY,max:document.documentElement.scrollHeight-innerHeight}));
+  const before = await measure(), scroll = before.top;
   await wasTouchable(view,dockTalk);
   if (view.phone) await dockTalk.tap();
   else { await dockTalk.focus(); await page.keyboard.press('Enter'); }
@@ -240,7 +244,8 @@ async function scrolledTalk(view) {
   await tap(view,end(page));
   await overlay(page).waitFor({state:'hidden'});
   assert.equal(page.url(),original);
-  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-scroll)<3,'preserves scroll after the call');
+  const after = await measure(), afterScroll = after.top;
+  assert.ok(Math.abs(afterScroll - Math.min(scroll, after.max)) < 3, 'preserves scroll after the call '+JSON.stringify({before,after}));
 }
 
 async function fastStart(view) {
@@ -248,9 +253,14 @@ async function fastStart(view) {
   await visit(view,'tab=feed');
   await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
   const url=page.url();
-  await todayTalk(page).dispatchEvent('click'); await noCapture(view);
-  await tap(view,todayTalk(page)); await active(view,1);
+  await talk(page).dispatchEvent('click'); await noCapture(view);
+  await tap(view,talk(page)); await active(view,1);
+  assert.equal(await page.locator('.cc-assistant-status:visible').count(),0,'the open orb is the active call control');
   assert.equal(page.url(),url);
+  if (process.env.ORB_JOURNEY_SCREENSHOT && view.phone) {
+    await overlay(page).locator('[data-phase="listening"]').waitFor();
+    await page.screenshot({path:process.env.ORB_JOURNEY_SCREENSHOT});
+  }
   assert.equal(await start(page).count(),0,'first live gesture needs no second Start button');
   await tap(view,page.getByRole('button',{name:'Minimize call'}));
   assert.equal(await overlay(page).isVisible(),false);
@@ -315,13 +325,13 @@ async function otherModes(view) {
   await visit(view, 'tab=feed');
   const screenshot = process.env.TALK_JOURNEY_SCREENSHOT;
   if (screenshot) {
-    await todayActions(page).waitFor();
+    await talk(page).waitFor();
     await page.evaluate(() => document.fonts.ready);
     await wasTouchable(view, talk(page));
     mkdirSync(path.dirname(screenshot), { recursive: true });
     await page.screenshot({ path: screenshot });
   }
-  await tap(view, page.getByRole('button', { name: 'Chat with Cupcake', exact: true }));
+  await menu(page, 'Text chat');
   await page.locator('.cc-chat textarea').fill('Fictional unsent question');
   const saved = page.getByLabel('Saved conversations');
   await saved.locator('option').nth(2).waitFor({ state: 'attached' });
@@ -333,7 +343,7 @@ async function otherModes(view) {
   await page.getByRole('region', { name: 'Private Library', exact: true }).waitFor();
   await noCapture(view);
   await tap(view, navigation(page).getByRole('button', { name: 'Today', exact: true }));
-  await tap(view, todayActions(page).getByRole('button', { name: /^(Meal camera|Camera)/ }));
+  await tap(view, navigation(page).getByRole('button', { name: 'Camera and food log', exact: true }));
   await page.waitForFunction(() => window.talkJourneyMedia.some(call => call.video && !call.audio));
   assert.equal(view.starts().length, 0);
   assert.ok((await metrics(page)).media.every(call => !call.audio), 'camera never opens audio');

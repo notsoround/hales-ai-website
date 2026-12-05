@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
 import { AccountRequestError } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
@@ -9,6 +9,7 @@ import { lastLoggedMeal, nutritionDay, type FoodHistoryMeal } from '../nutrition
 import { useLab } from '../labsFlags';
 import { openMissedCalls } from '../phoneCallHistory';
 import { personalStorage } from '../personalStorage';
+import { TodayHeaderRecap, type HeaderRecap } from './WelcomeBack';
 
 export type NotificationTarget = 'talk' | 'snap' | 'fitness' | 'library' | 'week' | 'settings' | 'receipts';
 
@@ -353,12 +354,16 @@ function ItemIcon({ kind }: { kind: NotificationActionItem['kind'] }) {
 export function NotificationsPopover({
   onNavigate,
   onSummary,
+  recap,
 }: {
   onNavigate: (target: NotificationTarget) => void;
   onSummary?: (summary: NotificationsSummarySnapshot) => void;
+  recap?: HeaderRecap;
 }) {
   const reviewEnabled = useLab('missed-call-review');
   const [open, setOpen] = useState(false);
+  const [showRecap, setShowRecap] = useState(false);
+  const recapId = useId();
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState<NotificationsSummarySnapshot | null>(null);
   const [seenFingerprint, setSeenFingerprint] = useState<string>(() => readSeenFingerprint());
@@ -463,6 +468,7 @@ export function NotificationsPopover({
     const next = !open;
     setOpen(next);
     if (next) {
+      setShowRecap(false);
       markSeen(summary);
       void refresh();
     }
@@ -491,7 +497,7 @@ export function NotificationsPopover({
         ref={triggerRef}
         type="button"
         className="nx-notif-btn"
-        aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+        aria-label={`${recap ? 'Notifications and recap' : 'Notifications'}${unread > 0 ? `, ${unread} unread` : ''}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={handleToggle}
@@ -503,7 +509,7 @@ export function NotificationsPopover({
       {open && (
         <>
           <div className="nx-notif-scrim" aria-hidden="true" onClick={() => close(true)} />
-          <div ref={panelRef} className="nx-notif-panel" role="dialog" aria-label="Notifications">
+          <div ref={panelRef} className="nx-notif-panel" role="dialog" aria-label={recap ? 'Notifications and recap' : 'Notifications'}>
             <header className="nx-notif-head">
               <div>
                 <strong>Notifications</strong>
@@ -529,6 +535,16 @@ export function NotificationsPopover({
                 </button>
               </div>
             </header>
+
+            {recap && <div className="nx-notif-recap">
+              <button type="button" className="nx-notif-recap-toggle" aria-expanded={showRecap} aria-controls={recapId}
+                onClick={() => setShowRecap(value => !value)}>
+                Today’s recap<ChevronRight size={16} aria-hidden="true" />
+              </button>
+              <div id={recapId} hidden={!showRecap}>
+                {showRecap && <TodayHeaderRecap recap={recap} onAction={() => setOpen(false)} />}
+              </div>
+            </div>}
 
             {loading && !summary ? (
               <p className="nx-notif-empty" role="status">Checking your updates…</p>
