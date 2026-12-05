@@ -6,7 +6,8 @@ await import('./account-receipt-navigation-preview');
 const today = nutritionDay();
 const threadId = '10000000-0000-4000-8000-000000000077';
 const longTitle = 'Save cards from a voice conversation';
-const state = { failFood: new URLSearchParams(location.search).has('foodError'), reads: 0, actions: [] as string[] };
+const params = new URLSearchParams(location.search);
+const state = { failFood: params.has('foodError'), reads: 0, actions: [] as string[] };
 const host = window as unknown as {
   a55Fixture: typeof state;
   syntheticReceiptNavigation: (owner: string, body: Record<string, unknown>) => object | undefined;
@@ -15,9 +16,10 @@ const host = window as unknown as {
 const original = host.syntheticReceiptNavigation;
 host.a55Fixture = state;
 const description = 'A saved meal with vegetables, rice, beans and a long description that should never consume the whole phone screen before showing its nutrition. Full original wording is retained here.';
+const mealTime = today + (params.has('breakfast') ? 'T08:00:00-06:00' : 'T12:00:00-06:00');
 const meal = { id: 'meal_' + '7'.repeat(32), status: 'ready', source: 'account-photo-estimate', description,
-  createdAt: today + 'T12:00:00-06:00', consumedAt: today + 'T12:00:00-06:00', sheetLoggedAt: today + 'T12:00:00-06:00',
-  countedInTotals: true, total: { calories: 540, protein_g: 23, carbs_g: 67, fat_g: 17 }, totalIsPartial: false, items: [] };
+  createdAt: mealTime, consumedAt: mealTime, sheetLoggedAt: mealTime,
+  countedInTotals: true, total: { calories: 540, protein_g: 23, carbs_g: 67, fat_g: 17, fiber_g: 9 }, totalIsPartial: false, items: [] };
 host.syntheticReceiptNavigation = (owner, body) => {
   state.actions.push(String(body.action));
   if (body.action === 'food_history') {
@@ -30,7 +32,7 @@ host.syntheticReceiptNavigation = (owner, body) => {
   if (body.action === 'ringconn_night_list') return { entries: [] };
   if (body.action === 'daily_recap') return { recap: { date: body.date, timezone: 'America/Chicago',
     meals: { status:'recorded',entries:[],recordCount:1,loggedCalories:540 }, exercise: {status:'no_record',entries:[],recordCount:0},
-    sleep: { status:'recorded',asleepMinutes:428,estimated:true,source:'google_sleep_api_phone' }, steps: {status:'no_record'}, weight: {status:'no_record'} } };
+    sleep: { status:'recorded',asleepMinutes:params.has('shortSleep')?327:428,estimated:true,source:'google_sleep_api_phone' }, steps: {status:'no_record'}, weight: {status:'no_record'} } };
   if (body.action === 'notifications_summary') return { staleSyncs:1,items:[{id:'weight-stale',kind:'stale_sync',count:1,title:'Weight needs a check',detail:'Review the last saved reading',targetTab:'fitness'}] };
   if (body.action === 'analysis_list') return { analyses: [{id:'saved-closeout',date:today,mode:'closeout',reply:'## A useful day\n\n**Saved evidence** remains available.',createdAt:new Date().toISOString()}] };
   if (body.action === 'analysis_get') return {analysis:{id:'saved-closeout',date:today,reply:'## A useful day\n\n**Saved evidence** remains available.'}};
