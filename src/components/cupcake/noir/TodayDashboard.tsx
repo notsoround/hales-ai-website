@@ -225,9 +225,10 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, onCamera, onTalk, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness }: {
+export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, onCamera, onTalk, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, setupInvitation }: {
   spend?: TodaySpend; name: string; assistantName: string; portrait: ReactNode; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
+  setupInvitation?: ReactNode;
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
   const showGuidance=useTodayGuidance();
@@ -469,6 +470,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
         <span><strong>Live conversation</strong><small>Talk to {assistantName}</small></span>
       </button>
     </div>
+    {setupInvitation}
     {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
     <TodayCommitmentBar
       sky={sky}
