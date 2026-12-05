@@ -3157,6 +3157,100 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
     background-image: none;
     background-color: rgba(12,24,28,0.046)
 }
+/*  AccountNavigation.css  */
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-nav.cc-account-nav {
+    background-image: none;
+    background-color: var(--cc-bg);
+    border-color: var(--cc-border)
+}
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
+    color: var(--cc-text-2)
+}
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:focus-visible, :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat:focus-visible {
+    outline-color: var(--cc-pink)
+}
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] {
+    color: var(--cc-text)
+}
+:root[data-cc-scheme=light] .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
+    color: var(--cc-pink)
+}
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
+    color: var(--cc-text)
+}
+:root[data-cc-scheme=light] .cc-account-nav-talk .cc-account-nav-icon {
+    color: var(--cc-ink);
+    background-image: none;
+    background-color: var(--cc-pink)
+}
+:root[data-cc-scheme=light] .cc-account-nav-talk[aria-expanded=true] .cc-account-nav-icon {
+    box-shadow: 0 0 0 2px var(--cc-bg), 0 0 0 3px var(--cc-pink)
+}
+:root[data-cc-scheme=light] .cc-account-nav-state {
+    color: var(--cc-pink)
+}
+@media (max-width: 1023px) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
+        background-image: none;
+        background-color: transparent;
+        box-shadow: none
+    }
+}
+@media (max-width: 1023px) {
+    :root[data-cc-scheme=light] .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
+        background-image: none;
+        background-color: var(--cc-accent-wash)
+    }
+}
+@media (max-width: 1023px) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] svg {
+        filter: none
+    }
+}
+@media (min-width: 1024px) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] {
+        background-image: none;
+        background-color: var(--cc-accent-wash)
+    }
+}
+@media (min-width: 1024px) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
+        border-color: var(--cc-border);
+        background-image: none;
+        background-color: var(--cc-accent-wash);
+        box-shadow: none
+    }
+}
+@media (hover: hover) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:hover {
+        background-image: none;
+        background-color: var(--cc-accent-wash);
+        color: var(--cc-text)
+    }
+}
+@media (hover: hover) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk:hover .cc-account-nav-icon {
+        background-image: none;
+        background-color: var(--cc-pink-bright)
+    }
+}
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat {
+    border-color: transparent;
+    background-image: none;
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--cc-text)
+}
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat .cc-header-chat-copy small {
+    color: var(--cc-text-2)
+}
+@media (hover: hover) {
+    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat:hover {
+        border-color: var(--cc-border);
+        background-image: none;
+        background-color: var(--cc-accent-wash)
+    }
+}
 /*  voice-controls.css  */
 :root[data-cc-scheme=light] .cc-mic-check small {
     color: #0c181c
@@ -9108,98 +9202,4 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
     background-image: linear-gradient(135deg, var(--nx-a), color-mix(in oklab, var(--nx-a) 50%, var(--nx-a2)));
     background-color: transparent;
     box-shadow: inset 0 1px 0 rgba(12,24,28,0.12)
-}
-/*  AccountNavigation.css  */
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-nav.cc-account-nav {
-    background-image: none;
-    background-color: var(--cc-bg);
-    border-color: var(--cc-border)
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
-    color: var(--cc-text-2)
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:focus-visible, :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat:focus-visible {
-    outline-color: var(--cc-pink)
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] {
-    color: var(--cc-text)
-}
-:root[data-cc-scheme=light] .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
-    color: var(--cc-pink)
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
-    color: var(--cc-text)
-}
-:root[data-cc-scheme=light] .cc-account-nav-talk .cc-account-nav-icon {
-    color: var(--cc-ink);
-    background-image: none;
-    background-color: var(--cc-pink)
-}
-:root[data-cc-scheme=light] .cc-account-nav-talk[aria-expanded=true] .cc-account-nav-icon {
-    box-shadow: 0 0 0 2px var(--cc-bg), 0 0 0 3px var(--cc-pink)
-}
-:root[data-cc-scheme=light] .cc-account-nav-state {
-    color: var(--cc-pink)
-}
-@media (max-width: 1023px) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
-        background-image: none;
-        background-color: transparent;
-        box-shadow: none
-    }
-}
-@media (max-width: 1023px) {
-    :root[data-cc-scheme=light] .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
-        background-image: none;
-        background-color: var(--cc-accent-wash)
-    }
-}
-@media (max-width: 1023px) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] svg {
-        filter: none
-    }
-}
-@media (min-width: 1024px) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] {
-        background-image: none;
-        background-color: var(--cc-accent-wash)
-    }
-}
-@media (min-width: 1024px) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
-        border-color: var(--cc-border);
-        background-image: none;
-        background-color: var(--cc-accent-wash);
-        box-shadow: none
-    }
-}
-@media (hover: hover) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:hover {
-        background-image: none;
-        background-color: var(--cc-accent-wash);
-        color: var(--cc-text)
-    }
-}
-@media (hover: hover) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk:hover .cc-account-nav-icon {
-        background-image: none;
-        background-color: var(--cc-pink-bright)
-    }
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat {
-    border-color: transparent;
-    background-image: none;
-    background-color: transparent;
-    box-shadow: none;
-    color: var(--cc-text)
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat .cc-header-chat-copy small {
-    color: var(--cc-text-2)
-}
-@media (hover: hover) {
-    :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-header-chat:hover {
-        border-color: var(--cc-border);
-        background-image: none;
-        background-color: var(--cc-accent-wash)
-    }
 }
