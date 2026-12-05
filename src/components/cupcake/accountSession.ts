@@ -543,9 +543,9 @@ export async function accountReplyReport(reply: ReportableReply, reason: string)
   }
 }
 
-export async function accountVoice<T>(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string, unknown>, snapshot = state): Promise<T> {
+export async function accountVoice<T>(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string, unknown>, snapshot = state, signal?: AbortSignal): Promise<T> {
   if (!['config','list','start','recover','status','end'].includes(route)) throw Error(ACCOUNT_UNAVAILABLE);
-  return accountJSON<T>('voice/' + route, body, snapshot);
+  return accountJSON<T>('voice/' + route, body, snapshot, signal);
 }
 
 /** Fixed export API routes. Original links are separately checked before native download. */

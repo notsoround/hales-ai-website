@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MealCamera } from './MealCamera';
+import { AccountCameraContext } from './accountCameraContext';
+import { MealCamera, type MealCameraContext } from './MealCamera';
 import { captureLabel, openCaptureReview, queueAccountMealPhoto } from './accountMealPhotoHandoff';
 import { haptic } from './nativeFeel';
 
@@ -19,8 +20,15 @@ function openFood(receipt = false) {
 
 /** The account camera is an overlay. Only filing a capture or choosing Food log navigates. */
 export function AccountNavCamera({ children }: { children: ReactNode }) {
-  const boundary = useRef<HTMLDivElement>(null);
-  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [camera, setCamera] = useState<{host: HTMLElement; context?: MealCameraContext} | null>(null);
+  const host = camera?.host;
+  const launch = useCallback((source: HTMLElement, context?: MealCameraContext) => {
+    const app = source.closest<HTMLElement>('.cc-app[data-entry="account"]');
+    if (!app) return;
+    source.focus({preventScroll:true});
+    haptic();
+    setCamera({host:app,context});
+  }, []);
   const [photo, setPhoto] = useState<File | null>(null);
 
   useEffect(() => {
@@ -30,20 +38,9 @@ export function AccountNavCamera({ children }: { children: ReactNode }) {
     setPhoto(null);
   }, [photo]);
 
-  useLayoutEffect(() => {
-    const button = boundary.current?.querySelector<HTMLButtonElement>('.cc-app[data-entry="account"] > .cc-nav button[data-nav="snap"]');
-    if (!button) return;
-    button.setAttribute('aria-label', 'Camera and food log');
-    button.title = 'Take a meal or receipt photo, or open the food log';
-    return () => {
-      button.removeAttribute('aria-label');
-      button.removeAttribute('title');
-    };
-  }, []);
-
   useEffect(() => {
     if (!host) return;
-    const leave = () => setHost(null);
+    const leave = () => setCamera(null);
     window.addEventListener('popstate', leave);
     return () => window.removeEventListener('popstate', leave);
   }, [host]);
@@ -51,13 +48,10 @@ export function AccountNavCamera({ children }: { children: ReactNode }) {
   function open(event: MouseEvent<HTMLDivElement>) {
     const button = event.target instanceof Element
       ? event.target.closest<HTMLButtonElement>('.cc-nav button[data-nav="snap"]') : null;
-    const app = button?.closest<HTMLElement>('.cc-app[data-entry="account"]');
-    if (!app || !button) return;
+    if (!button) return;
     // The shared shell also uses this button as a Food tab. Account capture opens in place.
     event.stopPropagation();
-    button.focus({ preventScroll: true });
-    haptic();
-    setHost(app);
+    launch(button);
   }
 
   function filePhoto(file: File) {
@@ -67,8 +61,8 @@ export function AccountNavCamera({ children }: { children: ReactNode }) {
     setPhoto(file);
   }
 
-  return <div ref={boundary} onClickCapture={open}>{children}
-    {host && createPortal(<MealCamera open intent="auto" onClose={() => setHost(null)}
+  return <AccountCameraContext.Provider value={launch}><div onClickCapture={open}>{children}
+    {host && createPortal(<MealCamera open intent="auto" context={camera?.context} onClose={() => setCamera(null)}
       onOpenFoodLog={() => openFood()} onPhoto={filePhoto} />, host)}
-  </div>;
+  </div></AccountCameraContext.Provider>;
 }

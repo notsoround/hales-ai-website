@@ -16,6 +16,7 @@ export function SettingsGroup({
   children: ReactNode;
   danger?: boolean;
   id?: string;
+  menuTriggerId?: string;
   openRequest?: number;
   closeRequest?: number;
   onToggle?: (open: boolean) => void;
@@ -54,6 +55,7 @@ export function SettingsGroup({
 
 export default function CupcakeSettings({
   children,
+  menuTriggerId,
   openRequest = 0,
   closeRequest = 0,
   onOpenChange,
@@ -63,6 +65,7 @@ export default function CupcakeSettings({
   signOutDisabled = false,
 }: {
   children: ReactNode;
+  menuTriggerId?: string;
   openRequest?: number;
   closeRequest?: number;
   onOpenChange?: (open: boolean) => void;
@@ -79,12 +82,13 @@ export default function CupcakeSettings({
   const close = useCallback((byPointer = false) => {
     if (root.current) root.current.open = false;
     setOpen(false);
+    const restore = (menuTriggerId && document.getElementById(menuTriggerId)) || trigger.current;
     if (byPointer) {
-      trigger.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+      restore?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
     } else {
-      trigger.current?.focus();
+      restore?.focus();
     }
-  }, []);
+  }, [menuTriggerId]);
   const closeByKeyboard = useCallback(() => close(false), [close]);
 
   useEffect(() => {
@@ -128,7 +132,7 @@ export default function CupcakeSettings({
   }, [open, close]);
 
   return (
-    <details ref={root} className="cc-settings" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details ref={root} data-menu-settings={menuTriggerId ? true : undefined} className="cc-settings" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary ref={trigger} aria-label="Settings">
         <Settings size={18} aria-hidden="true" />
         <span className="cc-top-label">Settings</span>

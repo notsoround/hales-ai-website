@@ -1,4 +1,5 @@
 // Native-feel checks on synthetic data: installs as its own app, Back closes layers, the offline line, touch behaviour.
+import { openAccountSettings } from '../account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import {signedIn,nav,browser,server,base} from './lib.mjs';
 const v=await signedIn(390,'caribbean'),{p,c}=v;
@@ -21,7 +22,7 @@ console.log('PASS: controls press instead of select, and the dial Details contro
 // Back: opening Settings arms one close request; a close request (Android Back, Escape) closes it and the tab stays.
 await p.evaluate(()=>{const Real=window.CloseWatcher;window.watchers=[];if(Real)window.CloseWatcher=function(...a){const w=new Real(...a);window.watchers.push(w);return w;};});
 const tabBefore=new URL(p.url()).searchParams.get('tab');
-await p.locator('summary[aria-label="Settings"]').click();await p.getByRole('dialog',{name:'Settings'}).waitFor();
+await openAccountSettings(p);await p.getByRole('dialog',{name:'Settings'}).waitFor();
 const supported=await p.evaluate(()=>'CloseWatcher'in window);
 if(supported){await p.waitForFunction(()=>window.watchers.length===1);await p.evaluate(()=>window.watchers[0].requestClose());}else await p.keyboard.press('Escape');
 await p.waitForFunction(()=>!document.querySelector('details.cc-settings')?.open);assert.equal(new URL(p.url()).searchParams.get('tab'),tabBefore);
@@ -47,7 +48,7 @@ await p.evaluate(()=>{const real=window.matchMedia.bind(window);window.realMatch
 pr=await pull();assert.equal(pr.shown,'armed',JSON.stringify(pr));assert.equal(pr.refreshes,1,JSON.stringify(pr));assert.equal(pr.after,'refreshing');
 assert.equal(pr.svgTransform,'none','reduced motion: the arrow does not turn with the finger');assert.equal(pr.spin,0,'reduced motion: no spinning');assert.equal(pr.motion,'reduce');
 await p.locator('.nx-ptr').waitFor({state:'detached',timeout:3000});
-await p.locator('summary[aria-label="Settings"]').click();await p.getByRole('dialog',{name:'Settings'}).waitFor();
+await openAccountSettings(p);await p.getByRole('dialog',{name:'Settings'}).waitFor();
 pr=await pull();assert.deepEqual([pr.refreshes,pr.shown],[0,null],'Settings open: '+JSON.stringify(pr));
 await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.querySelector('details.cc-settings')?.open);
 const camButton=p.locator('.nx-today .nx-cam').first(),realCamera=await camButton.isVisible().catch(()=>false);
@@ -61,7 +62,7 @@ await p.evaluate(()=>{window.matchMedia=window.realMatchMedia;});
 console.log('PASS: pull to refresh on Today works only in the installed app, refreshes once, honours reduced motion, and stays off while Settings or the camera is open'+(realCamera?'':' (Log a meal hidden here; an open modal dialog stood in for the camera)'));
 // Sign out asks in the app's own sheet (no browser popup); Escape or Back answers No and nothing changes.
 let popups=0;p.on('dialog',d=>{popups++;void d.dismiss();});
-await p.locator('summary[aria-label="Settings"]').click();await p.getByRole('dialog',{name:'Settings'}).waitFor();
+await openAccountSettings(p);await p.getByRole('dialog',{name:'Settings'}).waitFor();
 await p.locator('.cc-settings .cc-lock').click();const sheet=p.locator('dialog.nx-confirm');await sheet.waitFor();
 assert.equal(await sheet.getAttribute('role'),'alertdialog');assert.equal(await sheet.locator('.nx-confirm-title').innerText(),'Sign out?');
 assert.equal(await p.evaluate(()=>document.activeElement?.getAttribute('data-answer')),'no','a destructive question rests on Cancel');

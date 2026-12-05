@@ -1,11 +1,13 @@
 /* eslint-disable react-refresh/only-export-components -- Local synthetic acceptance fixture. */
-import { useState, useSyncExternalStore } from 'react';
+import { StrictMode, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import AccountLiveVoice from '../src/components/cupcake/AccountLiveVoice';
 import CupcakeStudio from '../src/components/cupcake/CupcakeStudio';
 import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { createVoiceStartIntent, type VoiceStartIntent } from '../src/components/cupcake/accountVoiceStartIntent';
 import { personalStorage, personalNamespace } from '../src/components/cupcake/personalStorage';
 import { ACCOUNT_SESSIONS } from '../src/components/cupcake/accountMode';
-import type { VoiceMessage, VoiceSession } from '../src/components/cupcake/accountVoice';
+import type { LiveVoiceQuoteState, VoiceConfig, VoiceMessage, VoiceSession } from '../src/components/cupcake/accountVoice';
 import type { CallReviewActivity, VoicePostCall } from '../src/components/cupcake/accountVoicePostCall';
 import '../src/index.css';
 import '../src/components/cupcake/assistant-appearance.css';
@@ -34,7 +36,9 @@ const fixture = {
   voiceAppMessages: [] as unknown[], failVoiceDelivery: false, endMessages: [] as VoiceMessage[], reviewMode: 'normal', reviewHeld: false, releaseReview: () => {},
   postCallMode: params.get('postCall'),
   micRequests: 0, tracksCreated: 0, tracksStopped: 0, activeTracks: 0, micRecovery: [] as unknown[], recorderStops: 0,
+  capturedTracks: [] as MediaStreamTrack[],
   behavior: params.get('behavior') || 'normal', available: !params.has('off'), micMode: 'normal', holdJoin: false, holdLeave: false,
+  holdQuote: false, failQuote: false, releaseQuote: () => {}, quoteCap: Number(params.get('voiceCap') || 5000000),
   held: false, release: () => {}, releaseMic: () => {}, releaseJoin: () => {},
   recovery() { return JSON.parse(personalStorage('localStorage').getItem('live-voice-v1') || 'null'); },
   records(): RecordRow[] { return JSON.parse(localStorage.getItem(SERVER) || '[]'); },
@@ -135,12 +139,24 @@ window.fetch = async (input, init) => {
   }
   if (route === 'recordings/list') return response(200, { recordings: [], total: 0, hasMore: false, nextCursor: null });
   const allowance = params.has('allowance') && identity === owners.A;
-  if (route === 'voice/config') return response(200, { available: fixture.available, intakeAvailable: params.has('intake') || params.has('setup'), ...(allowance
-    ? allowanceQuote(identity.account_id) : { maxSeconds, reservedMicros: params.has('minute') ? 200000 : 750000 }) });
+  if (route === 'voice/config') {
+    if (fixture.holdQuote) await new Promise<void>((resolve, reject) => {
+      const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+      init?.signal?.addEventListener('abort', abort, { once: true });
+      fixture.releaseQuote = () => { init?.signal?.removeEventListener('abort', abort); resolve(); };
+    });
+    if (fixture.failQuote) return response(503, { error: 'account_voice_not_ready' });
+    return response(200, { available: fixture.available, intakeAvailable: params.has('intake') || params.has('setup'), ...(allowance
+      ? allowanceQuote(identity.account_id, fixture.quoteCap) : { maxSeconds, reservedMicros: params.has('minute') ? 200000 : 750000 }) });
+  }
   if (route === 'voice/list') return response(200, { sessions: [saved(), ...fixture.records().filter(row => row.owner === identity.account_id && row.session.state === 'ended').map(row => publicSession(row.session))] });
   const rows = fixture.records();
   if (route === 'voice/start') {
     if (fixture.recovery()?.requestId !== body.request_id) throw Error('Paid POST preceded durable UUID.');
+    if (fixture.behavior === 'notDispatched') {
+      fixture.behavior = 'normal';
+      return response(200, { sessionId: crypto.randomUUID(), state: 'failed', reason: 'voice_not_dispatched', expiresAt: Date.now() / 1000 + 30, maxSeconds });
+    }
     let row = rows.find(row => row.owner === identity.account_id && row.requestId === body.request_id);
     if (!row) {
       if (allowance && (typeof body.max_hold_micros !== 'number' || !Number.isSafeInteger(body.max_hold_micros))) throw Error('Expected the advertised allowance quote');
@@ -229,7 +245,13 @@ Object.defineProperty(mediaDevices, 'getUserMedia', { value: async () => {
   if (fixture.micMode === 'deny') throw new DOMException('Synthetic permission denied', 'NotAllowedError');
   if (fixture.micMode === 'hold') await new Promise<void>(resolve => { fixture.releaseMic = resolve; });
   const audio = new AudioContext(), source = audio.createOscillator(), output = audio.createMediaStreamDestination(); source.connect(output); source.start();
-  output.stream.getTracks().forEach(track => { fixture.tracksCreated++; fixture.activeTracks++; const stop = track.stop.bind(track); let stopped = false; track.stop = () => { if (!stopped) { stopped = true; fixture.tracksStopped++; fixture.activeTracks--; stop(); void audio.close(); } }; });
+  output.stream.getTracks().forEach(track => {
+    fixture.capturedTracks.push(track);
+    fixture.tracksCreated++; fixture.activeTracks++;
+    const stop = track.stop.bind(track);
+    let stopped = false;
+    track.stop = () => { if (!stopped) { stopped = true; fixture.tracksStopped++; fixture.activeTracks--; stop(); void audio.close(); } };
+  });
   return output.stream;
 } });
 Object.defineProperty(mediaDevices, 'getDisplayMedia', { value: async () => { throw Error('Synthetic test forbids display picker'); } });
@@ -251,4 +273,43 @@ function Preview() {
     {visible && session.identity ? <CupcakeStudio intakeInterview={params.has('intake')} hasCompleteSetup={params.has('setup')} key={session.generation} mode={mode} assistantName={params.get('theme') === 'rose' ? 'Matthieu' : 'Cupcake'} active onBusy={() => {}} /> : <p role="status">Synthetic studio locked or closed.</p>}
   </main></div>;
 }
-createRoot(document.getElementById('root')!).render(<Preview />);
+function LiveControlPreview() {
+  const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  const [history, setHistory] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [intent, setIntent] = useState<VoiceStartIntent | null>(null);
+  const [terms, setTerms] = useState<LiveVoiceQuoteState>({ state: 'checking' });
+  const firstQuote = useRef<Readonly<VoiceConfig> | undefined>(undefined);
+  const [confirmedEnds, setConfirmedEnds] = useState(0);
+  return <div className="cc-app" data-entry="account">
+    <nav aria-label="Synthetic live controls">
+      <p>{terms.state === 'ready' ? `Vapi · ${terms.quote.maxSeconds}s · ${terms.quote.reservedMicros} micros` : terms.state}</p>
+      <button disabled={terms.state !== 'ready'} onClick={event => {
+        const displayed = params.has('staleLiveQuote') ? firstQuote.current : terms.state === 'ready' ? terms.quote : undefined;
+        const liveIntent = createVoiceStartIntent(event.nativeEvent, displayed);
+        if (liveIntent) { setIntent(liveIntent); setCompact(true); }
+      }}>Live call</button>
+      <button onClick={() => setHistory(true)}>Voice history</button>
+      <button onClick={() => setHistory(false)}>Library</button>
+      <button onClick={() => { setHistory(false); setManual(true); }}>Manual voice</button>
+      <button onClick={() => { setIntent(null); setCompact(true); }}>Open current call</button>
+      <button onClick={() => { setIntent(null); setCompact(false); }}>Minimize live controls</button>
+    </nav>
+    <label>Library draft<input defaultValue="" /></label>
+    <output aria-label="Confirmed live ends">{confirmedEnds}</output>
+    <div ref={setHost} aria-label="Live call controls" role="region" hidden={!compact}/>
+    <div hidden={compact || (!history && !manual)}>
+      {!!session.identity && <AccountLiveVoice key={session.generation} assistantName="Cupcake" active={compact || history || manual}
+        disabled={false} compact={compact} compactHost={host} historyOnly={history} keepMediaOnHide startIntent={intent}
+        onQuoteChange={next => {
+          if (next.state === 'ready') firstQuote.current ??= next.quote;
+          setTerms(next);
+        }} onStateChange={() => {}} onStopReady={() => {}}
+        onCallEnded={() => { setConfirmedEnds(count => count + 1); setCompact(false); setIntent(null); }}/>}
+    </div>
+  </div>;
+}
+createRoot(document.getElementById('root')!).render(params.has('liveControl')
+  ? <StrictMode><LiveControlPreview /></StrictMode> : <Preview />);

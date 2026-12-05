@@ -1,6 +1,6 @@
 /** Today's dashboard for the account app, starting with camera and conversation. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, ChevronRight, Dumbbell, Footprints, Lightbulb, Mic, PhoneMissed, Radio, RotateCw, X } from 'lucide-react';
+import { Camera, Check, ChevronRight, Dumbbell, Footprints, Lightbulb, Phone, PhoneMissed, Radio, RotateCw, X } from 'lucide-react';
 import { spendSourceLabel } from '../savesModel';
 import { BarChart, TrendChart, type ChartScrub } from './NoirCharts';
 import { libraryRequest } from '../library';
@@ -225,10 +225,10 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, deviceSetup, more, onCamera, onTalk, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, setupInvitation }: {
+export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, deviceSetup, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, setupInvitation }: {
   spend?: TodaySpend; name: string; assistantName: string; portrait: ReactNode; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   deviceSetup?: ReactNode; more?: { open: boolean; toggle: () => void };
-  onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
+  onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
   setupInvitation?: ReactNode;
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
@@ -466,8 +466,8 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
         <span className="nx-today-action-icon"><Camera size={20} aria-hidden="true" /></span>
         <span><strong>Meal camera</strong><small>Log a meal</small></span>
       </button>
-      <button type="button" className="nx-today-action nx-mic" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onTalk(); }}>
-        <span className="nx-today-action-icon"><Mic size={20} aria-hidden="true" /></span>
+      <button type="button" className="nx-today-action nx-mic" aria-controls="cupcake-live-call" disabled={talkDisabled} aria-describedby="cupcake-voice-terms" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onTalk(event); }}>
+        <span className="nx-today-action-icon"><Phone size={20} aria-hidden="true" /></span>
         <span><strong>Live conversation</strong><small>Talk to {assistantName}</small></span>
       </button>
     </div>

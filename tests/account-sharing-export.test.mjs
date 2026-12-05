@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -167,7 +168,7 @@ async function login(page, owner = 'a') {
 }
 const ui = page => page.getByRole('region', { name: 'Download your data', exact: true });
 async function settings(page) {
-  await page.locator('summary[aria-label="Settings"]').click();
+  await openAccountSettings(page);
   await page.locator('.cc-settings-group > summary').filter({ hasText: 'Download my data' }).click();
   await ui(page).waitFor();
 }
@@ -182,7 +183,7 @@ async function sharingOnly(page) {
 const prepare = page => ui(page).getByRole('button', { name: 'Prepare my download', exact: true }).click();
 const zipButton = page => ui(page).getByRole('button', { name: 'Download ZIP file', exact: true });
 async function logout(page) {
-  if (!await page.locator('details.cc-settings[open]').count()) await page.locator('summary[aria-label="Settings"]').click();
+  if (!await page.locator('details.cc-settings[open]').count()) await openAccountSettings(page);
   await page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click();
   await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor();
 }

@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -44,7 +45,7 @@ try {
     await page.locator('.nx-md-drill').click();
     const link=page.getByRole('button',{name:'Fasting schedule',exact:true});
     assert.equal(await link.count(),0);
-    await page.locator('summary[aria-label="Settings"]').click();
+    await openAccountSettings(page);
     const panel=page.getByRole('dialog',{name:'Settings',exact:true});
     const labs=panel.locator('.cc-settings-group').filter({has:page.getByText('Labs',{exact:true})});
     await labs.locator('summary').first().click();

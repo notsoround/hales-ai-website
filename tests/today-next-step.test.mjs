@@ -1,4 +1,5 @@
 // Exercise the signed-in Today route using the shared A55 fixture and no real accounts or devices.
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -149,7 +150,7 @@ try {
   {
     const { context, page, errors } = await open();
     const appearance = async () => {
-      await page.locator('summary[aria-label="Settings"]').click();
+      await openAccountSettings(page);
       await page.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ }).click();
     };
     await nextStep(page).waitFor();

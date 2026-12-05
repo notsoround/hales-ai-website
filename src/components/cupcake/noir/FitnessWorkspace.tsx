@@ -104,10 +104,16 @@ function InlineErrorLine({ message, onRetry }: { message: string; onRetry: () =>
 }
 
 export function FitnessWorkspace({
+  openSleep = false,
   onOpenWeight,
 }: {
   onOpenWeight: () => void;
+  openSleep?: boolean;
 }) {
+  const sleepSource = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (openSleep) { sleepSource.current?.focus({preventScroll:true}); sleepSource.current?.scrollIntoView({block:"center"}); }
+  }, [openSleep]);
   const today = nutritionDay();
   const nutrition = useNutritionData();
   const exercise = useTodayExercise();
@@ -471,6 +477,8 @@ export function FitnessWorkspace({
       </article>
       </div>
 
+      <section ref={sleepSource} aria-label="Sleep sync" tabIndex={-1}>
+      {openSleep && <><h2>Sleep sync</h2><p className="cc-muted">{validSleepNight ? `Last RingConn night · ${shortMonthDay(validSleepNight.nightId)}` : sleepState.status === 'loading' ? 'Checking your RingConn sleep source…' : 'No RingConn night available.'}</p></>}
       {sleepState.status === 'error' ? (
         <InlineErrorLine message="Couldn't load RingConn sleep sync right now." onRetry={loadSleep} />
       ) : sleepStale && validSleepNight ? (
@@ -482,6 +490,7 @@ export function FitnessWorkspace({
           No recent RingConn sleep · Open RingConn app to sync
         </p>
       ) : null}
+      </section>
 
       <SectionBoundary label="Exercise & energy">
         <TodayEnergy

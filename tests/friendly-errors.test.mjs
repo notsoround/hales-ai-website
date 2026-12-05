@@ -1,5 +1,6 @@
 // Card 18 (Nov 27 review): failed requests show one friendly line and Retry, with the raw text behind a toggle.
 // The synthetic preview fails recordings/list and health/sync the way a broken network would.
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -43,7 +44,7 @@ try {
   await archive.getByText('Technical details').click();
   assert.match(await archive.locator('.cc-friendly-error code').innerText(), /recordings\/list/, 'the raw text is still available');
 
-  await page.locator('summary[aria-label="Settings"]').click();
+  await openAccountSettings(page);
   await page.locator('.cc-settings-group > summary').filter({ hasText: 'Connections' }).click();
   const health = page.getByRole('region', { name: 'Apple Health connection', exact: true });
   await health.getByRole('button', { name: 'Check connection', exact: true }).click();

@@ -118,7 +118,7 @@ async function signIn(page, member) {
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill(member + '@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('group', { name: 'Today actions', exact: true }).waitFor();
+  await navigation(page).getByRole('button', { name: 'Today', exact: true }).waitFor();
 }
 
 const setupCard = page => page.getByRole('region', { name: 'Set up your phone', exact: true });
@@ -128,7 +128,11 @@ const deviceSelect = page => settings(page).getByLabel('Phone setup instructions
 const navigation = page => page.getByRole('navigation', { name: 'Cupcake', exact: true });
 const assertFit = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 const closeSettings = page => settings(page).getByRole('button', { name: 'Close settings', exact: true }).click();
-const openSettings = page => page.locator('summary[aria-label="Settings"]').click();
+async function openMenuChoice(page, label) {
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page.locator('[aria-label="Cupcake menu"]').getByText(label, { exact: true }).click();
+}
+const openSettings = page => openMenuChoice(page, 'Settings');
 
 try {
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
@@ -138,36 +142,41 @@ try {
   assert.equal(await setup.getByRole('button').first().innerText(), engine === webkit ? 'iPhone setup' : 'Android setup');
   const actions = page.getByRole('group', { name: 'Today actions', exact: true });
   const camera = actions.getByRole('button', { name: /^Meal camera/ });
-  const voice = actions.getByRole('button', { name: /^Live conversation/ });
+  const voice = navigation(page).getByRole('button', { name: 'Talk to Cupcake', exact: true });
   assert.ok((await camera.boundingBox()).y < (await setup.boundingBox()).y);
   await assertFit(page);
 
-  await voice.click();
-  const live = page.getByRole('region', { name: 'Account live voice', exact: true });
-  const start = live.getByRole('button', { name: 'Start conversation', exact: true });
-  await start.waitFor();
+  const beforeVoice = page.url();
+  await page.waitForFunction(() => document.querySelector('#cupcake-voice-terms')?.textContent?.includes('$0.20 max hold'));
   assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
-  await start.click();
+  await voice.click();
+  const live = page.getByRole('region', { name: 'Live conversation', exact: true });
   await live.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+  assert.equal(page.url(), beforeVoice, 'a live call keeps the underlying Today route');
   await page.evaluate(() => window.firstRunFixture.messages.forEach(({ role, message }, i) => {
     window.voiceFixture.calls[0].emit('app-message', { data: { type: 'transcript', transcriptType: 'final', role, transcript: message, id: 'fixture-' + i } });
   }));
-  await live.getByText('Try the meal camera on Today.', { exact: false }).waitFor();
   await live.getByRole('button', { name: 'End conversation', exact: true }).click();
-  await live.getByRole('button', { name: 'View this conversation', exact: true }).click();
-  await live.getByRole('article', { name: 'Saved conversation', exact: true }).getByText('Try the meal camera on Today.', { exact: false }).waitFor();
+  await live.waitFor({ state: 'hidden' });
+  assert.equal(page.url(), beforeVoice, 'ending a live call leaves the underlying Today route alone');
+  await openMenuChoice(page, 'Voice history');
+  const savedHistory = page.getByRole('region', { name: 'Saved voice conversations', exact: true });
+  await savedHistory.waitFor();
+  await savedHistory.getByRole('button', { name: 'Open saved conversation', exact: true }).click();
+  await page.getByRole('article', { name: 'Saved conversation', exact: true }).getByText('Try the meal camera on Today.', { exact: false }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.voiceFixture.joins), ['https://vapi.daily.co/synthetic-room']);
   await page.waitForFunction(() => window.accountFixture.tracksStopped === 1);
   assert.equal(await page.evaluate(() => window.accountFixture.requests.filter(row => row.route === 'voice/start').length), 1);
-  await page.getByRole('button', { name: 'Minimize assistant', exact: true }).click();
+  await navigation(page).getByRole('button', { name: 'Today', exact: true }).click();
 
   await camera.click();
-  const capture = page.getByRole('dialog', { name: 'Meal camera', exact: true });
-  await capture.getByLabel('Choose meal photo from library').setInputFiles('src/components/cupcake/noir/scenes/meal-art/salad.webp');
+  const capture = page.getByRole('dialog', { name: 'Camera', exact: true });
+  await capture.getByLabel('Choose photo from library').setInputFiles('src/components/cupcake/noir/scenes/meal-art/salad.webp');
   const preview = page.getByRole('dialog', { name: 'Review capture', exact: true });
   await preview.waitFor();
   assert.equal(await page.evaluate(() => window.firstRunFixture.uploads.length), 0);
-  await preview.getByRole('button', { name: 'Save now', exact: true }).click();
+  await preview.getByRole('radio', { name: 'Meal', exact: true }).check();
+  await preview.getByRole('button', { name: 'Log meal', exact: true }).click();
   await page.getByRole('heading', { name: 'Meal saved to your food log', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.firstRunFixture.uploads.length), 1);
   await navigation(page).getByRole('button', { name: 'Today', exact: true }).click();
@@ -206,7 +215,7 @@ try {
   await page.goto(base + '?tab=snap');
   await page.getByRole('button', { name: 'Snap photo', exact: true }).waitFor();
   await assertFit(page);
-  await page.goto(base + '?tab=library');
+  await openMenuChoice(page, 'Library');
   await page.getByRole('region', { name: 'Private Library', exact: true }).waitFor();
   await assertFit(page);
   await page.goto(base);

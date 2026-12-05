@@ -1,0 +1,101 @@
+.cc-time-workspace {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  color: var(--cc-text);
+}
+.cc-time-header {
+  padding: 4px 0;
+}
+.cc-time-header h1 {
+  margin: 0 0 4px;
+  font-size: clamp(1.8rem, 5vw, 2.5rem);
+  letter-spacing: -.03em;
+}
+.cc-time-header p,
+.cc-time-card p {
+  margin: 0;
+  color: var(--cc-text-2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cc-time-header p,
+.cc-time-card h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.cc-time-card {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  padding: 16px;
+}
+.cc-time-card h2 {
+  margin: 0 0 3px;
+  font-size: 1.03rem;
+}
+.cc-time-card .cc-time-reading {
+  color: var(--cc-text);
+  font-size: clamp(1.65rem, 6vw, 2.15rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.18;
+}
+.cc-time-reading small {
+  color: var(--cc-text-2);
+  font-size: 1rem;
+  font-weight: 500;
+}
+.cc-time-plan {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cc-border);
+}
+.cc-time-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+.cc-time-actions button,
+.cc-time-date-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+}
+.cc-time-date-field {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.cc-time-date-field label {
+  color: var(--cc-text-2);
+  font-size: .9rem;
+}
+.cc-time-date-controls {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  width: min(100%, 240px);
+  gap: 6px;
+}
+.cc-time-date-controls button {
+  padding: 0;
+}
+.cc-time-date-controls input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 16px;
+}

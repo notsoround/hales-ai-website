@@ -6,14 +6,6 @@
   html:has(.cc-app[data-entry=account]) { scroll-padding-bottom: calc(var(--cc-nav-offset, 70px) + 52px + env(safe-area-inset-bottom, 0px)); }
   .cc-app[data-entry=account] .cc-shell { padding-bottom: calc(var(--cc-nav-offset, 70px) + 56px + env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: calc(var(--cc-nav-offset, 70px) + 52px + env(safe-area-inset-bottom, 0px)); }
   .cc-app[data-entry=account] .cc-detail { bottom: calc(var(--cc-nav-offset, 70px) + 20px + env(safe-area-inset-bottom, 0px)); }
-  .cc-app[data-entry=account] .cc-nav > div { max-width: 560px; margin: 0 auto; }
-  .cc-app[data-entry=account] .cc-nav button { position: relative; min-height: 66px; padding: 9px 2px 7px; gap: 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; }
-  .cc-app[data-entry=account] .cc-nav button::before { content: ""; position: absolute; top: 6px; left: 50%; width: 56px; height: 32px; border-radius: 999px; transform: translateX(-50%) scaleX(.55); opacity: 0; background: color-mix(in srgb, var(--cc-pink) 17%, transparent); transition: transform .22s var(--ds-ease, ease), opacity .22s var(--ds-ease, ease); }
-  .cc-app[data-entry=account] .cc-nav button:is([aria-current=page], [aria-expanded=true]) { color: var(--cc-pink-bright); background: none; }
-  .cc-app[data-entry=account] .cc-nav button:is([aria-current=page], [aria-expanded=true])::before { opacity: 1; transform: translateX(-50%) scaleX(1); }
-  .cc-app[data-entry=account] .cc-nav button > svg, .cc-app[data-entry=account] .cc-nav-portrait { position: relative; z-index: 1; height: 32px; }
-  .cc-app[data-entry=account] .cc-nav button[aria-current=page] svg { filter: none; }
-  .cc-app[data-entry=account] .cc-nav-label { position: relative; z-index: 1; }
 }
 /* Ensure Settings drawer/sheet always stacks cleanly above bottom nav, assistant panel and recap sheets. */
 .cc-app[data-entry=account] .cc-top:has(.cc-settings[open]) { z-index: 85; }
@@ -21,20 +13,6 @@
 .cc-app[data-entry=account] .cc-settings-panel { z-index: 90; scroll-padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 599px) {
   .cc-app[data-entry=account] .cc-settings-panel { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
-}
-@media (prefers-reduced-motion: reduce) { .cc-app[data-entry=account] .cc-nav button::before { transition: none; } }
-
-/* The assistant's portrait is its navigation icon. */
-.cc-app[data-entry=account] .cc-nav-portrait { display: inline-grid; place-items: center; width: 32px; flex: none; }
-.cc-app[data-entry=account] .cc-nav-portrait .cc-assistant-portrait.is-small { width: 30px; height: 30px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--cc-pink) 45%, transparent); }
-.cc-app[data-entry=account] .cc-nav-portrait .cc-assistant-portrait:not(.is-photo).is-small { width: 28px; height: 31px; border-radius: 0; box-shadow: none; overflow: visible; }
-.cc-app[data-entry=account] .cc-nav-portrait .cc-assistant-portrait.is-photo.is-small { width: 30px; height: 30px; }
-.cc-app[data-entry=account] .cc-nav button[aria-expanded=true] .cc-nav-portrait .cc-assistant-portrait.is-photo { box-shadow: 0 0 0 2px var(--cc-pink-bright); }
-
-/* ---------- Desktop ---------- */
-@media (min-width: 1024px) {
-  .cc-app[data-entry=account] .cc-nav button { min-height: 50px; font-weight: 600; }
-  .cc-app[data-entry=account] .cc-nav button:is([aria-current=page], [aria-expanded=true]) { box-shadow: inset 3px 0 0 var(--cc-pink); }
 }
 
 /* ---------- Assistant panel ---------- */
@@ -54,32 +32,6 @@
     border-bottom: 0;
     z-index: 55;
   }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav {
-    background: var(--ax-panel, #030607);
-    border-top: 1px solid var(--ax-hair, rgba(255,255,255,.07));
-  }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav button:nth-child(3) {
-    width: auto;
-    height: auto;
-    min-height: 66px;
-    margin-bottom: 0;
-    padding: 9px 2px 7px;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    color: var(--nx-ink-3);
-  }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav button:nth-child(3) > svg {
-    width: 22px;
-    height: 22px;
-  }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav button:nth-child(3) .cc-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-  }
 }
 /* Composer sits at the bottom of the panel like any messaging app; history fills the space above. */
 .cc-app[data-entry=account] .cc-assistant-workspace.is-panel .cc-assistant-body { display: flex; flex-direction: column; flex: 1 1 auto; }
@@ -88,10 +40,6 @@
 .cc-app[data-entry=account] .cc-assistant-workspace.is-panel .cc-assistant-body .cc-chat > .cc-chat-composer { margin-top: auto; }
 .cc-app[data-entry=account] .cc-assistant-workspace.is-panel .cc-chat-composer textarea { border: 1px solid var(--cc-border); }
 .cc-app[data-entry=account] .cc-assistant-workspace.is-panel .cc-chat-composer textarea:focus { border-color: var(--cc-pink); outline: none; box-shadow: 0 0 0 3px var(--cc-accent-wash); }
-
-/* While the assistant is open, it alone is the active tab. */
-.cc-app[data-entry=account] .cc-nav:has(button[aria-expanded=true]) button[aria-current=page] { color: var(--cc-text-3); box-shadow: none; background: none; }
-.cc-app[data-entry=account] .cc-nav:has(button[aria-expanded=true]) button[aria-current=page]::before { opacity: 0; }
 
 /* ---------- Header ---------- */
 .cc-app[data-entry=account] .cc-top > div { min-width: 0; }

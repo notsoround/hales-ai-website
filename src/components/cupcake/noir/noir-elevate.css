@@ -1,5 +1,5 @@
 /* Noir, second pass (design lead). Loaded last. One reading per home, a ruled instrument line instead of boxes,
-   two-tone depth, colour only where something needs you, and the camera as the centre key on phones. */
+   two-tone depth, and colour only where something needs you. */
 .cc-app[data-entry=account] {
   --nx-good: var(--nx-a); --nx-ink-2: rgba(238,244,245,.7);
   isolation: isolate;
@@ -123,33 +123,6 @@
 .cc-app[data-entry=account] .cc-today-grid.is-fold-open > :is(.cc-nutrition-today, .cc-weight-card) { order: 41; }
 .cc-app[data-entry=account] .nx-md-drill { min-height: 36px; }
 
-/* ---------- Phones: the camera is the centre key ---------- */
-@media (max-width: 1023px) {
-  .cc-app[data-entry=account] { --cc-nav-offset: 70px; }
-  .cc-app[data-entry=account] .cc-nav { border-top: 0; background: linear-gradient(180deg, transparent, rgba(3,6,7,.97) 30%, #030607 55%); backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .cc-app[data-entry=account][data-appearance=rose] .cc-nav { background: linear-gradient(180deg, transparent, rgba(5,4,9,.97) 30%, #050409 55%); }
-  .cc-app[data-entry=account] .cc-nav > div { grid-auto-flow: row; grid-template-columns: 1fr 1fr 84px 1fr 1fr; align-items: end; max-width: 480px; }
-  .cc-app[data-entry=account] .cc-nav button { min-height: 70px; grid-row: 1; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(1) { grid-column: 1; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(2) { grid-column: 2; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(3) { grid-column: 3; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(4) { grid-column: 4; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(5) { grid-column: 5; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(3) { justify-self: center; width: 64px; height: 64px; min-height: 64px; margin-bottom: 10px; padding: 0; border-radius: 50%; color: #021412;
-    background: radial-gradient(circle at 30% 25%, color-mix(in oklab, var(--nx-a) 45%, #fff), var(--nx-a) 46%, var(--nx-a2) 125%);
-    box-shadow: 0 0 0 5px #030607, 0 0 0 6px color-mix(in oklab, var(--nx-a) 40%, transparent), 0 14px 34px -8px color-mix(in oklab, var(--nx-a) 70%, transparent), inset 0 1px 0 rgba(255,255,255,.5);
-    transition: transform .12s cubic-bezier(.3,.7,.4,1), box-shadow .12s; }
-  .cc-app[data-entry=account][data-appearance=rose] .cc-nav button:nth-child(3) { color: #12081f; box-shadow: 0 0 0 5px #050409, 0 0 0 6px color-mix(in oklab, var(--nx-a) 40%, transparent), 0 14px 34px -8px color-mix(in oklab, var(--nx-a) 70%, transparent), inset 0 1px 0 rgba(255,255,255,.5); }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(3):active { transform: scale(.95); }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(3)::before { display: none; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(3) > svg { width: 26px; height: 26px; color: inherit; }
-  .cc-app[data-entry=account] .cc-nav button:nth-child(3) .cc-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav button:nth-child(3) {
-    justify-self: stretch; width: auto; min-width: 44px; height: auto; min-height: 66px; margin-bottom: 0; padding: 9px 2px 7px; border-radius: 0; background: none; box-shadow: none; color: var(--nx-ink-3);
-  }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav button:nth-child(3) > svg { width: 22px; height: 22px; }
-  .cc-app[data-entry=account]:has(.cc-assistant-workspace.is-panel:not([hidden])) .cc-nav button:nth-child(3) .cc-nav-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-}
 @media (min-width: 960px) {
   .cc-app[data-entry=account] .nx-today-head h2.nx-say { font-size: 34px; font-weight: 200; line-height: 1.18; max-width: 24ch; min-height: 0; }
   .cc-app[data-entry=account] .nx-today-top { margin-top: 18px; gap: 48px; }

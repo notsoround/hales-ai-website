@@ -5,6 +5,7 @@
 // The camera has no real lens here (the fixture's getUserMedia is audio-only, so the app shows its "Camera off" placeholder).
 // The camera shot is staged with a canvas-drawn synthetic plate; STORE_KIT_CAMERA=placeholder keeps the harness view instead.
 process.env.RICH='1';delete process.env.SCHEME;
+import { openAccountSettings } from '../account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -66,7 +67,7 @@ await p.keyboard.press('Escape');await p.waitForTimeout(300);
 await nav(p,'Assistant');const box=p.getByLabel(/^Message /).first();await box.waitFor();await box.fill('What should I eat for dinner?');await p.getByRole('button',{name:/^Send/}).first().click();
 await p.getByText(/grilled salmon plate/).first().waitFor({timeout:15000}).catch(async e=>{await p.screenshot({path:kitOut+'/debug-chat.png'});throw e;});await shot(p,'04-chat','Assistant chat with a synthetic question and reply');
 // 5 Reports
-await p.locator('summary[aria-label="Settings"]').click();await p.locator('#settings-sharing > summary').click();await p.waitForTimeout(800);await p.evaluate(()=>scrollTo(0,0));await shot(p,'05-reports','Reports tab (synthetic clients and charted report)');
+await openAccountSettings(p);await p.locator('#settings-sharing > summary').click();await p.waitForTimeout(800);await p.evaluate(()=>scrollTo(0,0));await shot(p,'05-reports','Reports tab (synthetic clients and charted report)');
 const todayPng=readFileSync(`${kitOut}/01-today.png`).toString('base64');
 await c.close();
 // 6 Light mode Today: the saved Theme choice is set before load (same as SCHEME=light in the harness).

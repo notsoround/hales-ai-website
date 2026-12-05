@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -141,7 +142,7 @@ async function login(page, owner = 'a') {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.getByText('MyCupcake — Synthetic ' + owner.toUpperCase(), { exact: true }).first().waitFor();
 }
 const ui = page => page.getByRole('region', { name: 'Download your data', exact: true });
-async function settings(page) { await page.locator('summary[aria-label="Settings"]').click(); await page.locator('.cc-settings-group > summary').filter({ hasText: 'Download my data' }).click(); await ui(page).waitFor(); }
+async function settings(page) { await openAccountSettings(page); await page.locator('.cc-settings-group > summary').filter({ hasText: 'Download my data' }).click(); await ui(page).waitFor(); }
 async function choose(page, selected) {
   await ui(page).locator('.cc-export-picker > summary').filter({ hasText: /^Choose sections/ }).click(); await ui(page).getByRole('button', { name: 'Clear selection', exact: true }).click();
   for (const section of selected) await ui(page).getByRole('checkbox', { name: ({ source_history: 'Saved source-event history', recordings: 'Saved recordings and transcripts', profile: 'Account profile' })[section], exact: true }).check();

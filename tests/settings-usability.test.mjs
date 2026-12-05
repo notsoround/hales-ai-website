@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 // Actual App/root, synthetic local fixtures only; no settings mutations or providers.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -16,12 +17,12 @@ const health = { ok: true, devices: [], last_received_at: null, last_observed_at
 const escaped = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const group = (page, title) => page.locator('.cc-settings-group').filter({ has: page.locator('summary').filter({ hasText: new RegExp('^' + escaped(title) + '$') }) });
 async function openSettings(page) {
-  const trigger = page.locator('.cc-settings > summary'); await trigger.focus(); await trigger.press('Enter');
+  await openAccountSettings(page, { keyboard: true });
   await page.waitForFunction(() => document.querySelector('.cc-settings')?.open);
   await page.waitForFunction(() => document.querySelector('.cc-settings-panel')?.getAttribute('aria-modal') === 'true');
 }
 async function returned(page) {
-  await page.waitForFunction(() => !document.querySelector('.cc-settings')?.open && document.activeElement === document.querySelector('.cc-settings > summary'));
+  await page.waitForFunction(() => !document.querySelector('.cc-settings')?.open && document.activeElement === (document.getElementById('cupcake-menu-button') || document.querySelector('.cc-settings > summary')));
 }
 async function trapped(page) {
   const count = await page.locator('.cc-settings-panel').evaluate(container => [...container.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')].filter(el => el.getClientRects().length && !el.disabled && el.tabIndex >= 0).length);
@@ -51,7 +52,7 @@ try {
     await context.exposeFunction('syntheticInvitationServer', async () => ({ status: 200, value: { ok: true, relationships: [] } }));
     const page = await context.newPage(); page.setDefaultTimeout(6000); page.on('pageerror', error => errors.push(error.message));
     try {
-      await page.goto(base + '/cupcake/account'); await page.locator('.cc-settings > summary').waitFor();
+      await page.goto(base + '/cupcake/account'); await page.getByRole('button', { name: 'Open menu', exact: true }).waitFor();
       await page.waitForFunction(expected => document.querySelector('.cc-app')?.getAttribute('data-appearance') === expected, appearance);
       assert.equal(await page.locator('.cc-account-note').getAttribute('open'), null);
       await openSettings(page);

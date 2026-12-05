@@ -61,9 +61,9 @@ function useMealClockActivity(enabled: boolean): MealClockActivity {
 }
 
 /** Both calorie dials and the Food list use the same timed meals, activity and allocation. */
-export function useMealEnergyClock(history: NutritionHistory | null | undefined, settings: NutritionSettings, now: number, visible: boolean) {
+export function useMealEnergyClock(history: NutritionHistory | null | undefined, settings: NutritionSettings, now: number, visible: boolean, clockWorkspace = false) {
   const optedIn = useLab('meal-energy-clock');
-  const enabled = visible && optedIn && !!history;
+  const enabled = visible && (optedIn || clockWorkspace) && !!history;
   const activity = useMealClockActivity(enabled);
   const clock = useMemo(() => {
     if (!enabled || !history || activity.loading) return null;

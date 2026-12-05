@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -48,8 +49,8 @@ async function open(context){
   await page.goto(base+'/cupcake/account');await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();return page;
 }
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.locator('.cc-top .cc-account-identity').filter({hasText:new RegExp(' — Synthetic '+who.toUpperCase()+'$')}).waitFor();}
-async function settings(page){await page.locator('summary[aria-label="Settings"]').click();await page.locator('.cc-settings-group > summary').filter({hasText:/^Appearance$/}).click();}
-async function logout(page){if(!(await page.locator('.cc-settings[open]').count()))await page.locator('summary[aria-label="Settings"]').click();await page.getByRole('button',{name:/^Sign out of /}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.waitForFunction(()=>!document.querySelector('button.cc-primary')?.disabled);}
+async function settings(page){await openAccountSettings(page);await page.locator('.cc-settings-group > summary').filter({hasText:/^Appearance$/}).click();}
+async function logout(page){if(!(await page.locator('.cc-settings[open]').count()))await openAccountSettings(page);await page.getByRole('button',{name:/^Sign out of /}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.waitForFunction(()=>!document.querySelector('button.cc-primary')?.disabled);}
 async function value(page,name){await page.waitForFunction(name=>document.querySelector('input[aria-label="Assistant name"]')?.value===name,name);}
 async function saved(page){await page.getByText('Saved to your account.',{exact:true}).waitFor();}
 async function safe(page){const state=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);for(const r of state.requests.filter(r=>r.body.action?.startsWith('persona_'))){assert.equal(r.credentials,'include');assert.match(r.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(r.headers['x-cupcake-key'],undefined);assert.equal(r.body.owner_id,undefined);}}

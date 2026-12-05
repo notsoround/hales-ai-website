@@ -17,7 +17,7 @@ function kcal(value: number) {
 }
 
 function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
-  row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; onOpenMeal: (id: string) => void;
+  row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; onOpenMeal: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   const { meal, remainingKcal, finish } = row;
   const described = meal.source === 'manual-entry' && !meal.imageStored;
@@ -43,20 +43,21 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
         : meal.nutritionEstimateStatus==='pending' ? 'The meter starts when your calorie estimate is ready.' : row.kcal === null ? 'A calorie estimate is needed to start this meter.' : 'More burn data is needed to estimate a finish time.'}</p>
       {image && !photo && <p>{art?.url ? 'AI meal illustration' : 'Meal illustration'}</p>}
       {row.kcal !== null && <p>{remainingKcal !== null ? `${kcal(remainingKcal)} of ${kcal(row.kcal)} kcal remaining` : `${kcal(row.kcal)} kcal logged`} · eaten {elapsedLabel(now - row.at)} ago</p>}
-      <button type="button" className="cc-text-button cc-meal-clock-more" onClick={() => onOpenMeal(meal.id)}>
+      <button type="button" className="cc-text-button cc-meal-clock-more" onClick={event => onOpenMeal(meal.id, event.currentTarget)}>
         {described && row.kcal === null && !meal.nutritionEstimateStatus ? 'Estimate nutrition' : 'View meal details'} <ChevronRight size={14} aria-hidden="true"/>
       </button>
     </div>
   </details></li>;
 }
 
-export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing }: {
+export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing, initiallyExpanded = false }: {
   clock: ClockEstimate;
   now: number;
-  onOpenMeal: (mealId: string) => void;
+  onOpenMeal: (mealId: string, trigger: HTMLButtonElement) => void;
   onOpenHistory: (day: string) => void;
   historyComplete: boolean;
   timeMissing: boolean;
+  initiallyExpanded?: boolean;
   activity: {
     restingSource: 'scale' | 'weight' | null;
     walkingStatus: 'available' | 'unavailable';
@@ -66,7 +67,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
 }) {
   const heading = useId();
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const { generation } = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const illustrated = useLab('meal-illustrations');
   const visible = expanded ? clock.rows.slice(-limit).reverse() : [];
@@ -95,7 +96,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
   } else if (clock.rows.length) headline = unknownMeals ? 'Calories needed' : 'Burn estimate unavailable';
 
   return <section id="meal-energy-clock" tabIndex={-1} className="cc-card cc-meal-clock" aria-labelledby={heading}>
-    <details className="cc-meal-clock-disclosure" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <details className="cc-meal-clock-disclosure" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="cc-meal-clock-heading">
         <ClockMeter fraction={knownKcal && balance !== null ? balance / knownKcal : 0}/>
         <span className="cc-meal-clock-detail"><strong id={heading}>Meal energy clock</strong><span>{headline}</span></span>

@@ -1,0 +1,298 @@
+.cc-app[data-entry=account] .cc-nav.cc-account-nav {
+  background: var(--cc-bg);
+  border-color: var(--cc-border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
+  box-sizing: border-box;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  color: var(--cc-text-2);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:focus-visible,
+:root .cc-app[data-entry=account] .cc-top > .cc-header-chat:focus-visible {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: -2px;
+}
+
+.cc-account-nav-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] {
+  color: var(--cc-text);
+  font-weight: 700;
+}
+
+.cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
+  color: var(--cc-pink);
+}
+
+.cc-app[data-entry=account] .cc-account-nav :is(.cc-account-nav-camera, .cc-account-nav-talk[aria-expanded]) {
+  color: var(--cc-text);
+  font-weight: 750;
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera .cc-account-nav-icon {
+  inline-size: 44px;
+  block-size: 44px;
+  color: var(--cc-ink);
+  background: var(--cc-pink);
+}
+
+.cc-account-nav-camera[aria-current=page] .cc-account-nav-icon {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: 2px;
+}
+
+.cc-account-nav-talk .cc-account-nav-icon {
+  inline-size: 36px;
+  block-size: 36px;
+  color: var(--cc-pink);
+  background: var(--cc-accent-wash);
+}
+
+.cc-account-nav-talk[aria-expanded=true] .cc-account-nav-icon {
+  box-shadow: 0 0 0 2px var(--cc-bg), 0 0 0 3px var(--cc-pink);
+}
+
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk:disabled {
+  color: var(--cc-text-3);
+  cursor: not-allowed;
+}
+
+.cc-account-nav-talk:disabled .cc-account-nav-icon {
+  color: var(--cc-text-3);
+  background: var(--cc-surface-2);
+}
+
+.cc-account-nav-talk-copy {
+  display: grid;
+  gap: 3px;
+}
+
+.cc-account-nav-state {
+  color: var(--cc-pink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cc-account-nav-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cc-account-nav-notice {
+  box-sizing: border-box;
+  margin: 0;
+  color: var(--cc-text-2);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+@media (max-width: 1023px) {
+  .cc-app[data-entry=account]:has(.cc-account-nav-notice) {
+    --cc-nav-terms-height: 44px;
+    --cc-nav-offset: calc(70px + var(--cc-nav-terms-height));
+  }
+
+  .cc-app[data-entry=account] .cc-nav.cc-account-nav {
+    box-sizing: border-box;
+    block-size: calc(var(--cc-nav-offset, 70px) + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+  }
+
+  .cc-account-nav-items {
+    flex: 0 0 auto;
+    block-size: calc(100% - var(--cc-nav-terms-height, 0px));
+    inline-size: 100%;
+    max-inline-size: 560px;
+    margin-inline: auto;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .cc-account-nav-notice {
+    display: grid;
+    flex: 0 0 var(--cc-nav-terms-height);
+    place-content: center;
+    padding: 5px 8px 9px;
+    text-align: center;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
+    gap: 4px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    box-shadow: none;
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+
+  .cc-account-nav-button:not(.cc-account-nav-talk, .cc-account-nav-camera) .cc-account-nav-icon {
+    inline-size: 42px;
+    block-size: 32px;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
+    gap: 3px;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera {
+    gap: 0;
+  }
+
+  .cc-app[data-entry=account]:not(:has(.cc-assistant-workspace.is-panel:not([hidden]))) .cc-account-nav-camera .cc-account-nav-icon {
+    box-shadow: 0 0 0 3px var(--cc-bg);
+    transform: translateY(-8px);
+  }
+
+  .cc-account-nav-talk .cc-account-nav-icon {
+    inline-size: 34px;
+    block-size: 34px;
+  }
+
+  .cc-account-nav-talk-copy {
+    gap: 2px;
+  }
+
+  .cc-account-nav-button[aria-current=page]:not(.cc-account-nav-camera) .cc-account-nav-icon {
+    background: var(--cc-accent-wash);
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] svg {
+    filter: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .cc-app[data-entry=account] .cc-nav.cc-account-nav {
+    box-sizing: border-box;
+    padding: max(22px, env(safe-area-inset-top, 0px)) 12px env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px));
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .cc-account-nav-notice {
+    margin-block-start: auto;
+    padding: 10px;
+    border-block-start: 1px solid var(--cc-border);
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
+    min-block-size: 50px;
+    gap: 12px;
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+
+  .cc-account-nav-button:not(.cc-account-nav-talk, .cc-account-nav-camera) .cc-account-nav-icon {
+    inline-size: 36px;
+    block-size: 32px;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button[aria-current=page] {
+    background: var(--cc-accent-wash);
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera {
+    min-block-size: 62px;
+    margin-block: 4px;
+    border: 1px solid var(--cc-border);
+    background: var(--cc-accent-wash);
+    box-shadow: none;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-state {
+    font-size: 11px;
+  }
+}
+
+@media (hover: hover) {
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:hover:not(:disabled) {
+    background: var(--cc-accent-wash);
+    color: var(--cc-text);
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-camera:hover .cc-account-nav-icon {
+    background: var(--cc-pink-bright);
+  }
+}
+
+:root .cc-app[data-entry=account] .cc-top > .cc-header-chat {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+  color: var(--cc-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cc-header-chat > .cc-assistant-portrait {
+  flex: none;
+}
+
+.cc-header-chat-copy {
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+  gap: 3px;
+}
+
+@media (max-width: 600px) {
+  .cc-header-chat .cc-account-owner {
+    inset-inline-start: 0;
+  }
+}
+
+.cc-app[data-entry=account] .cc-top > .cc-header-chat .cc-header-chat-copy small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cc-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cc-header-chat-copy small svg {
+  flex: none;
+  inline-size: 12px;
+  block-size: 12px;
+}
+
+@media (hover: hover) {
+  :root .cc-app[data-entry=account] .cc-top > .cc-header-chat:hover {
+    border-color: var(--cc-border);
+    background: var(--cc-accent-wash);
+  }
+}

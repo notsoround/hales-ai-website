@@ -1,0 +1,26 @@
+.cc-app[data-entry=account] .cc-top > .cc-account-menu { position:relative; flex:none; margin:0; }
+.cc-account-menu > button, .cc-account-menu section button { color:var(--cc-text); font:inherit; cursor:pointer; }
+.cc-account-menu > button { display:flex; gap:7px; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 13px; border:1px solid var(--cc-border); border-radius:24px; background:var(--cc-surface); }
+.cc-account-menu > section:not([hidden]) { position:absolute; top:calc(100% + 6px); right:0; width:max-content; min-width:184px; max-width:calc(100vw - 24px); display:grid; padding:5px; background:var(--cc-bg); border:1px solid var(--cc-border); border-radius:16px; box-shadow:0 12px 32px #0004; }
+.cc-account-menu section button { display:flex; align-items:center; gap:10px; padding:10px 12px; min-height:44px; border:none; border-radius:9px; background:transparent; text-align:left; }
+.cc-account-menu button:focus-visible { outline:2px solid var(--cc-pink); outline-offset:-2px; }
+.cc-account-menu section button:hover { background:var(--cc-accent-wash); }
+.cc-app[data-entry=account] .cc-top:has(#cupcake-menu:not([hidden])) { z-index:80; }
+.cc-app[data-entry=account] .cc-settings[data-menu-settings]:not([open]), .cc-app[data-entry=account] .cc-settings[data-menu-settings] > summary { display:none; }
+.cc-app[data-entry=account] .cc-settings[data-menu-settings][open] { position:absolute; inset-inline-end:0; }
+.cc-app[data-entry=account] .cc-top > .cc-account-menu button svg { flex:none; }
+@media(max-width:600px) {
+ .cc-account-menu > button { padding:0; }
+ .cc-account-menu > button > span { display:none; }
+}
+.cc-app[data-entry=account] > .cc-call-overlay:not([hidden]) {
+ position:fixed; inset:auto max(12px,env(safe-area-inset-right)) calc(var(--cc-nav-offset,70px) + env(safe-area-inset-bottom) + 8px) auto;
+ width:min(390px,calc(100% - 24px)); max-height:calc(100dvh - var(--cc-nav-offset,70px) - 36px);
+ box-sizing:border-box; padding:0 16px 14px; border:1px solid var(--cc-border); border-radius:22px;
+ background:var(--cc-bg); color:var(--cc-text); box-shadow:0 9px 40px #0005; overflow:auto; z-index:55;
+}
+.cc-call-overlay > header { display:flex; align-items:center; justify-content:space-between; padding:4px 0; gap:10px; border-bottom:1px solid var(--cc-border); }
+.cc-call-overlay > header h2 { font:inherit; font-weight:650; margin:0; }
+.cc-call-overlay > header button { display:grid; place-items:center; width:44px; height:44px; color:inherit; background:none; border:0; border-radius:12px; }
+.cc-call-overlay > header button:focus-visible { outline:2px solid var(--cc-pink); }
+@media(min-width:1024px) { .cc-app[data-entry=account] > .cc-call-overlay:not([hidden]) { bottom:18px; right:18px; } }

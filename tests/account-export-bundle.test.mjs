@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -109,7 +110,7 @@ async function open() {
  return {page,context,downloads,errors};
 }
 async function login(page,owner='a'){await page.getByLabel('Email',{exact:true}).fill(owner+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic '+owner.toUpperCase(),{exact:true}).first().waitFor();}
-async function settings(page){await page.locator('summary[aria-label="Settings"]').click();await page.locator('.cc-settings-group > summary').filter({hasText:'Download my data'}).click();await ui(page).waitFor();}
+async function settings(page){await openAccountSettings(page);await page.locator('.cc-settings-group > summary').filter({hasText:'Download my data'}).click();await ui(page).waitFor();}
 const ui=page=>page.getByRole('region',{name:'Download your data',exact:true});
 const prepare=page=>ui(page).getByRole('button',{name:'Prepare my download',exact:true}).click();
 const zip=page=>ui(page).getByRole('button',{name:'Download ZIP file',exact:true});

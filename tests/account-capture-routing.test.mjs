@@ -37,8 +37,8 @@ try {
         if (!localStorage.getItem('synthetic-account-server')) localStorage.setItem('synthetic-account-server','acc_synthetic_a');
       });
       await page.goto(origin+'/cupcake/account?tab=feed&rich=1');
-      const center=page.locator('nav button[data-nav="snap"]');
-      await center.waitFor({timeout:35000}).catch(async error=>{
+      const foodButton=page.locator('nav button[data-nav="snap"]');
+      await foodButton.waitFor({timeout:35000}).catch(async error=>{
         diagnostics.push(await page.evaluate(()=>({requests:performance.getEntriesByType('resource').length,
           last:performance.getEntriesByType('resource').slice(-5).map(r=>r.name.split('/').pop()),
           boot:typeof window.accountFixture,html:document.scripts.length})));
@@ -63,19 +63,23 @@ try {
       async function cancelFromHere() {
         const from=page.url();
         const historyLength=await page.evaluate(()=>history.length);
-        const bounds=await center.boundingBox();
-        assert.ok(bounds && bounds.width>=44 && bounds.height>=44,'center camera touch target');
-        assert.equal(await center.getAttribute('aria-label'),'Camera and food log');
-        await center.click();
+        const bounds=await foodButton.boundingBox();
+        assert.ok(bounds && bounds.width>=44 && bounds.height>=44,'Food camera touch target');
+        assert.equal(await foodButton.getAttribute('aria-label'),'Camera and food log');
+        await foodButton.click();
         await camera.getByRole('button',{name:'Close camera'}).click();
         await camera.waitFor({state:'detached'});
         assert.equal(page.url(),from,'Cancel keeps the exact source location');
         assert.equal(await page.evaluate(()=>history.length),historyLength,'Camera did not add a Back entry');
-        assert.equal(await center.evaluate(button=>document.activeElement===button),true,'Focus returns to Camera');
+        assert.equal(await foodButton.evaluate(button=>document.activeElement===button),true,'Focus returns to Camera');
         assert.deepEqual(await page.evaluate(()=>window.capturePosts),[],'Cancel did not file a photo');
       }
       await cancelFromHere();
-      await nav('library').click();
+      await nav('clock').click();
+      await page.getByRole('heading',{name:'Clock',exact:true}).waitFor();
+      await cancelFromHere();
+      await page.getByRole('button',{name:'Open menu',exact:true}).click();
+      await page.locator('[aria-label="Cupcake menu"]').getByText('Library',{exact:true}).click();
       const messages=page.getByRole('tab',{name:'Messages',exact:true});
       await messages.click();
       const messagesUrl=page.url();
@@ -85,12 +89,12 @@ try {
       await cancelFromHere();
       await page.goBack();
       assert.equal(page.url(),messagesUrl,'Back after Cancel returns directly to the previous Library subview');
-      await nav('chat').click();
+      await page.getByRole('button',{name:/^Chat with /}).click();
       const draft=page.getByRole('textbox',{name:/^Message /});
       await draft.fill('Synthetic unsent message');
       await cancelFromHere();
       assert.equal(await draft.inputValue(),'Synthetic unsent message');
-      await center.click();
+      await foodButton.click();
       await camera.getByRole('button',{name:'Food log',exact:true}).click();
       await page.getByRole('tab',{name:'Food log',exact:true}).waitFor();
       assert.equal(new URL(page.url()).searchParams.get('tab'),'snap');
@@ -98,7 +102,7 @@ try {
       await plan.click();
       await cancelFromHere();
       assert.equal(await plan.getAttribute('aria-selected'),'true','Cancel keeps the Food subtab');
-      console.log(name+' passed five cancel origins, unchanged history, chat draft, camera target and explicit Food log');
+      console.log(name+' passed six cancel origins including Clock and Library from the menu, unchanged history, chat draft, camera target and explicit Food log');
       const source=await page.evaluate(()=>{
         const c=document.createElement('canvas'); c.width=800;c.height=900;
         const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,800,900);
@@ -109,7 +113,7 @@ try {
       const file={name:'capture.png',mimeType:'image/png',buffer:Buffer.from(source,'base64')};
       const choose=async()=>{const camera=page.getByRole('dialog',{name:/^(Camera|Receipt camera|Meal camera)$/});
         await camera.locator('input[type=file]:not([capture])').setInputFiles(file);};
-      await center.click(); await choose();
+      await foodButton.click(); await choose();
       const preview=page.getByRole('dialog',{name:'Review capture'}), receipt=preview.getByRole('radio',{name:'Receipt',exact:true});
       await preview.waitFor();
       await page.waitForFunction(()=>document.querySelector('dialog[aria-label="Review capture"] [role="status"]')?.textContent?.includes('Send to your receipt reader'),null,{timeout:80000});

@@ -4,6 +4,10 @@ import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type Vo
 export { AccountRequestError } from './accountSession';
 
 export type VoiceConfig = { intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+export type LiveVoiceQuoteState =
+  | { state: 'checking' }
+  | { state: 'unavailable'; message: string }
+  | { state: 'ready'; quote: Readonly<VoiceConfig> };
 export type VoiceRecovery = { includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
@@ -31,6 +35,21 @@ const startErrors = new Set(['account_budget_exceeded','account_budget_unavailab
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => new AccountRequestError('The voice service returned an incomplete response. Check this conversation before starting another.', 'voice_invalid_response');
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+const quoteGenerations = new WeakMap<Readonly<VoiceConfig>, number>();
+
+export function voiceQuoteCanStart(quote: Readonly<VoiceConfig>): boolean {
+  return quote.available === true && !quote.startError
+    && validSeconds(quote.maxSeconds, quote.allowanceLimited === true) && validHold(quote.reservedMicros);
+}
+
+export function voiceQuoteFitsDisplayed(quote: VoiceConfig, displayed: Readonly<VoiceConfig>): boolean {
+  return voiceQuoteCanStart(quote) && displayed.allowanceLimited === quote.allowanceLimited
+    && quote.maxSeconds <= displayed.maxSeconds && quote.reservedMicros <= displayed.reservedMicros;
+}
+
+export function voiceQuoteBelongsTo(quote: Readonly<VoiceConfig>, generation: number): boolean {
+  return quoteGenerations.get(quote) === generation;
+}
 
 function recovery(value: unknown): VoiceRecovery {
   if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose' && k !== 'includeSetup')
@@ -129,8 +148,8 @@ export class AccountVoiceClient {
     return this.snapshot.identity.account_id;
   }
   dispose() { this.disposed = true; }
-  private async request(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string,unknown>) {
-    this.assert(); const value = await accountVoice<unknown>(route,body,this.snapshot);this.assert();return value;
+  private async request(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string,unknown>, signal?: AbortSignal) {
+    this.assert(); const value = await accountVoice<unknown>(route,body,this.snapshot,signal);this.assert();return value;
   }
   readRecovery(): VoiceRecovery|null {
     this.assert();
@@ -167,8 +186,8 @@ export class AccountVoiceClient {
     }
     return session;
   }
-  async config(): Promise<VoiceConfig> {
-    const value=await this.request('config',{});
+  async config(signal?: AbortSignal): Promise<VoiceConfig> {
+    const value=await this.request('config',{},signal);
     if (!object(value) || typeof value.available !== 'boolean'
       || (value.allowanceLimited !== undefined && value.allowanceLimited !== true)) throw invalid();
     if (value.startError !== undefined) {
@@ -177,8 +196,10 @@ export class AccountVoiceClient {
       return {available:value.available, allowanceLimited:true, intakeAvailable:value.intakeAvailable === true, maxSeconds:0, reservedMicros:0, startError:value.startError};
     }
     if (!validSeconds(value.maxSeconds, value.allowanceLimited === true) || !validHold(value.reservedMicros)) throw invalid();
-    return {available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
-      ...(value.allowanceLimited === true ? {allowanceLimited:true} : {})};
+    const quote = Object.freeze({available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
+      ...(value.allowanceLimited === true ? {allowanceLimited:true as const} : {})});
+    quoteGenerations.set(quote, this.snapshot.generation);
+    return quote;
   }
   async list(): Promise<VoiceSession[]> {
     const value=await this.request('list',{});

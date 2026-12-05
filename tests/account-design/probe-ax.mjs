@@ -1,6 +1,7 @@
 // Chrome's own accessibility tree (what TalkBack reads, in order) for Today, then with the assistant open, then Reports.
 // Fails (exit 1) on the reading-order, background-reachability and unnamed-panel bugs fixed in v2026.11.10-9.
 // Usage: W=390 ASSESS_ROOT="$PWD" ASSESS_OUT=/tmp/x node tests/account-design/probe-ax.mjs
+import { openAccountSettings } from '../account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import {signedIn,nav,browser,server} from './lib.mjs';
 const v=await signedIn(Number(process.env.W||390),process.env.T||'caribbean'),{p}=v;await p.waitForTimeout(500);
@@ -16,7 +17,7 @@ await nav(p,'Assistant');await p.waitForTimeout(500);const sheet=await tree();co
 if(Number(process.env.W||390)<=600){assert.doesNotMatch(sheet,/Good afternoon|Open calendar|Sign out/,'the page behind the phone assistant is not reachable');assert.match(sheet,/navigation "Cupcake"/,'the tab bar stays reachable');}
 await nav(p,'Fitness');await p.waitForTimeout(300);const fitness=await tree();console.log('=== Fitness\n'+fitness);
 assert.match(fitness,/heading "Fitness" L2/,'Fitness heading is exposed cleanly');
-await p.locator('summary[aria-label="Settings"]').click();await p.locator('#settings-sharing > summary').click();await p.waitForTimeout(600);const reports=await tree();console.log('=== Reports\n'+reports);
+await openAccountSettings(p);await p.locator('#settings-sharing > summary').click();await p.waitForTimeout(600);const reports=await tree();console.log('=== Reports\n'+reports);
 assert.doesNotMatch(reports,/tabpanel ""/,'every Reports tab panel is named');
 await p.getByRole('tab',{name:/Shared with me/}).focus();await p.keyboard.press('ArrowRight');
 assert.equal(await p.evaluate(()=>document.activeElement?.textContent),'My sharing & clients','arrow keys move between Reports tabs');

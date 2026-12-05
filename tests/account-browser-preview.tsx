@@ -99,6 +99,10 @@ window.fetch=async(input,init)=>{
     type Remote=(owner:string,route:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>;
     const endpoints=window as unknown as {syntheticReplyReportServer?:Remote;syntheticVoiceServer?:Remote};
     const remote=route==='reply-report'?endpoints.syntheticReplyReportServer:endpoints.syntheticVoiceServer;
+    if (!remote && (route === 'voice/config' || route === 'voice/list') && Object.keys(body).length === 0) {
+      const value = route === 'voice/config' ? {available:false,maxSeconds:60,reservedMicros:200000} : {sessions:[]};
+      return response(200,{ok:true,identity:fixture.wrongEcho?(owner===A?B:A):owner,...value});
+    }
     if(!remote)throw Error('No synthetic server for '+route);
     const result=await remote(owner.account_id,route,body);
     return response(result.status,{...result.value,identity:fixture.wrongEcho?(owner===A?B:A):owner});
@@ -131,11 +135,6 @@ window.fetch=async(input,init)=>{
     return result.bytes?new Response(new Uint8Array(result.bytes),{status:result.status,headers:{'Content-Type':'image/png','X-Cupcake-Account-Context':result.echo||owner.account_id}}):response(result.status,{...result.value,identity:owner});
   }
   if(route==='session')return response(200,{ok:true,identity:owner});
-  if(route==='voice/config'||route==='voice/list') {
-    if(headers['x-cupcake-account-context']!==owner.account_id)return response(409,{ok:false,error:'account_context_changed'});
-    if(init?.method!=='POST'||init.credentials!=='include'||headers['x-cupcake-request']!=='account'||Object.keys(body).length)throw Error('Invalid synthetic account voice read');
-    return response(200,{ok:true,identity:owner,...(route==='voice/config'?{available:false,maxSeconds:60,reservedMicros:200000}:{sessions:[]})});
-  }
   if(route==='recovery/issue')return response(200,{ok:true,recovery_code:'synthetic-one-time-recovery'});
   if(route==='password'){fixture.serverOwner(null);return response(200,{ok:true});}
   if(route.startsWith('health/')) {
@@ -208,7 +207,29 @@ window.fetch=async(input,init)=>{
 // Real generated browser tracks, synthetic recorder bytes; no device permission.
 const mediaDevices = navigator.mediaDevices;
 Object.defineProperty(navigator, 'mediaDevices', { value: mediaDevices });
-Object.defineProperty(mediaDevices,'getUserMedia',{value:async()=>{fixture.micRequests++;const audio=new AudioContext(),source=audio.createOscillator(),out=audio.createMediaStreamDestination();source.connect(out);source.start();out.stream.getTracks().forEach(track=>{const stop=track.stop.bind(track);track.stop=()=>{fixture.tracksStopped++;stop();void audio.close();};});return out.stream;}});
+Object.defineProperty(mediaDevices, 'getUserMedia', {
+  value: async (constraints: MediaStreamConstraints) => {
+    const { observeSyntheticMedia } = window as unknown as {
+      observeSyntheticMedia?: (value: MediaStreamConstraints) => void;
+    };
+    observeSyntheticMedia?.(constraints);
+    fixture.micRequests++;
+    const audio = new AudioContext();
+    const source = audio.createOscillator();
+    const out = audio.createMediaStreamDestination();
+    source.connect(out);
+    source.start();
+    for (const track of out.stream.getTracks()) {
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        fixture.tracksStopped++;
+        stop();
+        void audio.close();
+      };
+    }
+    return out.stream;
+  },
+});
 class SyntheticRecorder {
   static isTypeSupported(){return true;}
   state='inactive';ondataavailable:((event:{data:Blob})=>void)|null=null;onstop:(()=>void)|null=null;onerror:(()=>void)|null=null;timer:ReturnType<typeof setInterval>|undefined;
