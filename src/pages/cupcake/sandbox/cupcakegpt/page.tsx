@@ -596,7 +596,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
           assistantName={assistantName} active={compactCall||historyView||tab==='library'||(assistantOpen&&displayMode!=='text')} keepMediaOnHide showAllowance contextVersion={talkContextVersion} mode={historyView?'talk':tab==='library'?'library':displayMode==='voice'?'talk':'record'} onBusy={setMediaBusy} onActivity={setActivity}/></div>
         <div hidden={tab==='library'||displayMode!=='text'}>{!ACCOUNT_SESSIONS&&<div className="cc-assistant-text-intro"><p className="cc-muted">Your everyday conversations, saved across devices. Library keeps deeper research and original recordings.</p><button className="cc-text-button" onClick={()=>setSpeak(!speak)}>{speak?<Volume2 size={18}/>:<VolumeX size={18}/>}Read replies aloud: {speak?'on':'off'}</button></div>}<SectionBoundary label="Chat"><ChatView active={assistantOpen&&assistantMode==='text'} speak={speak&&!mediaBusy} mediaBusy={mediaBusy} locked={mediaBusy} assistantName={assistantName} onMode={ACCOUNT_SESSIONS?openAssistantMode:undefined} talkDisabled={talkDisabled} speakEnabled={ACCOUNT_SESSIONS?speak:undefined} onSpeakChange={ACCOUNT_SESSIONS?setSpeak:undefined}/></SectionBoundary></div>
       </AssistantShell>}
-      {access==='ready'&&screen==='snap'&&<SectionBoundary label="Food"><SnapView onBack={()=>setTab('feed')}/></SectionBoundary>}{access==='ready'&&screen==='week'&&<><button className="cc-text-button cc-week-back" onClick={()=>setTab('feed')}><ArrowLeft size={17}/>Back to Today</button><SectionBoundary label="Wins & losses"><WeekView initialView={ACCOUNT_SESSIONS?weekInitialView:null} onTalkAbout={openTalkAbout}/></SectionBoundary></>}
+      {access==='ready'&&screen==='snap'&&<SectionBoundary label="Food"><SnapView onBack={()=>setTab('feed')} followupActive={tab==='snap' && !compactCall && !setupOpen}/></SectionBoundary>}{access==='ready'&&screen==='week'&&<><button className="cc-text-button cc-week-back" onClick={()=>setTab('feed')}><ArrowLeft size={17}/>Back to Today</button><SectionBoundary label="Wins & losses"><WeekView initialView={ACCOUNT_SESSIONS?weekInitialView:null} onTalkAbout={openTalkAbout}/></SectionBoundary></>}
     </main>{ACCOUNT_SESSIONS && accountIdentity && <section id="cupcake-live-call" className="cc-call-overlay cc-call-overlay--orb" hidden={!compactCall} aria-label="Live conversation"
       onKeyDown={event => { if (event.key === 'Escape') {event.stopPropagation();closeCompact();} }}>
       <header><h2 className="cc-account-nav-sr-only" ref={callHeading} tabIndex={-1}>Live with {assistantName}</h2><button type="button" aria-label="Minimize call" onClick={closeCompact}><Minus size={20} aria-hidden="true"/></button></header>
@@ -733,7 +733,7 @@ function TodayHome({onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,on
 const ChatView = QuickChat;
 
 // ---------- SNAP (food photo) ----------
-const SnapView: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
+const SnapView: React.FC<{ onBack?: () => void; followupActive?: boolean }> = ({ onBack, followupActive }) => {
   const nutrition = useNutritionData();
   const reloadNutrition = nutrition.reload;
   const [selectedSavedMeal,setSelectedSavedMeal] = useState<string|null>(()=>new URLSearchParams(window.location.search).get('meal'));
@@ -856,7 +856,7 @@ const SnapView: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
       </div>
       <AccountFoodSections>
       {reviewFirst && mealQueue}
-      {ACCOUNT_SESSIONS ? <AccountPhotoMeal onSaved={()=>{notifyDataChanged('food');void loadRecentMeals();}} onOpenMeal={setSelectedSavedMeal}/> : <details className="cc-card cc-food-capture-panel" ref={captureSection} open={captureOpen} onToggle={event=>setCaptureOpen(event.currentTarget.open)}><summary>Log a food photo</summary>{cameraBlock}</details>}
+      {ACCOUNT_SESSIONS ? <AccountPhotoMeal onSaved={()=>{notifyDataChanged('food');void loadRecentMeals();}} onOpenMeal={setSelectedSavedMeal} followupActive={followupActive}/> : <details className="cc-card cc-food-capture-panel" ref={captureSection} open={captureOpen} onToggle={event=>setCaptureOpen(event.currentTarget.open)}><summary>Log a food photo</summary>{cameraBlock}</details>}
       {ACCOUNT_SESSIONS && <AccountManualMeal onSaved={()=>{notifyDataChanged('food');void loadRecentMeals();}}/>}
       <NutritionWorkspace {...nutrition} onOpenMeal={setSelectedSavedMeal} onSaveSettings={nutrition.saveSettings} onRetry={()=>void nutrition.reload()} onOpenCapture={ACCOUNT_SESSIONS ? undefined : ()=>{setCaptureOpen(true); requestAnimationFrame(()=>captureSection.current?.scrollIntoView({behavior:'smooth',block:'start'}));}}/>
       <SavedMealDialog mealId={selectedSavedMeal} meals={nutrition.history?.meals||[]} onSelect={setSelectedSavedMeal} onClose={()=>setSelectedSavedMeal(null)} onUpdated={()=>{notifyDataChanged('food');void nutrition.reload();}}/>

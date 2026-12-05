@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-photo-meal-'));
 const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-photo-account', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-photo-meal-preview.html'; next(); }); } }], define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen();
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
-const browser = await chromium.launch({ headless: true });
+const browser = await engine.launch({ headless: true });
+const screenshots = process.env.CUPCAKE_FOLLOWUP_SCREENSHOTS;
+if (screenshots) mkdirSync(screenshots, { recursive: true });
 async function open(search = '') {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage(); page.setDefaultTimeout(12000);
   await page.route('**/*', route => new URL(route.request().url()).origin === base || route.request().url().startsWith('data:') ? route.continue() : route.abort());
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base + '/cupcake/account' + search); await page.getByRole('button', { name: 'Take meal photo', exact: true }).waitFor();
+  await page.goto(base + '/cupcake/account' + search, {waitUntil:'domcontentloaded',timeout:30000}); await page.getByRole('button', { name: 'Take meal photo', exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('button')?.disabled);
   return { page, context, errors };
 }
@@ -31,7 +34,148 @@ async function resume(page) {
   await page.getByRole('button', { name: /^Check meal photo ·/ }).click();
 }
 async function saved(page) { await page.getByRole('heading', { name: 'Meal saved to your food log', exact: true }).waitFor(); }
+const followup = page => page.getByRole('dialog', { name: 'What’s inside?', exact: true });
+const answers = page => page.evaluate(() => window.photoFixture.requests.filter(row => row.body.action === 'food_photo_clarification_set'));
+const answerMode = (page, value) => page.evaluate(value => { window.photoFixture.answerMode = value; }, value);
+async function followupCases() {
+  {
+    const test = await open('?followup&theme=caribbean'), page = test.page;
+    await page.evaluate(() => {
+      const devices = navigator.mediaDevices;
+      Object.defineProperty(navigator, 'mediaDevices', {value:devices});
+      Object.defineProperty(devices, 'getUserMedia', { value: () => Promise.reject(new DOMException('Synthetic permission denial', 'NotAllowedError')) });
+    });
+    await mode(page, 'course');
+    await page.getByRole('button',{name:'Camera and food log',exact:true}).click();
+    const camera = page.getByRole('dialog',{name:'Camera',exact:true});
+    await camera.waitFor();
+    await choose(page, camera.getByLabel('Choose photo from library'));
+    const review = page.getByRole('dialog',{name:'Review capture'});
+    await review.getByRole('radio',{name:'Meal',exact:true}).check();
+    await review.getByRole('button',{name:'Log meal',exact:true}).click();
+    await page.getByRole('button',{name:'Add as another course'}).click();
+    await followup(page).waitFor();
+    assert.equal(await followup(page).getByRole('textbox').count(),0);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'What’s inside?');
+    if (screenshots) {
+      await page.mouse.move(0,0);
+      await page.screenshot({path:path.join(screenshots,`${engine.name()}-camera-followup.png`)});
+    }
+    assert.ok(await followup(page).evaluate(node => node.getBoundingClientRect().width <= innerWidth && node.scrollWidth === node.clientWidth));
+    const original = (await page.evaluate(() => window.photoFixture.meals()))[0];
+    await answerMode(page,'holdAnswer');
+    await followup(page).getByRole('button',{name:'Black beans',exact:true}).dblclick({force:true});
+    await page.waitForFunction(() => window.photoFixture.held === 'answer');
+    assert.equal((await answers(page)).length,1);
+    assert.deepEqual((await answers(page))[0].body,{action:'food_photo_clarification_set',mealId:original.id,expectedRevision:0,optionId:'choice_2'});
+    await page.evaluate(() => { window.photoFixture.answerMode='holdAnswerReadback'; window.photoFixture.release(); });
+    await page.waitForFunction(() => window.photoFixture.held === 'get');
+    assert.equal(await page.getByText('Estimate updated.',{exact:true}).count(),0);
+    await page.evaluate(() => window.photoFixture.release());
+    await followup(page).waitFor({state:'hidden'});
+    await page.getByText('Estimate updated.',{exact:true}).waitFor();
+    await page.getByText('520 kcal (estimate)',{exact:true}).waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Course added to the same meal');
+    const revised = (await page.evaluate(() => window.photoFixture.meals()))[0];
+    assert.equal(revised.id,original.id);
+    assert.equal(revised.mealGroupId,original.mealGroupId);
+    assert.equal(revised.sameMealAs,original.sameMealAs);
+    assert.equal((await uploads(page)).length,1);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: center camera path, same meal/course, one apply, verified readback, accessible controls and restored focus');
+  }
+  for (const decline of ['Other','Skip']) {
+    const test = await open('?followup&layout&count=0&light'), page = test.page;
+    await choose(page);
+    await followup(page).waitFor();
+    await page.keyboard.press('Escape');
+    await followup(page).waitFor({state:'hidden'});
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Quick question');
+    assert.equal((await answers(page)).length,0);
+    await page.reload();
+    await page.getByRole('button',{name:'View saved meal',exact:true}).click();
+    const details = page.getByRole('dialog',{name:'Meal details',exact:true});
+    assert.equal(await followup(page).count(),0);
+    await details.getByRole('button',{name:'Quick question',exact:true}).click();
+    await followup(page).waitFor();
+    await page.keyboard.press('Escape');
+    await followup(page).waitFor({state:'hidden'});
+    assert.equal(await details.isVisible(),true);
+    await details.getByRole('button',{name:'Quick question',exact:true}).click();
+    if (screenshots && decline === 'Other') {
+      await page.setViewportSize({width:1280,height:900});
+      await page.screenshot({path:path.join(screenshots,`${engine.name()}-saved-followup-light.png`)});
+    }
+    await followup(page).getByRole('button',{name:decline,exact:true}).click();
+    await followup(page).waitFor({state:'hidden'});
+    assert.equal((await answers(page)).length,1);
+    assert.equal((await answers(page))[0].body.optionId,null);
+    assert.equal((await answers(page))[0].body.declineReason,decline.toLowerCase());
+    assert.deepEqual((await page.evaluate(() => window.photoFixture.meals()))[0].photoClarification,
+      {status:'skipped',revision:1,selectedOptionId:null,declineReason:decline.toLowerCase()});
+    await details.getByText(decline === 'Other' ? 'Marked as something else. Estimate unchanged.' : 'Question skipped. Estimate unchanged.',{exact:true}).waitFor();
+    assert.equal(await details.getByRole('button',{name:'Quick question',exact:true}).count(),0);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: previously saved meal resumes only on selection and '+decline+' records a no-typing decline');
+  }
+  for (const recovery of ['lostAnswer','beforeAnswer','conflict','unavailable']) {
+    const test = await open('?followup'), page = test.page;
+    await choose(page);
+    await followup(page).waitFor();
+    await answerMode(page,recovery);
+    await followup(page).getByRole('button',{name:'Chicken',exact:true}).click();
+    if (recovery === 'unavailable') {
+      await followup(page).getByText('This question is no longer available.').waitFor();
+      assert.equal(await followup(page).getByRole('button',{name:'Chicken',exact:true}).count(),0);
+      await followup(page).getByRole('button',{name:'Close photo question'}).click();
+    } else if (recovery === 'conflict') {
+      await page.getByText('Showing the latest saved estimate.').waitFor();
+    } else {
+      await followup(page).getByRole('button',{name:'Check again'}).click();
+      if (recovery === 'beforeAnswer') {
+        await followup(page).getByRole('button',{name:'Retry answer',exact:true}).click();
+      }
+      await page.getByText('Estimate updated.',{exact:true}).waitFor();
+    }
+    await followup(page).waitFor({state:'hidden'});
+    assert.equal((await answers(page)).length,recovery === 'beforeAnswer' ? 2 : 1);
+    assert.equal((await uploads(page)).length,1);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: '+recovery+' keeps the exact owned meal and does not trigger a second analysis');
+  }
+  {
+    const test = await open('?followup&layout&count=0'), page = test.page;
+    await choose(page);
+    await page.getByRole('button',{name:'Keep this request and log another photo'}).click();
+    await page.waitForFunction(() => window.photoFixture.savedCallbacks === 1);
+    assert.equal(await followup(page).count(),0);
+    assert.equal((await answers(page)).length,0);
+    await page.getByRole('button',{name:'View saved meal',exact:true}).click();
+    assert.equal(await followup(page).count(),0);
+    await page.getByRole('button',{name:'Quick question',exact:true}).waitFor();
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: a background estimate can expose a saved question without opening a sheet');
+  }
+  {
+    const test = await open('?followup'), page = test.page;
+    await mode(page,'holdGet');
+    await choose(page);
+    await page.waitForFunction(() => window.photoFixture.held === 'get');
+    await page.getByRole('button',{name:'Open chat over Food',exact:true}).click();
+    await page.evaluate(() => window.photoFixture.release());
+    await saved(page);
+    assert.equal(await followup(page).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Quick question',exact:true}).count(),0);
+    await page.getByRole('button',{name:'Return to Food',exact:true}).click();
+    await page.getByRole('button',{name:'Quick question',exact:true}).waitFor();
+    assert.equal(await followup(page).count(),0);
+    assert.deepEqual(test.errors,[]); await test.context.close();
+    console.log('PASS: a photo completing while another assistant screen covers Food stays quiet until explicitly reopened');
+  }
+}
 try {
+  await followupCases();
+  if (!process.argv.includes('--followup-only')) {
   const normal = await open(), page = normal.page;
   await page.getByText('Portions, meal time & how it works', { exact: true }).click();
   await page.getByLabel('Portion or meal note (optional)').fill('Half the rice');
@@ -251,4 +395,9 @@ try {
   console.log('PASS: starting the next photo does not strand earlier completed saves or trigger another estimate');
 
 
+  }
+} catch (error) {
+  const page = browser.contexts().at(-1)?.pages().at(-1);
+  if (page && !page.isClosed()) console.error('Synthetic fixture:', (await page.locator('body').innerText()).slice(-4000));
+  throw error;
 } finally { await browser.close(); await server.close(); rmSync(cacheDir, { recursive: true, force: true }); }
