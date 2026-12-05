@@ -160,6 +160,8 @@ try {
         assert.equal(route, 'coach/grants/received');
         return {status: 200, value: {ok: true, grants: []}};
       });
+      // Layout checks do not exercise the separate legacy IndexedDB migration fixture.
+      if (account) await context.addInitScript(() => sessionStorage.setItem('synthetic-legacy-seeded', '1'));
       const page = await context.newPage(); page.setDefaultTimeout(10000);
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(base + (account ? '/cupcake/account' : '/cupcake'), {waitUntil: 'domcontentloaded', timeout: 45000});
@@ -239,6 +241,11 @@ try {
             else await assistant.press('Enter');
             await assertPalette(page, expected, underlying, false, account);
             assert.equal(await page.locator('#cupcake-assistant.is-panel').isVisible(), false);
+          }
+          // Give each set of accelerated UI transitions its own WebKit history document.
+          if (engine === webkit) {
+            await page.reload({waitUntil: 'domcontentloaded', timeout: 45000});
+            await button(page, 'Today').waitFor();
           }
         }
       }
