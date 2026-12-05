@@ -11,8 +11,12 @@ import './today-screen-time.css';
 
 export function TodayScreenTime({ refreshDay }: { refreshDay: string }) {
   const enabled = useLab('today-screen-time');
+  return enabled ? <AccountScreenTime refreshDay={refreshDay} /> : null;
+}
+
+export function AccountScreenTime({ refreshDay, expanded = false }: { refreshDay: string; expanded?: boolean }) {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
-  return enabled && session.identity ? <ScreenTimeReading key={session.generation} refreshDay={refreshDay} /> : null;
+  return session.identity ? <ScreenTimeReading key={session.generation} refreshDay={refreshDay} initiallyExpanded={expanded} /> : null;
 }
 
 function timeTotal(report: ScreenTimeReport) {
@@ -48,7 +52,7 @@ function AppBreakdown({ report }: { report: ScreenTimeReport }) {
   </>;
 }
 
-function ScreenTimeReading({ refreshDay }: { refreshDay: string }) {
+function ScreenTimeReading({ refreshDay, initiallyExpanded }: { refreshDay: string; initiallyExpanded: boolean }) {
   const [reports, setReports] = useState<ScreenTimeReport[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [refresh, reload] = useReducer(value => value + 1, 0);
@@ -85,7 +89,7 @@ function ScreenTimeReading({ refreshDay }: { refreshDay: string }) {
   const yesterdayDay = addDays(refreshDay, -1);
   const yesterday = reports.find(row => row.date === yesterdayDay);
   const hasToday = report.date === refreshDay && report.windowKind === 'day_to_now';
-  return <details className="nx-screen-time">
+  return <details className="nx-screen-time" open={initiallyExpanded}>
     <summary>
       {icon}
       <span className="nx-screen-time-title"><strong>Screen time</strong><small><time dateTime={report.date}>{reportCaption(report, refreshDay)}</time></small></span>

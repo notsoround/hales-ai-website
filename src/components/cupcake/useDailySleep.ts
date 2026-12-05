@@ -6,7 +6,7 @@ import { NUTRITION_TIME_ZONE } from './nutritionModel';
 
 export type DailySleep = {
   status: 'recorded' | 'no_record' | 'unavailable'; source?: string;
-  asleepMinutes?: number | null; sessionMinutes?: number | null; estimated?: boolean; reason?: string;
+  asleepMinutes?: number | null; sessionMinutes?: number | null; estimated?: boolean; reason?: string; reportedAt?: string | null;
 };
 export function sleepSourceLabel(sleep: DailySleep) {
   const sources: Record<string, string> = { google_sleep_api_phone: 'Phone', ringconn: 'RingConn', apple_health: 'Apple Health', health_connect: 'Health Connect' };

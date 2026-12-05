@@ -50,13 +50,14 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
   </details></li>;
 }
 
-export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing }: {
+export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing, initiallyExpanded = false }: {
   clock: ClockEstimate;
   now: number;
   onOpenMeal: (mealId: string) => void;
   onOpenHistory: (day: string) => void;
   historyComplete: boolean;
   timeMissing: boolean;
+  initiallyExpanded?: boolean;
   activity: {
     restingSource: 'scale' | 'weight' | null;
     walkingStatus: 'available' | 'unavailable';
@@ -66,7 +67,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
 }) {
   const heading = useId();
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const { generation } = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const illustrated = useLab('meal-illustrations');
   const visible = expanded ? clock.rows.slice(-limit).reverse() : [];
@@ -95,7 +96,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
   } else if (clock.rows.length) headline = unknownMeals ? 'Calories needed' : 'Burn estimate unavailable';
 
   return <section id="meal-energy-clock" tabIndex={-1} className="cc-card cc-meal-clock" aria-labelledby={heading}>
-    <details className="cc-meal-clock-disclosure" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <details className="cc-meal-clock-disclosure" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="cc-meal-clock-heading">
         <ClockMeter fraction={knownKcal && balance !== null ? balance / knownKcal : 0}/>
         <span className="cc-meal-clock-detail"><strong id={heading}>Meal energy clock</strong><span>{headline}</span></span>
