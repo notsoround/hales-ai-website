@@ -309,6 +309,7 @@ async function run() {
   await waitForFoodCalories('1,660');
   assert.equal(await bands.count(), 0);
   await today();
+  await page.getByRole('tab', { name: /^Calories/i }).click();
   await expectPrimary(todayFace, 1660);
   assert.equal(await bands.count(), 0);
   await setLab(true);
