@@ -118,7 +118,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (isCurrent() && !request.signal.aborted) { setConfig(quote); return quote; }
     } catch (cause) {
       if (isCurrent() && !request.signal.aborted) {
-        if (oneTapCheck) setConfig(null);
+        setConfig(null);
         setError(voiceError(cause));
       }
     } finally {

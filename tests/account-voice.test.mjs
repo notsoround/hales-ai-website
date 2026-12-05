@@ -22,6 +22,11 @@ const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + 'cupcake/account?' + query);
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
+  if (query.includes('liveControl')) {
+    const controls = page.getByRole('region', { name: 'Live call controls' });
+    await page.getByText(/Vapi · .* micros/).waitFor();
+    return { context, page, panel, controls, errors };
+  }
   await panel.getByText(query.includes('allowance=empty') ? /AI allowance is used or reserved/ : query.includes('allowance')
     ? /Up to 25 minutes with your current allowance/ : query.includes('minute') ? /Up to 60 seconds per conversation/ : /Up to 180 seconds per conversation/).waitFor();
   return { context, page, panel, errors };
@@ -46,6 +51,118 @@ const promptReview = async (page, text = 'Can you mark my six missed calls as re
   await page.evaluate(command => window.voiceFixture.utterance(command), text);
   await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).waitFor();
 };
+async function liveControlCases() {
+  const live = page => page.getByRole('button', { name: 'Live call', exact: true });
+  const confirmedEnds = page => page.getByLabel('Confirmed live ends');
+  {
+    const view = await open('liveControl&allowance'), { page, controls } = view;
+    await page.getByLabel('Library draft').fill('A draft in the source view.');
+    await page.getByRole('button', { name: 'Voice history', exact: true }).click();
+    const history = page.getByRole('region', { name: 'Saved voice conversations' });
+    await history.getByRole('button', { name: 'Open saved conversation', exact: true }).first().click();
+    await history.getByRole('heading', { name: 'Saved conversation' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Start conversation', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await live(page).evaluate(button => button.click());
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    await live(page).dblclick();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    assert.equal(await controls.getByRole('region', { name: 'Saved voice conversations' }).count(), 0);
+    assert.equal(await controls.getByRole('button', { name: 'Start conversation', exact: true }).count(), 0);
+    assert.equal((await counts(page)).starts, 1);
+    await page.getByRole('button', { name: 'Voice history', exact: true }).click();
+    assert.equal((await counts(page)).active, 1);
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    assert.equal(await page.getByLabel('Library draft').inputValue(), 'A draft in the source view.');
+    assert.equal(await confirmedEnds(page).textContent(), '0');
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    assert.equal(await confirmedEnds(page).textContent(), '1');
+    assert.equal((await counts(page)).active, 0);
+    assert.equal(await page.getByLabel('Library draft').inputValue(), 'A draft in the source view.');
+    await live(page).click();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    assert.equal((await counts(page)).starts, 2);
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    assert.equal(await confirmedEnds(page).textContent(), '2');
+    await finish(view, 'first trusted call starts once in a portal, preserves the source, and returns only after the verified end');
+  }
+  {
+    const view = await open('liveControl&allowance'), { page, controls } = view;
+    await voice(page, () => { window.voiceFixture.holdQuote = true; });
+    await live(page).click();
+    await controls.getByText('Checking your voice allowance…', { exact: true }).waitFor();
+    await controls.getByRole('button', { name: 'Cancel start', exact: true }).click();
+    await controls.getByText(/Microphone off/).first().waitFor();
+    await voice(page, () => { window.voiceFixture.holdQuote = false; window.voiceFixture.releaseQuote(); });
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    assert.equal(await confirmedEnds(page).textContent(), '0');
+    await finish(view, 'first-use cancellation while the quote is pending never asks for microphone access');
+  }
+  {
+    const view = await open('liveControl&allowance&voiceCap=200000'), { page, controls } = view;
+    await page.getByText('Vapi · 60s · 200000 micros', { exact: true }).waitFor();
+    await voice(page, () => { window.voiceFixture.quoteCap = 300000; });
+    await live(page).click();
+    await controls.getByText(/Your voice allowance changed/).waitFor();
+    await page.getByText('Vapi · 90s · 300000 micros', { exact: true }).waitFor();
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    await live(page).click();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    assert.equal(await voice(page, () => window.voiceFixture.requests.find(row => row.route === 'voice/start').body.max_hold_micros), 300000);
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    await finish(view, 'an increased quote requires another explicit tap and sends the displayed maximum hold');
+  }
+  {
+    const view = await open('liveControl&behavior=notDispatched'), { page, controls } = view;
+    await live(page).click();
+    const retry = controls.getByRole('button', { name: 'Try live call again', exact: true });
+    await retry.waitFor();
+    assert.equal(await confirmedEnds(page).textContent(), '0');
+    assert.equal((await counts(page)).starts, 1);
+    assert.deepEqual(await voice(page, () => window.voiceFixture.capturedTracks.map(track => track.readyState)), ['ended']);
+    assert.equal((await counts(page)).active, 0);
+    await retry.click();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    assert.equal((await counts(page)).starts, 2);
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    assert.equal(await confirmedEnds(page).textContent(), '1');
+    await finish(view, 'known undispatched call stays in the overlay for explicit manual retry');
+  }
+  {
+    const view = await open('liveControl&allowance&staleLiveQuote'), { page, controls } = view;
+    await voice(page, () => window.voiceFixture.switchOwner('B'));
+    await page.getByText('Vapi · 180s · 750000 micros', { exact: true }).waitFor();
+    await live(page).click();
+    assert.equal(await controls.isVisible(), false);
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    await finish(view, 'an earlier account’s disclosed quote cannot authorize the new owner’s tap');
+  }
+  {
+    const view = await open('liveControl&allowance'), { page, controls } = view;
+    await voice(page, () => { window.voiceFixture.failQuote = true; });
+    await live(page).click();
+    const retry = controls.getByRole('button', { name: 'Check voice availability', exact: true });
+    await retry.waitFor();
+    assert.equal(await live(page).isEnabled(), false);
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    await voice(page, () => { window.voiceFixture.failQuote = false; });
+    await retry.click();
+    await live(page).click();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    await finish(view, 'a failed revalidation disables the old price until successful refresh and another tap');
+  }
+}
 async function savedConversationCases() {
   {
     const view = await open('postCall=late&behavior=emptyResult', 390, { virtualClock: true }), { page, panel } = view;
@@ -610,7 +727,7 @@ async function fullVoiceSuite() {
 }
 
 try {
-  for (const [query, optIn, extra] of [
+  if (!process.argv.includes('--live-control-only')) for (const [query, optIn, extra] of [
     ['intake', false, { purpose: 'intake' }],
     ['setup', false, {}],
     ['setup', true, { includeSetup: true }],
@@ -629,8 +746,9 @@ try {
     assert.deepEqual(sent, extra);
     await finish(view, 'Explicit Start with ' + JSON.stringify(extra));
   }
-  await savedConversationCases();
-  if (!process.argv.includes('--saved-only')) await fullVoiceSuite();
+  if (!process.argv.includes('--live-control-only')) await savedConversationCases();
+  if (!process.argv.includes('--live-control-only') && !process.argv.includes('--saved-only')) await fullVoiceSuite();
+  if (!process.argv.includes('--saved-only')) await liveControlCases();
   console.log(`PASS ${completed} focused account-voice scenarios on ${engine.name()}. All media, accounts, transcripts and API replies simulated; no live calls, deployment or provider requests.`);
 } catch (error) {
   const page = browser.contexts().at(-1)?.pages().at(-1);
