@@ -391,12 +391,6 @@
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-commit-form button:disabled {
   background: var(--nx-surface-2); color: var(--nx-ink-3); border: 1px solid var(--nx-hair);
 }
-:root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-recap-chip[data-mood=rain] {
-  border-color: rgba(84, 136, 194, .32);
-}
-:root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-recap-chip[data-mood=sunbreak] {
-  border-color: rgba(206, 146, 56, .36);
-}
 /* Honest telemetry error, retry & staleness contrast on Porcelain */
 :root[data-cc-scheme=light] .cc-app[data-entry=account][class][class] .nx-fitness-error {
   background: rgba(168, 91, 0, .08);
