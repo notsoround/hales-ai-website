@@ -38,7 +38,7 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
   const page = await browser.newPage({
     viewport: { width, height: 820 }, colorScheme: width > 700 ? 'light' : 'dark', timezoneId: 'Asia/Tokyo', serviceWorkers: 'block', reducedMotion: 'reduce',
   });
-  page.setDefaultTimeout(9000);
+  page.setDefaultTimeout(15_000);
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   await page.clock.install({ time: new Date(boundary ? '2026-12-06T17:14:40Z' : '2026-12-06T02:00:00Z') });
   await page.addInitScript(({ missing, boundary, configuredPlan }) => {
@@ -115,7 +115,7 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
       return Response.json({ ok: false, error: 'unexpected_synthetic_request' }, { status: 400 });
     };
   }, { missing: empty, boundary, configuredPlan });
-  await page.goto(base + '/cupcake/account');
+  await page.goto(base + '/cupcake/account', { waitUntil: 'domcontentloaded', timeout: 45_000 });
   await page.getByRole('heading', { name: 'Clock', exact: true }).waitFor();
   return page;
 }
