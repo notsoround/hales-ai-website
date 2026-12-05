@@ -8,7 +8,7 @@ import { MealClockDialBand } from './MealClockDialBand';
 import { mealClockBand } from './mealClockDial';
 import { clockDuration, MEAL_CLOCK_WINDOW_MS, outsideMealClockView, type MealEnergyClock as ClockEstimate } from './mealEnergyClock';
 import { MealEnergyClock } from './MealEnergyClockCard';
-import { AccountScreenTime } from './noir/TodayScreenTime';
+import { AccountScreenTime, type ScreenTimeCoverage } from './noir/TodayScreenTime';
 import { durationLabel } from './noir/dialReadings';
 import { useNutritionData } from './nutritionApi';
 import { addDays, dayLabel, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay, type FoodHistoryMeal } from './nutritionModel';
@@ -37,6 +37,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
   const [now, setNow] = useState(Date.now);
   const [mealId, setMealId] = useState<string | null>(null);
   const [sleepHistoryOpen, setSleepHistoryOpen] = useState(false);
+  const [screenTimeCoverage, setScreenTimeCoverage] = useState<ScreenTimeCoverage>('checking');
   const [spendRevision, setSpendRevision] = useState(0);
   const mealTrigger = useRef<HTMLElement | null>(null);
   const sourcesSummary = useRef<HTMLElement | null>(null);
@@ -114,7 +115,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
           <button type="button" className="cc-secondary" onClick={() => { setSleepHistoryOpen(true); sourcesSummary.current?.focus(); }}>Sleep history</button>
         </div>
       </details>}
-      <AccountScreenTime refreshDay={today} compact />
+      <AccountScreenTime refreshDay={today} compact onCoverage={setScreenTimeCoverage} />
       {knownSpend && spend && <details className="cc-time-reading-panel cc-card">
         <summary><Coins size={18} aria-hidden="true" /><span>Spent today<small>{spend.coverage.status === 'complete' ? 'Net spending' : 'Recorded subtotal'}</small></span>
           <strong>{spendMoney(spend.netCents)}</strong><ChevronDown size={16} aria-hidden="true" /></summary>
@@ -134,7 +135,9 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
       <div className="cc-time-reading-body">
         {!lastMeal && <p>{loading || (!history && !error) ? 'Checking your meal log…' : !history ? 'Couldn’t load your meal log.' : 'No confirmed meal with a saved eating time.'}</p>}
         {error && <p>{error} <button type="button" onClick={() => void reload()}>Retry meal log</button></p>}
-        <p>Screen time covers the Android apps in your saved reports.</p>
+        <p>{screenTimeCoverage === 'recorded' ? 'Screen time covers the Android apps in your saved reports.' :
+          screenTimeCoverage === 'no_report' ? 'No tracked app time is available in the last 7 days.' :
+          screenTimeCoverage === 'unavailable' ? 'Couldn’t load screen-time reports.' : 'Checking screen-time reports…'}</p>
         {!knownSpend && <p>{spending.failed ? 'Couldn’t load spending.' : spend ? 'No spending total is available for today.' : 'Checking spending…'}
           {spending.failed && <> <button type="button" onClick={refreshSpending}>Retry spending</button></>}</p>}
         <div className="cc-time-links">
