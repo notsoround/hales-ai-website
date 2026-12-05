@@ -1,48 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Headphones, PencilLine } from 'lucide-react';
 import { accountData, AccountRequestError } from './accountSession';
 import { MealDialog } from './MealDialog';
 import { personalStorage } from './personalStorage';
 import type { VoiceSession } from './accountVoice';
+import type { CoachingStyle, Intake, IntakeResponse } from './useAccountIntake';
 import './account-intake.css';
 
-export type CoachingStyle = 'gentle' | 'direct' | 'practical';
-type Answers = {
-  goal: string | null;
-  dietaryPreferences: string[];
-  foodsToAvoid: string[];
-  coachingStyle: CoachingStyle | null;
-};
-type Intake = {
-  schemaVersion: 1;
-  revision: number;
-  status: 'not_started' | 'draft' | 'complete';
-  answers: Answers;
-};
-type IntakeResponse = { intake: Intake };
 const laterKey = 'intake-v1-remind-later';
 function dismissed() {
   try { return personalStorage('localStorage').getItem(laterKey) === '1'; } catch { return false; }
-}
-
-export function useAccountIntake(enabled: boolean) {
-  const [profile, setProfile] = useState<Intake | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    setLoadError(false);
-    accountData<IntakeResponse>({ action: 'intake_get' }, controller.signal)
-      .then(result => {
-        if (!controller.signal.aborted && result.intake?.schemaVersion === 1) setProfile(result.intake);
-      })
-      .catch(error => {
-        if (!controller.signal.aborted && (!(error instanceof AccountRequestError) || error.code !== 'intake_not_ready')) setLoadError(true);
-      });
-    return () => controller.abort();
-  }, [enabled, retry]);
-  return { profile, setProfile, loadError, reload: () => setRetry(value => value + 1) };
 }
 
 export function IntakeInvitation({ profile, onOpen }: { profile: Intake; onOpen: () => void }) {
@@ -78,6 +45,8 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
   const request = useRef<{ payload: string; id: string } | null>(null);
   const lock = useRef(false);
   const turns = interview?.result?.messages.filter(line => line.role === 'user');
+  const edited = goal !== (base.answers.goal || '') || style !== (base.answers.coachingStyle || '')
+    || diet !== base.answers.dietaryPreferences.join(', ') || avoid !== base.answers.foodsToAvoid.join(', ');
   async function reload() {
     try {
       const { intake } = await accountData<IntakeResponse>({ action: 'intake_get' });
@@ -135,7 +104,7 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
                 {base.status !== 'complete' && <button className="cc-secondary" type="button" onClick={() => void save('draft')}>Save draft</button>}</div>
             </fieldset>
           </form>
-          {!interview && <button className="cc-text-button" disabled={busy || saving} onClick={onInterview}>Start a voice interview</button>}
+          {!interview && !edited && !conflict && <button className="cc-text-button" disabled={busy || saving} onClick={onInterview}>Start a voice interview</button>}
         </>}
       {error && <p role="alert">{error}</p>}
       {conflict && <button className="cc-secondary" onClick={() => void reload()}>Replace draft with saved answers</button>}

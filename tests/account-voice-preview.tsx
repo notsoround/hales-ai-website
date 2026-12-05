@@ -135,7 +135,7 @@ window.fetch = async (input, init) => {
   }
   if (route === 'recordings/list') return response(200, { recordings: [], total: 0, hasMore: false, nextCursor: null });
   const allowance = params.has('allowance') && identity === owners.A;
-  if (route === 'voice/config') return response(200, { available: fixture.available, ...(allowance
+  if (route === 'voice/config') return response(200, { available: fixture.available, intakeAvailable: params.has('intake') || params.has('setup'), ...(allowance
     ? allowanceQuote(identity.account_id) : { maxSeconds, reservedMicros: params.has('minute') ? 200000 : 750000 }) });
   if (route === 'voice/list') return response(200, { sessions: [saved(), ...fixture.records().filter(row => row.owner === identity.account_id && row.session.state === 'ended').map(row => publicSession(row.session))] });
   const rows = fixture.records();
@@ -247,7 +247,7 @@ function Preview() {
   return <div className="cc-app" data-entry="account" data-appearance={params.get('theme') === 'rose' ? 'rose' : 'caribbean'}><main style={{ maxWidth: 900, margin: 'auto', padding: 12 }}>
     <p>Local simulated voice, accounts and audio. No real calls or providers.</p>
     <nav aria-label="Synthetic studio modes"><button onClick={() => setMode('talk')}>Talk preview</button><button onClick={() => setMode('record')}>Record preview</button><button onClick={() => setVisible(value => !value)}>{visible ? 'Hide studio' : 'Show studio'}</button></nav>
-    {visible && session.identity ? <CupcakeStudio key={session.generation} mode={mode} assistantName={params.get('theme') === 'rose' ? 'Matthieu' : 'Cupcake'} active onBusy={() => {}} /> : <p role="status">Synthetic studio locked or closed.</p>}
+    {visible && session.identity ? <CupcakeStudio intakeInterview={params.has('intake')} hasCompleteSetup={params.has('setup')} key={session.generation} mode={mode} assistantName={params.get('theme') === 'rose' ? 'Matthieu' : 'Cupcake'} active onBusy={() => {}} /> : <p role="status">Synthetic studio locked or closed.</p>}
   </main></div>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

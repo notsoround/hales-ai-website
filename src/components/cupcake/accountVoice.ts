@@ -4,7 +4,7 @@ import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type Vo
 export { AccountRequestError } from './accountSession';
 
 export type VoiceConfig = { intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
-export type VoiceRecovery = { purpose?: 'intake'; requestId: string; sessionId?: string };
+export type VoiceRecovery = { includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
   source: 'vapi_authenticated_call_read'; evidenceType: 'speech-to-text estimate'; providerCallId: string;
@@ -32,11 +32,12 @@ const invalid = () => new AccountRequestError('The voice service returned an inc
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 function recovery(value: unknown): VoiceRecovery {
-  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose')
+  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose' && k !== 'includeSetup')
+    || (value.includeSetup !== undefined && (value.includeSetup !== true || value.purpose !== undefined))
     || (value.purpose !== undefined && value.purpose !== 'intake')
     || typeof value.requestId !== 'string' || !UUID.test(value.requestId)
     || (value.sessionId !== undefined && (typeof value.sessionId !== 'string' || !UUID.test(value.sessionId)))) throw invalid();
-  return { requestId: value.requestId, ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
+  return { requestId: value.requestId, ...(value.includeSetup === true ? {includeSetup: true as const} : {}), ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
 }
 
 function savedResult(value: unknown): VoiceResult {
@@ -139,13 +140,14 @@ export class AccountVoiceClient {
     try {this.storage.setItem(KEY,JSON.stringify(value));if (JSON.stringify(this.readRecovery()) !== JSON.stringify(value)) throw Error();}
     catch {throw new AccountRequestError('This browser cannot save voice recovery. Enable local storage before starting a conversation.', 'voice_recovery_unavailable');}
   }
-  prepare(purpose?: 'intake'): VoiceRecovery {
+  prepare(purpose?: 'intake', includeSetup = false): VoiceRecovery {
     const held = this.readRecovery();
     if (held) {
-      if (held.purpose !== purpose) throw new AccountRequestError('Finish the previous voice request before switching conversations.', 'voice_request_purpose_conflict');
+      if (held.purpose !== purpose || (held.includeSetup === true) !== includeSetup)
+        throw new AccountRequestError('Check the previous voice request before changing its setup options.', 'voice_request_purpose_conflict');
       return held;
     }
-    const value = { requestId: crypto.randomUUID(), ...(purpose ? { purpose } : {}) };
+    const value = { requestId: crypto.randomUUID(), ...(includeSetup ? {includeSetup: true as const} : {}), ...(purpose ? { purpose } : {}) };
     this.save(value);
     return value;
   }
@@ -188,6 +190,7 @@ export class AccountVoiceClient {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
     return this.accept(await this.request('start',{request_id:requestId,
       ...(held.purpose ? {purpose:held.purpose} : {}),
+      ...(held.includeSetup ? {includeSetup:true} : {}),
       ...(maxHoldMicros !== undefined ? {max_hold_micros:maxHoldMicros} : {})}),true,requestId);
   }
   async recover(requestId: string) {
