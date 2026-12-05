@@ -3,7 +3,7 @@
   margin-top: 1rem;
   padding-top: .75rem;
 }
-.cc-receipt-meal-link > summary {
+.cc-receipt-meal-link summary {
   color: var(--nx-ink-2);
   cursor: pointer;
   min-height: 44px;
@@ -20,3 +20,15 @@
   border-radius: .5rem;
   font-size: 1rem;
 }
+
+.cc-receipt-meal-ask {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--nx-hair);
+  border-radius: 1rem;
+}
+.cc-receipt-meal-ask p { margin: .2rem 0 0; color: var(--nx-ink-2); }

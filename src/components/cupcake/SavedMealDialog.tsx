@@ -17,6 +17,8 @@ import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } f
 import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
 import { mealIllustration } from './noir/mealIllustration';
 import { useLab } from './labsFlags';
+import { pendingPhotoQuestion } from './photoClarification';
+import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 
 function SavedMealArtwork({ mealId, description }: { mealId: string; description: string }) {
   const { generation } = useSyncExternalStore(subscribeSession, sessionSnapshot);
@@ -69,7 +71,7 @@ function SavedMealArtwork({ mealId, description }: { mealId: string; description
   {open && <PhotoViewer photoUrl={image} title={description} illustrationLabel={label} returnFocus={thumbnail} onClose={closeViewer}/>}</>;
 }
 
-type Portion = { editable: boolean; blockedReason: null | 'not_logged' | 'sheet_backed' | 'no_items' | 'unavailable'; fraction: number; label: string; choices: number[]; setAt?: string | null; originalTotal?: { calories?: number | null } | null; adjusted: boolean };
+type Portion = { editable: boolean; blockedReason: null | 'not_logged' | 'sheet_backed' | 'no_items' | 'unavailable'; fraction: number; ratio?: { numerator: number; denominator: number }; label: string; choices: number[]; setAt?: string | null; originalTotal?: { calories?: number | null } | null; adjusted: boolean };
 const PORTION_TEXT: Record<string, [string, string]> = { '0.25': ['¼', 'A quarter'], '0.5': ['½', 'Half'], '0.75': ['¾', 'Three quarters'], '1': ['Full', 'The full plate'] };
 const PORTION_BLOCKED: Record<string, string> = { not_logged: 'Log this meal first, then you can change its portion.', sheet_backed: 'This older meal lives in the original app’s food log, so its portion can only be changed there.', no_items: 'This estimate has no items to scale.', unavailable: 'Portion changes aren’t available for this meal yet.' };
 const PORTION_CHOICES = [0.25, 0.5, 0.75, 1];
@@ -88,19 +90,22 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
   const [portionBusy, setPortionBusy] = useState(false), [portionError, setPortionError] = useState('');
   const [explanationOpen,setExplanationOpen] = useState(false);
+  const [followupMeal, setFollowupMeal] = useState<string | null>(null);
+  const mealHeading = useRef<HTMLHeadingElement>(null), followupButton = useRef<HTMLButtonElement>(null);
   const historical = meals.find(m => m.id === mealId && m.source === 'food_sheet');
   const legacy = historical && !historical.id.startsWith('meal_') ? historical : undefined;
   const currentMeal = meal?.id === mealId ? meal : null;
   const manual = currentMeal?.source === 'manual-entry' || !!currentMeal?.manualLoggedAt;
   const estimatedDescription = !!currentMeal?.descriptionEstimateId || currentMeal?.estimateSource==='AI description estimate';
   const [editNotice,setEditNotice]=useState('');
-  useEffect(()=>{setEditNotice('');},[mealId]);
+  useEffect(()=>{setEditNotice(''); setFollowupMeal(null);},[mealId]);
   useDataChanged(['food'],()=>{ if(currentMeal?.nutritionEstimateStatus==='pending') setRetry(v=>v+1); });
   const analysis = currentMeal?.descriptionAnalysis;
   const reportedCalories = analysis?.reportedNutrients?.includes('calories') ?? false;
   const evidenceItems = analysis?.items ?? currentMeal?.items;
   const noPhoto = currentMeal?.imageStored === false || (manual && currentMeal?.imageStored !== true);
   const logged = !!currentMeal && mealIsCounted(currentMeal);
+  const question = ACCOUNT_SESSIONS ? pendingPhotoQuestion(currentMeal) : null;
   useEffect(() => {
     let current = true;
     setMeal(previous=>previous?.id===mealId ? previous : null); setError('');
@@ -156,9 +161,17 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     {error ? <div role="alert"><p className="cc-error">{error}</p><button className="cc-secondary" onClick={() => setRetry(n => n + 1)}>Retry</button></div> : !currentMeal ? <p role="status">Loading saved meal…</p> : <>
       {ACCOUNT_SESSIONS && logged && manual && noPhoto && currentMeal.description &&
         <SavedMealArtwork key={'art-'+currentMeal.id} mealId={currentMeal.id} description={currentMeal.description} />}
-      <h3>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
+      <h3 ref={mealHeading} tabIndex={-1}>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
+      {question && <button ref={followupButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog"
+        disabled={portionBusy || explanationOpen} onClick={() => setFollowupMeal(currentMeal.id)}>Quick question</button>}
+      {question && followupMeal === currentMeal.id && <PhotoClarificationSheet meal={currentMeal} prompt={question}
+        onClose={() => setFollowupMeal(null)} returnFocus={() => followupButton.current || mealHeading.current}
+        onReadback={(updated, message) => {
+          setMeal(previous => previous?.id === updated.id ? updated : previous);
+          setEditNotice(message || ''); notifyDataChanged('food'); onUpdated?.();
+        }}/>}
       {related.length > 0 && <details className="cc-meal-description"><summary>Other courses in this meal</summary>
           <ul>{related.map(course => <li key={course.id}><button type="button" className="cc-text-button"
             onClick={() => onSelect(course.id)}>{shortMealTitle(course.description || 'Saved course')}</button></li>)}</ul>
@@ -198,7 +211,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
           notifyDataChanged('food'); onUpdated?.();
         }}/>}
       {portion && <div className="cc-portion" role="group" aria-label="Portion you ate" aria-describedby={!portion.editable && portion.blockedReason ? 'cc-portion-note' : undefined}>
-        <span className="cc-portion-label">{currentMeal.adjustment?.adjusted?'Portion of your revised meal':'Quick portion · same fraction of every food'}</span>
+        <span className="cc-portion-label">{portion.ratio?.numerator === 2 && portion.ratio.denominator === 3 && portion.label === 'two_thirds'
+          ? 'Portion eaten · ⅔ of the plate'
+          : currentMeal.adjustment?.adjusted ? 'Portion of your revised meal' : 'Quick portion · same fraction of every food'}</span>
         <div className="cc-portion-chips">{portion.choices.map(choice => { const [short, long] = PORTION_TEXT[String(choice)] || [`${Math.round(choice * 100)}%`, `${Math.round(choice * 100)} percent`]; return <button key={choice} type="button" aria-label={long} aria-pressed={portion.fraction === choice} disabled={!portion.editable || portionBusy || explanationOpen} onClick={() => void setPortion(choice)}>{short}</button>; })}</div>
         {portionBusy && <p role="status" className="cc-muted cc-small">Saving portion…</p>}
         {portion.adjusted && portion.originalTotal?.calories != null && <p className="cc-muted cc-small">Original estimate: {Math.round(portion.originalTotal.calories).toLocaleString()} kcal</p>}

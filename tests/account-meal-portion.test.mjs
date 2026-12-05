@@ -47,6 +47,14 @@ try {
     await context.close();
     console.log('PASS: Half reaches food_portion_set, halves the one meal and shows the original; Full restores it exactly');
   }
+  {
+    const { page, context, errors, dialog } = await open('status=logged&portion=call');
+    await dialog.getByText('Portion eaten · ⅔ of the plate').waitFor();
+    assert.equal(await dialog.locator('.cc-portion [aria-pressed="true"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.photoFixture.requests.filter(row => row.body.action === 'food_portion_set').length), 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
   for (const [query, note] of [['status=logged', 'Portion changes aren’t available for this meal yet.'], ['status=legacy', 'This older meal lives in the original app’s food log'], ['status=unlogged', 'Log this meal first']]) {
     const { page, context, errors, dialog } = await open(query);
     const group = dialog.getByRole('group', { name: 'Portion you ate' });
