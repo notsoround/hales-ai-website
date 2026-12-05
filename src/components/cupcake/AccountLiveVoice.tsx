@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLab } from './labsFlags';
 import { ReportReply } from './ReportReply';
 import type { DailyCall } from '@daily-co/daily-js';
 import { BookOpen, Headphones, Mic, Square, Volume2 } from 'lucide-react';
-import { AccountRequestError, AccountVoiceClient, isOneTapConsentStorageEvent, voiceError, voiceQuoteMatchesConsent, type VoiceConfig, type VoiceRecovery, type VoiceSession } from './accountVoice';
+import { AccountRequestError, AccountVoiceClient, voiceError, voiceQuoteFitsDisplayed, type LiveVoiceQuoteState, type VoiceConfig, type VoiceRecovery, type VoiceSession } from './accountVoice';
 import { claimVoiceStartIntent, voiceStartIntentIsCurrent, type VoiceStartIntent } from './accountVoiceStartIntent';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { cupcakeHref } from './accountMode';
@@ -29,8 +30,8 @@ const JOIN_LIMIT_MS = 35000;
 // After its hard deadline the server cleanup worker owns ending; allow it a margin.
 const CLOSE_GRACE_MS = 90000;
 const WRAP_UP_SECONDS = 15;
-const REVIEW_VOICE = 'Review the voice details, then start from this panel.';
-const REVIEW_ALLOWANCE = 'Review the current voice allowance, then start from this panel.';
+const REVIEW_VOICE = 'Microphone off. Check the voice details before starting a call.';
+const REVIEW_ALLOWANCE = 'Your voice allowance changed. Review the updated terms and choose Live call again.';
 const LIMIT_CLOSING = 'Time is up. Microphone off while we confirm the conversation ended.';
 const POST_CALL_CHECK_MS = 5000;
 const POST_CALL_EVIDENCE_GRACE_MS = 125000;
@@ -49,23 +50,22 @@ const duration = (seconds: number) => {
 };
 const dateLabel = (value: unknown) => { const time = deadline(value); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Saved conversation'; };
 
-export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent }: {
+export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
   hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
-  startIntent?: VoiceStartIntent | null;
+  startIntent?: VoiceStartIntent | null; compact?: boolean; compactHost?: HTMLElement | null; historyOnly?: boolean;
+  onQuoteChange?: (update: LiveVoiceQuoteState) => void; onCallEnded?: () => void;
   assistantName: string; active: boolean; keepMediaOnHide: boolean; disabled: boolean;
   onStateChange: (state: MediaState) => void; onStopReady: (stop: (() => void) | null) => void;
   onTestingChange?: (testing: boolean) => void;
 }) {
+  const historyOnly = historyView && !compact;
+  const canShowLiveControls = !compact || !!compactHost;
   const [includeSetup, setIncludeSetup] = useState(false);
-  const [oneTapEnabled, setOneTapEnabled] = useState(false);
-  const [oneTapStatus, setOneTapStatus] = useState('');
   const [checkingOneTap, setCheckingOneTap] = useState(false);
-  const oneTapDescription = useId();
-  const oneTapAllowedHere = useRef(false);
   const cancelOneTapQuote = useRef<(() => void) | null>(null);
   const [config, setConfig] = useState<VoiceConfig | null>(null);
   const usesAllowance = useRef(false); usesAllowance.current = config?.allowanceLimited === true;
-  const [checkingAllowance, setCheckingAllowance] = useState(false);
+  const [checkingAllowance, setCheckingAllowance] = useState(!!onQuoteChange);
   const allowanceRead = useRef<AbortController | null>(null);
   const [session, setSession] = useState<VoiceSession | null>(null), [recovery, setRecovery] = useState<VoiceRecovery | null>(null);
   const [rows, setRows] = useState<VoiceSession[]>([]), [opened, setOpened] = useState<VoiceSession | null>(null);
@@ -80,19 +80,21 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const [missing, setMissing] = useState(false), [muted, setMuted] = useState(false), [audioBlocked, setAudioBlocked] = useState(false);
   const [provisional, setProvisional] = useState<ProvisionalLine[]>([]), [remaining, setRemaining] = useState<number | null>(null);
   const [inputDevice, setInputDevice] = useState(readInputDevice), [testing, setTesting] = useState(false), [polls, setPolls] = useState(0);
-  const entry = useRef({ active, disabled, testing, intakeInterview, includeSetup, startIntent });
-  entry.current = { active, disabled, testing, intakeInterview, includeSetup, startIntent };
+  const entry = useRef({ active, disabled, testing, intakeInterview, historyOnly, startIntent });
+  entry.current = { active, disabled, testing, intakeInterview, historyOnly, startIntent };
   const alive = useRef(false), generation = useRef(0), client = useRef<AccountVoiceClient | null>(null);
   const currentSession = useRef<VoiceSession | null>(null), currentRecovery = useRef<VoiceRecovery | null>(null);
   const state = useRef<MediaState>('idle'), acquisition = useRef<AbortController | null>(null), microphone = useRef<MediaStream | null>(null);
   const preparingOneTap = useRef<{ intent: VoiceStartIntent; cancel: () => void } | null>(null);
+  const joinedExplicitCall = useRef<string | null>(null);
   const transport = useRef<DailyCall | null>(null), players = useRef(new Map<string, HTMLAudioElement>());
   const stopRequested = useRef(false), connecting = useRef(false), reading = useRef(false), ending = useRef(false), joinedDeadline = useRef(0);
   const stopCause = useRef<StopCause | null>(null);
   const locallyUnsent = useRef(false), fresh = useRef(false), freshUntil = useRef(0), remoteEnd = useRef('');
   const [freshWaiting, setFreshWaiting] = useState(false);
   const transcriptIds = useRef(new Set<string>());
-  const callbacks = useRef({ onStateChange, onStopReady, onTestingChange }); callbacks.current = { onStateChange, onStopReady, onTestingChange };
+  const callbacks = useRef({ onStateChange, onStopReady, onTestingChange, onQuoteChange, onCallEnded });
+  callbacks.current = { onStateChange, onStopReady, onTestingChange, onQuoteChange, onCallEnded };
 
   const changeState = useCallback((next: MediaState) => { state.current = next; if (alive.current) setMediaState(next); callbacks.current.onStateChange(next); }, []);
   // Close capture and playback before awaiting any transport or server response.
@@ -148,6 +150,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       }
       if (firstTerminal && (value.allowanceLimited || usesAllowance.current)) void reloadAllowance(owner);
       if (heard && !fresh.current) setError('The voice service could not hear your microphone, so it hung up. Check that this browser may use the microphone before starting again.');
+      if (value.sessionId === joinedExplicitCall.current) {
+        joinedExplicitCall.current = null;
+        if (value.state === 'ended') callbacks.current.onCallEnded?.();
+      }
     } else if (value.state === 'ending' || stopRequested.current) {
       stopLocal(); changeState('ending'); setNotice(fresh.current ? 'Closing your last conversation, then starting a new one…' : stopCause.current === 'limit' ? LIMIT_CLOSING : 'Microphone off. Wrapping up the conversation…');
     } else if (value.state === 'uncertain' || value.state === 'failed') {
@@ -164,6 +170,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   }, [changeState, remember]);
 
   const requestStop = useCallback((cause?: StopCause) => {
+    cancelOneTapQuote.current?.();
     if (cause && !stopRequested.current) stopCause.current = cause;
     stopRequested.current = true; stopLocal();
     const owner = client.current, value = currentSession.current;
@@ -204,17 +211,6 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     alive.current = true; const owner = new AccountVoiceClient(); client.current = owner;
     try { const saved = owner.readRecovery(); currentRecovery.current = saved; setRecovery(saved); }
     catch (cause) { setError(voiceError(cause)); }
-    oneTapAllowedHere.current = owner.readOneTapConsent() !== null;
-    setOneTapEnabled(oneTapAllowedHere.current);
-    setOneTapStatus('');
-    const storageChange = (event: StorageEvent) => {
-      if (!isOneTapConsentStorageEvent(event.key)) return;
-      try {
-        oneTapAllowedHere.current = owner.readOneTapConsent() !== null;
-        setOneTapEnabled(oneTapAllowedHere.current);
-        cancelOneTapQuote.current?.();
-      } catch { /* This listener belongs to the previous sign-in. */ }
-    };
     const pagehide = () => {
       stopRequested.current = true; stopLocal(); const value = currentSession.current;
       if (value && !terminal(value)) {
@@ -225,14 +221,24 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       } else { changeState('idle'); setNotice('Microphone off. No new voice request will start automatically.'); }
     };
     const pageshow = () => { void checkCurrent(); };
-    const unsubscribe = subscribeSession(() => { cancelOneTapQuote.current?.(); allowanceRead.current?.abort(); stopRequested.current = true; stopCause.current = null; remoteEnd.current = ''; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); changeState('idle'); setSession(null); setRows([]); setOpened(null); setSavedFocus(null); setProvisional([]); setConfig(null); setRecovery(null); setCheckingAllowance(false); setIncludeSetup(false); oneTapAllowedHere.current = false; setOneTapEnabled(false); setOneTapStatus(''); setNotice('Microphone off until you start.'); currentSession.current = null; currentRecovery.current = null; });
+    const unsubscribe = subscribeSession(() => { joinedExplicitCall.current = null; cancelOneTapQuote.current?.(); allowanceRead.current?.abort(); stopRequested.current = true; stopCause.current = null; remoteEnd.current = ''; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); changeState('idle'); setSession(null); setRows([]); setOpened(null); setSavedFocus(null); setProvisional([]); setConfig(null); setRecovery(null); setCheckingAllowance(false); setIncludeSetup(false); setNotice('Microphone off until you start.'); currentSession.current = null; currentRecovery.current = null; });
     window.addEventListener('pagehide', pagehide);
     window.addEventListener('pageshow', pageshow);
-    window.addEventListener('storage', storageChange);
-    return () => { alive.current = false; allowanceRead.current?.abort(); unsubscribe(); window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); window.removeEventListener('storage', storageChange); stopRequested.current = true; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); owner.dispose(); if (client.current === owner) client.current = null; callbacks.current.onStopReady(null); callbacks.current.onStateChange('idle'); callbacks.current.onTestingChange?.(false); };
+    return () => { alive.current = false; joinedExplicitCall.current = null; allowanceRead.current?.abort(); unsubscribe(); window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); stopRequested.current = true; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); owner.dispose(); if (client.current === owner) client.current = null; callbacks.current.onStopReady(null); callbacks.current.onStateChange('idle'); callbacks.current.onTestingChange?.(false); };
   }, [changeState, stopLocal, checkCurrent]);
   useEffect(() => { callbacks.current.onStopReady(stop); return () => callbacks.current.onStopReady(null); }, [stop]);
   useEffect(() => { if (!active) return; void refresh(); void checkCurrent(); }, [active, refresh, checkCurrent]);
+  const publishQuote = !!onQuoteChange;
+  useEffect(() => {
+    if (publishQuote && !active && client.current) void reloadAllowance(client.current);
+  }, [active, publishQuote, reloadAllowance]);
+  useEffect(() => {
+    if (!publishQuote) return;
+    const quoteError = config?.startError ? voiceError(new AccountRequestError('', config.startError)) : '';
+    callbacks.current.onQuoteChange?.(checkingAllowance ? { state: 'checking' }
+      : config?.available && !quoteError ? { state: 'ready', quote: config }
+      : { state: 'unavailable', message: quoteError || 'Live voice availability could not be confirmed.' });
+  }, [checkingAllowance, config, publishQuote]);
   useEffect(() => { if (!active && !keepMediaOnHide && (state.current === 'live' || state.current === 'connecting')) requestStop(); }, [active, keepMediaOnHide, requestStop]);
   useEffect(() => { if (!active) { setTesting(false); setSavedFocus(null); callbacks.current.onTestingChange?.(false); } }, [active]);
   useEffect(() => {
@@ -280,31 +286,20 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
 
   useEffect(() => {
     const owner = client.current;
-    if (!active || !owner || !startIntent) return;
+    if (!active || !owner || !startIntent || !canShowLiveControls) return;
     let mounted = true;
     let cancelQuote: (() => void) | undefined;
     const stillCurrent = () => mounted && alive.current && client.current === owner
       && entry.current.startIntent === startIntent && entry.current.active && !entry.current.disabled
-      && !entry.current.testing && !entry.current.intakeInterview && !entry.current.includeSetup
-      && oneTapAllowedHere.current && document.visibilityState === 'visible' && voiceStartIntentIsCurrent(startIntent);
+      && !entry.current.testing && !entry.current.intakeInterview && !entry.current.historyOnly
+      && document.visibilityState === 'visible' && voiceStartIntentIsCurrent(startIntent);
     // React's development effect rehearsal finishes before this microtask. A
     // consumed click may never be used again after a remount or recovery.
     queueMicrotask(() => {
       if (!mounted || !claimVoiceStartIntent(startIntent)) return;
-      if (!oneTapAllowedHere.current && state.current === 'idle' && !currentRecovery.current && !entry.current.intakeInterview) {
-        setNotice(REVIEW_VOICE);
-      }
       if (!stillCurrent() || state.current !== 'idle' || currentRecovery.current || connecting.current || reading.current) return;
       try {
         if (owner.readRecovery()) return;
-        const consent = owner.readOneTapConsent();
-        if (!consent) { setNotice(REVIEW_VOICE); return; }
-        const consentShown = JSON.stringify(consent);
-        const consentStillCurrent = () => {
-          if (!stillCurrent()) return false;
-          try { return JSON.stringify(owner.readOneTapConsent()) === consentShown; }
-          catch { return false; }
-        };
         const controller = new AbortController();
         const finishQuote = () => {
           window.clearTimeout(expiry);
@@ -328,14 +323,14 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         setNotice('Checking your voice allowance…');
         void reloadAllowance(owner, controller).then(quote => {
           if (!finishQuote()) return;
-          if (!consentStillCurrent() || controller.signal.aborted) { setNotice(REVIEW_VOICE); return; }
+          if (!stillCurrent() || controller.signal.aborted) { setNotice(REVIEW_VOICE); return; }
           if (!quote) { setNotice('The voice allowance could not be checked. Check voice availability to try again.'); return; }
-          if (!voiceQuoteMatchesConsent(quote, consent)) {
+          if (!voiceQuoteFitsDisplayed(quote, startIntent.displayedQuote)) {
             setNotice(!quote.available ? 'Voice is unavailable. You can still use Text or Record.'
               : quote.startError ? 'Check your allowance before starting voice.' : REVIEW_ALLOWANCE);
             return;
           }
-          void connectNow.current('start', { intent: startIntent, quote, stillCurrent: consentStillCurrent });
+          void connectNow.current('start', { intent: startIntent, quote, stillCurrent });
         });
       } catch (cause) { setError(voiceError(cause)); }
     });
@@ -344,23 +339,12 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       cancelQuote?.();
       if (preparingOneTap.current?.intent === startIntent) preparingOneTap.current.cancel();
     };
-  }, [active, startIntent, reloadAllowance]);
-
-  function updateOneTap(enabled: boolean) {
-    oneTapAllowedHere.current = enabled;
-    setOneTapEnabled(enabled);
-    setOneTapStatus('');
-    if (!enabled) {
-      cancelOneTapQuote.current?.();
-      try { client.current?.clearOneTapConsent(); }
-      catch { setOneTapStatus('This browser could not save the change. This tab will review calls first.'); }
-    }
-  }
+  }, [active, startIntent, canShowLiveControls, reloadAllowance]);
 
   async function connect(intent: 'start' | 'resume', oneTap?: OneTapStart) {
     const owner = client.current;
     const quote = oneTap?.quote ?? config;
-    if (!owner || !active || disabled || testing || connecting.current || state.current !== 'idle' || !quote?.available) return;
+    if (!owner || !active || historyOnly || disabled || testing || connecting.current || state.current !== 'idle' || !quote?.available) return;
     if (intent === 'start' && ((!oneTap && checkingAllowance) || quote.startError || (intakeInterview && !quote.intakeAvailable))) return;
     if (intent === 'start' && currentRecovery.current && !missing) return;
     if (intent === 'resume' && (!currentRecovery.current || !currentSession.current || terminal(currentSession.current))) return;
@@ -380,8 +364,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     if (preparation) preparingOneTap.current = preparation;
     try {
       // The explicit start saves its id before capture; denied permission never sends it.
-      const shareSetup = !oneTap && !intakeInterview && hasCompleteSetup && includeSetup;
-      const rememberOneTap = intent === 'start' && !oneTap && !intakeInterview && !shareSetup && oneTapAllowedHere.current;
+      const shareSetup = !oneTap && !compact && !intakeInterview && hasCompleteSetup && includeSetup;
       const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined, shareSetup, missing) : currentRecovery.current!;
       currentRecovery.current = saved; setRecovery(saved);
       locallyUnsent.current = intent === 'start';
@@ -456,11 +439,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       await call.setLocalAudio(true);
       if (!current() || stopRequested.current) return;
       joinedDeadline.current = value.allowanceLimited ? 0 : Date.now() + value.maxSeconds * 1000;
+      if (oneTap || compact) joinedExplicitCall.current = value.sessionId;
       setMuted(false); changeState('live'); setNotice('Microphone live.');
-      if (rememberOneTap && oneTapAllowedHere.current) {
-        try { owner.saveOneTapConsent(quote); }
-        catch { updateOneTap(false); setOneTapStatus('This browser could not remember one-tap Talk. Review calls before starting.'); }
-      }
     } catch (cause) {
       if (!alive.current || client.current !== owner || token !== generation.current) return;
       stopLocal(); setError(dispatched ? voiceError(cause) : microphoneMessage(cause as Error));
@@ -517,6 +497,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const pending = !!recovery && !terminal(session);
   const canResume = pending && session?.state === 'live' && mediaState === 'idle';
   const startAgain = session?.state === 'ended' && mediaState === 'idle';
+  const canRetryCompact = compact && mediaState === 'idle' && !checkingOneTap
+    && (missing || session?.reason === 'voice_not_dispatched');
   const allowanceVoice = !!config?.allowanceLimited || !!session?.allowanceLimited;
   const startDisabled = !active || disabled || testing || checking || checkingAllowance || !config?.available || !!config.startError || (intakeInterview && !config.intakeAvailable);
   const activeHold = session?.allowanceLimited && !terminal(session) ? session.reservedMicros : undefined;
@@ -573,13 +555,37 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   }, [active, evidenceSession, evidenceExpiresAt, updateSavedConversation]);
   const canReport = useLab('reply-reports') && active;
   const voiceCards = useLab('voice-save-cards');
-  return <section className="cc-account-voice" aria-label="Account live voice">
-    <h2 className="cc-talk-heading">{intakeInterview ? 'Your setup interview' : 'Live voice with ' + assistantName}</h2>
+  const missedCallReview = <VoiceMissedCallReview signal={callReviewIntent} settled={settledSession?.postCall?.review ? { sessionId: settledSession.sessionId, review: settledSession.postCall.review } : undefined} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
+    const owner = client.current;
+    if (!owner || !alive.current) return;
+    if (opened?.sessionId === sessionId && opened.reviewSnapshot) {
+      void owner.status(sessionId).then(value => {
+        if (alive.current && client.current === owner && value.sessionId === sessionId && value.state === 'ended') updateSavedConversation(value);
+      }).catch(() => { /* Verified app receipt stays visible until the next history read. */ });
+    }
+    if (state.current !== 'live' || stopRequested.current || currentSession.current?.sessionId !== sessionId
+      || Date.now() >= Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current.expiresAt))) return;
+    try {
+      owner.assert();
+      // Vapi's Web SDK uses this same JSON app-message transport. Spoken
+      // acknowledgment can be interrupted, so the app always shows its receipt.
+      transport.current?.sendAppMessage(JSON.stringify({
+        type: 'add-message', triggerResponseEnabled: true,
+        message: {
+          role: 'system',
+          content: `Cupcake app receipt: missed_call_review_mark_all; newlyMarked=${receipt.newlyMarked}; currentPendingCount=${currentPendingCount}`,
+        },
+      }));
+    } catch { /* The verified receipt in the app is independent of voice delivery. */ }
+  }}/>;
+  const content = <section className="cc-account-voice" aria-label={historyOnly ? 'Account voice history' : 'Account live voice'}>
+    {!historyOnly && <>
+    {!compact && <h2 className="cc-talk-heading">{intakeInterview ? 'Your setup interview' : 'Live voice with ' + assistantName}</h2>}
     {intakeInterview && <p>Answer one question at a time. After the call, review what you want to save.
       {mediaState === 'idle' && !pending && <button type="button" className="cc-text-button" onClick={onExitInterview}>Back to setup</button>}
     </p>}
     {/* The facts that matter before you tap stay on screen in one line; the full wording is one tap away. */}
-    {allowanceVoice ? <div className="nx-voice-facts">
+    {(!compact || activeHold !== undefined || canRetryCompact || config?.startError) && (allowanceVoice ? <div className="nx-voice-facts">
       {activeHold !== undefined ? <p>{money(activeHold)} is held from your shared AI allowance while this conversation runs.</p>
         : checkingAllowance ? !checkingOneTap && <p role="status">Checking what’s left in your AI allowance…</p>
         : config?.startError ? <>
@@ -587,16 +593,16 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
           <button type="button" className="cc-text-button" onClick={() => { if (client.current) void reloadAllowance(client.current); }}>Check allowance</button>
         </> : config?.available && <p>Up to {duration(config.maxSeconds)} with your current allowance. Starting temporarily holds up to {money(config.reservedMicros)}.</p>}
       <p>The hold also limits other AI features until the provider confirms what the call used. {intakeInterview ? 'Your audio goes to the voice provider and verified speech stays in your voice history.' : 'Your audio and saved context go to the voice provider.'}</p>
-    </div> : <p className="cc-muted cc-small nx-voice-facts">{config ? <>Up to {config.maxSeconds} seconds per conversation · reserves ${(config.reservedMicros / 1000000).toFixed(2)} of your AI allowance · </> : null}{intakeInterview ? 'your audio goes to the voice provider and verified speech stays in your voice history' : 'your audio and saved context go to the voice provider'}</p>}
-    <details className="nx-voice-about"><summary>How voice works</summary>
+    </div> : <p className="cc-muted cc-small nx-voice-facts">{config ? <>Up to {config.maxSeconds} seconds per conversation · reserves ${(config.reservedMicros / 1000000).toFixed(2)} of your AI allowance · </> : null}{intakeInterview ? 'your audio goes to the voice provider and verified speech stays in your voice history' : 'your audio and saved context go to the voice provider'}</p>)}
+    {!compact && <details className="nx-voice-about"><summary>How voice works</summary>
       <p className="cc-muted cc-small">Talk back and forth using your microphone. Voice uses your account’s shared AI allowance alongside text, photo estimates and transcription.</p>
       <p className="cc-muted cc-small">{intakeInterview ? 'Choose the answers you want to save to your profile after the interview.' : 'Starting sends your microphone audio and saved account context to the voice provider.'}</p>
       {allowanceVoice ? <p className="cc-muted cc-small">Talk until you hang up, the call ends after silence, or the provider reaches the safety limit for your available allowance. Any unused part of the hold becomes available again once usage is verified.</p>
         : config && <p className="cc-muted cc-small">Starting reserves ${(config.reservedMicros / 1000000).toFixed(2)} of that allowance while provider usage is checked; this reservation is not an invoice.</p>}
-    </details>
+    </details>}
     {intakeInterview && config?.available && !config.intakeAvailable && <p role="status">Voice interviews are unavailable. You can still enter your answers in setup.</p>}
     {!checkingOneTap && !config?.available && <p role="status" className="cc-muted">{config ? 'Live voice is currently unavailable. You can still use Text or Record.' : checkingAllowance ? 'Checking live voice availability…' : 'Check voice availability before starting.'}</p>}
-    {!intakeInterview && hasCompleteSetup && config?.intakeAvailable && mediaState === 'idle' && (!pending || missing) &&
+    {!compact && !intakeInterview && hasCompleteSetup && config?.intakeAvailable && mediaState === 'idle' && (!pending || missing) &&
       <label className="cc-voice-setup"><input type="checkbox" checked={includeSetup} onChange={event => setIncludeSetup(event.target.checked)}/>
         Include my saved goal and coaching style in this call</label>}
     {mediaState === 'live' && remaining !== null && <div className="nx-voice-timer" data-wrap-up={wrappingUp}>
@@ -604,57 +610,32 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       <span role="status">{wrappingUp ? 'Wrapping up soon' : ''}</span>
     </div>}
     <div className="cc-action-row">
-      {!pending && mediaState === 'idle' && !startAgain && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={20}/>Start conversation</button>}
-      {missing && pending && mediaState === 'idle' && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={20}/>Start conversation</button>}
+      {!compact && !pending && mediaState === 'idle' && !startAgain && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={20}/>Start conversation</button>}
+      {!compact && missing && pending && mediaState === 'idle' && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={20}/>Start conversation</button>}
+      {canRetryCompact && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={20}/>Try live call again</button>}
       {canResume && <button className="cc-primary" disabled={!active || disabled || testing || checking || !config?.available} onClick={() => void connect('resume')}><Headphones size={20}/>Resume same conversation</button>}
       {allowanceVoice && pending && session && mediaState === 'idle' && <button className="cc-secondary" disabled={checking} onClick={stop}><Square size={18}/>End saved conversation</button>}
       {(mediaState === 'connecting' || mediaState === 'live') && <button className="cc-primary" onClick={stop}><Square size={18}/>{mediaState === 'connecting' ? 'Cancel connection' : 'End conversation'}</button>}
       {!allowanceVoice && (mediaState === 'ending' || (pending && mediaState === 'idle' && !missing)) && <button className={canResume ? 'cc-secondary' : 'cc-primary'} disabled={freshWaiting || !active || disabled || testing || !config?.available} onClick={startNew}><Headphones size={20}/>{freshWaiting ? 'Starting after the last one closes…' : 'Start new conversation'}</button>}
       {pending && mediaState !== 'connecting' && <button className="cc-text-button" disabled={checking} onClick={() => void checkCurrent()}>{checking ? 'Checking…' : 'Check status now'}</button>}
-      {checkingOneTap && <button type="button" className="cc-text-button" onClick={() => cancelOneTapQuote.current?.()}>Cancel auto-start</button>}
+      {checkingOneTap && <button type="button" className="cc-text-button" onClick={() => cancelOneTapQuote.current?.()}>Cancel start</button>}
       {mediaState === 'live' && <><button className="cc-secondary" onClick={() => { const next = !muted; microphone.current?.getAudioTracks().forEach(track => { track.enabled = !next; }); void transport.current?.setLocalAudio(!next); setMuted(next); }}><Mic size={17}/>{muted ? 'Unmute microphone' : 'Mute microphone'}</button><button className="cc-text-button" onClick={() => { players.current.forEach(player => void player.play().then(() => { transport.current?.sendAppMessage('playable'); setAudioBlocked(false); }).catch(() => setAudioBlocked(true))); }}><Volume2 size={17}/>Resume audio</button></>}
     </div>
-    <p role="status" className="cc-muted cc-small cc-mic-line">{mediaState === 'live' && muted ? 'Microphone muted.' : finishedConversation && !checkingOneTap ? `${notice} ${finishedStatus}` : notice}</p>
-    {finishedConversation && <div className="cc-action-row nx-voice-finish">
+    <p role="status" className="cc-muted cc-small cc-mic-line">{mediaState === 'live' && muted ? 'Microphone muted.' : !compact && finishedConversation && !checkingOneTap ? `${notice} ${finishedStatus}` : notice}</p>
+    {!compact && finishedConversation && <div className="cc-action-row nx-voice-finish">
       {canViewFinished && <button type="button" className="cc-primary" disabled={checking} onClick={event => showConversation(finishedConversation, event.currentTarget)}><BookOpen size={20} aria-hidden="true"/>{awaitingDetails && !savedSpeech ? 'View conversation status' : 'View this conversation'}</button>}
       <button type="button" className={canViewFinished ? 'cc-secondary' : 'cc-primary'} disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={20} aria-hidden="true"/>Start another conversation</button>
     </div>}
-    {startAgain && <p className="cc-muted cc-small nx-voice-restart">A new conversation uses your AI allowance. To pick up a topic, mention it again.</p>}
-    {!intakeInterview && mediaState === 'idle' && (config?.available || oneTapEnabled) && <div className="cc-voice-one-tap">
-      <label><input type="checkbox" checked={oneTapEnabled} aria-describedby={oneTapDescription} onChange={event => updateOneTap(event.target.checked)} /> Start from Talk in one tap on this device</label>
-      <p id={oneTapDescription} className="cc-muted cc-small">After you start a call here, Talk can send audio and saved account context to Vapi within the time and allowance you reviewed. Turn this off to review each call first.</p>
-      {oneTapStatus && <p role="status" className="cc-muted cc-small">{oneTapStatus}</p>}
-    </div>}
+    {!compact && startAgain && <p className="cc-muted cc-small nx-voice-restart">A new conversation uses your AI allowance. To pick up a topic, mention it again.</p>}
     {!config && !checkingAllowance && <button type="button" className="cc-text-button" onClick={() => { if (client.current) { setError(''); setNotice(REVIEW_VOICE); void reloadAllowance(client.current); } }}>Check voice availability</button>}
     {audioBlocked && <p role="alert">Audio playback is blocked. Tap Resume audio and allow sound in this browser.</p>}
     {error && <p role="alert" className="cc-voice-error">{error}</p>}
     {pending && !freshWaiting && mediaState !== 'live' && mediaState !== 'connecting' && <p className="cc-muted cc-small">{allowanceVoice ? 'Your microphone is off. Start another conversation after this one is closed and your allowance is checked.' : 'Your microphone is off. Start new conversation closes the last one first, so you are never charged for two at once.'}</p>}
-    <details className="cc-fold"><summary>Microphone settings</summary>{active && <VoiceInputCheck deviceId={inputDevice} disabled={disabled || mediaState !== 'idle'} onTesting={value => { setTesting(value); callbacks.current.onTestingChange?.(value); }} onDevice={id => { setInputDevice(id); saveInputDevice(id); }}/>}</details>
-    {!!provisional.length && <section className="cc-voice-provisional"><h3>Live captions · provisional</h3><p className="cc-muted cc-small">Temporary connection messages. They may be incomplete and are not your saved transcript.</p><div className="cc-transcript" aria-live="polite">{provisional.map((line, index) => <p key={index}><strong>{line.role === 'user' ? 'You' : assistantName}</strong>{line.text}</p>)}</div></section>}
-    <VoiceMissedCallReview signal={callReviewIntent} settled={settledSession?.postCall?.review ? { sessionId: settledSession.sessionId, review: settledSession.postCall.review } : undefined} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
-      const owner = client.current;
-      if (!owner || !alive.current) return;
-      if (opened?.sessionId === sessionId && opened.reviewSnapshot) {
-        void owner.status(sessionId).then(value => {
-          if (alive.current && client.current === owner && value.sessionId === sessionId && value.state === 'ended') updateSavedConversation(value);
-        }).catch(() => { /* Verified app receipt stays visible until the next history read. */ });
-      }
-      if (state.current !== 'live' || stopRequested.current || currentSession.current?.sessionId !== sessionId
-        || Date.now() >= Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current.expiresAt))) return;
-      try {
-        owner.assert();
-        // Vapi's Web SDK uses this same JSON app-message transport. Spoken
-        // acknowledgment can be interrupted, so the app always shows its receipt.
-        transport.current?.sendAppMessage(JSON.stringify({
-          type: 'add-message', triggerResponseEnabled: true,
-          message: {
-            role: 'system',
-            content: `Cupcake app receipt: missed_call_review_mark_all; newlyMarked=${receipt.newlyMarked}; currentPendingCount=${currentPendingCount}`,
-          },
-        }));
-      } catch { /* The verified receipt in the app is independent of voice delivery. */ }
-    }}/>
-    <section className="cc-voice-history" aria-label="Saved voice conversations"><div className="cc-heading-row"><h3 ref={historyHeading} tabIndex={-1}>Saved voice conversations</h3><button className="cc-text-button" disabled={checking} onClick={() => void refresh()}>Refresh history</button></div><p className="cc-muted cc-small">Your latest 25 ended conversations. Opening one keeps the microphone off.</p>
+    {!compact && <details className="cc-fold"><summary>Microphone settings</summary>{active && <VoiceInputCheck deviceId={inputDevice} disabled={disabled || mediaState !== 'idle'} onTesting={value => { setTesting(value); callbacks.current.onTestingChange?.(value); }} onDevice={id => { setInputDevice(id); saveInputDevice(id); }}/>}</details>}
+    {!compact && !!provisional.length && <section className="cc-voice-provisional"><h3>Live captions · provisional</h3><p className="cc-muted cc-small">Temporary connection messages. They may be incomplete and are not your saved transcript.</p><div className="cc-transcript" aria-live="polite">{provisional.map((line, index) => <p key={index}><strong>{line.role === 'user' ? 'You' : assistantName}</strong>{line.text}</p>)}</div></section>}
+    </>}
+    {!historyOnly && missedCallReview}
+    {!compact && <section className="cc-voice-history" aria-label="Saved voice conversations"><div className="cc-heading-row"><h3 ref={historyHeading} tabIndex={-1}>Saved voice conversations</h3><button className="cc-text-button" disabled={checking} onClick={() => void refresh()}>Refresh history</button></div><p className="cc-muted cc-small">Your latest 25 ended conversations. Opening one keeps the microphone off.</p>
       {opened && <article ref={savedCard} className="cc-card cc-voice-saved" aria-labelledby={savedHeadingId}><div className="cc-heading-row"><h3 id={savedHeadingId} ref={savedHeading} tabIndex={-1}>Saved conversation</h3><button type="button" className="cc-text-button" onClick={closeConversation}>Close conversation</button></div>
       {openedDate && <p className="cc-muted cc-small">{dateLabel(openedDate)}</p>}
       {opened.reason==='voice_no_customer_audio'&&<p role="alert">The voice service never received microphone audio. Check Microphone settings and your connection before starting again.</p>}
@@ -675,6 +656,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {opened.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(opened.documentId)}`)}>View source transcript</a>}</article>}
       {!rows.length && <p className="cc-muted">No saved voice conversations loaded.</p>}
       {rows.map(row => <article key={row.sessionId} className="cc-card"><strong>{dateLabel(row.createdAt || row.result?.startedAt)}</strong><div className="cc-action-row"><button className="cc-secondary" disabled={checking} onClick={event => void open(row, event.currentTarget)}>Open saved conversation</button>{row.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(row.documentId)}`)}>View source transcript</a>}</div></article>)}
-    </section>
+    </section>}
+    {historyOnly && missedCallReview}
   </section>;
+  return compact ? compactHost ? createPortal(content, compactHost) : null : content;
 }

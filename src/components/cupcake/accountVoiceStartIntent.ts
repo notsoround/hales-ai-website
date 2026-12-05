@@ -1,15 +1,18 @@
 import { sessionSnapshot } from './accountSession';
+import { voiceQuoteBelongsTo, voiceQuoteCanStart, type VoiceConfig } from './accountVoice';
 
-export type VoiceStartIntent = Readonly<{ generation: number; expiresAt: number }>;
+export type VoiceStartIntent = Readonly<{ generation: number; expiresAt: number; displayedQuote: Readonly<VoiceConfig> }>;
 
 const issued = new WeakSet<VoiceStartIntent>();
 const INTENT_LIFETIME_MS = 10_000;
 
-/** Call only from a deliberate Talk click. The intent stays in memory. */
-export function createVoiceStartIntent(event: Pick<Event, 'isTrusted'>): VoiceStartIntent | null {
+/** Call only from an explicitly labeled live call button displaying this quote. */
+export function createVoiceStartIntent(event: Event, displayedQuote?: Readonly<VoiceConfig>): VoiceStartIntent | null {
   const { identity, generation } = sessionSnapshot();
-  if (!event.isTrusted || !identity) return null;
-  const intent = Object.freeze({ generation, expiresAt: performance.now() + INTENT_LIFETIME_MS });
+  if (!(event instanceof Event) || !event.isTrusted || !identity || !displayedQuote
+    || !voiceQuoteBelongsTo(displayedQuote, generation) || !voiceQuoteCanStart(displayedQuote)) return null;
+  const intent = Object.freeze({ generation, expiresAt: performance.now() + INTENT_LIFETIME_MS,
+    displayedQuote: Object.freeze({ ...displayedQuote }) });
   issued.add(intent);
   return intent;
 }

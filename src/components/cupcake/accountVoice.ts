@@ -1,9 +1,13 @@
 import { accountVoice, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
-import { matchesPersonalStorageKey, personalStorage } from './personalStorage';
+import { personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
 export type VoiceConfig = { intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+export type LiveVoiceQuoteState =
+  | { state: 'checking' }
+  | { state: 'unavailable'; message: string }
+  | { state: 'ready'; quote: Readonly<VoiceConfig> };
 export type VoiceRecovery = { includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
@@ -21,9 +25,6 @@ export type VoiceSession = {
   reviewSnapshot?: VoiceReviewSnapshot; postCall?: VoicePostCall;
 };
 const KEY = 'live-voice-v1';
-const ONE_TAP_KEY = 'live-voice-one-tap';
-// Change with the provider, data-sharing terms or allowance disclosure policy.
-const ONE_TAP_TERMS = 'vapi-daily-audio-and-owned-context-v1';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const states = new Set(['prepared','dispatching','live','ending','uncertain','ended','failed']);
 const validSeconds = (v: unknown, allowanceLimited = false): v is number =>
@@ -34,21 +35,20 @@ const startErrors = new Set(['account_budget_exceeded','account_budget_unavailab
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => new AccountRequestError('The voice service returned an incomplete response. Check this conversation before starting another.', 'voice_invalid_response');
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+const quoteGenerations = new WeakMap<Readonly<VoiceConfig>, number>();
 
-type OneTapVoiceTerms = {
-  version: typeof ONE_TAP_TERMS;
-  allowanceLimited: boolean;
-  maxSeconds: number;
-  reservedMicros: number;
-};
-
-export function voiceQuoteMatchesConsent(quote: VoiceConfig, consent: OneTapVoiceTerms): boolean {
-  return quote.available && !quote.startError && consent.allowanceLimited === (quote.allowanceLimited === true)
-    && quote.maxSeconds <= consent.maxSeconds && quote.reservedMicros <= consent.reservedMicros;
+export function voiceQuoteCanStart(quote: Readonly<VoiceConfig>): boolean {
+  return quote.available === true && !quote.startError
+    && validSeconds(quote.maxSeconds, quote.allowanceLimited === true) && validHold(quote.reservedMicros);
 }
 
-export function isOneTapConsentStorageEvent(key: string | null): boolean {
-  return matchesPersonalStorageKey(key, ONE_TAP_KEY);
+export function voiceQuoteFitsDisplayed(quote: VoiceConfig, displayed: Readonly<VoiceConfig>): boolean {
+  return voiceQuoteCanStart(quote) && displayed.allowanceLimited === quote.allowanceLimited
+    && quote.maxSeconds <= displayed.maxSeconds && quote.reservedMicros <= displayed.reservedMicros;
+}
+
+export function voiceQuoteBelongsTo(quote: Readonly<VoiceConfig>, generation: number): boolean {
+  return quoteGenerations.get(quote) === generation;
 }
 
 function recovery(value: unknown): VoiceRecovery {
@@ -156,31 +156,6 @@ export class AccountVoiceClient {
     try {const raw=this.storage.getItem(KEY);return raw === null ? null : recovery(JSON.parse(raw));}
     catch {throw new AccountRequestError('Voice recovery could not be read on this browser. Keep this tab open and check saved conversations before starting another call.', 'voice_recovery_unavailable');}
   }
-  readOneTapConsent(): OneTapVoiceTerms | null {
-    this.assert();
-    try {
-      const raw = this.storage.getItem(ONE_TAP_KEY);
-      if (!raw) return null;
-      const terms: unknown = JSON.parse(raw);
-      if (!object(terms) || terms.version !== ONE_TAP_TERMS || typeof terms.allowanceLimited !== 'boolean'
-        || !validSeconds(terms.maxSeconds, terms.allowanceLimited) || !validHold(terms.reservedMicros)) return null;
-      return { version: ONE_TAP_TERMS, allowanceLimited: terms.allowanceLimited,
-        maxSeconds: terms.maxSeconds, reservedMicros: terms.reservedMicros };
-    } catch { return null; }
-  }
-  saveOneTapConsent(quote: VoiceConfig) {
-    this.assert();
-    const terms: OneTapVoiceTerms = { version: ONE_TAP_TERMS, allowanceLimited: quote.allowanceLimited === true,
-      maxSeconds: quote.maxSeconds, reservedMicros: quote.reservedMicros };
-    const raw = JSON.stringify(terms);
-    this.storage.setItem(ONE_TAP_KEY, raw);
-    if (this.storage.getItem(ONE_TAP_KEY) !== raw) throw Error('One-tap preference could not be saved.');
-  }
-  clearOneTapConsent() {
-    this.assert();
-    this.storage.removeItem(ONE_TAP_KEY);
-    if (this.readOneTapConsent()) throw Error('One-tap preference could not be cleared.');
-  }
   private save(value: VoiceRecovery) {
     this.assert();
     try {this.storage.setItem(KEY,JSON.stringify(value));if (JSON.stringify(this.readRecovery()) !== JSON.stringify(value)) throw Error();}
@@ -221,8 +196,10 @@ export class AccountVoiceClient {
       return {available:value.available, allowanceLimited:true, intakeAvailable:value.intakeAvailable === true, maxSeconds:0, reservedMicros:0, startError:value.startError};
     }
     if (!validSeconds(value.maxSeconds, value.allowanceLimited === true) || !validHold(value.reservedMicros)) throw invalid();
-    return {available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
-      ...(value.allowanceLimited === true ? {allowanceLimited:true} : {})};
+    const quote = Object.freeze({available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
+      ...(value.allowanceLimited === true ? {allowanceLimited:true as const} : {})});
+    quoteGenerations.set(quote, this.snapshot.generation);
+    return quote;
   }
   async list(): Promise<VoiceSession[]> {
     const value=await this.request('list',{});
