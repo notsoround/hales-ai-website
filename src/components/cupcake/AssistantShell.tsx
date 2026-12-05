@@ -22,8 +22,8 @@ const readHidden = () => { try { const saved = personalStorage('localStorage').g
 const save = (key: string, value: string) => { try { personalStorage('localStorage').setItem(key, value); } catch { /* Still usable for this visit. */ } };
 const modes = [{ key: 'text', label: 'Text', Icon: MessageCircle }, { key: 'voice', label: 'Live voice', Icon: Headphones }, { key: 'record', label: 'Record', Icon: Mic }] as const;
 
-export function AssistantShell({ open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
-  open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
+export function AssistantShell({ historyView = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+  historyView?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
   busy: boolean; activity: { kind: 'voice'|'record'|'library'|null; label: string }; persona: Persona; name: string; children: ReactNode;
 }) {
   const [position, setPosition] = useState(readPosition);
@@ -145,7 +145,7 @@ export function AssistantShell({ open, library, mode, onMode, onOpen, onMinimize
     }
   };
   return <>
-    <section ref={shell} id="cupcake-assistant" hidden={!open && !library} className={`cc-assistant-workspace ${library ? 'is-library' : 'is-panel'}`} aria-label={library ? 'Private Library' : `${name} assistant`} style={{ '--assistant-vh': `${viewport.height}px`, '--assistant-vtop': `${viewport.top}px` } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && open && !e.defaultPrevented && !document.querySelector('dialog[open],.cc-photo-viewer,.cc-detail')) { e.preventDefault(); onMinimize(); } }}>
+    <section ref={shell} id="cupcake-assistant" hidden={!open && !library} className={`cc-assistant-workspace ${library ? 'is-library' : 'is-panel'}`} aria-label={historyView ? 'Voice history' : library ? 'Private Library' : `${name} assistant`} style={{ '--assistant-vh': `${viewport.height}px`, '--assistant-vtop': `${viewport.top}px` } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && open && !e.defaultPrevented && !document.querySelector('dialog[open],.cc-photo-viewer,.cc-detail')) { e.preventDefault(); onMinimize(); } }}>
       <header className="cc-assistant-head" hidden={library}><AssistantPortrait persona={persona} name={name} small busy={busy}/><div><h2 ref={heading} tabIndex={-1}>{name}</h2>{(!ACCOUNT_SESSIONS || busy) && <p>{busy ? activity.label : 'Here with you · choose how to connect'}</p>}</div><button type="button" className="cc-assistant-icon" aria-label="Minimize assistant" onClick={onMinimize}><Minus size={20}/></button></header>
       {ACCOUNT_SESSIONS ? (
         !library && mode !== 'text' && <div className="cc-assistant-mode-bar" role="group" aria-label="Assistant mode">
@@ -157,7 +157,7 @@ export function AssistantShell({ open, library, mode, onMode, onOpen, onMinimize
       ) : (
         <div className="cc-assistant-modes" role="group" aria-label="Assistant mode" hidden={library} style={{ '--mode-index': Math.max(0, modes.findIndex(m => m.key === mode)) } as CSSProperties}><span className="cc-assistant-modes-thumb" aria-hidden="true"/>{modes.map(({ key, label, Icon }) => <button key={key} type="button" aria-pressed={mode === key} disabled={busy && key !== 'text' && activity.kind !== key} onClick={() => onMode(key)}><Icon size={17}/>{label}</button>)}</div>
       )}
-      <div className="cc-assistant-body">{children}</div>
+      <div className="cc-assistant-body">{historyView && <h1>Voice history</h1>}{children}</div>
       <footer className="cc-assistant-footer" hidden={library}><button type="button" onClick={onLibrary}><Library size={15}/>Private Library & originals</button>{hidden && <button type="button" onClick={showCompanion}>Show floating companion</button>}<span>{ACCOUNT_SESSIONS ? 'Audio keeps running when minimized' : 'Minimizing keeps active audio running.'}</span></footer>
     </section>
     {busy && !open && !library && <button type="button" className="cc-assistant-status" onClick={onOpen}><span className="cc-dot"/>{activity.label || `${name} is working`}<span>Open controls</span></button>}
