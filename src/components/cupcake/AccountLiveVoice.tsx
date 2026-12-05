@@ -80,13 +80,13 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const [missing, setMissing] = useState(false), [muted, setMuted] = useState(false), [audioBlocked, setAudioBlocked] = useState(false);
   const [provisional, setProvisional] = useState<ProvisionalLine[]>([]), [remaining, setRemaining] = useState<number | null>(null);
   const [inputDevice, setInputDevice] = useState(readInputDevice), [testing, setTesting] = useState(false), [polls, setPolls] = useState(0);
-  const entry = useRef({ active, disabled, testing, intakeInterview, historyOnly, startIntent });
-  entry.current = { active, disabled, testing, intakeInterview, historyOnly, startIntent };
+  const entry = useRef({ active, compact, disabled, testing, intakeInterview, historyOnly, startIntent });
+  entry.current = { active, compact, disabled, testing, intakeInterview, historyOnly, startIntent };
   const alive = useRef(false), generation = useRef(0), client = useRef<AccountVoiceClient | null>(null);
   const currentSession = useRef<VoiceSession | null>(null), currentRecovery = useRef<VoiceRecovery | null>(null);
   const state = useRef<MediaState>('idle'), acquisition = useRef<AbortController | null>(null), microphone = useRef<MediaStream | null>(null);
   const preparingOneTap = useRef<{ intent: VoiceStartIntent; cancel: () => void } | null>(null);
-  const joinedExplicitCall = useRef<string | null>(null);
+  const joinedCall = useRef<string | null>(null);
   const transport = useRef<DailyCall | null>(null), players = useRef(new Map<string, HTMLAudioElement>());
   const stopRequested = useRef(false), connecting = useRef(false), reading = useRef(false), ending = useRef(false), joinedDeadline = useRef(0);
   const stopCause = useRef<StopCause | null>(null);
@@ -150,9 +150,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       }
       if (firstTerminal && (value.allowanceLimited || usesAllowance.current)) void reloadAllowance(owner);
       if (heard && !fresh.current) setError('The voice service could not hear your microphone, so it hung up. Check that this browser may use the microphone before starting again.');
-      if (value.sessionId === joinedExplicitCall.current) {
-        joinedExplicitCall.current = null;
-        if (value.state === 'ended') callbacks.current.onCallEnded?.();
+      if (value.sessionId === joinedCall.current) {
+        joinedCall.current = null;
+        if (value.state === 'ended' && entry.current.compact) callbacks.current.onCallEnded?.();
       }
     } else if (value.state === 'ending' || stopRequested.current) {
       stopLocal(); changeState('ending'); setNotice(fresh.current ? 'Closing your last conversation, then starting a new one…' : stopCause.current === 'limit' ? LIMIT_CLOSING : 'Microphone off. Wrapping up the conversation…');
@@ -221,10 +221,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       } else { changeState('idle'); setNotice('Microphone off. No new voice request will start automatically.'); }
     };
     const pageshow = () => { void checkCurrent(); };
-    const unsubscribe = subscribeSession(() => { joinedExplicitCall.current = null; cancelOneTapQuote.current?.(); allowanceRead.current?.abort(); stopRequested.current = true; stopCause.current = null; remoteEnd.current = ''; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); changeState('idle'); setSession(null); setRows([]); setOpened(null); setSavedFocus(null); setProvisional([]); setConfig(null); setRecovery(null); setCheckingAllowance(false); setIncludeSetup(false); setNotice('Microphone off until you start.'); currentSession.current = null; currentRecovery.current = null; });
+    const unsubscribe = subscribeSession(() => { joinedCall.current = null; cancelOneTapQuote.current?.(); allowanceRead.current?.abort(); stopRequested.current = true; stopCause.current = null; remoteEnd.current = ''; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); changeState('idle'); setSession(null); setRows([]); setOpened(null); setSavedFocus(null); setProvisional([]); setConfig(null); setRecovery(null); setCheckingAllowance(false); setIncludeSetup(false); setNotice('Microphone off until you start.'); currentSession.current = null; currentRecovery.current = null; });
     window.addEventListener('pagehide', pagehide);
     window.addEventListener('pageshow', pageshow);
-    return () => { alive.current = false; joinedExplicitCall.current = null; allowanceRead.current?.abort(); unsubscribe(); window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); stopRequested.current = true; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); owner.dispose(); if (client.current === owner) client.current = null; callbacks.current.onStopReady(null); callbacks.current.onStateChange('idle'); callbacks.current.onTestingChange?.(false); };
+    return () => { alive.current = false; joinedCall.current = null; allowanceRead.current?.abort(); unsubscribe(); window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); stopRequested.current = true; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); owner.dispose(); if (client.current === owner) client.current = null; callbacks.current.onStopReady(null); callbacks.current.onStateChange('idle'); callbacks.current.onTestingChange?.(false); };
   }, [changeState, stopLocal, checkCurrent]);
   useEffect(() => { callbacks.current.onStopReady(stop); return () => callbacks.current.onStopReady(null); }, [stop]);
   useEffect(() => { if (!active) return; void refresh(); void checkCurrent(); }, [active, refresh, checkCurrent]);
@@ -439,7 +439,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       await call.setLocalAudio(true);
       if (!current() || stopRequested.current) return;
       joinedDeadline.current = value.allowanceLimited ? 0 : Date.now() + value.maxSeconds * 1000;
-      if (oneTap || compact) joinedExplicitCall.current = value.sessionId;
+      joinedCall.current = value.sessionId;
       setMuted(false); changeState('live'); setNotice('Microphone live.');
     } catch (cause) {
       if (!alive.current || client.current !== owner || token !== generation.current) return;

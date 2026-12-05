@@ -20,7 +20,7 @@ const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const page = await context.newPage(); page.setDefaultTimeout(10000);
   if (virtualClock) await page.clock.install();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base + 'cupcake/account?' + query);
+  await page.goto(base + 'cupcake/account?' + query, { waitUntil: 'domcontentloaded', timeout: 30000 });
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
   if (query.includes('liveControl')) {
     const controls = page.getByRole('region', { name: 'Live call controls' });
@@ -161,6 +161,25 @@ async function liveControlCases() {
     await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
     await controls.waitFor({ state: 'hidden' });
     await finish(view, 'a failed revalidation disables the old price until successful refresh and another tap');
+  }
+  {
+    const view = await open('liveControl'), { page, controls } = view;
+    await page.getByRole('button', { name: 'Manual voice', exact: true }).click();
+    await start(view);
+    await page.getByRole('button', { name: 'Open current call', exact: true }).click();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    assert.equal((await counts(page)).starts, 1);
+    assert.equal((await counts(page)).mic, 1);
+    await page.getByRole('button', { name: 'Minimize live controls', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    assert.equal((await counts(page)).active, 1);
+    await page.getByRole('button', { name: 'Open current call', exact: true }).click();
+    assert.equal((await counts(page)).starts, 1);
+    assert.equal((await counts(page)).mic, 1);
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    assert.equal(await confirmedEnds(page).textContent(), '1');
+    await finish(view, 'the overlay projects an existing manual call and closes on its verified ending');
   }
 }
 async function savedConversationCases() {

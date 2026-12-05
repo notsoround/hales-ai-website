@@ -276,6 +276,7 @@ function Preview() {
 function LiveControlPreview() {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const [history, setHistory] = useState(false);
+  const [manual, setManual] = useState(false);
   const [compact, setCompact] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [intent, setIntent] = useState<VoiceStartIntent | null>(null);
@@ -292,12 +293,15 @@ function LiveControlPreview() {
       }}>Live call</button>
       <button onClick={() => setHistory(true)}>Voice history</button>
       <button onClick={() => setHistory(false)}>Library</button>
+      <button onClick={() => { setHistory(false); setManual(true); }}>Manual voice</button>
+      <button onClick={() => { setIntent(null); setCompact(true); }}>Open current call</button>
+      <button onClick={() => { setIntent(null); setCompact(false); }}>Minimize live controls</button>
     </nav>
     <label>Library draft<input defaultValue="" /></label>
     <output aria-label="Confirmed live ends">{confirmedEnds}</output>
     <div ref={setHost} aria-label="Live call controls" role="region" hidden={!compact}/>
-    <div hidden={compact || !history}>
-      {!!session.identity && <AccountLiveVoice key={session.generation} assistantName="Cupcake" active={compact || history}
+    <div hidden={compact || (!history && !manual)}>
+      {!!session.identity && <AccountLiveVoice key={session.generation} assistantName="Cupcake" active={compact || history || manual}
         disabled={false} compact={compact} compactHost={host} historyOnly={history} keepMediaOnHide startIntent={intent}
         onQuoteChange={next => {
           if (next.state === 'ready') firstQuote.current ??= next.quote;
