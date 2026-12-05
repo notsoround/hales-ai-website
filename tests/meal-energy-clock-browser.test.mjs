@@ -86,6 +86,10 @@ async function run() {
     window.finishPhotoAnalysis = () => { photoRequest.status='completed'; meals.push(photoMeal); };
     window.syntheticReceiptNavigation = (account, body) => {
       if (account !== owner) return;
+      if (query.has('clockHealthReadings')) {
+        if (body.action === 'glucose_manual_list') return { entries: [{ id:'synthetic-glucose', glucoseMgDl:92, observedAt:ago(10), method:'fingerstick' }] };
+        if (body.action === 'ringconn_night_list') return { entries: [{ night_id:'2026-11-12', captured_at:ago(60), metrics:{sleep:{asleep_minutes:450}} }] };
+      }
       if (['food_description_estimate','food_description_estimate_apply','food_manual_log'].includes(body.action)) window.clockNutritionWrites++;
       if (body.action === 'food_meal_illustration' && mixed && body.mealId === meals[0].id) {
         const canvas = document.createElement('canvas');
@@ -196,21 +200,34 @@ async function run() {
     await page.goto(base + '/cupcake/account?tab=feed&holdMeals=1&noTarget=1' + (empty ? '&emptyMeals=1' : ''));
     const face = page.locator('.nx-md-face');
     const tray = page.locator('.nx-md-tray');
-    await face.getByText('Loading food log…').waitFor();
-    assert.match(await face.getAttribute('aria-label'), /Loading food log/);
-    await page.locator('.nx-md-drill').click();
-    assert.doesNotMatch(await tray.innerText(), /Meals logged|0 kcal/);
-    await page.getByRole('tab', { name: /^Fasting/i }).click();
-    await face.getByText('Loading food log…').waitFor();
-    assert.doesNotMatch(await tray.innerText(), /None yet/);
+    const unavailable = page.locator('.nx-md-unavailable');
+    const calories = page.getByRole('tab', { name: /^Calories/i });
+    const fasting = page.getByRole('tab', { name: /^Fasting/i });
+    await unavailable.getByText(/Unavailable readings/).click();
+    const noCalories = unavailable.getByRole('region', { name: 'Calories', exact:true });
+    const noFasting = unavailable.getByRole('region', { name: 'Fasting', exact:true });
+    await noCalories.getByText('Loading food log…', { exact:true }).waitFor();
+    await noFasting.getByText('Loading food log…', { exact:true }).waitFor();
+    assert.equal(await calories.count(), 0, 'unread calories must not appear as a zero reading');
+    assert.equal(await fasting.count(), 0, 'an unread meal log must not establish fasting');
+    assert.doesNotMatch(await noCalories.innerText(), /Meals logged|0\s*kcal/);
+    assert.doesNotMatch(await noFasting.innerText(), /None yet|No meal logged yet/);
     await page.evaluate(() => window.releaseMealHistory());
-    await face.getByText(empty ? 'No meal logged yet' : /Since your last logged meal/).waitFor();
-    await page.getByRole('tab', { name: /^Calories/i }).click();
+    await calories.waitFor();
+    if (empty) {
+      await noFasting.getByText('No meal logged yet', { exact:true }).waitFor();
+      assert.equal(await fasting.count(), 0);
+    } else {
+      await fasting.click();
+      await face.getByText(/Since your last logged meal/).waitFor();
+    }
+    await calories.click();
     await page.waitForFunction(expected => document.querySelector('.nx-md-face .nx-big')?.textContent === expected, empty ? '0kcal' : '1,660kcal');
+    await page.locator('.nx-md-drill').click();
     await tray.getByText('Meals logged', {exact:true}).waitFor();
   }
   console.log('Today calorie and fasting dials distinguish loading from confirmed meals and a genuinely empty day.');
-  await page.goto(base + '/cupcake/account?tab=snap');
+  await page.goto(base + '/cupcake/account?tab=snap&clockHealthReadings=1');
   await page.getByRole('region', { name: 'Food calendar' }).waitFor();
   const card = page.getByRole('region', { name: 'Meal energy clock' });
   assert.equal(await card.count(), 0);
