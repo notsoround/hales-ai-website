@@ -219,7 +219,11 @@ async function fitnessDetail(view) {
 
 async function scrollDetail(page) {
   await page.waitForFunction(() => document.documentElement.scrollHeight > innerHeight + 2);
-  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await page.evaluate(() => {
+    const extent = document.documentElement.scrollHeight - innerHeight;
+    // Use a reading position inside long mobile histories, away from viewport clamping at the end.
+    window.scrollTo({top:innerWidth < 600 && extent > 500 ? Math.floor(extent * 0.65) : extent, behavior:'instant'});
+  });
   await page.waitForFunction(() => scrollY > 0);
 }
 
@@ -229,7 +233,9 @@ async function scrolledTalk(view) {
   assert.deepEqual(await navigation(page).locator('[data-nav]').evaluateAll(nodes => nodes.map(n=>n.dataset.nav)),
     ['feed','clock','snap','talk','fitness']);
   assert.equal(await dockTalk.getAttribute('aria-controls'),'cupcake-live-call');
-  const original=page.url(), scroll=await page.evaluate(()=>scrollY);
+  const original=page.url();
+  const measure = () => page.evaluate(() => ({top:scrollY,max:document.documentElement.scrollHeight-innerHeight}));
+  const before = await measure(), scroll = before.top;
   await wasTouchable(view,dockTalk);
   if (view.phone) await dockTalk.tap();
   else { await dockTalk.focus(); await page.keyboard.press('Enter'); }
@@ -238,8 +244,8 @@ async function scrolledTalk(view) {
   await tap(view,end(page));
   await overlay(page).waitFor({state:'hidden'});
   assert.equal(page.url(),original);
-  const afterScroll=await page.evaluate(()=>scrollY);
-  assert.ok(Math.abs(afterScroll-scroll)<3, 'preserves scroll after the call (' + scroll + ' to ' + afterScroll + ')');
+  const after = await measure(), afterScroll = after.top;
+  assert.ok(Math.abs(afterScroll - Math.min(scroll, after.max)) < 3, 'preserves scroll after the call '+JSON.stringify({before,after}));
 }
 
 async function fastStart(view) {
