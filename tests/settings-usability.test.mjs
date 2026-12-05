@@ -64,7 +64,7 @@ try {
       for (const name of ['Change password', 'Create recovery code', 'Sign out', 'Sign out all devices', 'Prepare my download', 'Review account closure', 'Check for app update', 'Check connection', 'Create Apple Health connection']) assert.equal(await dialog.getByRole('button', { name, exact: true }).count(), 1, name);
       assert.equal(await dialog.getByRole('region', { name: 'Download your data', exact: true }).count(), 1);
       assert.equal(await dialog.getByRole('region', { name: 'Close your account', exact: true }).count(), 1);
-      assert.equal(await dialog.getByRole('link', { name: 'Add Matthieu to iPhone', exact: true }).count(), 1);
+      assert.equal(await dialog.getByRole('link', { name: 'Add ' + (appearance === 'rose' ? 'Matthieu' : 'Cupcake') + ' to iPhone', exact: true }).count(), 1);
       await trapped(page); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.keyboard.press('Escape'); await returned(page);
       await openSettings(page); await page.getByRole('button', { name: 'Close settings', exact: true }).click(); await returned(page);

@@ -64,6 +64,7 @@ try {
   assert.equal(await days.count(), 7);
   // The strip has no dead gaps: every point from the first column to the last lands on a day (the 2 px gaps belong to
   // the neighbours' invisible hit areas). At 390 px that makes each day's tap area about 45 px wide.
+  await card.getByRole('group', { name: /last seven days/ }).evaluate(strip => strip.scrollIntoView({ block: 'center', behavior: 'instant' }));
   assert.equal(await days.first().evaluate(first => {
     const cols = [...first.parentElement.querySelectorAll('.nx-steps-col')];
     const y = first.getBoundingClientRect().top + 20, end = cols.at(-1).getBoundingClientRect().right;
