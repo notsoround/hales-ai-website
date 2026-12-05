@@ -18,8 +18,11 @@ type Turn = { id: string; text: string; status: string; retryAfter: number; erro
 const threads = new Map<string, { id: string; title: string; turns: Turn[] }>();
 const saved = { cash: new Map<string, Record<string, unknown>>(), meals: new Map<string, unknown>(), exercise: new Map<string, unknown>(), weights: new Map<string, unknown>(), outcomes: new Map<string, unknown>() };
 const estimates = new Map<string, string>();
-const describedMeal = {id:'meal_synthetic_blank',status:'logged',source:'manual-entry',logState:'logged',countedInTotals:true,
-  description:'One small synthetic plum',consumedAt:'2026-01-01T13:00:00Z',imageStored:false,total:{calories:null,protein_g:0}} as Record<string,unknown>;
+const describedMeal = {id:'meal_synthetic_blank',status:'ready',source:'manual-entry',logState:'logged',countedInTotals:true,
+  description:'One small synthetic plum',consumedAt:'2026-01-01T13:00:00Z',imageStored:false,total:{calories:null,protein_g:0},
+  sheetLoggedAt:'2026-01-01T13:05:00Z',manualLoggedAt:'2026-01-01T13:05:00Z',
+  items:[{id:'meal_synthetic_blank_item_1',name:'One small synthetic plum',nutrition:{calories:null,protein_g:0}}],
+  adjustment:{editable:true,blockedReason:null,revision:'synthetic-source-revision',note:'',summary:'',adjusted:false}} as Record<string,unknown>;
 function syntheticEstimate(description:string) {
   return description==='Something' ? {total:{calories:null},needsClarification:true,clarification:'What food and portion did you have?'}
     : {total:{calories:180,protein_g:9,carbs_g:22},calorieRange:{low:140,high:210},items:[{name:'Synthetic food',portionAssumption:'One small serving.'}]};
