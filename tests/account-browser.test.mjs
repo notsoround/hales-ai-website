@@ -93,7 +93,7 @@ try {
   await page.screenshot({path:'output/account-preview/account-controls-1280.png'});
   await page.getByLabel('Current password',{exact:true}).fill('Synthetic password 123!');await page.getByLabel('New password',{exact:true}).fill('Synthetic next password 123!');await page.getByRole('button',{name:'Change password',exact:true}).click();
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await login(page,'a');
-  const sibling=await context.newPage();await sibling.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());await sibling.goto(base+'/cupcake/account');await sibling.getByText('MyCupcake — Synthetic A',{exact:true}).first().waitFor();
+  const sibling=await context.newPage();await sibling.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());await sibling.goto(base+'/cupcake/account');await sibling.locator('.cc-top .cc-account-identity').filter({hasText:/ — Synthetic A$/}).waitFor();
   await settings(page,'Account & security');await page.getByRole('button',{name:'Sign out all devices',exact:true}).click();
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await sibling.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
   await page.getByRole('button',{name:'Use a recovery code'}).click();await page.getByLabel('Email',{exact:true}).fill('a@example.invalid');await page.getByLabel('Recovery code',{exact:true}).fill('synthetic-one-time-recovery');await page.getByLabel('New password',{exact:true}).fill('Synthetic recovered password 123!');await page.getByRole('button',{name:'Reset password',exact:true}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
