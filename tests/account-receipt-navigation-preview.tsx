@@ -5,7 +5,7 @@ const receiptId = 'receipt_' + 'c'.repeat(32);
 const matchedAtStart = 'receipt_' + 'd'.repeat(32);
 const transactions = ['synthetic-a-1041', 'synthetic-b-1042', 'synthetic-c-1043'];
 const original = { id: receiptId, merchant: 'Marina Market', date: today, createdAt: today + 'T11:00:00Z', subtotal: 21, tax: 1, total: 22, tip: 2, totalIncludesTip: false, grandTotal: 24, currency: 'USD', lineItems: [{ description:'Lunch',quantity:1,amount:24 }], status: 'extracted' };
-const standard = { id: matchedAtStart, merchant: 'Harbor Bakery', date: today, createdAt: today + 'T08:00:00Z', total: 8, currency:'USD',tax:null,tip:null,lineItems:[],status:'matched',matchedTransactionId:transactions[2],matchMethod:'automatic' };
+const standard = { id: matchedAtStart, merchant: 'Harbor Bakery', date: today, createdAt: today + 'T08:00:00Z', total: 8, currency:'USD',tax:null,tip:null,lineItems:[{description:'Feta croissant',quantity:1,amount:8}],status:'matched',matchedTransactionId:transactions[2],matchMethod:'automatic' };
 const partial = new URLSearchParams(location.search).get('reconcile') === 'partial';
 const weak = new URLSearchParams(location.search).get('reconcile') === 'weak';
 const oldDay = new Date(Date.parse(today + 'T12:00:00Z') - 13 * 86400000).toISOString().slice(0, 10);
@@ -60,7 +60,19 @@ function respond(owner: string, body: Record<string, unknown>): object | undefin
     sessionStorage.removeItem('synthetic-receipt-match');
     return {receipt:receipts()[0]};
   }
-  if(body.action==='receipt_meal_choices') return {linkedMealId:null,meals:[],truncated:false};
+  if (body.action === 'receipt_meal_choices' || body.action === 'receipt_meal_set') {
+    const mealId = 'meal_' + 'a'.repeat(32);
+    if (body.receiptId !== matchedAtStart) return { linkedMealId:null, meals:[], truncated:false };
+    let linked = sessionStorage.getItem('synthetic-bakery-meal');
+    if (body.action === 'receipt_meal_set') {
+      if (body.previousMealId !== linked || (body.mealId !== mealId && body.mealId !== null)) throw Error('Unexpected meal change');
+      linked = body.mealId as string | null;
+      if (linked) sessionStorage.setItem('synthetic-bakery-meal',linked);
+      else sessionStorage.removeItem('synthetic-bakery-meal');
+    }
+    return {linkedMealId:linked,suggestedMealId:linked ? null : mealId,truncated:false,
+      meals:[{id:mealId,description:'Feta croissant',consumedAt:today + 'T13:00:00Z'}]};
+  }
 }
 localStorage.setItem('synthetic-account-server',scope);
 Object.assign(window,{syntheticReceiptNavigation:respond,receiptNavFixture:{receiptId,matchedAtStart,transactions,confirms}});

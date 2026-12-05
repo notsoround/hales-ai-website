@@ -628,6 +628,8 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
           </>}
         </section>}
       </>}
+      {ACCOUNT_SESSIONS && step === 'receipt' && ['extracted', 'matched'].includes(selected.status) &&
+        <ReceiptMealLink key={selected.id} receiptId={selected.id} suggest={!selectedIsGrocery && !!selected.lineItems?.length}/>}
       <details className="cc-receipt-extra" open={ACCOUNT_SESSIONS ? undefined : true}>
         <summary>Receipt details</summary>
         <dl className="cc-receipt-breakdown">{receiptBreakdown(selected).map(row => <div key={row.label}><dt>{row.label}</dt><dd>{money(row.amount, shownCurrency)}</dd></div>)}</dl>
@@ -652,7 +654,6 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
           </div>
         )}
         {pantryLink}
-        {ACCOUNT_SESSIONS && ['extracted', 'matched'].includes(selected.status) && <ReceiptMealLink receiptId={selected.id}/>}
       </details>
     </div>}
     </>}

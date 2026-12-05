@@ -38,6 +38,18 @@ if(preview) { console.log('Synthetic receipt workspace: '+url('library')); } els
       await page.keyboard.press('Enter');
       await focused(merchant);
       const receiptUrl = page.url();
+      const mealSuggestion = workspace.getByRole('region', {name:'Suggested meal'});
+      await mealSuggestion.getByText('Receipt for this meal?').waitFor();
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('synthetic-bakery-meal')), null);
+      await mealSuggestion.getByRole('button',{name:'Skip'}).click();
+      assert.equal(await mealSuggestion.count(), 0);
+      await page.reload();
+      await mealSuggestion.getByRole('button',{name:'Link meal'}).click();
+      await workspace.getByText('Linked meal · Feta croissant',{exact:true}).waitFor();
+      await page.reload();
+      await workspace.getByText('Linked meal · Feta croissant',{exact:true}).click();
+      await workspace.getByRole('button',{name:'Unlink meal'}).click();
+      await workspace.getByText('Related meal',{exact:true}).waitFor();
       const toBank = workspace.getByRole('link',{name:'Open matched bank purchase'});
       await toBank.click();
       const toReceipt = workspace.getByRole('link',{name:'Open matched receipt'});
