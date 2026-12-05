@@ -1,5 +1,5 @@
 import { accountVoice, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
-import { personalStorage } from './personalStorage';
+import { matchesPersonalStorageKey, personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
@@ -21,6 +21,9 @@ export type VoiceSession = {
   reviewSnapshot?: VoiceReviewSnapshot; postCall?: VoicePostCall;
 };
 const KEY = 'live-voice-v1';
+const ONE_TAP_KEY = 'live-voice-one-tap';
+// Change with the provider, data-sharing terms or allowance disclosure policy.
+const ONE_TAP_TERMS = 'vapi-daily-audio-and-owned-context-v1';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const states = new Set(['prepared','dispatching','live','ending','uncertain','ended','failed']);
 const validSeconds = (v: unknown, allowanceLimited = false): v is number =>
@@ -31,6 +34,22 @@ const startErrors = new Set(['account_budget_exceeded','account_budget_unavailab
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => new AccountRequestError('The voice service returned an incomplete response. Check this conversation before starting another.', 'voice_invalid_response');
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+type OneTapVoiceTerms = {
+  version: typeof ONE_TAP_TERMS;
+  allowanceLimited: boolean;
+  maxSeconds: number;
+  reservedMicros: number;
+};
+
+export function voiceQuoteMatchesConsent(quote: VoiceConfig, consent: OneTapVoiceTerms): boolean {
+  return quote.available && !quote.startError && consent.allowanceLimited === (quote.allowanceLimited === true)
+    && quote.maxSeconds <= consent.maxSeconds && quote.reservedMicros <= consent.reservedMicros;
+}
+
+export function isOneTapConsentStorageEvent(key: string | null): boolean {
+  return matchesPersonalStorageKey(key, ONE_TAP_KEY);
+}
 
 function recovery(value: unknown): VoiceRecovery {
   if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose' && k !== 'includeSetup')
@@ -136,6 +155,31 @@ export class AccountVoiceClient {
     this.assert();
     try {const raw=this.storage.getItem(KEY);return raw === null ? null : recovery(JSON.parse(raw));}
     catch {throw new AccountRequestError('Voice recovery could not be read on this browser. Keep this tab open and check saved conversations before starting another call.', 'voice_recovery_unavailable');}
+  }
+  readOneTapConsent(): OneTapVoiceTerms | null {
+    this.assert();
+    try {
+      const raw = this.storage.getItem(ONE_TAP_KEY);
+      if (!raw) return null;
+      const terms: unknown = JSON.parse(raw);
+      if (!object(terms) || terms.version !== ONE_TAP_TERMS || typeof terms.allowanceLimited !== 'boolean'
+        || !validSeconds(terms.maxSeconds, terms.allowanceLimited) || !validHold(terms.reservedMicros)) return null;
+      return { version: ONE_TAP_TERMS, allowanceLimited: terms.allowanceLimited,
+        maxSeconds: terms.maxSeconds, reservedMicros: terms.reservedMicros };
+    } catch { return null; }
+  }
+  saveOneTapConsent(quote: VoiceConfig) {
+    this.assert();
+    const terms: OneTapVoiceTerms = { version: ONE_TAP_TERMS, allowanceLimited: quote.allowanceLimited === true,
+      maxSeconds: quote.maxSeconds, reservedMicros: quote.reservedMicros };
+    const raw = JSON.stringify(terms);
+    this.storage.setItem(ONE_TAP_KEY, raw);
+    if (this.storage.getItem(ONE_TAP_KEY) !== raw) throw Error('One-tap preference could not be saved.');
+  }
+  clearOneTapConsent() {
+    this.assert();
+    this.storage.removeItem(ONE_TAP_KEY);
+    if (this.readOneTapConsent()) throw Error('One-tap preference could not be cleared.');
   }
   private save(value: VoiceRecovery) {
     this.assert();
