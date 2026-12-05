@@ -234,12 +234,11 @@ try {
     await recap.getByText('1 logged · 540 est. kcal', { exact: true }).waitFor();
     let dialog = page.getByRole('dialog', { name: 'Notifications and recap' });
     await dialog.getByText('Weight needs a check', { exact: true }).waitFor();
-    await dialog.getByRole('button', { name: 'Close notifications' }).click();
     await page.clock.setFixedTime(new Date('2026-12-06T16:30:00Z'));
-    await openRecap(page);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     dialog = page.getByRole('dialog', { name: 'Notifications and recap' });
-    assert.equal(await dialog.getByText('1 logged · 540 est. kcal', { exact: true }).count(), 0, 'yesterday’s snapshot cannot appear');
     await dialog.getByRole('button', { name: 'Open Today', exact: true }).waitFor();
+    assert.equal(await dialog.getByText('1 logged · 540 est. kcal', { exact: true }).count(), 0, 'yesterday’s snapshot cannot appear');
     await dialog.getByRole('button', { name: 'Log a weigh-in', exact: true }).click();
     const weigh = page.getByRole('dialog', { name: 'Log a weigh-in', exact: true });
     await weigh.waitFor();

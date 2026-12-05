@@ -1,6 +1,7 @@
-import type { MouseEventHandler } from 'react';
+import { useEffect, useState, type MouseEventHandler } from 'react';
 import { useLab } from '../labsFlags';
-import { nutritionDay } from '../nutritionModel';
+import { addDays, nutritionDay } from '../nutritionModel';
+import { centralMidnight } from '../weightApi';
 import { DailyRecap } from './DailyRecap';
 import './welcome-back.css';
 
@@ -53,7 +54,18 @@ function Snapshot({ data }: { data: TodayRecapSnapshot }) {
 
 export function TodayHeaderRecap({ recap, onAction }: { recap: HeaderRecap; onAction: () => void }) {
   const detailed = useLab('daily-recap');
-  const snapshot = recap.snapshot?.day === nutritionDay() ? recap.snapshot : null;
+  const [day, setDay] = useState(() => nutritionDay());
+  useEffect(() => {
+    const update = () => setDay(nutritionDay());
+    const nextMidnight = Date.parse(centralMidnight(addDays(day, 1)));
+    const timer = window.setTimeout(update, Math.max(0, nextMidnight - Date.now()));
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [day]);
+  const snapshot = recap.snapshot?.day === day ? recap.snapshot : null;
   return <section className="nx-header-recap" aria-label="Today’s recap">
     {detailed && <DailyRecap />}
     {snapshot && (detailed
