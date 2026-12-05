@@ -4,12 +4,14 @@ import { ReportReply } from './ReportReply';
 import type { DailyCall } from '@daily-co/daily-js';
 import { Headphones, Mic, Square, Volume2 } from 'lucide-react';
 import { AccountVoiceClient, voiceError, type VoiceConfig, type VoiceRecovery, type VoiceSession } from './accountVoice';
-import { subscribeSession } from './accountSession';
+import { sessionSnapshot, subscribeSession } from './accountSession';
 import { cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
 import VoiceInputCheck from './VoiceInputCheck';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
 import VoiceSaveCards from './VoiceSaveCards';
+import VoiceMissedCallReview, { type VoiceCallReviewIntent } from './VoiceMissedCallReview';
+import { missedCallVoiceIntent, savedMissedCallVoiceIntent } from './missedCallVoiceIntent';
 import { closeVoiceTransport } from './voiceHistory';
 import './account-live-voice.css';
 import './noir/noir-voice.css';
@@ -42,6 +44,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const [config, setConfig] = useState<VoiceConfig | null>(null);
   const [session, setSession] = useState<VoiceSession | null>(null), [recovery, setRecovery] = useState<VoiceRecovery | null>(null);
   const [rows, setRows] = useState<VoiceSession[]>([]), [opened, setOpened] = useState<VoiceSession | null>(null);
+  const [callReviewIntent, setCallReviewIntent] = useState<VoiceCallReviewIntent | null>(null);
   const [mediaState, setMediaState] = useState<MediaState>('idle'), [checking, setChecking] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState('Microphone off until you start.');
   const [missing, setMissing] = useState(false), [muted, setMuted] = useState(false), [audioBlocked, setAudioBlocked] = useState(false);
@@ -265,6 +268,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         const text = data.transcript.trim().slice(0, 10000); if (!text) return;
         const id = typeof (data.id || data.messageId || data.transcriptId) === 'string' ? data.id || data.messageId || data.transcriptId : `${data.role}:${text}`;
         if (transcriptIds.current.has(id)) return; transcriptIds.current.add(id);
+        if (data.role === 'user') {
+          const intent = missedCallVoiceIntent(data.transcript);
+          if (intent) setCallReviewIntent({ sessionId: value.sessionId, generation: sessionSnapshot().generation, intent });
+        }
         setProvisional(previous => [...previous, { role: data.role, text }].slice(-100));
       });
       call.on('left-meeting', () => { if (current()) requestStop(); });
@@ -308,6 +315,15 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       ? resultMessages.filter(m => m.message.trim()).map(m => `${m.role === 'user' ? 'You' : assistantName}: ${m.message.trim()}`).join('\n')
       : (result.transcript || '').trim())
     : '';
+  useEffect(() => {
+    if (!opened || opened.sessionId !== session?.sessionId || !result?.messages.length || !client.current) return;
+    const intent = savedMissedCallVoiceIntent(result.messages);
+    if (!intent) return;
+    try {
+      client.current.assert();
+      setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation, intent });
+    } catch { /* The saved conversation belongs to the previous sign-in. */ }
+  }, [opened, result, session?.sessionId]);
   const canReport = useLab('reply-reports') && active;
   const voiceCards = useLab('voice-save-cards');
   return <section className="cc-account-voice" aria-label="Account live voice">
@@ -340,6 +356,23 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     {pending && !freshWaiting && mediaState !== 'live' && mediaState !== 'connecting' && <p className="cc-muted cc-small">Your microphone is off. Start new conversation closes the last one first, so you are never charged for two at once.</p>}
     <details className="cc-fold"><summary>Microphone settings</summary>{active && <VoiceInputCheck deviceId={inputDevice} disabled={disabled || mediaState !== 'idle'} onTesting={value => { setTesting(value); callbacks.current.onTestingChange?.(value); }} onDevice={id => { setInputDevice(id); saveInputDevice(id); }}/>}</details>
     {!!provisional.length && <section className="cc-voice-provisional"><h3>Live captions · provisional</h3><p className="cc-muted cc-small">Temporary connection messages. They may be incomplete and are not your saved transcript.</p><div className="cc-transcript" aria-live="polite">{provisional.map((line, index) => <p key={index}><strong>{line.role === 'user' ? 'You' : assistantName}</strong>{line.text}</p>)}</div></section>}
+    <VoiceMissedCallReview signal={callReviewIntent} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
+      const owner = client.current;
+      if (!owner || !alive.current || state.current !== 'live' || stopRequested.current || currentSession.current?.sessionId !== sessionId
+        || Date.now() >= Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current.expiresAt))) return;
+      try {
+        owner.assert();
+        // Vapi's Web SDK uses this same JSON app-message transport. Spoken
+        // acknowledgment can be interrupted, so the app always shows its receipt.
+        transport.current?.sendAppMessage(JSON.stringify({
+          type: 'add-message', triggerResponseEnabled: true,
+          message: {
+            role: 'system',
+            content: `Cupcake app receipt: missed_call_review_mark_all; newlyMarked=${receipt.newlyMarked}; currentPendingCount=${currentPendingCount}`,
+          },
+        }));
+      } catch { /* The verified receipt in the app is independent of voice delivery. */ }
+    }}/>
     <section className="cc-voice-history" aria-label="Saved voice conversations"><div className="cc-heading-row"><h3>Saved voice conversations</h3><button className="cc-text-button" disabled={checking} onClick={() => void refresh()}>Refresh history</button></div><p className="cc-muted cc-small">Your latest 25 ended conversations. Opening one keeps the microphone off.</p>
       {!rows.length && <p className="cc-muted">No saved voice conversations loaded.</p>}
       {rows.map(row => <article key={row.sessionId} className="cc-card"><strong>{dateLabel(row.createdAt || row.result?.startedAt)}</strong><div className="cc-action-row"><button className="cc-secondary" disabled={checking} onClick={() => void open(row)}>Open saved conversation</button>{row.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(row.documentId)}`)}>View source transcript</a>}</div></article>)}

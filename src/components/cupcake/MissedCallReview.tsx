@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, MessageCircle, RotateCcw } from 'lucide-react';
-import { notifyDataChanged } from './dataChanges';
+import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { libraryRequest, type Conversation } from './library';
 import { callDisposition, savedCallRecap } from './phoneCallHistory';
 import { ReadAloudButton } from './ReadAloudButton';
@@ -35,12 +35,13 @@ function CallDetails({id, onOpen}: {id: string; onOpen: (id: string)=>void}) {
   </details>;
 }
 
-export default function MissedCallReview({onOpen}: {onOpen: (id:string)=>void}) {
+export default function MissedCallReview({onOpen, openReviewed = false}: {onOpen: (id:string)=>void; openReviewed?: boolean}) {
   const [queue, setQueue] = useState<ReviewQueue>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState('');
+  useDataChanged(['call-review'], () => setReload(value => value + 1));
   useEffect(()=>{
     let active = true;
     setError('');
@@ -94,7 +95,7 @@ export default function MissedCallReview({onOpen}: {onOpen: (id:string)=>void}) 
     {queue && <>{!queue.canReview && <p className="cc-muted">Saving review status is unavailable.</p>}
       {pending.length ? card(pending[0]) : <p>You’re caught up.</p>}
       {pending.length > 1 && <details><summary>{pending.length - 1} more to review</summary>{pending.slice(1).map(card)}</details>}
-      {reviewed.length>0 && <details><summary>Reviewed ({reviewed.length})</summary>{reviewed.map(card)}</details>}</>}
+      {reviewed.length>0 && <details open={openReviewed}><summary>Reviewed ({reviewed.length})</summary>{reviewed.map(card)}</details>}</>}
     <span className="sr-only" role="status">{notice}</span>
   </section>;
 }

@@ -4,6 +4,7 @@ import { HelpCircle, FileX, Hourglass, PhoneCall, PhoneMissed, Voicemail } from 
 import { callDuration, callOutcome, callOutcomeDetail, callOutcomeLabels, callSummaryState, savedCallRecap, type CallOutcome } from './phoneCallHistory';
 import { ReadAloudButton } from './ReadAloudButton';
 import { useLab } from './labsFlags';
+import { ACCOUNT_SESSIONS } from './accountMode';
 import MissedCallReview from './MissedCallReview';
 import VoiceSaveCards from './VoiceSaveCards';
 import { phoneTranscriptForCards } from './assistantActionsModel';
@@ -24,9 +25,15 @@ function linkedCall() {
   return /^[\w.:-]{1,120}$/.test(id) ? id : undefined;
 }
 
+function linkedCallReview() {
+  const review = new URLSearchParams(location.search).get('callReview');
+  return review === 'pending' || review === 'reviewed' ? review : null;
+}
+
 export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (id: string) => void }) {
   const readFilter = () => new URLSearchParams(location.search).get('callFilter') === 'missed';
   const [missed, setMissed] = useState(readFilter);
+  const [callReview, setCallReview] = useState(linkedCallReview);
   const [calls, setCalls] = useState<Conversation[]>([]);
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState<string>();
@@ -36,7 +43,8 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
   const [detail, setDetail] = useState<Conversation>();
   const [detailError, setDetailError] = useState('');
   const pageRequest = useRef(0), detailRequest = useRef(0);
-  const reviewEnabled = useLab('missed-call-review') && missed;
+  const reviewLab = useLab('missed-call-review');
+  const reviewEnabled = missed && (reviewLab || (ACCOUNT_SESSIONS && callReview !== null));
   const [showArchive, setShowArchive] = useState(false);
   const voiceCards = useLab('voice-save-cards');
 
@@ -56,7 +64,10 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
   }, [missed]);
 
   useEffect(() => {
-    const restore = () => setMissed(new URLSearchParams(location.search).get('callFilter') === 'missed');
+    const restore = () => {
+      setMissed(new URLSearchParams(location.search).get('callFilter') === 'missed');
+      setCallReview(linkedCallReview());
+    };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -65,7 +76,11 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
     if (next === missed) return;
     const url = new URL(location.href);
     if (next) url.searchParams.set('callFilter', 'missed');
-    else url.searchParams.delete('callFilter');
+    else {
+      url.searchParams.delete('callFilter');
+      url.searchParams.delete('callReview');
+      setCallReview(null);
+    }
     history.pushState({ scroll: window.scrollY }, '', url);
     setMissed(next);
   }
@@ -120,7 +135,7 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
         <button type="button" className="cc-text-button" aria-pressed={missed} onClick={() => showMissed(true)}>Missed calls</button>
       </div>
     </div>
-    {reviewEnabled && <><MissedCallReview onOpen={openTranscript}/><button type="button" className="cc-text-button" aria-expanded={showArchive} onClick={()=>setShowArchive(value=>!value)}>All missed call records</button></>}
+    {reviewEnabled && <><MissedCallReview onOpen={openTranscript} openReviewed={callReview === 'reviewed'}/><button type="button" className="cc-text-button" aria-expanded={showArchive} onClick={()=>setShowArchive(value=>!value)}>All missed call records</button></>}
     <div hidden={reviewEnabled && !showArchive}>
     {calls.length > 0 && <p className="cc-muted cc-small">{calls.length} of {total} {missed ? 'confirmed missed calls with records' : 'saved calls'} · Central time</p>}
     {calls.map(call => {

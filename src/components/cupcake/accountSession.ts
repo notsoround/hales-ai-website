@@ -334,6 +334,10 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
     if (response.status === 409 && result?.error === 'meal_calories_changed') throw new AccountRequestError('This meal’s calories changed.', 'meal_calories_changed');
     if (response.status === 409 && result?.error === 'persona_conflict') throw new AccountRequestError('Your assistant preferences changed elsewhere.', 'persona_conflict');
     if (response.status === 409 && result?.error === 'plan_conflict') throw new AccountRequestError('Your saved meal plan changed elsewhere. Your draft is kept; reload the saved version before saving.', 'plan_conflict');
+    if (route === 'data' && body?.action === 'missed_call_review_mark_all' && response.status === 409
+      && (result?.error === 'missed_call_review_changed' || result?.error === 'missed_call_review_request_conflict')) {
+      throw new AccountRequestError('The calls to review changed. Check the current list before confirming again.', result.error);
+    }
     if (response.status === 503 && result?.error === 'health_intake_not_ready') throw new AccountRequestError('Apple Health connections are not available for this account yet. No upload has been confirmed.', 'health_intake_not_ready');
     if (response.status === 503 && result?.error === 'export_not_ready') throw new AccountRequestError('Your data download is not available yet. Try again later.', 'export_not_ready');
     if (response.status === 413 && result?.error === 'export_too_large') throw new AccountRequestError('Your data exceeds the current download limit. No partial file was created.', 'export_too_large');
@@ -489,7 +493,7 @@ const DATA_ACTIONS = new Set(('list search fetch projects analysis_list analysis
   + 'spending_summary cash_receipt_review_list cash_receipt_review_set cash_purchase_list cash_purchase_save cash_purchase_attach receipt_meal_choices receipt_meal_set bank_purchase_list bank_purchase_get receipt_list receipt_get receipt_confirm_match receipt_manual_match receipt_unlink_match receipt_match_candidates receipt_read_start receipt_read_status receipt_read_retry receipt_set_payment_method reconcile_list reconcile_resolve reconcile_settings '
   + 'bank_connection_status bank_link_create bank_link_complete bank_link_update_create bank_link_update_complete bank_sync bank_disconnect '
   + 'quick_chat_list quick_chat_get quick_chat_create quick_chat_begin quick_chat_cancel account_self_export food_photo_status food_photo_retry recording_summary_get recording_summary_begin '
-  + 'ai_budget_status recap_meal_draft_get recap_meal_draft_save notifications_summary missed_call_review_list missed_call_review_set reset_list reset_start reset_get reset_outcome voice_extract_updates').split(' '));
+  + 'ai_budget_status recap_meal_draft_get recap_meal_draft_save notifications_summary missed_call_review_list missed_call_review_set missed_call_review_mark_all reset_list reset_start reset_get reset_outcome voice_extract_updates').split(' '));
 export async function accountData<T>(body: Record<string, unknown>, signal?:AbortSignal): Promise<T> {
   const snapshot = state;
   if (!snapshot.identity) throw Error('Sign in to open your Cupcake.');

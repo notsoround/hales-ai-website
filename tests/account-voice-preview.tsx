@@ -5,7 +5,7 @@ import CupcakeStudio from '../src/components/cupcake/CupcakeStudio';
 import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { personalStorage, personalNamespace } from '../src/components/cupcake/personalStorage';
 import { ACCOUNT_SESSIONS } from '../src/components/cupcake/accountMode';
-import type { VoiceSession } from '../src/components/cupcake/accountVoice';
+import type { VoiceMessage, VoiceSession } from '../src/components/cupcake/accountVoice';
 import '../src/index.css';
 import '../src/components/cupcake/assistant-appearance.css';
 
@@ -14,6 +14,12 @@ const owners = { A: { account_id: 'acc_voice_a', email: 'a@example.invalid', nam
 const SERVER = 'synthetic-voice-server-v1', OWNER = 'synthetic-voice-owner';
 const HIST = '10000000-0000-4000-8000-000000000001', LIVE = '20000000-0000-4000-8000-000000000002', CALL = '30000000-0000-4000-8000-000000000003';
 const requestId = '40000000-0000-4000-8000-000000000004';
+const reviewKey = (owner: string) => 'synthetic-call-reviews-' + owner;
+const callId = (index: number) => (index + 1).toString(16).padStart(64, '0');
+const originalCalls = () => Array.from({length: 6}, (_, index) => ({id: callId(index), reviewed: false,
+  occurredAt: new Date(Date.now() - 1000).toISOString(), disposition: 'customer-did-not-answer', documentId: null, reason: 'Fictional call ' + (index + 1)}));
+type SyntheticReview = { calls: ReturnType<typeof originalCalls>; receipt?: {requestId: string; newlyMarked: number; pendingCount: number; confirmedAt: string}; confirmedIds?: string[] };
+const reviewState = (owner: string): SyntheticReview => JSON.parse(localStorage.getItem(reviewKey(owner)) || 'null') ?? {calls: originalCalls()};
 type RecordRow = { owner: string; requestId: string; session: VoiceSession };
 type SyntheticCall = { emit: (name: string, value: unknown) => void; options: Record<string, unknown> };
 const params = new URLSearchParams(location.search);
@@ -21,6 +27,7 @@ const maxSeconds = params.has('minute') ? 60 : 180;
 const fixture = {
   requests: [] as { route: string; body: Record<string, unknown>; owner: string; headers: Record<string, string>; credentials?: RequestCredentials; recovery: unknown }[],
   blocked: [] as string[], calls: [] as SyntheticCall[], joins: [] as string[], leaves: 0, destroys: 0,
+  voiceAppMessages: [] as unknown[], failVoiceDelivery: false, endMessages: [] as VoiceMessage[], reviewMode: 'normal', reviewHeld: false, releaseReview: () => {},
   micRequests: 0, tracksCreated: 0, tracksStopped: 0, activeTracks: 0, micRecovery: [] as unknown[], recorderStops: 0,
   behavior: params.get('behavior') || 'normal', available: !params.has('off'), micMode: 'normal', holdJoin: false, holdLeave: false,
   held: false, release: () => {}, releaseMic: () => {}, releaseJoin: () => {},
@@ -33,6 +40,14 @@ const fixture = {
   confirmEnd() { const rows = this.records(); for (const row of rows) if (row.session.state !== 'ended') row.session = ended(row.session); this.persist(rows); },
   remote(name: string, value: unknown) { this.calls.at(-1)?.emit(name, value); },
   emit(text: string) { this.calls.at(-1)?.emit('app-message', { data: { type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: text, id: text } }); },
+  utterance(text: string, role = 'user', transcriptType = 'final') {
+    this.remote('app-message', { data: { type: 'transcript', transcriptType, role, transcript: text, id: crypto.randomUUID() } });
+  },
+  addPendingCall() {
+    const owner = currentOwner().account_id, rows = reviewState(owner);
+    rows.calls.push({...originalCalls()[0], id: callId(rows.calls.length)});
+    localStorage.setItem(reviewKey(owner), JSON.stringify(rows));
+  },
 };
 (window as unknown as { voiceFixture: typeof fixture }).voiceFixture = fixture;
 const currentOwner = () => localStorage.getItem(OWNER) === 'B' ? owners.B : owners.A;
@@ -58,6 +73,32 @@ window.fetch = async (input, init) => {
   if (headers['x-cupcake-account-context'] !== identity.account_id) return response(409, { error: 'account_context_changed' });
   fixture.requests.push({ route, body, owner: identity.account_id, headers, credentials: init?.credentials, recovery: fixture.recovery() });
   if (route === 'data') {
+    if (body.action === 'missed_call_review_list') {
+      const rows = reviewState(identity.account_id);
+      if (fixture.reviewMode === 'readFails' && rows.receipt) return response(503, {error: 'synthetic_read_failed'});
+      return response(200, { canReview: true, calls: rows.calls });
+    }
+    if (body.action === 'missed_call_review_mark_all') {
+      const rows = reviewState(identity.account_id), pending = rows.calls.filter(row => !row.reviewed).map(row => row.id).sort();
+      const wanted = Array.isArray(body.ids) ? [...body.ids].sort() : [];
+      if (body.confirmed !== true || !/^[a-f0-9-]{36}$/.test(String(body.requestId))) return response(400, { error: 'synthetic_invalid_confirmation' });
+      if (rows.receipt?.requestId === body.requestId) return JSON.stringify(wanted) === JSON.stringify(rows.confirmedIds)
+        ? response(200, { receipt: rows.receipt, replayed: true, currentPendingCount: pending.length })
+        : response(409, { error: 'missed_call_review_request_conflict' });
+      if (JSON.stringify(wanted) !== JSON.stringify(pending)) return response(409, { error: 'missed_call_review_changed' });
+      if (fixture.reviewMode === 'fail') return response(503, {error: 'synthetic_write_failed'});
+      rows.calls.forEach(row => { if (wanted.includes(row.id)) row.reviewed = true; });
+      rows.receipt = {requestId: String(body.requestId), newlyMarked: wanted.length, pendingCount: 0, confirmedAt: new Date().toISOString()};
+      rows.confirmedIds = wanted;
+      localStorage.setItem(reviewKey(identity.account_id), JSON.stringify(rows));
+      if (fixture.reviewMode === 'loseReply') throw TypeError('Synthetic receipt lost after commit.');
+      if (fixture.reviewMode === 'holdReply') {
+        fixture.reviewHeld = true;
+        await new Promise<void>(resolve => { fixture.releaseReview = resolve; });
+        fixture.reviewHeld = false;
+      }
+      return response(200, { receipt: rows.receipt, replayed: false, currentPendingCount: 0 });
+    }
     if (body.action === 'list') return response(200, { documents: [], projects: [], browseTotal: 0, libraryTotal: 0, hasMore: false, nextCursor: null });
     if (body.action === 'projects') return response(200, { projects: [] });
     if (body.action === 'analysis_list') return response(200, { analyses: [] });
@@ -96,6 +137,7 @@ window.fetch = async (input, init) => {
     if (fixture.behavior === 'endUncertain') { row.session.state = 'uncertain'; row.session.reason = 'voice_dispatch_uncertain'; fixture.persist(rows); return response(200, publicSession(row.session)); }
     row.session = ended(row.session);
     if (fixture.behavior === 'emptyResult') row.session.result = { ...row.session.result!, transcript: null, messages: [] };
+    if (fixture.endMessages.length) row.session.result = { ...row.session.result!, transcript: null, messages: fixture.endMessages };
     fixture.persist(rows); return response(200, row.session);
   }
   fixture.blocked.push(route); throw Error('Unexpected local fixture route ' + route);
@@ -123,7 +165,7 @@ Object.defineProperty(window, 'MediaRecorder', { value: SyntheticRecorder });
 await restoreSession();
 if (params.has('unknown')) personalStorage('localStorage').setItem('live-voice-v1', JSON.stringify({ requestId }));
 function Preview() {
-  const session = useSyncExternalStore(subscribeSession, sessionSnapshot), [mode, setMode] = useState<'talk' | 'record'>('talk'), [visible, setVisible] = useState(true);
+  const session = useSyncExternalStore(subscribeSession, sessionSnapshot), [mode, setMode] = useState<'talk' | 'record' | 'library'>(params.get('tab') === 'library' ? 'library' : 'talk'), [visible, setVisible] = useState(true);
   return <div className="cc-app" data-entry="account" data-appearance={params.get('theme') === 'rose' ? 'rose' : 'caribbean'}><main style={{ maxWidth: 900, margin: 'auto', padding: 12 }}>
     <p>Local simulated voice, accounts and audio. No real calls or providers.</p>
     <nav aria-label="Synthetic studio modes"><button onClick={() => setMode('talk')}>Talk preview</button><button onClick={() => setMode('record')}>Record preview</button><button onClick={() => setVisible(value => !value)}>{visible ? 'Hide studio' : 'Show studio'}</button></nav>
