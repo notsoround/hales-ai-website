@@ -36,7 +36,7 @@
   color: var(--cc-pink);
 }
 
-.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
+.cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk[aria-expanded] {
   color: var(--cc-text);
   font-weight: 750;
 }
@@ -102,6 +102,19 @@
   .cc-account-nav-button:not(.cc-account-nav-talk) .cc-account-nav-icon {
     inline-size: 42px;
     block-size: 32px;
+  }
+
+  .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
+    gap: 3px;
+  }
+
+  .cc-account-nav-talk .cc-account-nav-icon {
+    inline-size: 34px;
+    block-size: 34px;
+  }
+
+  .cc-account-nav-talk-copy {
+    gap: 2px;
   }
 
   .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {

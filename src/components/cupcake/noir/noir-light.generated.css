@@ -3175,7 +3175,7 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
 :root[data-cc-scheme=light] .cc-account-nav-button[aria-current=page] .cc-account-nav-icon {
     color: var(--cc-pink)
 }
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk {
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-talk[aria-expanded] {
     color: var(--cc-text)
 }
 :root[data-cc-scheme=light] .cc-account-nav-talk .cc-account-nav-icon {
