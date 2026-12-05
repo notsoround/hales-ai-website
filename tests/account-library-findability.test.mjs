@@ -31,6 +31,7 @@ let checks = 0;
 try {
   for (const width of [320, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    await context.addInitScript(() => sessionStorage.setItem('synthetic-legacy-seeded','1'));
     const page = await context.newPage(); page.setDefaultTimeout(10000);
     const errors = [], external = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -44,6 +45,13 @@ try {
     // 1. Today → "Spent today" opens Library → Receipts & bank purchases → Bank purchases, not the Wins & Losses dashboard.
     await page.goto(base + '/cupcake/account?tab=feed&rich=1');
     const spent = page.getByRole('button', { name: /^Spent today .*Open bank purchases$/ });
+    const revealSpending = async () => {
+      await page.locator('.cc-nav [data-nav="feed"]').waitFor();
+      const more = page.getByRole('button', { name: 'More on Today', exact: true });
+      if (await more.isVisible() && await more.getAttribute('aria-expanded') === 'false') await more.click();
+      await spent.waitFor();
+    };
+    await revealSpending();
     await spent.click();
     await receipts.getByRole('heading', { name: 'Saved bank purchases', exact: true }).waitFor();
     assert.equal(query().get('tab'), 'library'); assert.equal(query().get('view'), 'receipts'); assert.equal(query().get('receiptTab'), 'bank');
@@ -51,7 +59,7 @@ try {
     assert.equal(await page.getByRole('tab', { name: 'Receipts', exact: true }).getAttribute('aria-selected'), 'true');
     await receipts.locator('.cc-bank-purchase-row').filter({ hasText: 'Marina Market' }).first().waitFor();
     await noOverflow('bank purchases'); await shot('spent-today-lands-on-bank-purchases');
-    await page.goBack(); await spent.waitFor();
+    await page.goBack(); await revealSpending();
     assert.equal(query().get('tab'), 'feed', 'Back returns to Today');
 
     // 2. Bell → "1 unmatched receipt" opens that receipt in Library → Receipts, not the Food page.

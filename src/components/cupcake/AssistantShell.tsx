@@ -22,8 +22,8 @@ const readHidden = () => { try { const saved = personalStorage('localStorage').g
 const save = (key: string, value: string) => { try { personalStorage('localStorage').setItem(key, value); } catch { /* Still usable for this visit. */ } };
 const modes = [{ key: 'text', label: 'Text', Icon: MessageCircle }, { key: 'voice', label: 'Live voice', Icon: Headphones }, { key: 'record', label: 'Record', Icon: Mic }] as const;
 
-export function AssistantShell({ historyView = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
-  historyView?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
+export function AssistantShell({ historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+  historyView?: boolean; talkDisabled?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode, event?: React.MouseEvent<HTMLButtonElement>) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
   busy: boolean; activity: { kind: 'voice'|'record'|'library'|null; label: string }; persona: Persona; name: string; children: ReactNode;
 }) {
   const [position, setPosition] = useState(readPosition);
@@ -152,7 +152,7 @@ export function AssistantShell({ historyView = false, open, library, mode, onMod
           <button type="button" className="cc-assistant-back" onClick={() => onMode('text')}><ArrowLeft size={15} aria-hidden="true"/>Back to chat</button>
           {mode === 'voice'
             ? <button type="button" className="cc-assistant-switch" disabled={busy && activity.kind !== 'record'} onClick={() => onMode('record')}><Mic size={15} aria-hidden="true"/>Record</button>
-            : <button type="button" className="cc-assistant-switch" disabled={busy && activity.kind !== 'voice'} onClick={() => onMode('voice')}><Headphones size={15} aria-hidden="true"/>Live voice</button>}
+            : <button type="button" className="cc-assistant-switch" disabled={talkDisabled || (busy && activity.kind !== 'voice')} aria-controls="cupcake-live-call" aria-describedby="cupcake-voice-terms" onClick={event => onMode('voice',event)}><Headphones size={15} aria-hidden="true"/>Live voice</button>}
         </div>
       ) : (
         <div className="cc-assistant-modes" role="group" aria-label="Assistant mode" hidden={library} style={{ '--mode-index': Math.max(0, modes.findIndex(m => m.key === mode)) } as CSSProperties}><span className="cc-assistant-modes-thumb" aria-hidden="true"/>{modes.map(({ key, label, Icon }) => <button key={key} type="button" aria-pressed={mode === key} disabled={busy && key !== 'text' && activity.kind !== key} onClick={() => onMode(key)}><Icon size={17}/>{label}</button>)}</div>

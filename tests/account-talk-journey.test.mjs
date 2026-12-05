@@ -300,7 +300,7 @@ async function switchAccount(view) {
   await tap(view,page.getByRole('button',{name:'Minimize call'}));
   await menu(page,'Settings');
   await tap(view,page.getByRole('button',{name:'Sign out of Cupcake',exact:true}));
-  await tap(view,page.getByRole('dialog',{name:'Sign out?',exact:true}).getByRole('button',{name:'Sign out',exact:true}));
+  await tap(view,page.getByRole('alertdialog',{name:'Sign out?',exact:true}).getByRole('button',{name:'Sign out',exact:true}));
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
   await page.getByLabel('Email',{exact:true}).fill('b@example.invalid');
   await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');

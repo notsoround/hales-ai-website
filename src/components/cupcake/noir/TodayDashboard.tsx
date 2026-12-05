@@ -1,6 +1,6 @@
 /** Today's dashboard for the account app, starting with camera and conversation. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, ChevronRight, Dumbbell, Footprints, Lightbulb, Mic, PhoneMissed, Radio, RotateCw, X } from 'lucide-react';
+import { Camera, Check, ChevronRight, Dumbbell, Footprints, Lightbulb, Phone, PhoneMissed, Radio, RotateCw, X } from 'lucide-react';
 import { spendSourceLabel } from '../savesModel';
 import { BarChart, TrendChart, type ChartScrub } from './NoirCharts';
 import { libraryRequest } from '../library';
@@ -467,7 +467,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
         <span><strong>Meal camera</strong><small>Log a meal</small></span>
       </button>
       <button type="button" className="nx-today-action nx-mic" aria-controls="cupcake-live-call" disabled={talkDisabled} aria-describedby="cupcake-voice-terms" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onTalk(event); }}>
-        <span className="nx-today-action-icon"><Mic size={20} aria-hidden="true" /></span>
+        <span className="nx-today-action-icon"><Phone size={20} aria-hidden="true" /></span>
         <span><strong>Live conversation</strong><small>Talk to {assistantName}</small></span>
       </button>
     </div>

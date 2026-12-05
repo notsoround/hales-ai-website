@@ -1,3 +1,4 @@
+import { openAccountSettings, openAccountLibrary } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -16,19 +17,19 @@ const browser=await chromium.launch({headless:true});
 let checks=0;
 const fixture=(page,fn,arg)=>page.evaluate(fn,arg);
 async function settings(page, group) {
-  await page.locator('summary[aria-label="Settings"]').click();
+  await openAccountSettings(page);
   await page.locator('.cc-settings-group > summary').filter({ hasText: group }).click();
 }
 async function open(context){const page=await context.newPage();page.setDefaultTimeout(10000);page.on('dialog',dialog=>dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());await page.goto(base+'/cupcake/account');await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();return page;}
 async function login(page,who,remember=false){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');if(remember)await page.getByLabel('Remember me on this device').check();await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.locator('.cc-top .cc-account-identity').filter({hasText:new RegExp(' — Synthetic '+who.toUpperCase()+'$')}).waitFor();}
-async function logout(page){const minimize=page.getByRole('button',{name:'Minimize assistant'});if(await minimize.isVisible())await minimize.click();if(!await page.locator('details.cc-settings[open]').count())await page.locator('summary[aria-label="Settings"]').click();await page.getByRole('button',{name:/^Sign out of /}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.getByRole('button',{name:'Sign in',exact:true}).waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('button.cc-primary')?.disabled);}
+async function logout(page){const minimize=page.getByRole('button',{name:'Minimize assistant'});if(await minimize.isVisible())await minimize.click();if(!await page.locator('details.cc-settings[open]').count())await openAccountSettings(page);await page.getByRole('button',{name:/^Sign out of /}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.getByRole('button',{name:'Sign in',exact:true}).waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('button.cc-primary')?.disabled);}
 async function nav(page,label){await page.locator('nav.cc-nav').getByRole('button',{name:label,exact:true}).click();}
 async function requestsSafe(page){const state=await fixture(page,()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);for(const r of state.requests){assert.equal(r.credentials,'include');assert.equal(r.headers['x-cupcake-key'],undefined);assert.equal(r.headers.authorization,undefined);if(r.route!=='session')assert.equal(r.headers['x-cupcake-request'],'account');if(['data','password','recovery/issue','sign-out-all'].includes(r.route))assert.match(r.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);}return state;}
 try {
   const context=await browser.newContext({viewport:{width:390,height:844}});
   const page=await open(context);mkdirSync('output/account-preview',{recursive:true});await page.screenshot({path:'output/account-preview/sign-in-390.png'});await login(page,'a',true);
   assert.equal((await requestsSafe(page)).requests.find(r=>r.route==='sign-in').body.remember_me,true);
-  await nav(page,'Library');
+  await openAccountLibrary(page);
   const library=page.getByRole('region',{name:'Private Library',exact:true});
   const savedAudio=library.getByRole('tab',{name:'Saved audio',exact:true});
   assert.equal(await savedAudio.getAttribute('aria-selected'),'false','Library opens with audio tucked away');
@@ -75,11 +76,11 @@ try {
   await fixture(page,()=>{window.accountFixture.wrongEcho=false;});await login(page,'a');
   await page.getByRole('button',{name:/^Chat with /}).click();await page.getByRole('button',{name:'Live voice',exact:true}).click();
   const voice=page.getByRole('region',{name:'Account live voice',exact:true});
-  await voice.getByRole('heading',{name:/^Live voice with /}).waitFor();
+  await page.getByRole('region',{name:'Live conversation',exact:true}).waitFor();
   await voice.getByText(/Live voice is currently unavailable/).waitFor();
-  assert.equal(await voice.getByRole('button',{name:'Start conversation',exact:true}).isDisabled(),true);
   assert.equal(await fixture(page,()=>window.accountFixture.micRequests),0);
-  await page.getByRole('group',{name:'Assistant mode'}).getByRole('button',{name:'Record',exact:true}).click();
+  await page.getByRole('button',{name:'Minimize call'}).click();
+  await page.getByRole('button',{name:'Record',exact:true}).click();
   await page.getByRole('button',{name:'Start microphone recording'}).click();await page.getByRole('button',{name:'Stop recording',exact:true}).waitFor();
   await fixture(page,()=>{window.accountFixture.serverOwner(null);void window.accountFixture.request({action:'projects'}).catch(()=>{});});
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.waitForFunction(()=>window.accountFixture.recorderStops>0&&window.accountFixture.tracksStopped>0);
