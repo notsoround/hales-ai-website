@@ -127,7 +127,7 @@ async function fixture(width, height) {
 
 async function visit(view, query) {
   await view.page.goto(pathFor(query));
-  await navigation(view.page).waitFor();
+  await today(view.page).waitFor();
 }
 
 async function tap(view, button) {
@@ -285,7 +285,7 @@ async function fastStart(view) {
   assert.equal(await oneTap(page).isChecked(), false);
   await tap(view, today(page));
   await tap(view, talk(page));
-  await start(page).waitFor();
+  await voiceRegion(page).getByRole('button', { name: /^Start (another )?conversation$/ }).waitFor();
   await noCapture(view, 2, 1);
 }
 
@@ -297,7 +297,7 @@ async function changedQuote(view) {
   await tap(view, talk(page));
   await start(page).waitFor();
   await noCapture(view, 1);
-  assert.match(await voiceRegion(page).innerText(), /0\.70/, 'new quote is visible before asking the owner to start');
+  await voiceRegion(page).getByText(/temporarily holds up to \$0\.70/i).waitFor();
 }
 
 async function switchAccount(view) {
@@ -318,7 +318,7 @@ async function switchAccount(view) {
   await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
   await tap(view, page.getByRole('button', { name: 'Sign in', exact: true }));
   await page.locator('.cc-account-identity').filter({ hasText: /Synthetic B/ }).waitFor();
-  await navigation(page).waitFor();
+  await today(page).waitFor();
   await noCapture(view, 2, 2);
   await tap(view, talk(page));
   await oneTap(page).waitFor();
@@ -348,6 +348,7 @@ async function otherModes(view) {
 }
 
 let completed = 0;
+const failures = [];
 async function check(name, width, height, test) {
   const selected = process.env.TALK_JOURNEY_CASE;
   if (selected && selected !== name) return;
@@ -365,7 +366,8 @@ async function check(name, width, height, test) {
       nav: await navigation(view.page).innerText().catch(() => ''),
       media: await metrics(view.page).catch(() => null),
     });
-    throw error;
+    failures.push(error);
+    console.error(error);
   } finally {
     view.release();
     await view.context.close();
@@ -382,6 +384,7 @@ try {
   await check('changed-quote', 390, 760, changedQuote);
   await check('account-switch', 390, 760, switchAccount);
   await check('other-modes', 390, 760, otherModes);
+  if (failures.length) throw Error(failures.length + " Talk journey scenario(s) failed.");
   assert.ok(completed);
 } finally {
   await browser.close();
