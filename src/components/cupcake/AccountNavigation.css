@@ -183,9 +183,16 @@
 }
 
 .cc-header-chat-copy {
+  position: relative;
   display: grid;
   min-inline-size: 0;
   gap: 3px;
+}
+
+@media (max-width: 600px) {
+  .cc-header-chat .cc-account-owner {
+    inset-inline-start: 0;
+  }
 }
 
 .cc-app[data-entry=account] .cc-top > .cc-header-chat .cc-header-chat-copy small {
