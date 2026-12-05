@@ -40,11 +40,11 @@ try {
   await settings(page,'Appearance');
   await page.getByLabel('Assistant name',{exact:true}).fill('Sunrise A');await page.getByLabel('Assistant appearance',{exact:true}).selectOption('rose');
   await page.getByRole('button',{name:'Close settings'}).click();
-  await nav(page,'Assistant');const composer=page.getByRole('textbox',{name:'Message Sunrise A',exact:true});await composer.fill('A confidential draft');
+  await page.getByRole('button',{name:/^Chat with /}).click();const composer=page.getByRole('textbox',{name:'Message Sunrise A',exact:true});await composer.fill('A confidential draft');
   await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByText(/This feature is not available for account sign-in yet/).first().waitFor();
   const nsA=await fixture(page,()=>window.accountFixture.seed('A originals'));
   await fixture(page,()=>window.accountFixture.holdScope());
-  await logout(page);await login(page,'b');await nav(page,'Assistant');
+  await logout(page);await login(page,'b');await page.getByRole('button',{name:/^Chat with /}).click();
   assert.equal(await page.getByLabel('Message Cupcake',{exact:true}).inputValue(),'');
   const empty=await fixture(page,()=>window.accountFixture.caches());assert.equal(empty.local,null);assert.equal(empty.tab,null);assert.deepEqual(empty.talks,[]);assert.deepEqual(empty.checkpoints,[]);assert.deepEqual(empty.answers,[]);assert.deepEqual(empty.drafts,[]);assert.equal(empty.pending,null);assert.equal(empty.seed,null);assert.equal(empty.reset,null);assert.equal(empty.outcome,null);assert.notEqual(empty.namespace,nsA);
   assert.equal(await fixture(page,()=>window.accountFixture.staleWrite()),3);
@@ -73,7 +73,7 @@ try {
   await fixture(page,()=>{window.accountFixture.wrongEcho=true;void window.accountFixture.request({action:'projects'}).catch(()=>{});});
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
   await fixture(page,()=>{window.accountFixture.wrongEcho=false;});await login(page,'a');
-  await nav(page,'Assistant');await page.getByRole('button',{name:'Live voice',exact:true}).click();
+  await page.getByRole('button',{name:/^Chat with /}).click();await page.getByRole('button',{name:'Live voice',exact:true}).click();
   const voice=page.getByRole('region',{name:'Account live voice',exact:true});
   await voice.getByRole('heading',{name:/^Live voice with /}).waitFor();
   await voice.getByText(/Live voice is currently unavailable/).waitFor();

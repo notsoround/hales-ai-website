@@ -41,7 +41,7 @@ try {
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   await page.goto(base + '/cupcake/account'); await page.getByLabel('Email', { exact: true }).fill('a@example.invalid'); await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByText('MyCupcake — Synthetic A', { exact: true }).first().waitFor();
-  await page.getByRole('navigation', { name: 'Cupcake', exact: true }).getByRole('button', { name: 'Assistant', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat with Cupcake', exact: true }).click();
   const saved = page.getByLabel('Saved conversations', { exact: true });
   for (const thread of [...threads.values()].filter(thread => thread.copy)) {
     await saved.selectOption(thread.id); await page.getByText(thread.copy, { exact: true }).waitFor();

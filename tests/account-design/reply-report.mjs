@@ -97,7 +97,7 @@ try {
   await page.getByLabel('Email', { exact: true }).fill('a@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  const chatNav = page.locator('.cc-nav').getByRole('button', { name: 'Assistant', exact: true });
+  const chatNav = page.locator('.cc-header-chat');
   const main = reply(page, primaryText), alt = reply(page, alternativeText);
   if (await chatNav.getAttribute('aria-expanded') !== 'true') await chatNav.click();
   await main.waitFor();

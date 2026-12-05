@@ -58,7 +58,7 @@ try{
   const lastReport=requests.filter(r=>r.route==='coach/report').at(-1);assert.equal(lastReport.body.end,'2026-11-01');assert.equal(lastReport.body.start,'2026-10-03');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('button',{name:'MyCupcake — Synthetic B',exact:true}).click();assert.equal(await page.getByRole('heading',{name:'Report — Shared A',exact:true}).count(),0);
-  await nav(page,'Reports');await choose(page,CLEAN);await page.getByRole('heading',{name:'Health numbers',exact:true}).waitFor();await nav(page,'Assistant');assert.equal(await page.getByRole('heading',{name:'Report — Shared A',exact:true}).count(),0);await page.getByRole('button',{name:'Minimize assistant'}).click();
+  await nav(page,'Reports');await choose(page,CLEAN);await page.getByRole('heading',{name:'Health numbers',exact:true}).waitFor();await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('button',{name:/^Chat with /}).click();assert.equal(await page.getByRole('heading',{name:'Report — Shared A',exact:true}).count(),0);await page.getByRole('button',{name:'Minimize assistant'}).click();
   console.log('PASS: active discovery, explicit own/report context, numeric/null/provenance coverage, 7/30-day dates and independent clean-report scope');
 
   await nav(page,'Reports');await choose(page,PHOTO);await page.getByRole('button',{name:'Load photo',exact:true}).waitFor();
