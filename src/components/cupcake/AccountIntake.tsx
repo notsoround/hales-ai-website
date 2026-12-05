@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Headphones, PencilLine } from 'lucide-react';
-import { accountData, AccountRequestError } from './accountSession';
+import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { MealDialog } from './MealDialog';
 import { personalStorage } from './personalStorage';
 import type { VoiceSession } from './accountVoice';
@@ -33,6 +33,7 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
   profile: Intake; interview?: VoiceSession; busy: boolean;
   onInterview: () => void; onSaved: (profile: Intake) => void; onClose: () => void;
 }) {
+  const generation = useRef(sessionSnapshot().generation);
   const [base, setBase] = useState(profile);
   const [editing, setEditing] = useState(!!interview || profile.status !== 'not_started');
   const [goal, setGoal] = useState(profile.answers.goal || '');
@@ -49,6 +50,7 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
     || diet !== base.answers.dietaryPreferences.join(', ') || avoid !== base.answers.foodsToAvoid.join(', ');
   async function reload() {
     try {
+      assertGeneration(generation.current);
       const { intake } = await accountData<IntakeResponse>({ action: 'intake_get' });
       setBase(intake); setGoal(intake.answers.goal || ''); setStyle(intake.answers.coachingStyle || '');
       setDiet(intake.answers.dietaryPreferences.join(', ')); setAvoid(intake.answers.foodsToAvoid.join(', '));
@@ -69,6 +71,7 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
     if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() };
     lock.current = true; setSaving(true); setError('');
     try {
+      assertGeneration(generation.current);
       const { intake } = await accountData<IntakeResponse>({ ...body, requestId: request.current.id });
       if (intake?.schemaVersion !== 1 || intake.status !== status) throw Error();
       onSaved(intake);

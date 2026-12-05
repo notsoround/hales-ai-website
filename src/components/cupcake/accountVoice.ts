@@ -13,6 +13,7 @@ export type VoiceResult = {
 };
 export type VoiceSession = {
   purpose?: 'intake';
+  includedSetup?: true;
   sessionId: string; state: 'prepared'|'dispatching'|'live'|'ending'|'uncertain'|'ended'|'failed';
   expiresAt: number; maxSeconds: number; reason?: string; result?: VoiceResult;
   allowanceLimited?: true; reservedMicros?: number;
@@ -73,6 +74,7 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
   const reviewSnapshot = readVoiceReviewSnapshot(value.reviewSnapshot);
   if (reviewSnapshot) out.reviewSnapshot = reviewSnapshot;
   if (value.purpose === 'intake') out.purpose = 'intake';
+  if (value.includedSetup === true) out.includedSetup = true;
   if (value.reason !== undefined) out.reason = value.reason as string;
   if (value.createdAt !== undefined) {if (!positive(value.createdAt)) throw invalid();out.createdAt=value.createdAt;}
   if (value.documentId !== undefined) {if (typeof value.documentId !== 'string' || !/^doc_[a-f0-9]{32}$/.test(value.documentId)) throw invalid();out.documentId=value.documentId;}
@@ -140,12 +142,11 @@ export class AccountVoiceClient {
     try {this.storage.setItem(KEY,JSON.stringify(value));if (JSON.stringify(this.readRecovery()) !== JSON.stringify(value)) throw Error();}
     catch {throw new AccountRequestError('This browser cannot save voice recovery. Enable local storage before starting a conversation.', 'voice_recovery_unavailable');}
   }
-  prepare(purpose?: 'intake', includeSetup = false): VoiceRecovery {
+  prepare(purpose?: 'intake', includeSetup = false, missing = false): VoiceRecovery {
     const held = this.readRecovery();
-    if (held) {
-      if (held.purpose !== purpose || (held.includeSetup === true) !== includeSetup)
-        throw new AccountRequestError('Check the previous voice request before changing its setup options.', 'voice_request_purpose_conflict');
-      return held;
+    if (held && held.purpose === purpose && (held.includeSetup === true) === includeSetup) return held;
+    if (held && (held.sessionId || !missing)) {
+      throw new AccountRequestError('Check the previous voice request before changing its setup options.', 'voice_request_purpose_conflict');
     }
     const value = { requestId: crypto.randomUUID(), ...(includeSetup ? {includeSetup: true as const} : {}), ...(purpose ? { purpose } : {}) };
     this.save(value);

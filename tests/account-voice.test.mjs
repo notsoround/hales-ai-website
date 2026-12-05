@@ -610,6 +610,25 @@ async function fullVoiceSuite() {
 }
 
 try {
+  for (const [query, optIn, extra] of [
+    ['intake', false, { purpose: 'intake' }],
+    ['setup', false, {}],
+    ['setup', true, { includeSetup: true }],
+  ]) {
+    const view = await open(query);
+    if (query === 'setup') {
+      const checkbox = view.panel.getByRole('checkbox', { name: 'Include my saved goal and coaching style in this call' });
+      assert.equal(await checkbox.isChecked(), false);
+      if (optIn) await checkbox.check();
+    }
+    assert.equal((await counts(view.page)).starts, 0);
+    await start(view);
+    const body = await voice(view.page, () => window.voiceFixture.requests.find(row => row.route === 'voice/start').body);
+    const { request_id, ...sent } = body;
+    assert.match(request_id, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(sent, extra);
+    await finish(view, 'Explicit Start with ' + JSON.stringify(extra));
+  }
   await savedConversationCases();
   if (!process.argv.includes('--saved-only')) await fullVoiceSuite();
   console.log(`PASS ${completed} focused account-voice scenarios on ${engine.name()}. All media, accounts, transcripts and API replies simulated; no live calls, deployment or provider requests.`);

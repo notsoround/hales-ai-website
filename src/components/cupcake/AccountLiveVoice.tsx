@@ -256,7 +256,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     let dispatched = false;
     try {
       // The explicit start saves its id before capture; denied permission never sends it.
-      const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined, !intakeInterview && hasCompleteSetup && includeSetup) : currentRecovery.current!;
+      const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined, !intakeInterview && hasCompleteSetup && includeSetup, missing) : currentRecovery.current!;
       currentRecovery.current = saved; setRecovery(saved);
       locallyUnsent.current = intent === 'start';
       if (intent === 'start' && terminal(currentSession.current)) { currentSession.current = null; setSession(null); }
@@ -277,7 +277,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         await Promise.race([call.load(), new Promise((_, reject) => { loadTimer = window.setTimeout(() => reject(Error('The audio connection could not prepare. Check your network and try again.')), 12000); })]);
       } finally { clearTimeout(loadTimer); }
       if (!alive.current || client.current !== owner || token !== generation.current || transport.current !== call || stopRequested.current) return;
-      dispatched = true; locallyUnsent.current = false;
+      dispatched = true; locallyUnsent.current = false; setIncludeSetup(false);
       setNotice(intent === 'resume' ? 'Reopening the same saved conversation…' : 'Starting the saved voice request…');
       const value = intent === 'resume' ? await owner.recover(saved.requestId)
         : await owner.start(saved.requestId, config.allowanceLimited ? config.reservedMicros : undefined);
@@ -286,7 +286,6 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         return;
       }
       remember(value, owner);
-      setIncludeSetup(false);
       if (terminal(value)) return;
       if (value.state !== 'live' || !value.webCallUrl) { stopLocal(); changeState(value.state === 'ending' ? 'ending' : 'idle'); setNotice('Microphone off. The saved request has not confirmed a joinable conversation. Check its status.'); return; }
       if (!track || track.readyState !== 'live') throw Error('The microphone stopped before the call connected. Microphone off; tap Start conversation to try again.');

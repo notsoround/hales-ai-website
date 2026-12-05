@@ -18,7 +18,7 @@ try {
     await context.addInitScript(({ name, persona }) => {
       localStorage.setItem('synthetic-account-server', 'acc_synthetic_a');
       localStorage.setItem('synthetic-persona-server:acc_synthetic_a', JSON.stringify({ preferences: { appearance: 'rose', persona, name }, revision: 1, updated: 1, saved: true }));
-      window.syntheticVoiceServer = async (_owner, route, body) => {
+      window.syntheticVoiceServer = async (_owner, route) => {
         if (route === 'voice/config') return { status: 200, value: { ok: true, available: false, maxSeconds: 60, reservedMicros: 200000 } };
         if (route === 'voice/list') return { status: 200, value: { ok: true, sessions: [] } };
         throw Error('Unexpected voice dispatch ' + route);

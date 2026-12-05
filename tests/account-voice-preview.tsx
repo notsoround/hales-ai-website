@@ -147,7 +147,8 @@ window.fetch = async (input, init) => {
       const quote = allowance ? allowanceQuote(identity.account_id, Number(body.max_hold_micros)) : { maxSeconds };
       if ('startError' in quote) return response(429, { error: quote.startError });
       row = { owner: identity.account_id, requestId: String(body.request_id), session: { sessionId: rows.length ? crypto.randomUUID() : LIVE,
-        state: 'live', ...quote, createdAt: Date.now() / 1000,
+        state: 'live', ...quote, ...(body.purpose === 'intake' ? {purpose: 'intake' as const} : {}),
+        ...(body.includeSetup === true ? {includedSetup: true as const} : {}), createdAt: Date.now() / 1000,
         expiresAt: Date.now() / 1000 + (fixture.behavior === 'deadline' ? 1.1 : quote.maxSeconds + 30),
         webCallUrl: 'https://vapi.daily.co/synthetic-room', callId: CALL } };
       if (fixture.postCallMode) row.session.reviewSnapshot = {requestId:pinnedReviewId, ids:reviewState(identity.account_id).calls.map(call => call.id)};
