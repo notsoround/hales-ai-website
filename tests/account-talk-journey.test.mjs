@@ -209,9 +209,9 @@ async function restoreUnderlay(view) {
 }
 async function deepScreen(view) {
   const { page } = view;
-  await visit(view, 'tab=week');
-  await page.locator('.cc-dashboard-entry').first().click();
-  await page.locator('.cc-dashboard-detail').waitFor();
+  await visit(view, 'tab=week&talkDeepDetail=1');
+  await page.locator('.cc-dashboard-entry[data-signal-id="synthetic-deep-detail"]').click();
+  await page.locator('.cc-dashboard-detail').getByRole('heading', { name: 'Synthetic long timeline detail' }).waitFor();
   await scrollDetail(page);
   await scrolledTalk(view);
 }
@@ -221,6 +221,7 @@ async function fitnessDetail(view) {
   await visit(view, 'tab=fitness');
   await page.locator('.nx-fitness-weight').getByRole('button', { name: 'Full history', exact: true }).click();
   await page.locator('.cc-weight-history .cc-dashboard-range').waitFor();
+  await page.locator('.cc-weight-points [data-signal-id]').last().waitFor();
   await scrollDetail(page);
   await scrolledTalk(view);
 }
@@ -233,6 +234,13 @@ async function scrollDetail(page) {
     window.scrollTo({top:innerWidth < 600 && extent > 500 ? Math.floor(extent * 0.65) : extent, behavior:'instant'});
   });
   await page.waitForFunction(() => scrollY > 0);
+  await page.evaluate(() => document.fonts.ready);
+  // Mobile scroll anchoring can adjust a programmatic jump on the next frame.
+  await page.waitForFunction(async () => {
+    const top = scrollY, height = document.documentElement.scrollHeight;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return top === scrollY && height === document.documentElement.scrollHeight;
+  });
 }
 
 async function scrolledTalk(view) {
@@ -243,17 +251,26 @@ async function scrolledTalk(view) {
   assert.equal(await dockTalk.getAttribute('aria-controls'),'cupcake-live-call');
   const original=page.url();
   const measure = () => page.evaluate(() => ({top:scrollY,max:document.documentElement.scrollHeight-innerHeight}));
-  const before = await measure(), scroll = before.top;
   await wasTouchable(view,dockTalk);
+  // Measure the source immediately before the trusted activation, as the orb does.
+  await dockTalk.evaluate(button => button.addEventListener('click', event => {
+    if (event.isTrusted) window.syntheticTalkOrigin = {
+      top:scrollY,max:document.documentElement.scrollHeight-innerHeight,
+    };
+  }, {capture:true,once:true}));
   if (view.phone) await dockTalk.tap();
   else { await dockTalk.focus(); await page.keyboard.press('Enter'); }
   await active(view,1);
+  const before = await page.evaluate(() => window.syntheticTalkOrigin);
+  assert.ok(before?.top > 0, 'Talk was activated from a genuinely scrolled reading position');
   assert.equal(page.url(),original);
   await tap(view,end(page));
   await overlay(page).waitFor({state:'hidden'});
   assert.equal(page.url(),original);
-  const after = await measure(), afterScroll = after.top;
-  assert.ok(Math.abs(afterScroll - Math.min(scroll, after.max)) < 3, 'preserves scroll after the call '+JSON.stringify({before,after}));
+  await ticks(page);
+  const after = await measure();
+  assert.ok(Math.abs(after.top - Math.min(before.top, after.max)) < 3,
+    'preserves scroll after the call '+JSON.stringify({before,after}));
 }
 
 async function fastStart(view) {

@@ -22,6 +22,13 @@ const meal = { id: 'meal_' + '7'.repeat(32), status: 'ready', source: 'account-p
   countedInTotals: true, total: { calories: 540, protein_g: 23, carbs_g: 67, fat_g: 17, fiber_g: 9 }, totalIsPartial: false, items: [] };
 host.syntheticReceiptNavigation = (owner, body) => {
   state.actions.push(String(body.action));
+  if (body.action === 'feed_get' && params.has('talkDeepDetail')) {
+    const detail = Array.from({length: 20}, (_, index) =>
+      `Section ${index + 1}. This fictional timeline note is long enough to revisit a deep reading position during a call.`).join('\n\n');
+    return {items:[{id:'synthetic-deep-detail',type:'exercise',title:'Synthetic long timeline detail',body:detail,
+      date:today,time:'08:00',ts:Date.now()-60_000}],nextCursor:null,
+      coverage:{start:today,end:today,source:'owned-local-ledgers',localComplete:true,complete:true}};
+  }
   if (body.action === 'weight_list' && params.has('weightReadFailure')) throw TypeError('Synthetic weight read unavailable');
   if (body.action === 'weight_list' && params.has('weighedToday')) {
     const reading = { id: 'synthetic-weigh-in', kind: 'measurement', weightLb: 180, measuredAt: today + 'T07:00:00-06:00',
