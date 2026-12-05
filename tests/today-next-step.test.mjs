@@ -95,10 +95,17 @@ try {
       await page.locator('#today-dashboard-details').waitFor({ state: 'hidden' });
       await nextStep(page).waitFor();
       await page.evaluate(() => document.fonts.ready);
+      await meter(page).getByRole('tab', {name:/^Calories/}).waitFor();
+      const missing = page.locator('.nx-md-unavailable');
       for (const label of ['Calories', 'Fasting', 'Glucose', 'Sleep']) {
-        await meter(page).getByRole('tab', { name: new RegExp('^' + label) }).waitFor();
+        const tab = meter(page).getByRole('tab', {name:new RegExp('^' + label)});
+        if (await tab.count()) assert.equal(await tab.isVisible(), true);
+        else {
+          assert.equal(await missing.locator('section[aria-label="' + label + '"]').count(), 1, label + ' details remain accessible');
+          assert.equal(await missing.getAttribute('open'), null);
+        }
       }
-      assert.ok((await meter(page).boundingBox()).y < 650, 'the four readings appear near the top of Today');
+      assert.ok((await meter(page).boundingBox()).y < 650, 'recorded readings appear near the top of Today');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       if (process.env.TODAY_SCREENSHOTS && width === 390) await page.screenshot({ path: join(process.env.TODAY_SCREENSHOTS, `today-${scheme}.png`) });
       await page.getByRole('button', { name: 'Review breakfast' }).click();
