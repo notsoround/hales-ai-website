@@ -242,11 +242,11 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
       <img src={choice.photo.image} alt="Selected meal photo"/>
       <strong>{course ? 'Part of the same meal?' : choice.meals === null ? 'Couldn’t check for a recent meal.' : choice.meals.length ? 'Photo of a meal you already logged?' : 'Ready to log this saved photo?'}</strong>
       <p className="cc-muted cc-small">Saved on this device until you choose.{choice.meals?.length ? ' Attaching it keeps the original meal’s calories.' : ''}</p>
-      {course && <div className="cc-account-photo-course">
+      {course && <>
         <p className="cc-muted cc-small">Previous photo: {course.description}. Another course adds nutrition to the same meal.</p>
         <button type="button" className="cc-primary" disabled={busy}
           onClick={() => void upload({ ...choice.photo, same_meal_as: course.id })}>Add as another course</button>
-      </div>}
+      </>}
       {choice.meals?.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
         onClick={()=>void upload({...choice.photo,attach_to_meal_id:meal.id})}>Attach to {meal.description} · {mealTimeLabel(meal.consumedAt,false)}</button>)}
       <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(choice.photo)}>Log as a new meal</button>

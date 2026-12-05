@@ -18,12 +18,13 @@ const server = await createServer({
     });
   } }],
 });
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE ||
+const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE ||
   join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 await server.listen();
 const base = 'http://127.0.0.1:' + server.httpServer.address().port;
-const browser = await chromium.launch();
-try {
+const browser = await (process.env.CUPCAKE_TEST_BROWSER === 'webkit' ? webkit : chromium).launch();
+const coursesOnly = process.argv.includes('--meal-courses');
+async function run() {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   await page.clock.install({ time: new Date('2026-11-12T20:00:00Z') });
@@ -132,7 +133,7 @@ try {
   });
   // An unread meal history cannot establish zero calories or an empty fasting record.
   // Leave Food while its actual upload is queued. Today must pick up the worker result by reading it.
-  for (const grouped of [false, true]) {
+  for (const grouped of coursesOnly ? [true] : [false, true]) {
     await page.goto(base + '/cupcake/account' + (grouped ? '?tab=feed&groupNextPhoto=1' : '?tab=snap'));
     let fileInput = page.getByLabel('Choose meal photo file');
     if (grouped) {
@@ -186,6 +187,7 @@ try {
       console.log('Signed-in camera adds one course, refreshes Today calories without raising the meal count, and links to the prior original in Food.');
     }
   }
+  if (coursesOnly) return;
   for (const empty of [false, true]) {
     await page.goto(base + '/cupcake/account?tab=feed&holdMeals=1&noTarget=1' + (empty ? '&emptyMeals=1' : ''));
     const face = page.locator('.nx-md-face');
@@ -551,7 +553,9 @@ try {
   console.log('Pending described meal settled on each open screen without navigation, manual application or a second save.');
   console.log('Mobile dark and desktop light clock disclosures, keyboard control, saved illustration and existing-meal nutrition review with zero writes passed.');
   console.log('Six overlapping meals, matching Today/Food dials, equal-share walking/workout updates, portion edit, preserved daily calories and Labs boundaries passed.');
-} finally {
+}
+try { await run(); }
+finally {
   await browser.close();
   await server.close();
   rmSync(cacheDir, { recursive: true, force: true });
