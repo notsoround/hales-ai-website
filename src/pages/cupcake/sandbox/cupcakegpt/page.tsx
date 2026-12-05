@@ -183,6 +183,13 @@ function historyBase(): Record<string, unknown> {
   const current = history.state;
   return current && typeof current === 'object' ? { ...(current as Record<string, unknown>) } : {};
 }
+function assistantReturnLocation(tab: TabKey, state: { from?: unknown; scroll?: unknown } | null) {
+  if (!ACCOUNT_SESSIONS || !isAssistantTab(tab) || !state) return null;
+  const page = TAB_KEYS.find(key => key === state.from && !isAssistantTab(key));
+  if (!page) return null;
+  const scroll = typeof state.scroll === 'number' && Number.isFinite(state.scroll) ? Math.max(0, state.scroll) : 0;
+  return { page, scroll };
+}
 function uncountedFoodState(value: unknown) {
   if (typeof value !== 'string') return false;
   const normalized = value.trim().toLowerCase().replace(/[\s_]+/g, '-');
@@ -281,8 +288,9 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   useAssistantDocumentBrand(assistantName, appearance.persona);
   const [talkContextVersion, setTalkContextVersion] = useState(0);
   const [assistantMode, setAssistantMode] = useState<AssistantMode>(() => assistantModeFor(tab));
-  const returnTab = useRef<TabKey>('feed');
-  const returnScroll = useRef(0);
+  const [initialReturn] = useState(() => assistantReturnLocation(tab, history.state));
+  const returnTab = useRef<TabKey>(initialReturn?.page ?? 'feed');
+  const returnScroll = useRef(initialReturn?.scroll ?? 0);
   const [voiceStartIntent, setVoiceStartIntent] = useState<VoiceStartIntent | null>(null);
   const assistantOpen = isAssistantTab(tab);
   const screen = assistantOpen ? returnTab.current : tab;
@@ -437,7 +445,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     url.searchParams.delete('shortcut');
     const previousRestoration = 'scrollRestoration' in history ? history.scrollRestoration : undefined;
     if (previousRestoration) history.scrollRestoration = 'manual';
-    history.replaceState({ ...historyBase(), scroll: window.scrollY }, '', `${url.pathname}${url.search}${url.hash}`);
+    history.replaceState({ ...historyBase(), scroll: initialReturn?.scroll ?? window.scrollY }, '', `${url.pathname}${url.search}${url.hash}`);
     const onPop = (event: PopStateEvent) => {
       const path = location.pathname.replace(/\/+$/, '') || '/';
       if (path !== CUPCAKE_ENTRY) return;
@@ -449,10 +457,9 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       pendingScroll.current = state && typeof state.scroll === 'number' ? state.scroll : 0;
       if (isAssistantTab(next)) {
         setAssistantMode(assistantModeFor(next));
-        if (ACCOUNT_SESSIONS && state?.from && TAB_KEYS.includes(state.from) && !isAssistantTab(state.from)) {
-          returnTab.current = state.from;
-          returnScroll.current = pendingScroll.current;
-        }
+        const origin = assistantReturnLocation(next, state);
+        returnTab.current = origin?.page ?? returnTab.current;
+        returnScroll.current = origin?.scroll ?? 0;
       } else returnTab.current = next;
       if (ACCOUNT_SESSIONS && next === 'reports') openSettings('sharing');
       setTabState(next);
@@ -462,7 +469,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       window.removeEventListener('popstate', onPop);
       if (previousRestoration) history.scrollRestoration = previousRestoration;
     };
-  }, [openSettings]);
+  }, [openSettings, initialReturn]);
   useEffect(()=>{
     if (!ACCOUNT_SESSIONS) return; // The account app only listens for the browser's install offer; its manifest comes from useAccountInstallMetadata.
     const before=(e:Event)=>{e.preventDefault();setInstall(e as InstallPrompt);},done=()=>setInstall(null);
