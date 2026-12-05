@@ -11,6 +11,7 @@ const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-today-'));
 const server = await createServer({
   cacheDir,
   define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
+  optimizeDeps: { include: ['lucide-react', 'tesseract.js', '@mediapipe/tasks-vision'] },
   plugins: [{
     name: 'today-next-step-fixture',
     configureServer(vite) {
@@ -45,6 +46,7 @@ async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guida
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.setFixedTime(new Date(`2026-12-05T${String(hour + 6).padStart(2, '0')}:30:00Z`));
   await page.addInitScript(({ scheme, guidance }) => {
+    sessionStorage.setItem('synthetic-legacy-seeded', '1');
     localStorage.setItem('cupcake-account-scheme-v1', scheme);
     if (!guidance) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-today-guidance', 'off');
     window.syntheticVoiceServer = async (_owner, route) => {
@@ -61,7 +63,10 @@ try {
   for (const width of [320, 390, 1280]) {
     for (const scheme of ['dark', 'light']) {
       const { context, page, errors } = await open({ width, scheme });
-      await page.getByRole('heading', { name: 'Breakfast logged.' }).waitFor();
+      await page.getByRole('heading', { name: 'Breakfast logged.' }).waitFor({ timeout: 12000 }).catch(async error => {
+        const view = await page.locator('body').innerText();
+        throw new Error(`Today fixture did not load at ${width}px in ${scheme}: ${errors.join(', ')} ${view.slice(0, 500)}`, { cause: error });
+      });
       const camera = actions(page).getByRole('button', { name: /^Meal camera/ });
       const voice = actions(page).getByRole('button', { name: /^Live conversation/ });
       await page.evaluate(() => document.fonts.ready);
