@@ -240,17 +240,26 @@ async function run() {
   ])));
   async function selectRing(index, mealName) {
     const path = segments.nth(index).locator('.cc-clock-ring-hit');
-    await path.scrollIntoViewIfNeeded();
-    const { x, y } = await path.evaluate(node => {
-      const p = node.getPointAtLength(node.getTotalLength() * .26).matrixTransform(node.getScreenCTM());
-      return { x: p.x, y: p.y };
+    await path.waitFor();
+    await path.evaluate(node => node.ownerSVGElement.scrollIntoView({ behavior:'instant', block:'center' }));
+    const point = await path.evaluate(node => {
+      const matrix = node.getScreenCTM(), length = node.getTotalLength();
+      for (const fraction of [.26, .45, .6, .74, .88]) {
+        const { x, y } = node.getPointAtLength(length * fraction).matrixTransform(matrix);
+        if (document.elementFromPoint(x, y) === node) return { x, y };
+      }
+      return null;
     });
-    await page.mouse.click(x, y);
+    assert.ok(point, `No tappable part of the ${mealName} ring after scrolling it into view`);
+    await page.mouse.click(point.x, point.y);
     const detail = page.getByRole('dialog', { name:'Meal details' }).filter({hasText: mealName});
     await detail.waitFor();
     await detail.getByRole('button', {name:'Close meal details'}).click();
   }
-  const today = () => page.locator('nav button[data-nav="feed"]').click();
+  const today = async () => {
+    await page.locator('nav button[data-nav="feed"]').click();
+    await page.getByRole('tab', { name: /^Calories/i }).click();
+  };
   const setLab = enabled => page.evaluate(async mode => {
     (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', mode);
   }, enabled);
@@ -309,7 +318,6 @@ async function run() {
   await waitForFoodCalories('1,660');
   assert.equal(await bands.count(), 0);
   await today();
-  await page.getByRole('tab', { name: /^Calories/i }).click();
   await expectPrimary(todayFace, 1660);
   assert.equal(await bands.count(), 0);
   await setLab(true);
