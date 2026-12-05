@@ -65,6 +65,9 @@ async function stored(page) { return page.evaluate(() => Object.fromEntries(Obje
 try {
   reset(); const main = await open(), p = main.page; await login(p); await settings(p);
   assert.equal(requests.length, 0); await pageExistingFunctions(p); await review(p); assert.equal(requests.length, 1);
+  const closureUsername = ui(p).locator('form input[autocomplete="username"]');
+  assert.equal(await closureUsername.inputValue(), identities[A].email);
+  assert.equal(await closureUsername.isHidden(), true);
   const intent = requests[0].body, close = ui(p).getByRole('button', { name: 'Close my account access', exact: true });
   assert.equal(await close.isDisabled(), true); await ui(p).getByRole('checkbox').check(); await ui(p).getByLabel('Type CLOSE MY ACCOUNT', { exact: true }).fill('close my account'); await ui(p).getByLabel('Current password to close', { exact: true }).fill('Synthetic password 123!'); assert.equal(await close.isDisabled(), true);
   await ui(p).getByLabel('Type CLOSE MY ACCOUNT', { exact: true }).fill('CLOSE MY ACCOUNT'); assert.equal(await close.isEnabled(), true);
@@ -117,4 +120,13 @@ try {
   reset(); const expired = await open(() => { const key = 'cupcake-account-closure-v1:acc_synthetic_a'; localStorage.setItem(key, JSON.stringify({ ownerId: 'acc_synthetic_a', request_id: '00000000-0000-4000-8000-000000000001', receipt_token: 'cc_' + 'x'.repeat(43), scope_version: 'account-close-2026-11-07', receiptExpiresAt: Date.now() / 1000 - 1 })); localStorage.setItem('cupcake-account-closure-v1:latest', key); });
   assert.deepEqual(await stored(expired.page), {}); assert.equal(await recovery(expired.page).count(), 0); assert.equal(requests.length, 0); await expired.context.close(); console.log('PASS: expired seven-day recovery capability removed locally without a request');
 } finally { await browser.close(); await server.close(); rmSync(cacheDir, { recursive: true, force: true }); }
-async function pageExistingFunctions(page) { await page.locator('.cc-settings-group > summary').filter({hasText:/^Download my data$/}).click(); await page.locator('.cc-settings-group > summary').filter({hasText:/^Account & security$/}).click(); await page.getByRole('region', { name: 'Download your data', exact: true }).waitFor(); await page.getByRole('button', { name: 'Change password', exact: true }).waitFor(); await page.getByRole('button', { name: 'Sign out all devices', exact: true }).waitFor(); }
+async function pageExistingFunctions(page) {
+  await page.locator('.cc-settings-group > summary').filter({hasText:/^Download my data$/}).click();
+  await page.locator('.cc-settings-group > summary').filter({hasText:/^Account & security$/}).click();
+  await page.getByRole('region', { name: 'Download your data', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Change password', exact: true }).waitFor();
+  const passwordUsername = page.getByRole('region', { name: 'Your account', exact: true }).locator('form input[autocomplete="username"]');
+  assert.equal(await passwordUsername.inputValue(), identities[A].email);
+  assert.equal(await passwordUsername.isHidden(), true);
+  await page.getByRole('button', { name: 'Sign out all devices', exact: true }).waitFor();
+}

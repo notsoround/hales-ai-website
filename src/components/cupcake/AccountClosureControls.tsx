@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { assertGeneration, invalidateSession, sessionSnapshot } from './accountSession';
+import { assertGeneration, invalidateSession, sessionSnapshot, type AccountIdentity } from './accountSession';
 import { CLOSURE_PHRASE, createClosureIntent, readClosureIntent, removeExpiredClosureIntent, requestClosure, type ClosureDisclosure, type ClosureIntent, type ClosureReceipt } from './accountClosure';
 import './account-closure.css';
 
-function ClosureControls({ owner }: { owner?: string }) {
+function ClosureControls({ identity }: { identity?: AccountIdentity }) {
+  const owner = identity?.account_id;
   const [intent, setIntent] = useState<ClosureIntent | null>(() => readClosureIntent(owner));
   const [receipt, setReceipt] = useState<ClosureReceipt | null>(null), [disclosure, setDisclosure] = useState<ClosureDisclosure | null>(null);
   const [needsCheck, setNeedsCheck] = useState(!!intent), [canReplace, setCanReplace] = useState(false);
@@ -60,11 +61,12 @@ function ClosureControls({ owner }: { owner?: string }) {
       {receipt.closed_at !== null && <p>Closure confirmed: {new Date(receipt.closed_at * 1000).toLocaleString()}.</p>}
       <p className="cc-muted cc-small">Receipt available until {new Date(receipt.receipt_expires_at * 1000).toLocaleString()}. The private recovery capability is removed from this browser when it expires.</p>
     </div>}
-    {owner && disclosure && receipt?.state === 'prepared' && <div className="cc-closure-review">
+    {identity && disclosure && receipt?.state === 'prepared' && <div className="cc-closure-review">
       <h4>Before you close access</h4>
       <ul>{(['effect', 'retained', 'external', 'reopening', 'before', 'receipt'] as const).map(key => <li key={key}>{disclosure[key]}</li>)}</ul>
       <p className="cc-muted cc-small">This preparation expires {new Date(receipt.prepare_expires_at * 1000).toLocaleString()}. The private receipt stays on this browser for up to seven days; keep this device private.</p>
       <form onSubmit={event => { event.preventDefault(); void act('confirm'); }}>
+        <input type="email" name="username" autoComplete="username" value={identity.email} readOnly hidden/>
         <label className="cc-account-check"><input type="checkbox" checked={accepted} disabled={busy} onChange={event => setAccepted(event.target.checked)}/>I understand that closing access does not erase my data.</label>
         <label className="cc-label">Type CLOSE MY ACCOUNT<input autoComplete="off" spellCheck={false} value={phrase} disabled={busy} onChange={event => setPhrase(event.target.value)}/></label>
         <label className="cc-label">Current password to close<input type="password" autoComplete="current-password" value={password} disabled={busy} onChange={event => setPassword(event.target.value)}/></label>
@@ -73,5 +75,7 @@ function ClosureControls({ owner }: { owner?: string }) {
     </div>}
   </section>;
 }
-export function AccountClosureControls({ owner }: { owner: string }) { return <ClosureControls key={owner} owner={owner}/>; }
+export function AccountClosureControls({ identity }: { identity: AccountIdentity }) {
+  return <ClosureControls key={identity.account_id} identity={identity}/>;
+}
 export function AccountClosureRecovery() { return <ClosureControls/>; }
