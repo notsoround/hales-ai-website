@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Coins, Moon, Timer, Utensils } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Coins, Moon, Timer, Utensils } from 'lucide-react';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { fastingWindow } from './fastingScheduleModel';
@@ -51,7 +51,8 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
   const partialHistory = !!history && (!history.complete || missingTimes);
   const { plan } = useFastingSchedule();
   const window = plan && fastingWindow(plan, now);
-  const targetReached = window?.active && !partialHistory && elapsedMinutes !== null && plan && elapsedMinutes >= plan.hours * 60;
+  const fastingTarget = !partialHistory && elapsedMinutes !== null ? plan?.hours : undefined;
+  const targetReached = fastingTarget !== undefined && elapsedMinutes !== null && elapsedMinutes >= fastingTarget * 60;
   const sleep = useDailySleep(today);
   const sleepMinutes = sleepDuration(sleep.sleep);
   const spending = useSpendingSummary(today, 'day', spendRevision);
@@ -94,17 +95,19 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
     </section>}
     <div className="cc-time-readings">
       {(elapsedMinutes !== null || window) && <details className="cc-time-reading-panel cc-card">
-        <summary><Timer size={18} aria-hidden="true" /><span>Fasting<small>{partialHistory ? 'Since latest timed entry' : 'Since last logged meal'}</small></span>
+        <summary><Timer size={18} aria-hidden="true" /><span>Fasting
+          {targetReached ? <small className="cc-time-target-reached"><CircleCheck size={13} aria-hidden="true" />Target reached<span className="cc-time-sr-only"> · {fastingTarget}-hour saved target based on your food log</span></small> :
+            <small>{partialHistory ? 'Since latest timed entry' : 'Since last logged meal'}</small>}</span>
           {elapsedMinutes !== null && <strong>{durationLabel(elapsedMinutes)}</strong>}<ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="cc-time-reading-body">
           <p>{partialHistory ? 'Some confirmed entries may be missing a time or absent from the loaded history.' : 'Elapsed time follows the last confirmed eating time in your food log.'}</p>
           {window && plan && <>
             <p>{window.active ? 'Scheduled window' : 'Next planned fast'} · <time dateTime={new Date(window.start).toISOString()}>{mealTimeLabel(new Date(window.start).toISOString())}</time>
               {' – '}<time dateTime={new Date(window.end).toISOString()}>{mealTimeLabel(new Date(window.end).toISOString())}</time></p>
-            {window.active && elapsedMinutes !== null && !partialHistory && <p className="cc-time-target" data-reached={Boolean(targetReached)}>
-              {targetReached ? 'Logged time reached' : 'Working toward'} your saved {plan.hours} h target.
-            </p>}
           </>}
+          {fastingTarget !== undefined && <p className="cc-time-target" data-reached={targetReached}>
+            {targetReached ? 'Logged time reached' : 'Working toward'} your saved {fastingTarget} h target.
+          </p>}
         </div>
       </details>}
       {sleepMinutes !== null && sleep.sleep && <details className="cc-time-reading-panel cc-card">

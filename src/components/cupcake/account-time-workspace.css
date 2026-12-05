@@ -218,9 +218,25 @@
   font-weight: 600;
 }
 .cc-time-target[data-reached=true] {
-  background: color-mix(in srgb, var(--cc-good, var(--cc-pink)) 17%, var(--cc-surface));
-  color: var(--cc-good, var(--cc-pink));
+  background: color-mix(in srgb, var(--nx-good, var(--cc-pink)) 17%, var(--cc-surface));
+  color: var(--nx-good, var(--cc-pink));
 }
+.cc-time-reading-panel > summary .cc-time-target-reached {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--nx-good, var(--cc-pink));
+  font-weight: 650;
+}
+.cc-time-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .cc-time-sources {
   border-top: 1px solid var(--cc-border);
 }
