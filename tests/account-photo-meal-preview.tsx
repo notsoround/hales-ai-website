@@ -32,6 +32,11 @@ const labelMeal: FoodMeal | null = statusCase ? {
 } : null;
 // Synthetic portion overlay: the server describes the portion and rescales the one meal from its original.
 const portionOriginal = { calories: 800, protein_g: 40, carbs_g: 90, sugar_g: 12 };
+if (labelMeal && portionCase === 'call') Object.assign(labelMeal, {
+  total: { calories: 533.33 }, items: [{ id: 'item_synthetic', name: 'Synthetic plate', nutrition: { calories: 533.33 } }],
+  portion: { editable: true, blockedReason: null, fraction: 2/3, ratio: {numerator:2, denominator:3},
+    label: 'two_thirds', choices: [0.25, 0.5, 0.75, 1], originalTotal: portionOriginal, adjusted: true },
+});
 if (labelMeal && portionCase === 'served') Object.assign(labelMeal, { total: { ...portionOriginal }, items: [{ id: 'item_synthetic', name: 'Synthetic plate', nutrition: { calories: 800 } }], portion: { editable: true, blockedReason: null, fraction: 1, label: 'full', choices: [0.25, 0.5, 0.75, 1], originalTotal: portionOriginal, adjusted: false } });
 let owner = 'A';
 const identities = { A: { account_id: 'acc_photo_a', email: 'a@example.invalid', name: 'Synthetic A' }, B: { account_id: 'acc_photo_b', email: 'b@example.invalid', name: 'Synthetic B' } };

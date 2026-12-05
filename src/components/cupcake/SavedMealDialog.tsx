@@ -71,7 +71,7 @@ function SavedMealArtwork({ mealId, description }: { mealId: string; description
   {open && <PhotoViewer photoUrl={image} title={description} illustrationLabel={label} returnFocus={thumbnail} onClose={closeViewer}/>}</>;
 }
 
-type Portion = { editable: boolean; blockedReason: null | 'not_logged' | 'sheet_backed' | 'no_items' | 'unavailable'; fraction: number; label: string; choices: number[]; setAt?: string | null; originalTotal?: { calories?: number | null } | null; adjusted: boolean };
+type Portion = { editable: boolean; blockedReason: null | 'not_logged' | 'sheet_backed' | 'no_items' | 'unavailable'; fraction: number; ratio?: { numerator: number; denominator: number }; label: string; choices: number[]; setAt?: string | null; originalTotal?: { calories?: number | null } | null; adjusted: boolean };
 const PORTION_TEXT: Record<string, [string, string]> = { '0.25': ['¼', 'A quarter'], '0.5': ['½', 'Half'], '0.75': ['¾', 'Three quarters'], '1': ['Full', 'The full plate'] };
 const PORTION_BLOCKED: Record<string, string> = { not_logged: 'Log this meal first, then you can change its portion.', sheet_backed: 'This older meal lives in the original app’s food log, so its portion can only be changed there.', no_items: 'This estimate has no items to scale.', unavailable: 'Portion changes aren’t available for this meal yet.' };
 const PORTION_CHOICES = [0.25, 0.5, 0.75, 1];
@@ -211,7 +211,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
           notifyDataChanged('food'); onUpdated?.();
         }}/>}
       {portion && <div className="cc-portion" role="group" aria-label="Portion you ate" aria-describedby={!portion.editable && portion.blockedReason ? 'cc-portion-note' : undefined}>
-        <span className="cc-portion-label">{currentMeal.adjustment?.adjusted?'Portion of your revised meal':'Quick portion · same fraction of every food'}</span>
+        <span className="cc-portion-label">{portion.ratio?.numerator === 2 && portion.ratio.denominator === 3 && portion.label === 'two_thirds'
+          ? 'Portion eaten · ⅔ of the plate'
+          : currentMeal.adjustment?.adjusted ? 'Portion of your revised meal' : 'Quick portion · same fraction of every food'}</span>
         <div className="cc-portion-chips">{portion.choices.map(choice => { const [short, long] = PORTION_TEXT[String(choice)] || [`${Math.round(choice * 100)}%`, `${Math.round(choice * 100)} percent`]; return <button key={choice} type="button" aria-label={long} aria-pressed={portion.fraction === choice} disabled={!portion.editable || portionBusy || explanationOpen} onClick={() => void setPortion(choice)}>{short}</button>; })}</div>
         {portionBusy && <p role="status" className="cc-muted cc-small">Saving portion…</p>}
         {portion.adjusted && portion.originalTotal?.calories != null && <p className="cc-muted cc-small">Original estimate: {Math.round(portion.originalTotal.calories).toLocaleString()} kcal</p>}
