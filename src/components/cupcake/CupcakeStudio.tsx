@@ -302,11 +302,13 @@ export default function CupcakeStudio({ mode, onBusy, onActivity, assistantName 
       setSelected(current=>current?.id===id?(d.recording||{...current,chat:[...(current.chat||[]),{role:'user',text:message,createdAt:new Date().toISOString()},{role:'assistant',text:d.reply,model:d.model,createdAt:d.createdAt,sources:d.sources}]}):current);
     }catch(e){setQuestionError((e as Error).message);throw e;}finally{setAsking(false);}
   }
+  // Account voice has its own status and controls in Talk.
+  const showLiveBar=recording||voice!=='idle'||(accountVoiceState!=='idle'&&mode!=='talk');
   return <section className="cc-studio">
     {error&&<div role="alert" className="cc-error">{error}<button onClick={()=>setError('')} aria-label="Dismiss error">×</button></div>}
     {notice&&<div role="status" className="cc-notice">{notice}</div>}
     {captureStarting&&<div className="cc-live-bar" role="status"><span>{captureStarting==='meeting'?'Waiting for meeting sharing and microphone…':'Waiting for microphone permission and startup…'}</span><button onClick={cancelRecordingStart}>Cancel startup</button></div>}
-    {(recording||voiceActive)&&<div className="cc-live-bar"><span className="cc-dot"/>{recording?`Recording · ${clock(seconds)}`:voice==='connecting'||accountVoiceState==='connecting'?'Connecting to Cupcake…':accountVoiceState==='ending'?'Confirming voice ended…':'Voice conversation active'}<button onClick={()=>recording?recorder.current?.stop():ACCOUNT_SESSIONS?accountVoiceStop.current?.():void endVoice()}>Stop</button></div>}
+    {showLiveBar&&<div className="cc-live-bar"><span className="cc-dot"/>{recording?`Recording · ${clock(seconds)}`:voice==='connecting'||accountVoiceState==='connecting'?'Connecting to Cupcake…':accountVoiceState==='ending'?'Confirming voice ended…':'Voice conversation active'}<button onClick={()=>recording?recorder.current?.stop():ACCOUNT_SESSIONS?accountVoiceStop.current?.():void endVoice()}>Stop</button></div>}
     <div hidden={mode!=='talk'} className="cc-talk">
       {ACCOUNT_SESSIONS?<AccountLiveVoice assistantName={assistantName} active={active&&mode==='talk'} keepMediaOnHide={keepMediaOnHide} disabled={recording||busy||libraryBusy||asking||micTesting||!!captureStarting} onStateChange={accountVoiceChanged} onStopReady={accountStopReady} onTestingChange={setAccountMicTesting}/>:<>
       <h2 className="cc-talk-heading">{callSeed?'Talk to Cupcake about this call':'Talk to Cupcake'}</h2>
