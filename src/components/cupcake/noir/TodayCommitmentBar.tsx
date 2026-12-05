@@ -16,6 +16,7 @@ function SkyIcon({ phase, mood }: { phase: DayPhase; mood: SkyMood }) {
 export function TodayCommitmentBar({
   sky,
   commitment,
+  trackedDone = false,
   suggestions,
   skyPref,
   actionLabel,
@@ -27,6 +28,7 @@ export function TodayCommitmentBar({
 }: {
   sky: SkyState;
   commitment: TodayCommitment | null;
+  trackedDone?: boolean;
   suggestions: string[];
   skyPref: SkyPreference;
   actionLabel?: string;
@@ -73,7 +75,8 @@ export function TodayCommitmentBar({
               type="button"
               className="nx-commit-check"
               aria-pressed={commitment.done}
-              aria-label={commitment.done ? `Mark "${commitment.text}" not done` : `Mark "${commitment.text}" done`}
+              aria-label={trackedDone ? `"${commitment.text}" completed from your records` : commitment.done ? `Mark "${commitment.text}" not done` : `Mark "${commitment.text}" done`}
+              disabled={trackedDone}
               onClick={onToggleDone}
             >
               <span className="nx-commit-box" aria-hidden="true">

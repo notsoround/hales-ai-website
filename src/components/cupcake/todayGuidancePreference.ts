@@ -23,3 +23,25 @@ const readSimpleToday = () => {
 };
 export const useSimpleToday = () => useSyncExternalStore(subscribe, readSimpleToday, () => false);
 export const writeSimpleToday = (value: boolean) => writeTodayGuidance(value, SIMPLE_TODAY_KEY);
+
+const SCORE_KEY = 'cupcake-today-commitment-score';
+const readTodayScore = () => readTodayGuidance(SCORE_KEY);
+export const useTodayScore = () => useSyncExternalStore(subscribe, readTodayScore, () => true);
+export const writeTodayScore = (value: boolean) => writeTodayGuidance(value, SCORE_KEY);
+
+const WEIGH_KEY = 'cupcake-morning-weigh-reminder';
+const WEIGH_SEEN_KEY = 'cupcake-morning-weigh-done';
+const readMorningWeighReminder = () => {
+  try { return personalStorage('localStorage').getItem(WEIGH_KEY) === 'on'; }
+  catch { return false; }
+};
+export const useMorningWeighReminder = () => useSyncExternalStore(subscribe, readMorningWeighReminder, () => false);
+export const writeMorningWeighReminder = (value: boolean) => writeTodayGuidance(value, WEIGH_KEY);
+export function readWeighReminderDismissal() {
+  try { return personalStorage('localStorage').getItem(WEIGH_SEEN_KEY); }
+  catch { return null; }
+}
+export function dismissWeighReminder(day: string) {
+  try { personalStorage('localStorage').setItem(WEIGH_SEEN_KEY, day); }
+  catch { /* The dashboard can still dismiss the reminder until it reloads. */ }
+}

@@ -1,6 +1,6 @@
-/** Today's dashboard for the account app, starting with camera and conversation. */
+/** Today's readings, next step and optional daily commitment for the account app. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, ChevronRight, Dumbbell, Footprints, Lightbulb, Phone, PhoneMissed, Radio, RotateCw, X } from 'lucide-react';
+import { Check, ChevronRight, Dumbbell, Footprints, Lightbulb, PhoneMissed, Radio, RotateCw, Scale, X } from 'lucide-react';
 import { spendSourceLabel } from '../savesModel';
 import { BarChart, TrendChart, type ChartScrub } from './NoirCharts';
 import { libraryRequest } from '../library';
@@ -16,13 +16,16 @@ import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
 import { todayGuidance } from './todayGuidance';
-import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
+import {
+  dismissWeighReminder, readWeighReminderDismissal, useMorningWeighReminder,
+  useTodayGuidance, useNextStepVisible, useTodayScore,
+} from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
 import { useLab } from '../labsFlags';
 import { callHistoryUrl, openMissedCalls } from '../phoneCallHistory';
-import { WelcomeBack, type RecapFacts } from './WelcomeBack';
-import type { CSSProperties, ReactNode } from 'react';
+import type { TodayRecapSnapshot } from './WelcomeBack';
+import type { CSSProperties } from 'react';
 import { calorieState, stepInk } from './metricProgress';
 import { SavedMealDialog } from '../SavedMealDialog';
 import { MultiDial, type DialMetric } from './MultiDial';
@@ -32,7 +35,8 @@ import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
 import { TodayNextStep } from './TodayNextStep';
-import { commitmentActionKind, commitmentSuggestions, isCommitmentSatisfied, resolveLivingSky } from './livingSky';
+import { commitmentActionKind, commitmentSuggestions, resolveLivingSky } from './livingSky';
+import { commitmentProgress, shouldShowWeighReminder } from './todayProgress';
 import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
@@ -158,8 +162,9 @@ function useScrollAtmosphere() {
   }, []);
 }
 
-function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, onOpenHistory }: {
-  open: boolean; latestLb: number | null; deltaLb: number | null; subtitle: string; trend: number[]; onClose: () => void; onOpenHistory: () => void;
+function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, onOpenHistory, onSaved }: {
+  open: boolean; latestLb: number | null; deltaLb: number | null; subtitle: string; trend: number[];
+  onClose: () => void; onOpenHistory: () => void; onSaved: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -188,6 +193,7 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
     setBusy(true); setError('');
     try {
       await recordQuickWeight(parsed);
+      onSaved();
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save weight right now.');
@@ -225,15 +231,19 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, deviceSetup, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, setupInvitation }: {
-  spend?: TodaySpend; name: string; assistantName: string; portrait: ReactNode; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
-  deviceSetup?: ReactNode; more?: { open: boolean; toggle: () => void };
+export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+  spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
+  more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
-  setupInvitation?: ReactNode;
+  onRecapSnapshot?: (snapshot: TodayRecapSnapshot) => void;
+  weighRequest?: number;
+  onWeighRequestHandled?: () => void;
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
   const showGuidance=useTodayGuidance();
   const nextStepVisible = useNextStepVisible();
+  const showScore = useTodayScore();
+  const morningWeigh = useMorningWeighReminder();
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -250,6 +260,13 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const signals = useSignals();
   const [clockMealId, setClockMealId] = useState<string | null>(null);
   const [weighOpen, setWeighOpen] = useState(false);
+  const [weighReminderDismissed, setWeighReminderDismissed] = useState(readWeighReminderDismissal);
+  const [weighSavedDay, setWeighSavedDay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!weighRequest) return;
+    setWeighOpen(true);
+    onWeighRequestHandled?.();
+  }, [weighRequest, onWeighRequestHandled]);
   const [skyPref, setSkyPref] = useAccountSky();
   const openWeightHistory = onOpenWeight ?? onOpenHistory;
   const today = nutritionDay(new Date(nowMs));
@@ -304,13 +321,6 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
 
   const latestMeal = useMemo(() => latestConsumedMeal(nutrition.history?.meals, nowMs), [nutrition.history?.meals, nowMs]);
   const lastMealAt = latestMeal?.at ?? null;
-  const recapFacts: RecapFacts | null = nutrition.history || signals.loaded ? {
-    lastMealAt,
-    caloriesLeft: left, target, eatenToday: day?.meals.length ? eaten : 0,
-    weightAt: headlineW?.measuredAtMs ?? (latestScaleW ? Date.parse(latestScaleW.measuredAt) : null),
-    weightDeltaWeek: wDelta, glucoseAt: latestG ? latestG.at : null,
-    sleepLastNight: sleepMinutes !== null,
-  } : null;
   const [metric, setMetric] = useState<DialMetric['tone']>('cal');
   const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
   const openFoodSection = (id: 'meal-energy-clock' | 'fasting-schedule') => {
@@ -402,15 +412,20 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const localHour = new Date(nowMs).getHours();
   const mealsTodayCount = day?.meals.length ?? 0;
   const stepsTodayCount = stepsToday?.count ?? 0;
-  const weighedToday = Boolean(headlineW?.measuredAtMs && shortDate(headlineW.measuredAtMs) === shortDate(nowMs));
-  const autoSatisfied = Boolean(
-    commitment && isCommitmentSatisfied(commitment.text, {
-      mealsToday: mealsTodayCount,
-      stepsToday: stepsTodayCount,
-      weighedToday,
-    }),
-  );
-  const effectiveDone = Boolean(commitment?.done || autoSatisfied);
+  const weighHistoryKnown = Array.isArray(signals.weightPage?.measurements);
+  const loggedWeighIn = weight.some(record => record.correction?.operation !== 'exclude' && nutritionDay(new Date(record.measuredAt)) === today);
+  const weighedToday = weighSavedDay === today || loggedWeighIn ? true : weighHistoryKnown ? false : null;
+  const skipWeigh = () => {
+    dismissWeighReminder(today);
+    setWeighReminderDismissed(today);
+  };
+  const weighReminder = shouldShowWeighReminder(morningWeigh, hour, weighedToday, weighReminderDismissed === today);
+  const progress = commitmentProgress(commitment?.day === today ? commitment : null, {
+    meals: day ? mealsTodayCount : null,
+    steps: stepsToday?.windowBasis === 'calendar_day' ? stepsToday.count : null,
+    weighed: weighedToday,
+  });
+  const effectiveDone = progress?.points === 1;
   const actionKind = commitment && !effectiveDone ? commitmentActionKind(commitment.text) : null;
   const commitAction = actionKind === 'camera'
     ? { label: 'Snap →', run: onCamera }
@@ -418,7 +433,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       ? { label: 'Weigh →', run: () => setWeighOpen(true) }
       : actionKind === 'fitness'
         ? { label: 'Fitness →', run: onOpenFitness ?? onExercise }
-        : actionKind === 'talk'
+        : actionKind === 'talk' && !talkDisabled
           ? { label: 'Talk →', run: onTalk }
           : null;
   const sky = useMemo(
@@ -426,7 +441,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       hour: localHour,
       mealsToday: mealsTodayCount,
       stepsToday: stepsTodayCount,
-      weighedToday,
+      weighedToday: weighedToday === true,
       missedCallsCount,
       hasCommitment: Boolean(commitment),
       commitmentDone: effectiveDone,
@@ -440,7 +455,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       hour: localHour,
       mealsToday: mealsTodayCount,
       stepsToday: stepsTodayCount,
-      weighedToday,
+      weighedToday: weighedToday === true,
       missedCallsCount,
       assistantName,
     }),
@@ -454,47 +469,67 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     }
     prevTierRef.current = sky.tier;
   }, [sky.tier]);
+  const recapWeightAt = headlineW?.measuredAtMs ?? (latestScaleW ? Date.parse(latestScaleW.measuredAt) : null);
+  const recapSleep = sleepMinutes === null ? sleepMissing : `${durationLabel(sleepMinutes)} · ${sleepSource}`;
+  const glucoseAvailable = signals.loaded && !signals.errors.glucose;
+  const glucoseAt = latestG?.at ?? null;
+  const recapCalories = day?.meals.some(meal => typeof meal.total?.calories === 'number') ? eaten : null;
+  useEffect(() => {
+    if (!onRecapSnapshot || (!day && !signals.loaded && dailySleep.loading)) return;
+    onRecapSnapshot({
+      day: today, lastMealAt, mealsToday: day ? mealsTodayCount : null, loggedCalories: recapCalories,
+      weightAt: recapWeightAt, weightWeekChange: wDelta, weightAvailable: weighHistoryKnown,
+      glucoseAt, glucoseAvailable, sleepLabel: recapSleep, moodLabel: sky.label,
+    });
+  }, [onRecapSnapshot, day, today, signals.loaded, dailySleep.loading, lastMealAt, mealsTodayCount, recapCalories,
+    recapWeightAt, wDelta, weighHistoryKnown, glucoseAt, glucoseAvailable, recapSleep, sky.label]);
   return <section ref={pullArea} className="nx-today" aria-label="Today at a glance">
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
     <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{showGuidance?guidance.title:`${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2>
       {showGuidance&&<div className="nx-today-guidance" data-state={guidance.state}><p>{guidance.detail}</p>{guidance.action&&<button type="button" className="nx-guidance-action" disabled={guidance.action==='retry'&&nutrition.loading} onClick={runGuidance}>{guidance.actionLabel}<ChevronRight size={15} aria-hidden="true"/></button>}</div>}</div>
-      <WelcomeBack assistantName={assistantName} sassy={sassy} portrait={portrait} mood={sky.mood} moodLabel={sky.label} moodCue={sky.orbCue} facts={recapFacts} onCamera={onCamera} onTalk={onTalk} onWeigh={() => setWeighOpen(true)} /></header>
-    <div className="nx-today-actions" role="group" aria-label="Today actions">
-      <button type="button" className="nx-today-action nx-cam" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onCamera(); }}>
-        <span className="nx-today-action-icon"><Camera size={20} aria-hidden="true" /></span>
-        <span><strong>Meal camera</strong><small>Log a meal</small></span>
-      </button>
-      <button type="button" className="nx-today-action nx-mic" aria-controls="cupcake-live-call" disabled={talkDisabled} aria-describedby="cupcake-voice-terms" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onTalk(event); }}>
-        <span className="nx-today-action-icon"><Phone size={20} aria-hidden="true" /></span>
-        <span><strong>Live conversation</strong><small>Talk to {assistantName}</small></span>
-      </button>
-    </div>
-    {setupInvitation}
-    {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
-    {deviceSetup}
+    </header>
     {nutrition.error && !(showGuidance&&guidance.action==='retry') && <p className="nx-food-retry" role="status">{nutrition.history ? "Showing saved food data." : "Food data is unavailable; this does not mean you ate nothing."} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? "Checking…" : "Retry food log"}</button>}</p>}
-    <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
-    {more && <button type="button" className="cc-secondary nx-today-more" aria-expanded={more.open} aria-controls="today-dashboard-details today-extra-details" onClick={more.toggle}>More on Today <ChevronRight size={16} aria-hidden="true"/></button>}
-    <div className="nx-today-details" id="today-dashboard-details" hidden={more ? !more.open : undefined}>
-    <TodayCommitmentBar
-      sky={sky}
-      commitment={commitment ? { ...commitment, done: effectiveDone } : null}
-      suggestions={skySuggestions}
-      skyPref={skyPref}
-      actionLabel={commitAction?.label}
-      onAction={commitAction?.run}
-      onToggleSkyPref={() => setSkyPref(skyPref === 'living' ? 'static' : 'living')}
-      onCommit={commit}
-      onToggleDone={toggleDone}
-      onClear={clear}
-    />
-    <div className="nx-today-top">
+    <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30}
+      onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} onSaved={() => setWeighSavedDay(today)} />
+    <div className="nx-today-top nx-today-primary">
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
         {photoProcessing && metric === 'cal' && <small role="status" className="cc-muted">Estimating meal photo…</small>}
         <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
+      </div>
+      <div className="nx-today-plan">
+        {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
+        <TodayCommitmentBar
+          sky={sky}
+          commitment={commitment?.day === today ? { ...commitment, done: effectiveDone } : null}
+          trackedDone={effectiveDone && !commitment?.done}
+          suggestions={skySuggestions}
+          skyPref={skyPref}
+          actionLabel={commitAction?.label}
+          onAction={commitAction?.run}
+          onToggleSkyPref={() => setSkyPref(skyPref === 'living' ? 'static' : 'living')}
+          onCommit={commit}
+          onToggleDone={toggleDone}
+          onClear={clear}
+        />
+        {showScore && progress && <div className="nx-commitment-score" role="group" aria-label="Today’s commitment score">
+          <div><strong>Commitment score</strong><span>{progress.source}</span></div>
+          <b>{progress.points === null ? 'Pending' : progress.points + ' of 1 point'}</b>
+        </div>}
+        {weighReminder && <div className="nx-weigh-reminder" role="group" aria-label="Morning weigh-in reminder">
+          <Scale size={19} aria-hidden="true" />
+          <div><strong>Morning weigh-in</strong><span>No weigh-in logged today.</span></div>
+          <button type="button" onClick={() => setWeighOpen(true)}>Log weight</button>
+          <button type="button" onClick={skipWeigh} aria-label="Dismiss weigh-in reminder for today"><X size={16} aria-hidden="true" /></button>
+        </div>}
+      </div>
+    </div>
+    {more && <button type="button" className="cc-secondary nx-today-more" aria-expanded={more.open} aria-controls="today-dashboard-details today-extra-details" onClick={more.toggle}>More on Today <ChevronRight size={16} aria-hidden="true"/></button>}
+    <div className="nx-today-details" id="today-dashboard-details" hidden={more ? !more.open : undefined}>
+    <div className="nx-today-top">
+      <div className="nx-today-dial">
         {onOpenFitness && (
           <button
             type="button"

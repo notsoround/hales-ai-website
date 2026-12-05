@@ -27,16 +27,30 @@
 .nx-macros span { font: 500 10.5px/1 var(--nx-text); letter-spacing: .06em; color: var(--nx-ink-3); }
 .nx-macros i { display: block; width: 52px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 4px; }
 .nx-macros u { display: block; height: 100%; background: var(--nx-a); border-radius: 2px; }
-.nx-today-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-.nx-today-action { display: flex; align-items: center; min-width: 0; min-height: 66px; padding: 9px clamp(7px, 2vw, 16px); gap: clamp(6px, 1.5vw, 12px); text-align: start; border-radius: 15px; cursor: pointer;
-  background: color-mix(in oklab, var(--nx-surface) 92%, var(--nx-a)); border: 1px solid color-mix(in oklab, var(--nx-a) 34%, var(--nx-hair)); color: var(--nx-ink); }
-.nx-today-action strong, .nx-today-action small { display: block; overflow-wrap: anywhere; }
-.nx-today-action strong { font: 600 clamp(13px, 3.35vw, 16px)/1.2 var(--nx-text); }
-.nx-today-action small { margin-top: 3px; font: 500 11px/1.25 var(--nx-text); color: var(--nx-ink-2); }
-.nx-today-action-icon { display: grid; place-items: center; flex: none; width: clamp(29px, 8vw, 37px); aspect-ratio: 1; border-radius: 10px;
-  color: var(--nx-ink); background: color-mix(in oklab, var(--nx-a) 20%, var(--nx-surface)); }
-.nx-today-action:hover, .nx-today-action:active { background: color-mix(in oklab, var(--nx-surface) 82%, var(--nx-a)); }
-.nx-today-action:focus-visible, .nx-next-step button:focus-visible, .nx-minor button:focus-visible, .nx-tile:focus-visible, .nx-link:focus-visible { outline: 2px solid var(--nx-ink); outline-offset: 2px; }
+.nx-next-step button:focus-visible, .nx-minor button:focus-visible, .nx-tile:focus-visible, .nx-link:focus-visible { outline: 2px solid var(--nx-ink); outline-offset: 2px; }
+.nx-today-plan { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.nx-today-plan .nx-next-step { margin-top: 0; }
+.cc-app[data-entry=account] .nx-today-primary { margin-top: 2px; }
+.nx-commitment-score, .nx-weigh-reminder {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 11px;
+  border: 1px solid var(--nx-hair); border-radius: 14px; background: var(--nx-surface);
+}
+.nx-commitment-score > div, .nx-weigh-reminder > div { flex: 1; min-width: 0; }
+.nx-commitment-score strong, .nx-weigh-reminder strong { display: block; font-size: 13px; color: var(--nx-ink); }
+.nx-commitment-score span, .nx-weigh-reminder span { display: block; font-size: 11px; color: var(--nx-ink-2); }
+.nx-commitment-score b { color: var(--nx-a); font-size: 13px; white-space: nowrap; }
+.nx-weigh-reminder > svg { flex: none; color: var(--nx-a); }
+.nx-weigh-reminder button {
+  display: inline-grid; place-items: center; min-inline-size: 44px; min-block-size: 44px;
+  padding: 0 8px; border: 1px solid var(--nx-hair); border-radius: 10px;
+  background: var(--nx-surface-2); color: var(--nx-ink);
+  font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.nx-weigh-reminder button:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -2px; }
+@media (max-width: 359px) {
+  .nx-weigh-reminder { flex-wrap: wrap; }
+  .nx-weigh-reminder > div { flex: 1 0 70%; }
+}
 .nx-next-step { min-width: 0; margin-top: 8px; padding: 7px 9px; border: 1px solid var(--nx-hair); border-radius: 15px; background: var(--nx-surface); }
 .nx-next-step-row { display: flex; align-items: center; gap: 9px; }
 .nx-next-step-copy { flex: 1; min-width: 0; }
