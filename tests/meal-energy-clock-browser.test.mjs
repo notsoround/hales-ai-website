@@ -182,7 +182,7 @@ try {
       await details.getByText('Logged as another course.', { exact:true }).waitFor();
       await details.getByText('Other courses in this meal', { exact:true }).click();
       await details.getByRole('button', { name:/Blackberry tart/ }).click();
-      await details.getByText('Blackberry tart', { exact:true }).waitFor();
+      await details.getByRole('heading', { name:'Blackberry tart', exact:true }).waitFor();
       console.log('Signed-in camera adds one course, refreshes Today calories without raising the meal count, and links to the prior original in Food.');
     }
   }

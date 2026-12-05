@@ -70,9 +70,10 @@ window.fetch = async (input, init) => {
   if (url.pathname.endsWith('/receipts/photo')) return response({duplicate:false,receipt:{id:'receipt_'+body.request_id.replaceAll('-',''),status:'saved_unread'}});
   if (body.action === 'receipt_get') return response({receipt:{id:body.receiptId,status:'saved_unread'}});
   if (body.action === 'food_history') {
+    const candidate = scope === 'A' && ['course', 'courseStale'].includes(fixture.mode) ? { sameMealCandidate: previousPhoto } : {};
+    if (body.recentPhotoOnly) return response({ meals: [], ...candidate });
     if (fixture.mode === 'holdHistory') await hold('history');
-    return response({meals:fixture.mode==='existing'?[manualPizza]:[],
-      ...(scope === 'A' && ['course', 'courseStale'].includes(fixture.mode) ? { sameMealCandidate: previousPhoto } : {})});
+    return response({ meals: fixture.mode === 'existing' ? [manualPizza] : [], ...candidate });
   }
   if (url.pathname.endsWith('/food/photo/analyze')) {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
