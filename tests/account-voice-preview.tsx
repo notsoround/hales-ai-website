@@ -220,7 +220,10 @@ window.fetch = async (input, init) => {
 
 // Generated browser tracks never use the microphone or display picker. The real
 // acquireMicrophone helper owns cancellation/late-resolution cleanup.
-Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+// Keep the overridden WebKit wrapper alive across React and asynchronous navigation.
+const mediaDevices = navigator.mediaDevices;
+Object.defineProperty(navigator, 'mediaDevices', { value: mediaDevices });
+Object.defineProperty(mediaDevices, 'getUserMedia', { value: async () => {
   fixture.micRequests++; fixture.micRecovery.push(fixture.recovery());
   if (fixture.micMode === 'deny') throw new DOMException('Synthetic permission denied', 'NotAllowedError');
   if (fixture.micMode === 'hold') await new Promise<void>(resolve => { fixture.releaseMic = resolve; });
@@ -228,8 +231,8 @@ Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () 
   output.stream.getTracks().forEach(track => { fixture.tracksCreated++; fixture.activeTracks++; const stop = track.stop.bind(track); let stopped = false; track.stop = () => { if (!stopped) { stopped = true; fixture.tracksStopped++; fixture.activeTracks--; stop(); void audio.close(); } }; });
   return output.stream;
 } });
-Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: async () => { throw Error('Synthetic test forbids display picker'); } });
-Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', { value: async () => [] });
+Object.defineProperty(mediaDevices, 'getDisplayMedia', { value: async () => { throw Error('Synthetic test forbids display picker'); } });
+Object.defineProperty(mediaDevices, 'enumerateDevices', { value: async () => [] });
 class SyntheticRecorder {
   static isTypeSupported() { return true; }
   state = 'inactive'; ondataavailable: ((event: { data: Blob }) => void) | null = null; onstop: (() => void) | null = null;
