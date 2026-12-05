@@ -1,0 +1,390 @@
+// Full signed-in app. Every account request, capture track, and Daily call is synthetic.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+import { createServer } from 'vite';
+
+const require = createRequire(import.meta.url);
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE
+  || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
+const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-talk-journey-'));
+const server = await createServer({
+  cacheDir,
+  plugins: [{ name: 'local-account-talk-journey', configureServer(vite) {
+    vite.middlewares.use((request, _response, next) => {
+      const query = request.url?.indexOf('?') ?? -1;
+      if (request.url?.split('?')[0] === '/cupcake/account') {
+        request.url = '/tests/a55-experience-preview.html' + (query < 0 ? '' : request.url.slice(query));
+      }
+      next();
+    });
+  } }],
+  resolve: { alias: { '@daily-co/daily-js': path.resolve('tests/account-voice-daily.ts') } },
+  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
+  server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
+});
+await server.listen();
+const base = new URL(server.resolvedUrls.local[0]);
+const browser = await engine.launch();
+const accountId = owner => 'acc_synthetic_' + owner;
+const navigation = page => page.locator('nav.cc-nav');
+const talk = page => navigation(page).getByRole('button', { name: 'Talk to Cupcake', exact: true });
+const voiceRegion = page => page.getByRole('region', { name: 'Account live voice', exact: true });
+const start = page => voiceRegion(page).getByRole('button', { name: 'Start conversation', exact: true });
+const end = page => voiceRegion(page).getByRole('button', { name: 'End conversation', exact: true });
+const oneTap = page => voiceRegion(page).getByRole('checkbox', { name: 'Start from Talk in one tap on this device', exact: true });
+const todayActions = page => page.getByRole('group', { name: 'Today actions', exact: true });
+const todayTalk = page => todayActions(page).getByRole('button', { name: /^Live conversation\b/ });
+const today = page => navigation(page).getByRole('button', { name: 'Today', exact: true });
+const ticks = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const metrics = page => page.evaluate(() => ({
+  media: [...window.talkJourneyMedia],
+  joins: window.voiceFixture.joins.length,
+  destroys: window.voiceFixture.destroys,
+  stopped: window.accountFixture.tracksStopped,
+}));
+const signature = row => [row.owner, row.route];
+const defaultQuote = { available: true, maxSeconds: 180, reservedMicros: 600000, allowanceLimited: true };
+const pathFor = query => new URL('cupcake/account?rich=1&strict=1&' + query, base).href;
+
+async function fixture(width, height) {
+  const phone = width < 600;
+  const context = await browser.newContext({ viewport: { width, height },
+    ...(phone ? { isMobile: true, hasTouch: true } : {}), serviceWorkers: 'block' });
+  await context.route('**/*', route => {
+    const address = new URL(route.request().url());
+    return address.origin === base.origin || ['blob:', 'data:'].includes(address.protocol)
+      ? route.continue() : route.abort();
+  });
+  await context.addInitScript(owner => {
+    sessionStorage.setItem('synthetic-legacy-seeded', '1');
+    if (!sessionStorage.getItem('talk-fixture-owner-seeded')) {
+      sessionStorage.setItem('talk-fixture-owner-seeded', '1');
+      if (owner) localStorage.setItem('synthetic-account-server', 'acc_synthetic_' + owner);
+    }
+    window.talkJourneyMedia = [];
+    window.observeSyntheticMedia = value => window.talkJourneyMedia.push({
+      audio: Boolean(value.audio), video: Boolean(value.video), activeGesture: navigator.userActivation?.isActive ?? null,
+    });
+    window.voiceFixture = { calls: [], joins: [], destroys: 0, leaves: 0, holdJoin: false, holdLeave: false, voiceAppMessages: [] };
+  }, 'a');
+  const requests = [], rows = [], serverErrors = [];
+  const starts = () => requests.filter(row => row.route === 'voice/start');
+  let held = null;
+  let hold = false;
+  let config = defaultQuote;
+  await context.exposeFunction('syntheticVoiceServer', async (owner, route, body) => {
+    const result = (status, value) => ({ status, value: { ok: status < 400, ...value } });
+    requests.push({ owner, route, body });
+    try {
+      assert.ok([accountId('a'), accountId('b')].includes(owner));
+      assert.equal(Object.keys(body).some(key => /^(owner_?id|account_?id|role|actor)$/i.test(key)), false);
+      if (route === 'voice/config') return result(200, config);
+      if (route === 'voice/list') return result(200, { sessions: rows.filter(row => row.owner === owner && row.session.state === 'ended').map(row => row.session) });
+      if (route === 'voice/start') {
+        assert.match(String(body.request_id), /^[a-f0-9-]{36}$/);
+        assert.equal(body.max_hold_micros, config.reservedMicros);
+        assert.ok(body.includeSetup !== true, 'Talk gesture never transfers setup context without separate opt-in');
+        const createdAt = Date.now() / 1000;
+        const session = { sessionId: randomUUID(), callId: randomUUID(), state: 'live',
+          ...config, createdAt, expiresAt: createdAt + 210, webCallUrl: 'https://vapi.daily.co/synthetic-talk-room' };
+        rows.push({ owner, requestId: body.request_id, session });
+        if (hold) {
+          hold = false;
+          await new Promise(resolve => { held = resolve; });
+          held = null;
+        }
+        return result(200, session);
+      }
+      if (!['voice/end', 'voice/recover', 'voice/status'].includes(route)) {
+        throw Error('Unexpected voice endpoint: ' + route);
+      }
+      const row = rows.find(entry => entry.owner === owner && (body.session_id
+        ? entry.session.sessionId === body.session_id : entry.requestId === body.request_id));
+      if (!row) return result(404, { error: 'voice_session_not_found' });
+      if (route === 'voice/end') {
+        row.session = { ...row.session, webCallUrl: undefined, state: 'ended',
+          result: { startedAt: new Date(row.session.createdAt * 1000).toISOString(), endedAt: new Date().toISOString(),
+            transcript: null, messages: [], summary: null } };
+      }
+      return result(200, row.session);
+    } catch (error) {
+      serverErrors.push(error.message);
+      return result(500, { error: 'synthetic_unexpected_request' });
+    }
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8500);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  return { page, context, phone, width, starts, requests, holdNextStart: () => { hold = true; },
+    release: () => { held?.(); }, setQuote: value => { config = { ...defaultQuote, ...value }; }, errors, serverErrors };
+}
+
+async function visit(view, query) {
+  await view.page.goto(pathFor(query));
+  await navigation(view.page).waitFor();
+}
+
+async function tap(view, button) {
+  if (view.phone) await button.tap();
+  else await button.click();
+}
+
+async function noCapture(view, expectedStarts = 0, expectedMedia = 0) {
+  await ticks(view.page);
+  assert.equal(view.starts().length, expectedStarts, 'no unexpected paid voice dispatch');
+  assert.equal((await metrics(view.page)).media.length, expectedMedia, 'no unexpected microphone or camera access');
+}
+
+async function active(view, starts, joins = starts) {
+  await end(view.page).waitFor();
+  await view.page.waitForFunction(expected => window.voiceFixture.joins.length === expected, joins);
+  assert.equal((await metrics(view.page)).media.filter(call => call.audio && !call.video).length, joins);
+  assert.equal(view.starts().length, starts);
+}
+
+async function wasTouchable(view, button) {
+  const box = await button.boundingBox();
+  const height = view.page.viewportSize().height;
+  assert.ok(box && box.y >= 0 && box.y + box.height <= height + 1, 'Talk remains on screen before Playwright can auto-scroll');
+  assert.ok(box.height >= 44 && box.width >= 44, 'Talk target is at least 44 CSS pixels');
+  assert.ok(await button.evaluate(node => {
+    const { x, y, height, width } = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'Talk center remains reachable above screen content');
+  assert.ok(await view.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no document overflow');
+}
+
+async function passive(view) {
+  await visit(view, 'tab=talk');
+  await start(view.page).waitFor();
+  await noCapture(view);
+  await view.page.reload();
+  await start(view.page).waitFor();
+  await noCapture(view);
+  await visit(view, 'tab=fitness');
+  await view.page.goBack();
+  await start(view.page).waitFor();
+  await noCapture(view);
+}
+
+async function deepScreen(view) {
+  const { page } = view;
+  await visit(view, 'tab=week');
+  await page.locator('.cc-dashboard-entry').first().click();
+  await page.locator('.cc-dashboard-detail').waitFor();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await ticks(page);
+  assert.ok(await page.evaluate(() => window.scrollY > 0), 'fixture scrolls a real nested detail');
+  await scrolledTalk(view);
+}
+
+async function fitnessDetail(view) {
+  const { page } = view;
+  await visit(view, 'tab=fitness');
+  await page.locator('.nx-fitness-weight').getByRole('button', { name: 'Full history', exact: true }).click();
+  await page.locator('.cc-weight-history .cc-dashboard-range').waitFor();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await ticks(page);
+  assert.ok(await page.evaluate(() => window.scrollY > 0), 'fixture scrolls a real Fitness history');
+  await scrolledTalk(view);
+}
+
+async function scrolledTalk(view) {
+  const { page } = view;
+  const dockTalk = talk(page);
+  assert.deepEqual(await navigation(page).locator('[data-nav]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-nav'))),
+    ['feed', 'snap', 'talk', 'fitness', 'library']);
+  assert.equal(await dockTalk.getAttribute('aria-controls'), 'cupcake-assistant');
+  await wasTouchable(view, dockTalk);
+  if (view.phone) await dockTalk.tap();
+  else {
+    await dockTalk.focus();
+    await page.keyboard.press('Enter');
+  }
+  await start(page).waitFor();
+  assert.equal(await dockTalk.getAttribute('aria-expanded'), 'true');
+  await noCapture(view);
+  if (!view.phone) {
+    await page.keyboard.press('Escape');
+    await voiceRegion(page).waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-nav') === 'talk');
+  }
+}
+
+async function enableOneTap(view) {
+  const { page } = view;
+  await visit(view, 'tab=feed');
+  await tap(view, todayTalk(page));
+  const consent = oneTap(page);
+  await consent.waitFor();
+  assert.equal(await consent.isChecked(), false, 'first-use fast start is opt-in');
+  await voiceRegion(page).getByText(/temporarily holds up to/i).waitFor();
+  await voiceRegion(page).getByText(/voice provider/i).first().waitFor();
+  await noCapture(view);
+  await tap(view, consent);
+  assert.equal(await consent.isChecked(), true);
+  await noCapture(view);
+  await tap(view, start(page));
+  await active(view, 1);
+  await tap(view, end(page));
+  await page.waitForFunction(() => window.accountFixture.tracksStopped === 1);
+}
+
+async function fastStart(view) {
+  const { page } = view;
+  await enableOneTap(view);
+  await visit(view, 'tab=talk');
+  await oneTap(page).waitFor();
+  assert.equal(await oneTap(page).isChecked(), true);
+  await noCapture(view, 1);
+  await page.reload();
+  await oneTap(page).waitFor();
+  assert.equal(await oneTap(page).isChecked(), true);
+  await noCapture(view, 1);
+  await visit(view, 'tab=fitness');
+  await page.goBack();
+  await oneTap(page).waitFor();
+  await noCapture(view, 1);
+
+  await tap(view, today(page));
+  await talk(page).dispatchEvent('click');
+  await start(page).waitFor();
+  await noCapture(view, 1);
+  await tap(view, today(page));
+
+  view.holdNextStart();
+  const button = talk(page);
+  if (view.phone) await button.tap();
+  else {
+    await button.focus();
+    await page.keyboard.press('Enter');
+  }
+  await page.waitForFunction(() => window.accountFixture.requests.some(row => row.route === 'voice/start'));
+  assert.equal(view.starts().length, 2, 'one trusted gesture starts the next call without a second button');
+  await tap(view, button);
+  await tap(view, button);
+  assert.equal(view.starts().length, 2, 'repeated Talk while connecting does not create another session');
+  view.release();
+  await active(view, 2, 1);
+
+  await tap(view, today(page));
+  await voiceRegion(page).waitFor({ state: 'hidden' });
+  const before = await metrics(page);
+  await tap(view, talk(page));
+  await active(view, 2, 1);
+  assert.deepEqual(await metrics(page), before, 'returning to an active call preserves its existing audio');
+  await tap(view, end(page));
+  await page.waitForFunction(() => window.accountFixture.tracksStopped === 1);
+  await tap(view, oneTap(page));
+  assert.equal(await oneTap(page).isChecked(), false);
+  await tap(view, today(page));
+  await tap(view, talk(page));
+  await start(page).waitFor();
+  await noCapture(view, 2, 1);
+}
+
+async function changedQuote(view) {
+  const { page } = view;
+  await enableOneTap(view);
+  view.setQuote({ reservedMicros: defaultQuote.reservedMicros + 100000 });
+  await visit(view, 'tab=feed');
+  await tap(view, talk(page));
+  await start(page).waitFor();
+  await noCapture(view, 1);
+  assert.match(await voiceRegion(page).innerText(), /0\.70/, 'new quote is visible before asking the owner to start');
+}
+
+async function switchAccount(view) {
+  const { page } = view;
+  await enableOneTap(view);
+  await tap(view, today(page));
+  await tap(view, talk(page));
+  await active(view, 2);
+  await tap(view, today(page));
+  await tap(view, page.locator('summary[aria-label="Settings"]'));
+  await tap(view, page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }));
+  await tap(view, page.getByRole('dialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }));
+  await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor();
+  await page.waitForFunction(() => window.accountFixture.tracksStopped === 2);
+  await noCapture(view, 2, 2);
+
+  await page.getByLabel('Email', { exact: true }).fill('b@example.invalid');
+  await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
+  await tap(view, page.getByRole('button', { name: 'Sign in', exact: true }));
+  await page.locator('.cc-account-identity').filter({ hasText: /Synthetic B/ }).waitFor();
+  await navigation(page).waitFor();
+  await noCapture(view, 2, 2);
+  await tap(view, talk(page));
+  await oneTap(page).waitFor();
+  assert.equal(await oneTap(page).isChecked(), false, 'opt-in never follows the browser into another account');
+  await noCapture(view, 2, 2);
+  assert.ok(view.starts().every(row => row.owner === accountId('a')));
+}
+
+async function otherModes(view) {
+  const { page } = view;
+  await visit(view, 'tab=feed');
+  await tap(view, page.getByRole('button', { name: 'Chat with Cupcake', exact: true }));
+  await page.locator('.cc-chat textarea').fill('Fictional unsent question');
+  const saved = page.getByLabel('Saved conversations');
+  await saved.locator('option').nth(2).waitFor({ state: 'attached' });
+  await saved.selectOption('10000000-0000-4000-8000-000000000077');
+  await page.getByRole('button', { name: 'Check status', exact: true }).waitFor();
+  await noCapture(view);
+  await tap(view, navigation(page).getByRole('button', { name: 'Library', exact: true }));
+  await page.getByRole('region', { name: 'Private Library', exact: true }).waitFor();
+  await noCapture(view);
+  await tap(view, navigation(page).getByRole('button', { name: 'Today', exact: true }));
+  await tap(view, todayActions(page).getByRole('button', { name: /^(Meal camera|Camera)/ }));
+  await page.waitForFunction(() => window.talkJourneyMedia.some(call => call.video && !call.audio));
+  assert.equal(view.starts().length, 0);
+  assert.ok((await metrics(page)).media.every(call => !call.audio), 'camera never opens audio');
+}
+
+let completed = 0;
+async function check(name, width, height, test) {
+  const selected = process.env.TALK_JOURNEY_CASE;
+  if (selected && selected !== name) return;
+  const view = await fixture(width, height);
+  try {
+    await test(view);
+    assert.deepEqual(view.serverErrors, []);
+    assert.deepEqual(view.errors, []);
+    assert.deepEqual(await view.page.evaluate(() => window.accountFixture.blocked), []);
+    completed++;
+    console.log('PASS ' + engine.name() + ' ' + width + 'px ' + name);
+  } catch (error) {
+    console.error('FAIL ' + engine.name() + ' ' + width + 'px ' + name, {
+      exceptions: view.errors, transport: view.serverErrors, starts: view.starts().map(signature),
+      nav: await navigation(view.page).innerText().catch(() => ''),
+      media: await metrics(view.page).catch(() => null),
+    });
+    throw error;
+  } finally {
+    view.release();
+    await view.context.close();
+  }
+}
+
+try {
+  await check('passive', 390, 760, passive);
+  await check('deep-screen', 320, 560, deepScreen);
+  await check('deep-screen', 1280, 560, deepScreen);
+  await check('fitness-detail', 390, 560, fitnessDetail);
+  await check('fast-start', 390, 760, fastStart);
+  await check('fast-start', 1280, 820, fastStart);
+  await check('changed-quote', 390, 760, changedQuote);
+  await check('account-switch', 390, 760, switchAccount);
+  await check('other-modes', 390, 760, otherModes);
+  assert.ok(completed);
+} finally {
+  await browser.close();
+  await server.close();
+  rmSync(cacheDir, { recursive: true, force: true });
+}

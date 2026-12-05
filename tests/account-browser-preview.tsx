@@ -207,7 +207,29 @@ window.fetch=async(input,init)=>{
 // Real generated browser tracks, synthetic recorder bytes; no device permission.
 const mediaDevices = navigator.mediaDevices;
 Object.defineProperty(navigator, 'mediaDevices', { value: mediaDevices });
-Object.defineProperty(mediaDevices,'getUserMedia',{value:async()=>{fixture.micRequests++;const audio=new AudioContext(),source=audio.createOscillator(),out=audio.createMediaStreamDestination();source.connect(out);source.start();out.stream.getTracks().forEach(track=>{const stop=track.stop.bind(track);track.stop=()=>{fixture.tracksStopped++;stop();void audio.close();};});return out.stream;}});
+Object.defineProperty(mediaDevices, 'getUserMedia', {
+  value: async (constraints: MediaStreamConstraints) => {
+    const { observeSyntheticMedia } = window as unknown as {
+      observeSyntheticMedia?: (value: MediaStreamConstraints) => void;
+    };
+    observeSyntheticMedia?.(constraints);
+    fixture.micRequests++;
+    const audio = new AudioContext();
+    const source = audio.createOscillator();
+    const out = audio.createMediaStreamDestination();
+    source.connect(out);
+    source.start();
+    for (const track of out.stream.getTracks()) {
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        fixture.tracksStopped++;
+        stop();
+        void audio.close();
+      };
+    }
+    return out.stream;
+  },
+});
 class SyntheticRecorder {
   static isTypeSupported(){return true;}
   state='inactive';ondataavailable:((event:{data:Blob})=>void)|null=null;onstop:(()=>void)|null=null;onerror:(()=>void)|null=null;timer:ReturnType<typeof setInterval>|undefined;
