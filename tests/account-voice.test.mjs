@@ -62,7 +62,7 @@ try {
       role: 'system', content: 'Cupcake app receipt: missed_call_review_mark_all; newlyMarked=6; currentPendingCount=0',
     } }]);
     await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
-    await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    await restart(panel).waitFor();
     await page.reload();
     await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
     requests = await reviewRequests(page);
@@ -98,7 +98,7 @@ try {
       {role:'user', message:"No, don't do that."},
     ]; });
     await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
-    await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    await restart(panel).waitFor();
     assert.equal(await callReview(page).count(), 0);
     assert.ok((await reviewRequests(page)).every(row => row.body.action === 'missed_call_review_list'));
     await finish(view, 'assistant echoes, partial speech, discussion, ordinals, negation, and cancellation cannot confirm a review');
@@ -109,7 +109,7 @@ try {
     await start(view);
     assert.equal(await callReview(page).count(), 0);
     await page.clock.fastForward(1400);
-    await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    await restart(panel).waitFor();
     await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
     await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
     assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
