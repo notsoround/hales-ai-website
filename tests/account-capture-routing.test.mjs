@@ -75,7 +75,11 @@ try {
         assert.deepEqual(await page.evaluate(()=>window.capturePosts),[],'Cancel did not file a photo');
       }
       await cancelFromHere();
-      await nav('library').click();
+      await nav('clock').click();
+      await page.getByRole('heading',{name:'Clock',exact:true}).waitFor();
+      await cancelFromHere();
+      await page.getByRole('button',{name:'Open menu',exact:true}).click();
+      await page.locator('[aria-label="Cupcake menu"]').getByText('Library',{exact:true}).click();
       const messages=page.getByRole('tab',{name:'Messages',exact:true});
       await messages.click();
       const messagesUrl=page.url();
@@ -98,7 +102,7 @@ try {
       await plan.click();
       await cancelFromHere();
       assert.equal(await plan.getAttribute('aria-selected'),'true','Cancel keeps the Food subtab');
-      console.log(name+' passed five cancel origins, unchanged history, chat draft, camera target and explicit Food log');
+      console.log(name+' passed six cancel origins including Clock and Library from the menu, unchanged history, chat draft, camera target and explicit Food log');
       const source=await page.evaluate(()=>{
         const c=document.createElement('canvas'); c.width=800;c.height=900;
         const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,800,900);

@@ -26,11 +26,37 @@ const start = performance.now();
 let geometryChecks = 0, paletteChecks = 0, calendarChecks = 0, searchChecks = 0, weekChecks = 0;
 const nav = page => page.getByRole('navigation', {name: 'Cupcake', exact: true});
 const button = (page, name) => nav(page).getByRole('button', {name, exact: true});
+const accountLabels = ['Today', 'Clock', 'Camera', 'Talk', 'Fitness'];
 const settle = page => page.evaluate(async () => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 });
 const closeTo = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} vs ${expected}`);
+
+async function openMenuChoice(page, name) {
+  await page.getByRole('button', {name: 'Open menu', exact: true}).click();
+  await page.locator('[aria-label="Cupcake menu"]').getByText(name, {exact: true}).click();
+}
+
+async function openSettings(page, account) {
+  if (account) await openMenuChoice(page, 'Settings');
+  else await page.locator('.cc-settings > summary').click();
+}
+
+async function checkLibrarySearch(page) {
+  const search = await page.locator('.cc-library-search .cc-secondary').evaluate(element => {
+    const lines = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()).flatMap(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()].map(rect => rect.top);
+    });
+    return {text: element.textContent.trim(), lines: new Set(lines).size, scroll: element.scrollWidth, client: element.clientWidth};
+  });
+  assert.equal(search.text, 'Search');
+  assert.equal(search.lines, 1, 'Library Search text stays on one line');
+  assert.ok(search.scroll <= search.client, 'Library Search label fits its button');
+  searchChecks++;
+}
 
 async function measure(page, width, count, account) {
   await page.setViewportSize({width, height: 900});
@@ -38,10 +64,16 @@ async function measure(page, width, count, account) {
   const layout = await page.evaluate(() => {
     const rect = element => {const r = element.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height};};
     const navigation = document.querySelector('.cc-nav');
-    const headerControls = ['.cc-header-chat', '.nx-notif-btn', '.cc-settings > summary'].map(selector => document.querySelector(selector));
+    const headerControls = ['.cc-header-chat', '.nx-notif-btn', 'button[aria-label="Open menu"]'].map(selector => document.querySelector(selector));
     const chatLabel = document.querySelector('.cc-header-chat-copy small');
+    const cameraIcon = navigation.querySelector('[data-nav=snap] .cc-account-nav-icon');
+    const talkIcon = navigation.querySelector('[data-nav=talk] .cc-account-nav-icon');
+    const items = navigation.querySelector('.cc-account-nav-items');
+    const notice = navigation.querySelector('#cupcake-voice-terms');
     return {inner: innerWidth, scroll: document.documentElement.scrollWidth, nav: rect(navigation),
       buttons: [...navigation.querySelectorAll('button')].map(element => ({...rect(element), name: element.textContent.trim(), scroll: element.scrollWidth, client: element.clientWidth})),
+      cameraIcon: cameraIcon && rect(cameraIcon), talkIcon: talkIcon && rect(talkIcon),
+      items: items && rect(items), notice: notice && rect(notice),
       headerControls: headerControls.filter(Boolean).map(rect), chatLabel: chatLabel && rect(chatLabel),
       shell: rect(document.querySelector('.cc-shell')), header: rect(document.querySelector('.cc-top'))};
   });
@@ -50,8 +82,9 @@ async function measure(page, width, count, account) {
   assert.equal(layout.buttons.length, count);
   closeTo(layout.nav.left, 0, 'navigation left edge');
   if (account) {
-    assert.deepEqual(layout.buttons.map(item => item.name), ['Today', 'Food', 'Talk', 'Fitness', 'Library']);
-    assert.equal(layout.headerControls.length, 3, 'chat, notifications and Settings are available');
+    assert.deepEqual(layout.buttons.map(item => item.name), accountLabels);
+    assert.ok(layout.cameraIcon.width > layout.talkIcon.width, 'Camera is the visually primary action');
+    assert.equal(layout.headerControls.length, 3, 'chat, notifications and menu are available');
     for (const [index, target] of layout.headerControls.entries()) {
       assert.ok(target.width >= 44 && target.height >= 44, 'header controls keep a 44 px minimum target');
       assert.ok(target.left >= 0 && target.right <= width, 'header controls stay within the viewport');
@@ -63,12 +96,15 @@ async function measure(page, width, count, account) {
     closeTo(layout.nav.right, width, 'bottom navigation fills viewport');
     closeTo(layout.nav.bottom, 900, 'bottom navigation hugs viewport');
     if (account) {
-      const talk = layout.buttons[2];
-      closeTo(layout.nav.height, 70, 'phone dock fits its reserved space');
-      closeTo((talk.left + talk.right) / 2, width / 2, 'Talk is centered');
+      const camera = layout.buttons[2];
+      closeTo(layout.nav.height, layout.notice ? 114 : 70, 'phone dock fits its reserved space');
+      closeTo((camera.left + camera.right) / 2, width / 2, 'Camera is centered');
+      assert.ok(layout.cameraIcon.top <= layout.items.top, 'Camera rises above the action row');
+      if (layout.notice) closeTo(layout.notice.bottom, layout.items.top, 'voice terms sit directly above the actions');
+      assert.ok(layout.talkIcon.left >= layout.cameraIcon.right, 'Talk sits immediately right of Camera without overlap');
       for (const [index, item] of layout.buttons.entries()) {
         assert.ok(item.width >= 44 && item.height >= 44 && item.scroll <= item.client, 'touch target and label fit');
-        closeTo(item.width, talk.width, 'equal navigation columns');
+        closeTo(item.width, camera.width, 'equal navigation columns');
         closeTo(item.bottom, layout.nav.bottom, 'button bottom edge');
         if (index) assert.ok(item.left >= layout.buttons[index - 1].right - 1, 'neighbouring controls do not overlap');
       }
@@ -123,17 +159,22 @@ async function assertPalette(page, expected, current, expanded = false, account 
     return {
       name: element.textContent.trim(), current: element.getAttribute('aria-current'), expanded: element.getAttribute('aria-expanded'),
       color: style.color, background: style.backgroundColor,
-      iconColor: iconStyle?.color, iconFill: iconStyle?.backgroundColor, iconRing: iconStyle?.boxShadow,
+      iconColor: iconStyle?.color, iconFill: iconStyle?.backgroundColor, iconRing: iconStyle?.boxShadow, iconOutline: iconStyle?.outlineStyle,
     };
   }));
   assert.deepEqual(state.filter(item => item.current).map(item => item.name), [current], 'one underlying current page');
   for (const item of state) {
     if (account) {
       const isTalk = item.name === 'Talk';
-      assert.equal(item.color, (isTalk || item.name === current) ? expected.dockText : expected.dockMuted, `${item.name} dock color`);
-      if (isTalk) {
-        assert.equal(item.iconColor, expected.accentInk, 'Talk handset foreground follows its theme');
-        assert.equal(item.iconFill, expected.accent, 'Talk keeps its filled icon while the panel is open');
+      const isCamera = item.name === 'Camera';
+      assert.equal(item.color, (isTalk || isCamera || item.name === current) ? expected.dockText : expected.dockMuted, `${item.name} dock color`);
+      if (isCamera) {
+        assert.equal(item.iconColor, expected.accentInk, 'Camera uses contrasting foreground');
+        assert.equal(item.iconFill, expected.accent, 'Camera has the solid action fill');
+        assert.equal(item.iconOutline === 'solid', current === 'Camera', 'Camera shows its current-page ring');
+      } else if (isTalk) {
+        assert.equal(item.iconColor, expected.accent, 'Talk handset follows its theme');
+        assert.equal(item.iconFill, expected.wash, 'Talk stays distinct beside the solid Camera');
         assert.equal(item.iconRing !== 'none', expanded, 'Talk ring reflects expanded state');
       } else if (item.name === current) assert.equal(item.iconColor, expected.accent, 'current page stays marked when Talk is open');
     } else {
@@ -173,9 +214,9 @@ try {
       await button(page, 'Today').waitFor();
       const cameraKey = button(page, account ? 'Camera and food log' : 'Food');
       await cameraKey.waitFor();
-      assert.equal(await cameraKey.innerText(), 'Food');
+      assert.equal(await cameraKey.innerText(), account ? 'Camera' : 'Food');
       const assistantLabel = account ? 'Talk' : 'Assistant';
-      const labels = account ? ['Today', 'Food', 'Talk', 'Fitness', 'Library'] : ['Today', 'Food', 'Library', 'Assistant'];
+      const labels = account ? accountLabels : ['Today', 'Food', 'Library', 'Assistant'];
       assert.deepEqual(await nav(page).getByRole('button').allTextContents(), labels);
       for (const width of [320, 390, 430, 768, 1023, 1024, 1440]) await measure(page, width, labels.length, account);
 
@@ -183,7 +224,7 @@ try {
       for (const width of [390, 1440]) {
         await page.setViewportSize({width, height: 900});
         for (const appearance of ['caribbean', 'rose']) {
-          await page.locator('.cc-settings > summary').click();
+          await openSettings(page, account);
           const appearanceGroup = page.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ });
           if (!await appearanceGroup.evaluate(summary => summary.parentElement.open)) await appearanceGroup.click();
           await page.getByRole('combobox', {name: 'Assistant appearance'}).selectOption(appearance);
@@ -195,27 +236,21 @@ try {
           else paletteByAppearance.set(appearance, expected);
           if (appearance === 'rose') assert.notDeepEqual(expected, paletteByAppearance.get('caribbean'), 'appearance changes the palette');
           for (const label of labels.filter(label => label !== assistantLabel)) {
-            if (account && label === 'Food') {
-              // The account navigation Food key opens the camera. Use Today's Food log link
+            if (account && label === 'Camera') {
+              // The account Camera key opens the camera. Use Today's Food log link
               // to exercise its selected nav state without acquiring a camera in this test.
               await button(page, 'Today').click();
               const today = page.getByRole('region', {name: 'Today at a glance', exact: true});
               await today.getByRole('button', {name: 'Details', exact: true}).click();
               await today.getByRole('region', {name: 'Calories details', exact: true}).getByRole('button', {name: 'Open food log', exact: true}).click();
             } else await button(page, label).click();
-            await assertPalette(page, expected, label, false, account);
-            if (label === 'Library' && width === 1440) {
-              const search = await page.locator('.cc-library-search .cc-secondary').evaluate(element => {
-                const lines = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()).flatMap(node => {
-                  const range = document.createRange(); range.selectNodeContents(node);
-                  return [...range.getClientRects()].map(rect => rect.top);
-                });
-                return {text: element.textContent.trim(), lines: new Set(lines).size, scroll: element.scrollWidth, client: element.clientWidth};
-              });
-              assert.equal(search.text, 'Search'); assert.equal(search.lines, 1, 'Library Search text stays on one line');
-              assert.ok(search.scroll <= search.client, 'Library Search label fits its button'); searchChecks++;
+            if (account && label === 'Clock') {
+              assert.equal(new URL(page.url()).searchParams.get('tab'), 'clock');
+              await page.getByRole('heading', {name: 'Clock', exact: true}).waitFor();
             }
-            if (label === 'Food') {
+            await assertPalette(page, expected, label, false, account);
+            if (label === 'Library' && width === 1440) await checkLibrarySearch(page);
+            if (label === 'Food' || label === 'Camera') {
               const scale = page.getByRole('group', {name: 'Calendar scale'});
               await scale.getByRole('button', {name: 'Month', exact: true}).click();
               assert.equal(await scale.getByRole('button', {name: 'Month', exact: true}).getAttribute('aria-pressed'), 'true');
@@ -226,21 +261,22 @@ try {
               assert.equal(colors.find(color => color.selected).background, account ? 'rgba(255, 255, 255, 0.05)' : expected.wash);
               calendarChecks++;
             }
-            const assistant = button(page, account ? 'Talk to Cupcake' : 'Assistant');
+            // Compact live controls are covered by the signed-in voice journey. This
+            // loop covers passive account destinations and keeps the legacy toggle check.
+            if (account) continue;
+            const assistant = button(page, 'Assistant');
             assert.equal(await assistant.getAttribute('aria-controls'), 'cupcake-assistant');
             await assistant.click();
             await page.locator('#cupcake-assistant.is-panel').waitFor();
-            if (account && width === 390) {
-              const box = await cameraKey.boundingBox();
-              assert.ok(box.width >= 44 && box.height >= 44, 'Camera remains a full touch target while Talk is open');
-            }
             const underlying = label;
             await assertPalette(page, expected, underlying, true, account);
-            // The account dock returns to voice controls. Minimize closes the panel.
-            if (account) await page.getByRole('button', {name: 'Minimize assistant', exact: true}).press('Enter');
-            else await assistant.press('Enter');
+            await assistant.press('Enter');
             await assertPalette(page, expected, underlying, false, account);
             assert.equal(await page.locator('#cupcake-assistant.is-panel').isVisible(), false);
+          }
+          if (account && width === 1440) {
+            await openMenuChoice(page, 'Library');
+            await checkLibrarySearch(page);
           }
           // Give each set of accelerated UI transitions its own WebKit history document.
           if (engine === webkit) {
@@ -255,14 +291,19 @@ try {
       await assertPalette(page, paletteByAppearance.get('rose'), 'Today', false, account); weekChecks++;
       await button(page, 'Today').focus();
       await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
+      if (account) {
+        assert.equal(await button(page, 'Clock').evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
+        await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
+      }
       const focus = await cameraKey.evaluate(element => ({focused: element === document.activeElement, visible: element.matches(':focus-visible'), width: getComputedStyle(element).outlineWidth, offset: getComputedStyle(element).outlineOffset}));
       assert.deepEqual(focus, {focused: true, visible: true, width: account ? '2px' : '3px', offset: account ? '-2px' : '-4px'});
       if (account) {
         const talk = button(page, 'Talk to Cupcake');
+        assert.equal(await talk.getAttribute('aria-controls'), 'cupcake-live-call');
         await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
         assert.equal(await talk.evaluate(element => element === document.activeElement && element.matches(':focus-visible')), true);
         await button(page, 'Today').click();
-        await page.locator('.cc-settings > summary').click();
+        await openSettings(page, account);
         const appearanceGroup = page.locator('.cc-settings-group > summary').filter({hasText: /^Appearance$/});
         if (!await appearanceGroup.evaluate(summary => summary.parentElement.open)) await appearanceGroup.click();
         await page.getByRole('group', {name: 'Theme', exact: true}).getByRole('button', {name: 'Light', exact: true}).click();
@@ -281,11 +322,17 @@ try {
         assert.equal(await talk.getAttribute('aria-expanded'), 'false');
         await page.getByRole('button', {name: 'Minimize assistant', exact: true}).press('Enter');
         await assertPalette(page, light, 'Today', false, account);
+        await openMenuChoice(page, 'Voice history');
+        await page.getByRole('region', {name: 'Saved voice conversations', exact: true}).waitFor();
+        assert.equal(await talk.getAttribute('aria-expanded'), 'false', 'passive voice history never opens live controls');
       }
       assert.deepEqual(errors, [], 'no browser errors');
       assert.deepEqual(external, [], 'all external networking is blocked and none attempted');
-      const fixture = await page.evaluate(() => window.accountFixture ? {unknown: window.accountFixture.blocked, mic: window.accountFixture.micRequests, keyReads: window.accountFixture.legacyReads} : {unknown: window.assistantFixture.unknown, mic: window.assistantFixture.micRequests, keyReads: 0});
-      assert.deepEqual(fixture, {unknown: [], mic: 0, keyReads: 0}, 'fixtures covered every call without real credentials or media');
+      const fixture = await page.evaluate(() => window.accountFixture ? {
+        unknown: window.accountFixture.blocked, mic: window.accountFixture.micRequests, keyReads: window.accountFixture.legacyReads,
+        paidStarts: window.accountFixture.requests.filter(row => row.route === 'voice/start').length,
+      } : {unknown: window.assistantFixture.unknown, mic: window.assistantFixture.micRequests, keyReads: 0, paidStarts: 0});
+      assert.deepEqual(fixture, {unknown: [], mic: 0, keyReads: 0, paidStarts: 0}, 'fixtures covered every call without real credentials or media');
     } finally {await context.close();}
   }
   console.log(`PASS: ${geometryChecks} responsive navigation layouts, ${paletteChecks} tab/assistant palette states, ${calendarChecks} Food calendar states, ${searchChecks} desktop Search labels, ${weekChecks} nested Today selections; keyboard focus; all data simulated, zero external requests (${((performance.now() - start) / 1000).toFixed(1)}s).`);
