@@ -148,8 +148,8 @@ export class AccountVoiceClient {
     return this.snapshot.identity.account_id;
   }
   dispose() { this.disposed = true; }
-  private async request(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string,unknown>) {
-    this.assert(); const value = await accountVoice<unknown>(route,body,this.snapshot);this.assert();return value;
+  private async request(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string,unknown>, signal?: AbortSignal) {
+    this.assert(); const value = await accountVoice<unknown>(route,body,this.snapshot,signal);this.assert();return value;
   }
   readRecovery(): VoiceRecovery|null {
     this.assert();
@@ -211,8 +211,8 @@ export class AccountVoiceClient {
     }
     return session;
   }
-  async config(): Promise<VoiceConfig> {
-    const value=await this.request('config',{});
+  async config(signal?: AbortSignal): Promise<VoiceConfig> {
+    const value=await this.request('config',{},signal);
     if (!object(value) || typeof value.available !== 'boolean'
       || (value.allowanceLimited !== undefined && value.allowanceLimited !== true)) throw invalid();
     if (value.startError !== undefined) {
