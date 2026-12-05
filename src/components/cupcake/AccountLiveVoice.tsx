@@ -645,12 +645,16 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       }));
     } catch { /* The verified receipt in the app is independent of voice delivery. */ }
   }}/>;
-  function liveCameraTransport(sessionId: string) {
-    return alive.current && entry.current.active && entry.current.compact && state.current === 'live'
-      && !stopRequested.current && document.visibilityState === 'visible' && joinedCall.current === sessionId
+  function joinedCameraCall(sessionId: string) {
+    return alive.current && state.current === 'live' && !stopRequested.current && joinedCall.current === sessionId
       && currentSession.current?.sessionId === sessionId
       && Date.now() < Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current.expiresAt))
       ? transport.current : null;
+  }
+
+  function liveCameraTransport(sessionId: string) {
+    return entry.current.active && entry.current.compact && document.visibilityState === 'visible'
+      ? joinedCameraCall(sessionId) : null;
   }
 
   async function shareCameraFrame(jpeg: Blob, signal: AbortSignal) {
@@ -682,7 +686,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
 
   function cameraSharingChanged(sharing: boolean) {
     if (sharing || !session || lastSharedCameraSession.current !== session.sessionId) return;
-    const call = liveCameraTransport(session.sessionId);
+    const call = joinedCameraCall(session.sessionId);
     lastSharedCameraSession.current = null;
     if (call) {
       try {

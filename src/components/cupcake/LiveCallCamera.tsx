@@ -103,7 +103,10 @@ export default function LiveCallCamera({
   const share = useRef<Sharing | null>(null);
   const processing = useRef<Sharing | null>(null);
   const history = useRef(newHistory());
-  const limit = frameLimit !== undefined && Number.isSafeInteger(frameLimit) && frameLimit >= 0 ? frameLimit : undefined;
+  // The parent keys this component by call. Polls return the remaining server
+  // balance, while attempted below counts from mount, including any in-flight view.
+  const limit = useRef(frameLimit !== undefined && Number.isSafeInteger(frameLimit) && frameLimit >= 0
+    ? frameLimit : undefined).current;
   const callbacks = useRef({ active, limit, onFrame, onSharingChange });
   callbacks.current = { active, limit, onFrame, onSharingChange };
 
