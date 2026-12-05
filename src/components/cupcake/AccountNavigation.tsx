@@ -63,7 +63,7 @@ export function AccountNavigation({ assistantName, activePage, onPage, onTalk, t
       <div className="cc-account-nav-items">
         {beforeTalk.map(renderDestination)}
         <button type="button" className="cc-account-nav-button cc-account-nav-talk" data-nav="talk"
-          aria-label={`Talk to ${assistantName}`} aria-controls="cupcake-assistant" aria-expanded={talkOpen}
+          aria-label={`Talk to ${assistantName}`} aria-controls="cupcake-live-call" aria-expanded={talkOpen}
           aria-describedby={talkDescription} disabled={talkDisabled} onClick={onTalk}>
           <span className="cc-account-nav-icon"><Phone size={21} aria-hidden="true" /></span>
           <span className="cc-account-nav-talk-copy">
