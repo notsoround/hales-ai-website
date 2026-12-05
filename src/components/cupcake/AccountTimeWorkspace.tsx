@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Coins, Moon, Timer, Utensils } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Coins, Moon, Timer, Utensils } from 'lucide-react';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { fastingWindow } from './fastingScheduleModel';
@@ -96,7 +96,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
     <div className="cc-time-readings">
       {(elapsedMinutes !== null || window) && <details className="cc-time-reading-panel cc-card">
         <summary><Timer size={18} aria-hidden="true" /><span>Fasting
-          {targetReached ? <small className="cc-time-target-reached"><CircleCheck size={13} aria-hidden="true" />Target reached<span className="cc-time-sr-only"> · {fastingTarget}-hour saved target based on your food log</span></small> :
+          {targetReached ? <small className="cc-time-target-reached"><Check size={13} aria-hidden="true" />Target reached<span className="cc-time-sr-only"> · {fastingTarget}-hour saved target based on your food log</span></small> :
             <small>{partialHistory ? 'Since latest timed entry' : 'Since last logged meal'}</small>}</span>
           {elapsedMinutes !== null && <strong>{durationLabel(elapsedMinutes)}</strong>}<ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="cc-time-reading-body">
