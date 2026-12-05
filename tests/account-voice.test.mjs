@@ -13,10 +13,11 @@ const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-v
 await server.listen();
 const base = server.resolvedUrls.local[0], browser = await chromium.launch({ headless: true });
 let completed = 0;
-const open = async (query = '', width = 390) => {
+const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
   const page = await context.newPage(); page.setDefaultTimeout(10000);
+  if (virtualClock) await page.clock.install();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + 'cupcake/account?' + query);
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
@@ -37,6 +38,25 @@ const finish = async ({ context, page, errors }, label) => {
 };
 const start = async ({ page, panel }) => { await panel.getByRole('button', { name: 'Start conversation', exact: true }).click(); await panel.getByRole('button', { name: 'End conversation', exact: true }).waitFor(); await wait(page, () => window.voiceFixture.joins.length === 1); };
 try {
+  for (const [query, optIn, extra] of [
+    ['intake', false, { purpose: 'intake' }],
+    ['setup', false, {}],
+    ['setup', true, { includeSetup: true }],
+  ]) {
+    const view = await open(query);
+    if (query === 'setup') {
+      const checkbox = view.panel.getByRole('checkbox', {name:'Include my saved goal and coaching style in this call'});
+      assert.equal(await checkbox.isChecked(), false);
+      if (optIn) await checkbox.check();
+    }
+    assert.equal((await counts(view.page)).starts, 0);
+    await start(view);
+    const body = await voice(view.page, () => window.voiceFixture.requests.find(row => row.route === 'voice/start').body);
+    const { request_id, ...sent } = body;
+    assert.match(request_id, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(sent, extra);
+    await finish(view, 'Explicit Start with ' + JSON.stringify(extra));
+  }
   // Availability off still exposes only owned ended history; opening/refreshing
   // and switching modes never capture audio or dispatch a paid request.
   for (const theme of ['caribbean', 'rose']) for (const width of [320, 390, 1280]) {
@@ -200,11 +220,14 @@ try {
     await finish(view, `provider ending the call (${how}) stops the microphone and closes it`);
   }
   {
-    const view = await open(), { page, panel } = view;
+    const view = await open('', 390, { virtualClock: true }), { page, panel } = view;
     await voice(page, () => { window.voiceFixture.holdJoin = true; });
     await panel.getByRole('button', { name: 'Start conversation', exact: true }).click();
     await wait(page, () => window.voiceFixture.joins.length === 1);
-    await panel.getByText(/did not open in time/).waitFor({ timeout: 20000 });
+    await page.clock.fastForward(20_000);
+    assert.equal((await counts(page)).active, 1, 'the pending join keeps its microphone after 20 seconds');
+    await page.clock.fastForward(16_000);
+    await panel.getByText(/did not open in time/).waitFor();
     await wait(page, () => window.voiceFixture.activeTracks === 0 && window.voiceFixture.requests.some(row => row.route === 'voice/end'));
     await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
     await finish(view, 'a join that never opens times out and closes the call');

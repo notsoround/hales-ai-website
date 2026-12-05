@@ -18,17 +18,30 @@ try {
     await context.addInitScript(({ name, persona }) => {
       localStorage.setItem('synthetic-account-server', 'acc_synthetic_a');
       localStorage.setItem('synthetic-persona-server:acc_synthetic_a', JSON.stringify({ preferences: { appearance: 'rose', persona, name }, revision: 1, updated: 1, saved: true }));
+      window.syntheticVoiceServer = async (_owner, route, body) => {
+        if (Object.keys(body).length === 0) {
+          if (route === 'voice/config') return { status: 200, value: { ok: true, available: false, intakeAvailable: false, maxSeconds: 60, reservedMicros: 200000 } };
+          if (route === 'voice/list') return { status: 200, value: { ok: true, sessions: [] } };
+        }
+        throw Error('Unexpected synthetic account voice request: ' + route);
+      };
     }, { name, persona });
     const page = await context.newPage(); page.setDefaultTimeout(12000);
-    await page.goto(base + 'cupcake/account?tab=talk');
+    await page.goto(base + 'cupcake/account' + (width === 390 ? '' : '?tab=talk'));
+    if (width === 390) {
+      await page.getByRole('group', { name: 'Today actions', exact: true })
+        .getByRole('button', { name: /^Live conversation Talk to / }).click();
+    }
     const panel = page.locator('#cupcake-assistant');
     await panel.getByRole('heading', { name: 'Live voice with ' + name, exact: true }).waitFor();
     await panel.getByText('Live voice is currently unavailable. You can still use Text or Record.', { exact: true }).waitFor();
+    assert.equal(await page.locator('dialog.cc-cam[open]').count(), 0);
+    assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
     assert.equal(await panel.getByRole('button', { name: 'Start conversation', exact: true }).isDisabled(), true);
     await panel.getByText('No saved voice conversations loaded.', { exact: true }).waitFor();
     assert.equal(await panel.getByText('Private voice session', { exact: false }).count(), 0);
-    await panel.getByRole('button', { name: 'Text', exact: true }).click();
-    assert.equal(await panel.getByRole('button', { name: 'Text', exact: true }).getAttribute('aria-pressed'), 'true');
+    await panel.getByRole('button', { name: 'Back to chat', exact: true }).click();
+    await panel.getByRole('textbox', { name: 'Message ' + name, exact: true }).waitFor();
     await panel.getByRole('button', { name: 'Record', exact: true }).click();
     await panel.getByRole('button', { name: 'Start microphone recording', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);

@@ -1,0 +1,12 @@
+.cc-app .cc-intake-invite {display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:12px 0; padding:16px; border:1px solid var(--cc-border); border-radius:16px; background:var(--cc-panel)}
+.cc-intake-invite > div {flex:1 1 16rem}
+.cc-intake-invite p {margin:.25rem 0 0; color:var(--cc-text-2)}
+.cc-app .cc-intake {display:grid; gap:14px; padding:4px 0 16px}
+.cc-intake h3, .cc-intake p {margin:0}
+.cc-intake fieldset {display:grid; gap:16px; border:0; padding:0; margin:0; min-width:0}
+.cc-intake label {display:grid; gap:5px; font-weight:500}
+.cc-intake small {color:var(--cc-text-2); font-weight:400}
+.cc-intake :is(input,textarea,select) {width:100%; min-height:44px; padding:10px 12px; font:inherit; color:var(--cc-text); background:var(--cc-panel); border:1px solid var(--cc-border); border-radius:9px}
+.cc-intake details p {margin:8px 0}
+
+.cc-intake-answer {border-bottom:1px solid var(--cc-border); padding:6px 0}
