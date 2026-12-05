@@ -467,13 +467,13 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {persistenceNotice&&<p role="status" className="cc-muted">{persistenceNotice}</p>}
       {access==='opening'&&<p className="cc-card" role="status">Opening Cupcake…</p>}
       {access==='retry'&&<div className="cc-card" role="alert"><p>Couldn't connect. Your saved sign-in is still on this device. Try again.</p><button type="button" className="cc-secondary" onClick={retrySavedSignIn}>Try again</button></div>}
-      {intake.profile && screen === 'feed' && !assistantOpen && !quickAction && <IntakeInvitation profile={intake.profile} onOpen={() => { setReviewInterview(undefined); setSetupOpen(true); }}/>}
       {setupNotice && <p role="status" className="cc-muted">{setupNotice}</p>}
       {setupOpen && intake.profile && <AccountIntake profile={intake.profile} interview={reviewInterview} busy={mediaBusy}
         onInterview={() => {setSetupOpen(false); setInterviewMode(true); setTab('talk');}}
         onClose={() => setSetupOpen(false)} onSaved={profile => {intake.setProfile(profile); setSetupOpen(false); setSetupNotice(profile.status === 'complete' ? 'Your preferences are saved.' : 'Your setup draft is saved.');}}/>}
       {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&quickAction&&<QuickReset key={quickAction} mode={quickAction} onBack={()=>setQuickAction(null)} onMode={setQuickAction}/>}
-      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome setupGoal={intake.profile?.status === 'complete' ? intake.profile.answers.goal || undefined : undefined}
+      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome setupInvitation={intake.profile && screen === 'feed' && !assistantOpen && !quickAction && <IntakeInvitation profile={intake.profile} onOpen={() => { setReviewInterview(undefined); setSetupOpen(true); }}/>}
+        setupGoal={intake.profile?.status === 'complete' ? intake.profile.answers.goal || undefined : undefined}
         coachingStyle={intake.profile?.status === 'complete' ? intake.profile.answers.coachingStyle || undefined : undefined} accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}/></SectionBoundary>}
       {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace onOpenWeight={openWeightHistory}/></SectionBoundary>}
       {access==='ready'&&!ACCOUNT_SESSIONS&&screen==='reports'&&accountIdentity&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>setTab('feed')}/></SectionBoundary>}
@@ -522,7 +522,7 @@ function todaySpend(items:FeedItem[]|null,feed:{total:number|null;source:string;
   const summed=purchases.length?purchases.reduce((s,it)=>s+(it.amount as number),0):null;
   return {amount:feed?.total??summed,count:purchases.length,lastTime:last?.time||null,lastTitle:last?.title||null,source:feed?.source||'',checkedAt:feed?.checkedAt??null,loading:items===null&&!failed,failed,onRefresh:refresh,onOpen:open};
 }
-function TodayHome({setupGoal,coachingStyle,setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{setupGoal?:string;coachingStyle?:CoachingStyle;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
+function TodayHome({setupInvitation,setupGoal,coachingStyle,setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{setupInvitation?:React.ReactNode;setupGoal?:string;coachingStyle?:CoachingStyle;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
   const [items,setItems]=useState<FeedItem[]|null>(null);
   const [err,setErr]=useState(false);
   const [coverage,setCoverage]=useState('');
@@ -561,7 +561,7 @@ function TodayHome({setupGoal,coachingStyle,setTab,onOpenWeight,setQuickAction,o
   const lastMeal=ACCOUNT_SESSIONS&&nutrition.history?lastLoggedMeal(nutrition.history.meals):null;
   const nextUp=ACCOUNT_SESSIONS&&nutrition.history&&mealWindow&&(!lastMeal||Date.now()-Date.parse(lastMeal.consumedAt||'')>3*36e5)?mealWindow:null;
   return <>
-    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard setupGoal={setupGoal} coachingStyle={coachingStyle} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} portrait={persona?<AssistantPortrait persona={persona} name={assistantName} small/>:null} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
+    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard setupInvitation={setupInvitation} setupGoal={setupGoal} coachingStyle={coachingStyle} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} portrait={persona?<AssistantPortrait persona={persona} name={assistantName} small/>:null} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
       onCamera={()=>setMealCameraOpen(true)} onTalk={()=>setTab('talk')} onRecord={()=>setTab('record')} onExercise={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}
       onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}
     {ACCOUNT_SESSIONS&&<MealCamera open={mealCameraOpen} context={todayFoodContext(nutrition.history,nutrition.settings)} onOpenFoodLog={()=>setTab('snap')} onClose={()=>setMealCameraOpen(false)} onPhoto={file=>{queueAccountMealPhoto(file);setTab('snap');}}/>}
