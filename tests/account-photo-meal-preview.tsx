@@ -8,6 +8,9 @@ import { AccountReceiptPhoto } from '../src/components/cupcake/AccountReceiptPho
 import { AccountPhotoMeal } from '../src/components/cupcake/AccountPhotoMeal';
 import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { photoDraftStore, type PhotoIntent } from '../src/components/cupcake/accountFoodPhotoDraft';
+import { requestFoodCamera } from '../src/components/cupcake/accountMealPhotoHandoff';
+import { applyScheme } from '../src/components/cupcake/accountScheme';
+import type { PhotoQuestion } from '../src/components/cupcake/photoClarification';
 import type { FoodMeal } from '../src/components/cupcake/DashboardView';
 import '../src/index.css';
 import '../src/components/cupcake/studio.css';
@@ -22,7 +25,11 @@ import '../src/components/cupcake/noir/noir-light.css';
 if (!import.meta.env.DEV) throw Error('Synthetic photo preview is development only.');
 const params = new URLSearchParams(location.search);
 const layout = params.has('layout');
-const description = params.has('long') ? 'SyntheticProductName'.repeat(15) : 'Synthetic photo meal';
+const followup = params.has('followup');
+if (params.has('light')) applyScheme('light');
+const description = followup ? 'Lunch wrap' : params.has('long') ? 'SyntheticProductName'.repeat(15) : 'Synthetic photo meal';
+const question: PhotoQuestion = { status: 'pending', revision: 0, question: 'What’s inside?',
+  options: [{id:'choice_1',label:'Chicken'}, {id:'choice_2',label:'Black beans'}, {id:'choice_3',label:'Roasted vegetables'}] };
 const statusCase = params.get('status');
 const stamp = new Date().toISOString();
 const portionCase = params.get('portion');
@@ -44,12 +51,13 @@ const manualPizza = {id:'meal_'+'1'.repeat(32),source:'manual-entry',description
 const previousPhoto = { id: 'meal_' + '7'.repeat(32), description: 'Synthetic soup course', loggedAt: stamp, consumedAt: stamp };
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
-  held: null as 'upload' | 'get' | 'history' | null,
+  answerMode: 'normal', held: null as 'upload' | 'get' | 'history' | 'answer' | null,
   async switchOwner(value: 'A' | 'B') { owner = value; await restoreSession(); },
   async drafts() { return await photoDraftStore().list(); },
   async choices() { return (await photoDraftStore().recover()).choices; },
+  meals() { return [...saved[owner].values()].map(entry => entry.meal); },
 };
-async function hold(kind: 'upload' | 'get' | 'history') {
+async function hold(kind: 'upload' | 'get' | 'history' | 'answer') {
   fixture.mode = 'normal';
   await new Promise<void>(resolve => { fixture.release = resolve; fixture.held = kind; });
   fixture.held = null;
@@ -95,6 +103,7 @@ window.fetch = async (input, init) => {
     }
     const previous = saved[scope].get(intent.request_id);
     const entry: Entry = previous || { body: intent, status: fixture.mode === 'uncertain' ? 'uncertain' : fixture.mode === 'failed' ? 'failed' : 'queued', meal: { id: 'meal_' + intent.request_id.replaceAll('-', ''), status: 'ready', description, source: 'account-photo-estimate', logDestination: 'account-local', accountLoggedAt: new Date().toISOString(), consumedAt: intent.consumed_at, logState: 'logged', countedInTotals: true, total: { calories: null, protein_g: 20 }, totalIsPartial: true, imageStored: true } };
+    if (!previous && followup) entry.meal.photoClarification = question;
     if (intent.same_meal_as) Object.assign(entry.meal, { mealGroupId: intent.same_meal_as, sameMealAs: intent.same_meal_as });
     saved[scope].set(intent.request_id, entry); persist();
     if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw Error('Synthetic response lost after request committed'); }
@@ -111,6 +120,36 @@ window.fetch = async (input, init) => {
     return response(envelope(entry));
   }
   if (body.action === 'food_photo') return response({ photo: { dataUrl: [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.body.image } });
+  if (body.action === 'food_photo_clarification_set') {
+    const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId && entry.status === 'completed')?.meal;
+    const clarification = meal?.photoClarification;
+    if (!meal || !clarification || fixture.answerMode === 'unavailable') {
+      return Response.json({ ok:false, error:'photo_clarification_not_found' }, {status:404});
+    }
+    if (clarification.status !== 'pending' && clarification.selectedOptionId === body.optionId && body.expectedRevision === 0
+      && (clarification.status === 'applied' || clarification.declineReason === body.declineReason)) {
+      return response({meal, unchanged:true});
+    }
+    if (clarification.status !== 'pending' || body.expectedRevision !== 0) return Response.json({ok:false,error:'photo_clarification_conflict'},{status:409});
+    if (fixture.answerMode === 'beforeAnswer') {
+      fixture.answerMode = 'normal';
+      return Response.json({ok:false,error:'camera_fixture_unavailable'},{status:503});
+    }
+    const optionId = fixture.answerMode === 'conflict' ? 'choice_3' : body.optionId;
+    if (optionId !== null && !question.options.some(option => option.id === optionId)) throw Error('Unexpected simulated option');
+    if (typeof optionId === 'string') {
+      meal.photoClarification = {status:'applied',revision:1,selectedOptionId:optionId};
+      meal.total = {calories:520,protein_g:26};
+    } else {
+      if (body.declineReason !== 'other' && body.declineReason !== 'skip') throw Error('Unexpected simulated decline reason');
+      meal.photoClarification = {status:'skipped',revision:1,selectedOptionId:null,declineReason:body.declineReason};
+    }
+    persist();
+    if (fixture.answerMode === 'conflict') return Response.json({ok:false,error:'photo_clarification_conflict'},{status:409});
+    if (fixture.answerMode === 'lostAnswer') throw Error('Synthetic answer response lost after persistence.');
+    if (fixture.answerMode === 'holdAnswer') await hold('answer');
+    return response({meal,unchanged:false});
+  }
   if (body.action === 'food_portion_set' && labelMeal && body.mealId === labelMeal.id && portionCase === 'served') {
     const fraction = Number(body.fraction), current = (labelMeal as FoodMeal & { portion: { fraction: number } }).portion.fraction;
     Object.assign(labelMeal, { total: Object.fromEntries(Object.entries(portionOriginal).map(([key, value]) => [key, Math.round(value * fraction * 100) / 100])), portion: { editable: true, blockedReason: null, fraction, label: String(fraction), choices: [0.25, 0.5, 0.75, 1], originalTotal: portionOriginal, adjusted: fraction !== 1 } });
@@ -118,6 +157,11 @@ window.fetch = async (input, init) => {
   }
   if (body.action === 'food_get') {
     if (fixture.mode === 'holdGet') await hold('get');
+    if (fixture.answerMode === 'holdAnswerReadback'
+      && fixture.requests.some(row => row.body.action === 'food_photo_clarification_set')) {
+      fixture.answerMode = 'normal';
+      await hold('get');
+    }
     return response({ meal: body.mealId === manualPizza.id ? manualPizza : body.mealId === labelMeal?.id ? labelMeal : [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.meal });
   }
   throw Error('Unexpected synthetic action blocked.');
@@ -125,12 +169,16 @@ window.fetch = async (input, init) => {
 await restoreSession();
 function Preview() {
   useCupcakeViewport();
+  const [followupActive, setFollowupActive] = useState(true);
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
   const [, savedVersion] = useState(0), [selectedMeal, setSelectedMeal] = useState<string | null>(labelMeal?.id || null), [opened, setOpened] = useState('');
   const meals = [...saved[owner].values()].filter(entry => entry.status === 'completed').map(entry => entry.meal);
   const count = params.get('count') === '0' ? 0 : params.get('count') === '1' ? 1 : 300;
   const items = Array.from({ length: count }, (_, index) => ({ id: 'synthetic_signal_' + index, type: 'food', date: '2026-11-08', time: '12:00', title: 'Synthetic signal ' + (index + 1), body: 'Retained timestamp and detail ' + (index + 1), calories: index + 1 }));
-  return <div className="cc-app" data-appearance={params.get('theme') === 'caribbean' ? 'caribbean' : 'rose'}><main style={{ maxWidth: 900, padding: 16, margin: 'auto' }}><p>Isolated synthetic photo preview. No real uploads or provider calls.</p>{session.identity && <AccountPhotoMeal key={session.generation} onSaved={() => { fixture.savedCallbacks += 1; savedVersion(value => value + 1); }}/>}
+  return <div className="cc-app" data-entry={followup ? 'account' : undefined} data-appearance={params.get('theme') === 'caribbean' ? 'caribbean' : 'rose'}><main style={{ maxWidth: 900, padding: 16, margin: 'auto' }}><p>Isolated synthetic photo preview. No real uploads or provider calls.</p>
+    {followup && <button type="button" className="cc-secondary" onClick={() => requestFoodCamera()}>Camera and food log</button>}
+    {followup && <button type="button" className="cc-secondary" onClick={() => setFollowupActive(value => !value)}>{followupActive ? 'Open chat over Food' : 'Return to Food'}</button>}
+    {session.identity && <AccountPhotoMeal key={session.generation} followupActive={followupActive} onSaved={() => { fixture.savedCallbacks += 1; savedVersion(value => value + 1); }}/>}
     {params.has('receipt') && <AccountReceiptPhoto compact onSaved={() => {}}/>}
     {layout && <>
       {meals.map(meal => <button type="button" className="cc-secondary" key={meal.id} onClick={() => setSelectedMeal(meal.id)}>View saved meal</button>)}

@@ -26,7 +26,9 @@ const states = new Set(['queued', 'running', 'completed', 'failed', 'uncertain']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The photo save could not be confirmed. Check the same request again.';
 function validTime(value: string) { const now = Date.now(), time = Date.parse(value); return Number.isFinite(time) && time >= now - 400 * 86400000 && time <= now + 300000; }
 
-export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { compact?: boolean; onSaved: () => void; onOpenMeal?: (mealId: string) => void }) {
+export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followupActive = true }: {
+  compact?: boolean; followupActive?: boolean; onSaved: () => void; onOpenMeal?: (mealId: string) => void;
+}) {
   const [store] = useState(photoDraftStore), [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<PhotoIntent[]>([]), [intent, setIntent] = useState<PhotoIntent | null>(null);
   const [savedChoices, setSavedChoices] = useState<PhotoIntent[]>([]);
@@ -43,6 +45,8 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const picker = useRef<HTMLInputElement>(null), sending = useRef(false), alive = useRef(true);
   const completed = useRef(new Set<string>()), terminal = useRef(new Set<string>());
   const offerQuestionFor = useRef<string | null>(null);
+  const canOpenFollowup = useRef(followupActive);
+  canOpenFollowup.current = followupActive;
   const questionButton = useRef<HTMLButtonElement>(null), receiptHeading = useRef<HTMLHeadingElement>(null);
   const current = useRef<PhotoIntent | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(), onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
@@ -86,7 +90,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
       setReceipt(saved.meal);
       if (foreground && offerQuestionFor.current === original.request_id) {
         offerQuestionFor.current = null;
-        if (pendingPhotoQuestion(saved.meal) && document.visibilityState === 'visible'
+        if (canOpenFollowup.current && pendingPhotoQuestion(saved.meal) && document.visibilityState === 'visible'
           && !document.querySelector('dialog[open], [aria-modal="true"]')) setFollowupMeal(saved.meal.id);
       }
     }
@@ -103,6 +107,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     void reloadDrafts().catch(cause => { if (alive.current) setError(errorText(cause)); }).finally(() => { if (alive.current) setLoading(false); });
     return () => { alive.current = false; clearTimeout(timer.current); };
   }, [reloadDrafts]);
+  useEffect(() => { if (!followupActive) setFollowupMeal(null); }, [followupActive]);
   useEffect(() => {
     if (intent && ['queued', 'running'].includes(request?.status || '') && !busy && !error) timer.current = setTimeout(() => { void check(intent); }, 2500);
     return () => clearTimeout(timer.current);
@@ -296,7 +301,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
             {receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}
             {followupNotice && <p>{followupNotice}</p>}
           </div>
-          {question && <button ref={questionButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog" onClick={() => setFollowupMeal(receipt.id)}>Quick question</button>}
+          {followupActive && question && <button ref={questionButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog" onClick={() => setFollowupMeal(receipt.id)}>Quick question</button>}
           {onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}
         </div> : <>
         {intent.attach_to_meal_id ? <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(intent)}>Check photo attachment</button> : <>
@@ -310,8 +315,8 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
       <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt || filedReceipt?.requestId===intent.request_id ? 'Log another photo' : 'Keep this request and log another photo'}</button>
     </div>}
     {error && <p role="alert" className="cc-error">{error}</p>}
-    {receipt && question && followupMeal === receipt.id && <PhotoClarificationSheet meal={receipt} prompt={question}
-      onClose={() => setFollowupMeal(null)} returnFocus={() => questionButton.current || receiptHeading.current}
+    {followupActive && receipt && question && followupMeal === receipt.id && <PhotoClarificationSheet meal={receipt} prompt={question}
+      onClose={() => setFollowupMeal(null)} returnFocus={() => canOpenFollowup.current ? questionButton.current || receiptHeading.current : null}
       onReadback={(updated, message) => {
         setReceipt(previous => previous?.id === updated.id ? updated : previous);
         setFollowupNotice(message || ''); notifyDataChanged('food'); onSavedRef.current();

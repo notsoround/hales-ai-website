@@ -20,6 +20,7 @@ body:has(.cc-photo-clarification[open]) {
 
 .cc-photo-clarification::backdrop {
   background: #07101666;
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 

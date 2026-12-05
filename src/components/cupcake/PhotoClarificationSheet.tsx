@@ -98,7 +98,7 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
         setQuestion(latest); setRecovery(null); setNotice('The question changed. Choose an updated answer.');
       } else {
         setRecovery({ attempt, committed, canRetry: !committed });
-        setNotice(committed ? 'Your answer is still being verified.' : 'Your answer hasn’t been saved. You can try again.');
+        setNotice(committed ? 'Your answer is still being verified.' : 'That answer isn’t on the saved meal yet. You can try again.');
       }
     } catch (error) {
       if (!isCurrent()) return;
