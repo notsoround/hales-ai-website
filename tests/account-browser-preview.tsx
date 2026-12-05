@@ -213,6 +213,8 @@ Object.defineProperty(mediaDevices, 'getUserMedia', {
       observeSyntheticMedia?: (value: MediaStreamConstraints) => void;
     };
     observeSyntheticMedia?.(constraints);
+    const { syntheticCameraStream } = window as unknown as {syntheticCameraStream?: () => MediaStream};
+    if (constraints.video && syntheticCameraStream) return syntheticCameraStream();
     fixture.micRequests++;
     const audio = new AudioContext();
     const source = audio.createOscillator();

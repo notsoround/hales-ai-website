@@ -103,12 +103,20 @@ async function fixture(width, height) {
         }
         return result(200, session);
       }
-      if (!['voice/end', 'voice/recover', 'voice/status'].includes(route)) {
+      if (!['voice/end', 'voice/recover', 'voice/status','voice/scene'].includes(route)) {
         throw Error('Unexpected voice endpoint: ' + route);
       }
       const row = rows.find(entry => entry.owner === owner && (body.session_id
         ? entry.session.sessionId === body.session_id : entry.requestId === body.request_id));
       if (!row) return result(404, { error: 'voice_session_not_found' });
+      if (route === 'voice/scene') {
+        assert.equal(row.session.state,'live');
+        assert.match(body.request_id,/^[a-f0-9-]{36}$/);
+        const image=Buffer.from(body.image_base64,'base64');
+        assert.equal(image.readUInt16BE(0),0xffd8);
+        assert.ok(image.length <= 180 * 1024);
+        return result(200,{sessionId:row.session.sessionId,observation:'A jar of salsa and a bag of chips.'});
+      }
       if (route === 'voice/end' && row.session.state !== 'ended') {
         const { callId, webCallUrl: _room, ...durable } = row.session;
         row.session = { ...durable, state: 'ended',
@@ -349,6 +357,46 @@ async function otherModes(view) {
   assert.ok((await metrics(page)).media.every(call => !call.audio), 'camera never opens audio');
 }
 
+async function liveCamera(view) {
+  const {page} = view;
+  view.setQuote({cameraAvailable:true, cameraFrameLimit:8, cameraFramesRemaining:8, cameraFrameReserveMicros:6000});
+  await visit(view,'tab=feed');
+  await page.evaluate(() => {
+    window.syntheticCameraStream = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width=640; canvas.height=480;
+      const paint = canvas.getContext('2d');
+      const draw = () => { paint.fillStyle='#315c47';paint.fillRect(0,0,640,480);paint.fillStyle='white';paint.fillText('Fictional salsa',150,150); };
+      draw();
+      const stream=canvas.captureStream(10);
+      const timer=setInterval(draw,100);
+      const track = stream.getVideoTracks()[0];
+      window.syntheticCameraTrack = track;
+      const stop=track.stop.bind(track);
+      track.stop=()=>{ clearInterval(timer);stop(); };
+      return stream;
+    };
+  });
+  await tap(view,talk(page));
+  await active(view,1);
+  const orb=overlay(page);
+  const startCamera=orb.getByRole('button',{name:'Share camera',exact:true});
+  await startCamera.waitFor();
+  assert.ok((await metrics(page)).media.every(m=>!m.video));
+  await tap(view,startCamera);
+  await page.waitForFunction(()=>window.voiceFixture.voiceAppMessages.some(m=>String(m).includes('jar of salsa')));
+  const seen = await page.evaluate(()=>window.voiceFixture.voiceAppMessages.map(x=>JSON.parse(x)).filter(x=>x.message?.content?.includes('jar of salsa')));
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].triggerResponseEnabled,true);
+  assert.ok(!JSON.stringify(seen).includes('image_base64'));
+  await tap(view,orb.getByRole('button',{name:'Stop sharing camera',exact:true}));
+  await page.waitForFunction(()=>window.syntheticCameraTrack.readyState==='ended');
+  await orb.getByRole('button',{name:'Mute microphone',exact:true}).waitFor();
+  await tap(view,end(page));
+  await orb.waitFor({state:'hidden'});
+  assert.equal(view.starts().length,1);
+}
+
 let completed = 0;
 const failures = [];
 async function check(name, width, height, test) {
@@ -387,6 +435,7 @@ try {
   await check('fitness-detail', 390, 560, fitnessDetail);
   await check('fast-start', 390, 760, fastStart);
   await check('fast-start', 1280, 820, fastStart);
+  await check('live-camera', 390, 760, liveCamera);
   await check('changed-quote', 390, 760, changedQuote);
   await check('cancel-quote', 390, 760, cancelQuote);
   await check('account-switch', 390, 760, switchAccount);
