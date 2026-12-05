@@ -3,8 +3,8 @@ import { personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
-export type VoiceConfig = { available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
-export type VoiceRecovery = { requestId: string; sessionId?: string };
+export type VoiceConfig = { intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+export type VoiceRecovery = { purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
   source: 'vapi_authenticated_call_read'; evidenceType: 'speech-to-text estimate'; providerCallId: string;
@@ -12,6 +12,7 @@ export type VoiceResult = {
   billing: 'held'|'provider-reported'; billingReport: Record<string, unknown>;
 };
 export type VoiceSession = {
+  purpose?: 'intake';
   sessionId: string; state: 'prepared'|'dispatching'|'live'|'ending'|'uncertain'|'ended'|'failed';
   expiresAt: number; maxSeconds: number; reason?: string; result?: VoiceResult;
   allowanceLimited?: true; reservedMicros?: number;
@@ -31,10 +32,11 @@ const invalid = () => new AccountRequestError('The voice service returned an inc
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 function recovery(value: unknown): VoiceRecovery {
-  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId')
+  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose')
+    || (value.purpose !== undefined && value.purpose !== 'intake')
     || typeof value.requestId !== 'string' || !UUID.test(value.requestId)
     || (value.sessionId !== undefined && (typeof value.sessionId !== 'string' || !UUID.test(value.sessionId)))) throw invalid();
-  return { requestId: value.requestId, ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
+  return { requestId: value.requestId, ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
 }
 
 function savedResult(value: unknown): VoiceResult {
@@ -69,6 +71,7 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
   if (value.allowanceLimited === true) { out.allowanceLimited = true; out.reservedMicros = value.reservedMicros as number; }
   const reviewSnapshot = readVoiceReviewSnapshot(value.reviewSnapshot);
   if (reviewSnapshot) out.reviewSnapshot = reviewSnapshot;
+  if (value.purpose === 'intake') out.purpose = 'intake';
   if (value.reason !== undefined) out.reason = value.reason as string;
   if (value.createdAt !== undefined) {if (!positive(value.createdAt)) throw invalid();out.createdAt=value.createdAt;}
   if (value.documentId !== undefined) {if (typeof value.documentId !== 'string' || !/^doc_[a-f0-9]{32}$/.test(value.documentId)) throw invalid();out.documentId=value.documentId;}
@@ -136,9 +139,15 @@ export class AccountVoiceClient {
     try {this.storage.setItem(KEY,JSON.stringify(value));if (JSON.stringify(this.readRecovery()) !== JSON.stringify(value)) throw Error();}
     catch {throw new AccountRequestError('This browser cannot save voice recovery. Enable local storage before starting a conversation.', 'voice_recovery_unavailable');}
   }
-  prepare(): VoiceRecovery {
-    const held=this.readRecovery();if (held) return held;
-    const value={requestId:crypto.randomUUID()};this.save(value);return value;
+  prepare(purpose?: 'intake'): VoiceRecovery {
+    const held = this.readRecovery();
+    if (held) {
+      if (held.purpose !== purpose) throw new AccountRequestError('Finish the previous voice request before switching conversations.', 'voice_request_purpose_conflict');
+      return held;
+    }
+    const value = { requestId: crypto.randomUUID(), ...(purpose ? { purpose } : {}) };
+    this.save(value);
+    return value;
   }
   clearRecovery(sessionId?: string) {
     const held=this.readRecovery();if (!held) return;
@@ -151,7 +160,7 @@ export class AccountVoiceClient {
     if (requestId) {
       const held=this.readRecovery();
       if (!held || held.requestId!==requestId || (held.sessionId && held.sessionId!==session.sessionId)) throw invalid();
-      this.save({requestId,sessionId:session.sessionId});
+      this.save({...held,sessionId:session.sessionId});
     }
     return session;
   }
@@ -162,10 +171,10 @@ export class AccountVoiceClient {
     if (value.startError !== undefined) {
       if (value.allowanceLimited !== true || typeof value.startError !== 'string' || !startErrors.has(value.startError)
         || value.maxSeconds !== 0 || value.reservedMicros !== 0) throw invalid();
-      return {available:value.available, allowanceLimited:true, maxSeconds:0, reservedMicros:0, startError:value.startError};
+      return {available:value.available, allowanceLimited:true, intakeAvailable:value.intakeAvailable === true, maxSeconds:0, reservedMicros:0, startError:value.startError};
     }
     if (!validSeconds(value.maxSeconds, value.allowanceLimited === true) || !validHold(value.reservedMicros)) throw invalid();
-    return {available:value.available,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
+    return {available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
       ...(value.allowanceLimited === true ? {allowanceLimited:true} : {})};
   }
   async list(): Promise<VoiceSession[]> {
@@ -178,6 +187,7 @@ export class AccountVoiceClient {
   async start(requestId: string, maxHoldMicros?: number) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
     return this.accept(await this.request('start',{request_id:requestId,
+      ...(held.purpose ? {purpose:held.purpose} : {}),
       ...(maxHoldMicros !== undefined ? {max_hold_micros:maxHoldMicros} : {})}),true,requestId);
   }
   async recover(requestId: string) {

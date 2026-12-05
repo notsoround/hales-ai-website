@@ -45,7 +45,8 @@ const duration = (seconds: number) => {
 };
 const dateLabel = (value: unknown) => { const time = deadline(value); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Saved conversation'; };
 
-export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange }: {
+export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, intakeInterview = false, onReviewIntake, onExitInterview }: {
+  intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
   assistantName: string; active: boolean; keepMediaOnHide: boolean; disabled: boolean;
   onStateChange: (state: MediaState) => void; onStopReady: (stop: (() => void) | null) => void;
   onTestingChange?: (testing: boolean) => void;
@@ -246,7 +247,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   async function connect(intent: 'start' | 'resume') {
     const owner = client.current;
     if (!owner || !active || disabled || testing || connecting.current || state.current !== 'idle' || !config?.available) return;
-    if (intent === 'start' && (checkingAllowance || config.startError)) return;
+    if (intent === 'start' && (checkingAllowance || config.startError || (intakeInterview && !config.intakeAvailable))) return;
     if (intent === 'start' && currentRecovery.current && !missing) return;
     if (intent === 'resume' && (!currentRecovery.current || !currentSession.current || terminal(currentSession.current))) return;
     connecting.current = true; stopRequested.current = false; stopCause.current = null; setError(''); setNotice('Waiting for microphone permission and startup…'); setPolls(0); changeState('connecting');
@@ -254,7 +255,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     let dispatched = false;
     try {
       // The explicit start saves its id before capture; denied permission never sends it.
-      const saved = intent === 'start' ? owner.prepare() : currentRecovery.current!;
+      const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined) : currentRecovery.current!;
       currentRecovery.current = saved; setRecovery(saved);
       locallyUnsent.current = intent === 'start';
       if (intent === 'start' && terminal(currentSession.current)) { currentSession.current = null; setSession(null); }
@@ -382,7 +383,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const canResume = pending && session?.state === 'live' && mediaState === 'idle';
   const startAgain = session?.state === 'ended' && mediaState === 'idle';
   const allowanceVoice = !!config?.allowanceLimited || !!session?.allowanceLimited;
-  const startDisabled = !active || disabled || testing || checking || checkingAllowance || !config?.available || !!config.startError;
+  const startDisabled = !active || disabled || testing || checking || checkingAllowance || !config?.available || !!config.startError || (intakeInterview && !config.intakeAvailable);
   const activeHold = session?.allowanceLimited && !terminal(session) ? session.reservedMicros : undefined;
   const wrappingUp = mediaState === 'live' && remaining !== null && remaining <= WRAP_UP_SECONDS;
   const result = opened?.state === 'ended' ? opened.result : null;
@@ -438,7 +439,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const canReport = useLab('reply-reports') && active;
   const voiceCards = useLab('voice-save-cards');
   return <section className="cc-account-voice" aria-label="Account live voice">
-    <h2 className="cc-talk-heading">Live voice with {assistantName}</h2>
+    <h2 className="cc-talk-heading">{intakeInterview ? 'Your setup interview' : 'Live voice with ' + assistantName}</h2>
+    {intakeInterview && <p>Answer one question at a time. After the call, review what you want to save.
+      {mediaState === 'idle' && !pending && <button type="button" className="cc-text-button" onClick={onExitInterview}>Back to setup</button>}
+    </p>}
     {/* The facts that matter before you tap stay on screen in one line; the full wording is one tap away. */}
     {allowanceVoice ? <div className="nx-voice-facts">
       {activeHold !== undefined ? <p>{money(activeHold)} is held from your shared AI allowance while this conversation runs.</p>
@@ -447,14 +451,15 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
           <p role="status">{voiceError(new AccountRequestError('', config.startError))}</p>
           <button type="button" className="cc-text-button" onClick={() => { if (client.current) void reloadAllowance(client.current); }}>Check allowance</button>
         </> : config?.available && <p>Up to {duration(config.maxSeconds)} with your current allowance. Starting temporarily holds up to {money(config.reservedMicros)}.</p>}
-      <p>The hold also limits other AI features until the provider confirms what the call used. Your audio and saved context go to the voice provider.</p>
-    </div> : <p className="cc-muted cc-small nx-voice-facts">{config ? <>Up to {config.maxSeconds} seconds per conversation · reserves ${(config.reservedMicros / 1000000).toFixed(2)} of your AI allowance · </> : null}your audio and saved context go to the voice provider</p>}
+      <p>The hold also limits other AI features until the provider confirms what the call used. {intakeInterview ? 'Your audio goes to the voice provider and verified speech stays in your voice history.' : 'Your audio and saved context go to the voice provider.'}</p>
+    </div> : <p className="cc-muted cc-small nx-voice-facts">{config ? <>Up to {config.maxSeconds} seconds per conversation · reserves ${(config.reservedMicros / 1000000).toFixed(2)} of your AI allowance · </> : null}{intakeInterview ? 'your audio goes to the voice provider and verified speech stays in your voice history' : 'your audio and saved context go to the voice provider'}</p>}
     <details className="nx-voice-about"><summary>How voice works</summary>
       <p className="cc-muted cc-small">Talk back and forth using your microphone. Voice uses your account’s shared AI allowance alongside text, photo estimates and transcription.</p>
-      <p className="cc-muted cc-small">Starting sends your microphone audio and saved account context to the voice provider.</p>
+      <p className="cc-muted cc-small">{intakeInterview ? 'Choose the answers you want to save to your profile after the interview.' : 'Starting sends your microphone audio and saved account context to the voice provider.'}</p>
       {allowanceVoice ? <p className="cc-muted cc-small">Talk until you hang up, the call ends after silence, or the provider reaches the safety limit for your available allowance. Any unused part of the hold becomes available again once usage is verified.</p>
         : config && <p className="cc-muted cc-small">Starting reserves ${(config.reservedMicros / 1000000).toFixed(2)} of that allowance while provider usage is checked; this reservation is not an invoice.</p>}
     </details>
+    {intakeInterview && config?.available && !config.intakeAvailable && <p role="status">Voice interviews are unavailable. You can still enter your answers in setup.</p>}
     {!config?.available && <p role="status" className="cc-muted">{config ? `Live voice is currently unavailable. You can still use Text or Record.` : 'Checking live voice availability…'}</p>}
     {mediaState === 'live' && remaining !== null && <div className="nx-voice-timer" data-wrap-up={wrappingUp}>
       <span role="timer" aria-label="Conversation time remaining">{clock(remaining)} left</span>
@@ -518,7 +523,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         const line = <p className="cc-voice-line" key={key}><strong>{message.role === 'user' ? 'You' : assistantName}</strong>{message.message}</p>;
         return canReport && message.role !== 'user' && message.message.trim() ? <div key={key}>{line}<ReportReply reply={{ kind: 'voice', sessionId: opened.sessionId, lineIndex: index }} /></div> : line;
       }) : <p className="cc-voice-line">{result.transcript || 'No speech text was returned for this conversation.'}</p>}</> : opened.postCall?.state !== 'awaiting_evidence' && <p className="cc-muted">No provider-fetched transcript is available for this ended conversation.</p>}
-      {liveTranscriptText && <div id="voice-suggested-updates">{voiceCards
+      {opened.purpose === 'intake' && opened.result?.messages.some(line => line.role === 'user' && line.message.trim()) && onReviewIntake && <button className="cc-primary" onClick={() => onReviewIntake(opened)}>Review interview answers</button>}
+      {opened.purpose !== 'intake' && liveTranscriptText && <div id="voice-suggested-updates">{voiceCards
         ? <VoiceSaveCards key={opened.sessionId} sessionId={opened.sessionId} transcriptText={liveTranscriptText} recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)} />
         : <VoiceUpdatesCard key={opened.sessionId} transcriptText={liveTranscriptText} />}</div>}
       {opened.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(opened.documentId)}`)}>View source transcript</a>}</article>}
