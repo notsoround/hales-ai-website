@@ -9,6 +9,7 @@ class SyntheticCall {
   constructor(readonly options: Record<string, unknown>) { fixture().calls.push(this); }
   on(name: string, listener: Listener) { this.listeners.set(name, [...this.listeners.get(name) || [], listener]); return this; }
   emit(name: string, value: unknown) { for (const listener of this.listeners.get(name) || []) listener(value); }
+  async load() { /* Audio bundle is prepared before the synthetic provider request. */ }
   async join({ url }: { url: string }) { fixture().joins.push(url); if (fixture().holdJoin) await new Promise<void>(resolve => { fixture().releaseJoin = resolve; }); }
   async leave() { fixture().leaves++; if (fixture().holdLeave) await new Promise<void>(() => {}); }
   async destroy() { if (!this.destroyed) { this.destroyed = true; fixture().destroys++; } }

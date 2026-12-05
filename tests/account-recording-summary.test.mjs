@@ -27,6 +27,8 @@ async function remote(owner, route, body) {
   if (body.action === 'analysis_list') return { status: 200, value: { analyses: [] } };
   if (body.action === 'projects') return { status: 200, value: { projects: [] } };
   if (body.action === 'decision_list') return { status: 200, value: { decisions: [] } };
+  if (body.action === 'receipt_list') return {status:200,value:{receipts:[]}};
+  if (body.action === 'bank_purchase_list') return {status:200,value:{purchases:[],hasMore:false,nextCursor:null}};
   if (body.action === 'fetch') { assert.equal(body.id, 'rec_' + ids[owner]); return { status: 200, value: { document: { id: body.id, title: 'Synthetic source transcript', status: 'transcribed', kind: 'recording', text: 'Complete synthetic source transcript.', transcript: 'Complete synthetic source transcript.', createdAt: '2026-11-07T12:00:00Z', tags: [], analyses: [] } } }; }
   assert.ok(['recording_summary_get', 'recording_summary_begin'].includes(body.action));
   assert.equal(body.recordingId, ids[owner]); assert.equal(body.originalSha256, hashes[owner]);

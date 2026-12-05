@@ -40,5 +40,6 @@ export async function nearbyPurchases(receipt: Receipt): Promise<Nearby[]> {
     const sameAmount = amount != null && purchase.amount === amount && (!receipt.currency || receipt.currency === purchase.currency);
     if (sameMerchant || sameAmount) rows.set(purchase.transactionId, { purchase, sameMerchant, sameAmount });
   }
-  return [...rows.values()].sort((a, b) => Number(b.sameMerchant && b.sameAmount) - Number(a.sameMerchant && a.sameAmount)).slice(0, 12);
+  const gap = (purchase: Purchase) => { const delta = Math.abs(Date.parse((purchase.authorizedDate || purchase.date) + 'T12:00:00Z') - Date.parse((receipt.date || '') + 'T12:00:00Z')); return Number.isFinite(delta) ? delta : Infinity; };
+  return [...rows.values()].sort((a, b) => Number(b.sameMerchant && b.sameAmount) - Number(a.sameMerchant && a.sameAmount) || Number(b.sameAmount) - Number(a.sameAmount) || gap(a.purchase) - gap(b.purchase)).slice(0, 12);
 }

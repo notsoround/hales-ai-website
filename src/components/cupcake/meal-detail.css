@@ -34,3 +34,15 @@
 @media(max-width:600px){.cc-app .cc-food-note,.cc-meal-dialog input:not([type=checkbox]):not([type=radio]):not([type=file]),.cc-meal-dialog select,.cc-meal-dialog textarea,.cc-nutrition-settings input{font-size:16px}}
 /* Phone: the two food-photo buttons stack full width instead of squeezing "Choose existing photo" into three lines. */
 @media(max-width:560px){.cc-snap-actions button{flex:1 1 100%;min-width:0}}
+
+.cc-meal-dialog .cc-meal-photo img { width: 100%; max-height: min(38dvh, 320px); object-fit: contain; background: var(--nx-surface, var(--cc-bg)); }
+.cc-meal-dialog .cc-meal-description > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.cc-meal-dialog .cc-meal-description p { white-space: pre-wrap; font-size: 15px; line-height: 1.55; }
+@media(max-width:600px) {
+  .cc-app .cc-dashboard-detail h2, .cc-meal-dialog > h3 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+  .cc-app .cc-meal-breakdown > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--cc-border); }
+  .cc-app .cc-meal-breakdown small { text-align: left; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .cc-app .cc-dashboard-detail .cc-detail-head { position: sticky; top: 0; z-index: 2; background: var(--nx-bg, var(--cc-bg)); padding: 6px 0; }
+  .cc-meal-dialog .cc-exercise-form { margin: 0; }
+  .cc-meal-dialog .cc-exercise-row input { min-width: 0; width: 100%; scroll-margin: 80px; }
+}

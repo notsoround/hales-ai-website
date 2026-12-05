@@ -16,7 +16,7 @@ function getPantryStorage(): Storage | null {
 }
 
 /** "Notes: buy ripe fruit" is a note, not something to buy (an explicit "- [ ] Note: …" task stays an item). */
-const NOTE_LINE = /^\s*(?:[-+*][ \t]+)?(?:notes?|reminder|tip)\s*:\s*\S/i;
+const NOTE_LINE = /^\s*(?:[-+*][ \t]+)?(?:(?:notes?|reminder|tip)\s*:\s*\S|grocer(?:y|ies)\b.*(?:\bbot\b|handled by|no (?:shopping )?lists? here))/i;
 export type GroceryItem = { line: number; label: string; checked: boolean; start: number; end: number; marker: number | null; insert: number; bullet: boolean };
 /** Parse a view only. Preserve every original byte until a particular item is toggled. */
 export function groceryItems(text: string): GroceryItem[] {

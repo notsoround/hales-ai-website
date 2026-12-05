@@ -10,7 +10,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const sha = /^[a-f0-9]{64}$/;
 export const summaryMessages: Record<string, string> = {
   account_recording_summary_not_ready: 'Saved transcript summaries are not available for this account yet. Your original and transcript are kept.',
-  recording_summary_transcript_unavailable: 'A complete saved transcript could not be opened. If transcription is still pending, finish it first, then check again.',
+  recording_summary_transcript_unavailable: 'No complete transcript is available to summarize yet. Use Transcription above to check its progress or start it explicitly, then check again. Your saved original is unchanged.',
   recording_summary_transcript_changed: 'The saved transcript changed. Check the current transcript before requesting a summary.',
   recording_summary_transcript_too_large: 'This complete transcript exceeds the summary limit. Nothing was shortened or sent for a summary.',
   recording_summary_invalid_request: 'The summary request does not match this original. Refresh saved audio before continuing.',

@@ -1,0 +1,24 @@
+.cc-app[data-entry=account] .cc-meal-explanation{border-top:1px solid var(--nx-hair);padding:22px 0 12px;margin-top:18px;display:grid;gap:12px;min-width:0;color:var(--cc-text)}
+.cc-app[data-entry=account] .cc-meal-explanation-heading{display:flex;align-items:center;gap:10px;color:var(--cc-pink)}
+.cc-app[data-entry=account] .cc-meal-explanation h4{font:600 1rem/1.3 var(--nx-text,inherit);margin:0;color:var(--cc-text)}
+.cc-app[data-entry=account] .cc-meal-explanation h5{font:600 1rem/1.4 var(--nx-text,inherit);margin:0;outline-offset:5px}
+.cc-app[data-entry=account] .cc-meal-explanation p{margin:0;line-height:1.5;overflow-wrap:anywhere}
+.cc-app[data-entry=account] .cc-meal-explanation label{font-size:.9rem;font-weight:500}
+.cc-app[data-entry=account] .cc-meal-explanation textarea{box-sizing:border-box;width:100%;min-height:112px;resize:vertical;border:1px solid var(--cc-border);border-radius:16px;padding:14px 16px;background:var(--cc-surface-2);color:var(--cc-text);font:400 1rem/1.5 var(--nx-text,inherit)}
+.cc-app[data-entry=account] .cc-meal-explanation textarea:focus-visible{outline:2px solid var(--cc-pink);outline-offset:3px}
+.cc-app[data-entry=account] .cc-meal-explanation textarea:disabled{opacity:.75}
+.cc-app[data-entry=account] .cc-meal-explanation-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cc-app[data-entry=account] .cc-meal-explanation-actions button{min-height:44px;max-width:100%;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-size:.9rem}
+.cc-app[data-entry=account] .cc-meal-explanation-note{white-space:pre-wrap;border-left:2px solid var(--cc-pink);padding-left:12px}
+.cc-app[data-entry=account] .cc-meal-explanation-preview{display:grid;gap:16px;border-top:1px solid var(--nx-hair);padding-top:18px;min-width:0}
+.cc-app[data-entry=account] .cc-meal-explanation table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
+.cc-app[data-entry=account] .cc-meal-explanation caption{text-align:left;color:var(--cc-text-2);font-size:.8rem;line-height:1.5;padding-bottom:8px}
+.cc-app[data-entry=account] .cc-meal-explanation th,.cc-app[data-entry=account] .cc-meal-explanation td{padding:10px 4px;border-bottom:1px solid var(--nx-hair);text-align:right;overflow-wrap:anywhere;font-weight:400}
+.cc-app[data-entry=account] .cc-meal-explanation th:first-child{text-align:left}
+.cc-app[data-entry=account] .cc-meal-explanation thead th{color:var(--cc-text-2);font-size:.8rem}
+.cc-app[data-entry=account] .cc-meal-explanation td:last-child{font-weight:600;color:var(--cc-pink)}
+.cc-app[data-entry=account] .cc-meal-explanation-items{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.cc-app[data-entry=account] .cc-meal-explanation-items li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;border-bottom:1px solid var(--nx-hair);padding:12px 0;font-size:.9rem;overflow-wrap:anywhere}
+.cc-app[data-entry=account] .cc-meal-explanation-items strong{font-size:.85rem;font-weight:500}
+.cc-app[data-entry=account] .cc-meal-explanation-items small{grid-column:1/-1;color:var(--cc-text-2);font-size:.8rem;line-height:1.45}
+.cc-app[data-entry=account] .cc-meal-explanation-saved{display:flex;gap:8px;align-items:center;color:var(--cc-pink);font-size:.9rem}

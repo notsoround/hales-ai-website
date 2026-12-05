@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, HelpCircle, Link2, Minus, PartyPopper } from 'lucide-react';
 import { libraryRequest } from './library';
-import { accountData } from './accountSession';
 import { notifyDataChanged } from './dataChanges';
 import { dateText, purchaseMoney } from './bankPurchaseModel';
 import { agreement, lookAlikes, receiptAmountFact, receiptDateFact, type BankSide } from './receiptFacts';
@@ -40,23 +39,28 @@ async function findOptions(receipt: Receipt, prepare: Props['prepare']): Promise
   const options: Option[] = [...(data.candidates || [])]
     .sort((a, b) => Number(exact(b, fresh)) - Number(exact(a, fresh)))
     .map(item => {
-      const review = item.pending || needsReview(item, fresh, coverage);
+      const differences = agreement(fresh, item).filter(check => check.state !== 'yes');
+      const review = item.pending || needsReview(item, fresh, coverage) || differences.length > 0;
       return {
         purchase: item, kind: review ? 'review' as const : 'exact' as const,
         why: exact(item, fresh) ? 'Exact amount' : 'Close, but not exact',
         caution: item.pending ? 'Still pending at the bank. It can be linked after it posts.'
           : !exact(item, fresh) ? (item.reasons?.find(reason => /Bank amount|Currency differs/.test(reason)) || 'The receipt and the bank amount differ.')
-          : review ? 'Your bank history is only partly checked, so look this one over first.' : undefined,
+          : differences.length ? differences.map(check => check.text).join(' · ')
+          : coverage.complete !== true ? 'Your bank history is only partly checked, so look this one over first.'
+          : review ? 'Review the saved details before linking this purchase.' : undefined,
       };
     });
-  for (const lead of data.suggestedPurchases || []) if (!lead.pending) options.push({ purchase: lead, kind: 'lead', why: 'Similar merchant, same amount' });
+  for (const lead of data.suggestedPurchases || []) if (!lead.pending) options.push({ purchase: lead, kind: 'lead', why: 'Suggested bank purchase · review before linking', caution: 'This is a possible lead, not a verified match.' });
   if (!options.length) for (const { purchase, sameMerchant, sameAmount } of await nearbyPurchases(fresh))
-    options.push({ purchase, kind: 'lead', why: sameMerchant && sameAmount ? 'Same merchant name and amount' : sameMerchant ? 'Same merchant name' : 'Same amount' });
+    options.push({ purchase, kind: 'lead', caution: 'Similar saved purchase only. Review the amount, currency and purchase date before linking.', why: sameMerchant && sameAmount ? 'Same merchant name and amount' : sameMerchant ? 'Same merchant name' : 'Same amount' });
   return { at: Date.now(), options };
 }
 
 export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare, onOpen, onCash, onChanged }: Props) {
   const [currentId, setCurrentId] = useState<string | null>(null);
+  const hadReceipts = useRef(receipts.length > 0);
+  useEffect(() => { if (receipts.length) hadReceipts.current = true; }, [receipts.length]);
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
   const [pick, setPick] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false), [error, setError] = useState('');
@@ -94,17 +98,11 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
   const twins = useMemo(() => lookAlikes(options.map(item => ({ ...item.purchase }))), [options]);
 
   async function confirm() {
-    if (!receipt || !option || saving || busy || option.kind === 'review') return;
+    if (!receipt || !option || saving || busy || option.kind !== 'exact') return;
     setSaving(true); setError('');
     try {
       const { purchase } = option;
-      const result = option.kind === 'exact'
-        ? await libraryRequest<{ receipt: Receipt }>({ action: 'receipt_confirm_match', receiptId: receipt.id, transactionId: purchase.transactionId, acknowledgeDifferences: false })
-        : await accountData<{ receipt: Receipt }>({
-            action: 'receipt_manual_match', receiptId: receipt.id, transactionId: purchase.transactionId,
-            expectedRevision: receipt.matchRevision ?? 0, acknowledgeDifferences: true,
-            expectedPurchase: { merchant: purchase.merchant, date: purchase.date, authorizedDate: purchase.authorizedDate ?? null, amount: purchase.amount, currency: purchase.currency },
-          });
+      const result = await libraryRequest<{ receipt: Receipt }>({ action: 'receipt_confirm_match', receiptId: receipt.id, transactionId: purchase.transactionId, acknowledgeDifferences: false });
       if (result.receipt?.id !== receipt.id || result.receipt.matchedTransactionId !== purchase.transactionId) throw Error('unconfirmed');
       setDone(count => count + 1); setLastMatched(receipt.merchant || 'Receipt');
       // Stay in place: the next unmatched receipt slides into this position once the list refreshes.
@@ -136,8 +134,8 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
   const status = lastMatched ? `${lastMatched} matched. ${receipts.length ? `${receipts.length} to go.` : 'All caught up.'}` : '';
 
   if (!active) return null; // off screen: keep the session's progress, draw nothing
-  if (!receipts.length) return done > 0 ? <section className="cc-deck cc-deck-clear" aria-label="Match receipts">
-    <p className="cc-deck-done" role="status"><PartyPopper size={22} aria-hidden="true" /><strong>All caught up.</strong><span>{done === 1 ? 'That receipt is matched.' : `${done} receipts matched just now.`} Every saved receipt has its bank purchase or is marked cash.</span></p>
+  if (!receipts.length) return done > 0 || hadReceipts.current ? <section className="cc-deck cc-deck-clear" aria-label="Match receipts">
+    <p className="cc-deck-done" role="status"><PartyPopper size={22} aria-hidden="true" /><strong>All caught up.</strong><span>{done === 1 ? 'That receipt is matched.' : done ? `${done} receipts matched just now.` : 'Nothing left in this review queue.'}</span></p>
   </section> : null;
   if (!receipt) return null;
 
@@ -192,7 +190,7 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
       {error && <p className="cc-deck-caution" role="alert">{error}</p>}
 
       <div className="cc-deck-actions">
-        {option?.kind === 'review' ? <button type="button" className="cc-primary" disabled={saving || busy} data-receipt-control={receipt.id + '-review'} onClick={() => onOpen(receipt, 'reconcile')}>Review this match</button>
+        {option && option.kind !== 'exact' ? <button type="button" className="cc-secondary" disabled={saving || busy} data-receipt-control={receipt.id + '-review'} onClick={() => onOpen(receipt, option.kind === 'lead' ? 'manual' : 'reconcile')}>Review differences</button>
           : option ? <button type="button" className="cc-primary" disabled={saving || busy} onClick={() => void confirm()}>{saving ? 'Linking…' : 'Yes, it’s a match'}</button>
           : state && !state.error ? <button type="button" className="cc-primary" disabled={busy} data-receipt-control={receipt.id + '-search-bank'} onClick={() => onOpen(receipt, 'manual')}>Search bank purchases</button>
           : state?.error ? <button type="button" className="cc-primary" onClick={() => load(receipt, true)}>Check again</button> : null}

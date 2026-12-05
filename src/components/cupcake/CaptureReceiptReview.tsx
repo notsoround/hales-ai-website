@@ -60,7 +60,7 @@ export function CaptureReceiptReview({ count, onOpen }: { count?: number; onOpen
     })}><Receipt size={18} aria-hidden="true"/><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={16} aria-hidden="true"/></a>;
   }
   return <>
-    {drafts !== null && drafts > 0 && link(true, 'Resume receipt upload', `${drafts} pending on this device`)}
+    {drafts !== null && drafts > 0 && link(true, 'Resume receipt upload', `${drafts} pending on this device · open to review their status; nothing is uploaded by opening this list`)}
     {link(false, 'Review receipts', savedCount === null ? 'Open receipts and bank purchases' : savedCount === 0 ? 'Open saved receipts' :
       `${savedCount} saved ${savedCount === 1 ? 'receipt' : 'receipts'} without a bank match`)}
   </>;

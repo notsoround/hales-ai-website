@@ -74,7 +74,7 @@ export function SavedThinkingSection() {
     return () => details.removeEventListener('toggle', onToggle);
   }, [load, loaded, loading]);
   return <div ref={rootRef} className="cc-saved-thinking-settings">
-    <div className="cc-heading-row"><p className="cc-muted cc-small">Strategic answers stay here with their question, model, and source references.</p><button type="button" className="cc-text-button" disabled={loading} onClick={() => void load()}><RefreshCw size={14} className={loading ? 'cc-spin' : ''} aria-hidden="true"/>{loading ? 'Loading…' : 'Refresh'}</button></div>
+    <div className="cc-heading-row"><p className="cc-muted cc-small">Strategic answers stay here with their question, model, and source references.</p><button type="button" className="cc-text-button cc-saved-thinking-refresh" disabled={loading} onClick={() => void load()}><RefreshCw size={14} className={loading ? 'cc-spin' : ''} aria-hidden="true"/>{loading ? 'Loading…' : 'Refresh'}</button></div>
     {error && <p role="alert" className="cc-error">{error}</p>}
     {loading && !loaded ? <p className="cc-muted cc-small" role="status">Loading saved thinking…</p>
       : saved.length ? saved.map((a, i) => <AnalysisCard key={a.id || i} analysis={a} />)

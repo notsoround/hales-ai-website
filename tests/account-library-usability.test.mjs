@@ -43,9 +43,9 @@ try {
         await page.getByRole('button', { name: 'Search', exact: true }).click();
         await page.locator('.cc-search-result').first().click();
         const details = page.getByRole('dialog', { name: 'Conversation details', exact: true });
-        assert.equal(await details.getByRole('button', { name: 'Organize', exact: true }).isDisabled(), true);
-        assert.equal(await details.getByLabel('Question about this conversation', { exact: true }).isDisabled(), true);
-        assert.equal(await details.getByRole('button', { name: 'Ask Cupcake', exact: true }).isDisabled(), true);
+        assert.equal(await details.getByRole('button', { name: 'Organize', exact: true }).count(), 0);
+        assert.equal(await details.getByLabel('Question about this conversation', { exact: true }).count(), 0);
+        assert.equal(await details.getByRole('button', { name: 'Ask Cupcake', exact: true }).count(), 0);
         assert.match(await downloadText(page, details.getByRole('button', { name: 'Markdown', exact: true })), /Synthetic source text/);
         await details.getByRole('button', { name: 'PDF / Print', exact: true }).waitFor();
         await details.getByRole('button', { name: 'Back to library', exact: true }).click();
@@ -84,7 +84,7 @@ try {
         assert.equal(await tab('Messages').getAttribute('aria-selected'), 'true');
         await tab('Review My Day').click();
         await page.getByText('Synthetic retained decision.', { exact: true }).waitFor();
-        assert.equal(await page.getByRole('button', { name: 'Save decision', exact: true }).isDisabled(), true);
+        assert.equal(await page.getByRole('button', { name: 'Save decision', exact: true }).count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).isDisabled(), true);
         await page.getByRole('button', { name: /2026-11-07.*Synthetic retained closeout evidence/ }).click();
         const result = page.locator('.cc-planning-result');

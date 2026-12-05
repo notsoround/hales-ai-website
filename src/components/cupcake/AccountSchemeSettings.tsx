@@ -1,6 +1,7 @@
 import { CloudSun, Minus, Moon, Smartphone, Sun } from 'lucide-react';
 import type { SchemeChoice } from './accountScheme';
 import { useAccountSky, type SkyPreference } from './accountSkyPreference';
+import { useTodayGuidance, writeTodayGuidance } from './todayGuidancePreference';
 import './account-scheme.css';
 
 const CHOICES: { value: SchemeChoice; label: string; Icon: typeof Sun }[] = [
@@ -17,6 +18,7 @@ const SKY_CHOICES: { value: SkyPreference; label: string; Icon: typeof Sun }[] =
 /** Light, dark or follow the device, plus Living vs Static sky atmosphere. Account app only; saved on this device. */
 export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoice; onChange: (choice: SchemeChoice) => void }) {
   const [skyPref, setSkyPref] = useAccountSky();
+  const guidance=useTodayGuidance();
   return <div className="cc-scheme">
     <span className="cc-scheme-label" id="cc-scheme-label">Theme</span>
     <div className="cc-scheme-options" role="group" aria-labelledby="cc-scheme-label">
@@ -28,5 +30,7 @@ export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoi
       {SKY_CHOICES.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={skyPref === value} onClick={() => setSkyPref(value)}><Icon size={15} aria-hidden="true"/>{label}</button>)}
     </div>
     <p className="cc-scheme-note">Matches local time of day and brightens as you commit and log progress.</p>
+    <label className="cc-today-guidance-switch"><span>Today meal feedback</span><input type="checkbox" role="switch" checked={guidance} onChange={event=>writeTodayGuidance(event.target.checked)}/></label>
+    <p className="cc-scheme-note">Acknowledge your latest logged meal and open it from Today. Saved for this account on this device.</p>
   </div>;
 }

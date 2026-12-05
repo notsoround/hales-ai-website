@@ -16,7 +16,9 @@ import { notifyDataChanged, useDataChanged } from '../dataChanges';
 import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
-import { todayLine } from './voice';
+import { todayGuidance } from './todayGuidance';
+import { useTodayGuidance } from '../todayGuidancePreference';
+import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
 import { useLab } from '../labsFlags';
 import { callHistoryUrl, openMissedCalls } from '../phoneCallHistory';
@@ -228,6 +230,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
+  const showGuidance=useTodayGuidance();
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -258,7 +261,8 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const target = day?.target ?? null, eaten = day?.calories ?? 0, left = target !== null ? target - eaten : null;
   const pace = target && day ? eaten / target - Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(new Date(nowMs)));
-  const say = todayLine({ persona: sassy ? 'cupcake' : 'matthieu', name, hour, meals: day?.meals.length ?? 0, left, pace, mealHint });
+  const guidance=todayGuidance({name,now:nowMs,history:nutrition.history,error:nutrition.error,processing:photoProcessing});
+  const runGuidance=()=>{if(guidance.action==='meal'&&guidance.mealId)setClockMealId(guidance.mealId);else if(guidance.action==='camera')onCamera();else if(guidance.action==='retry'&&nutrition.reload)nutrition.reload();else onOpenFood();};
   const expected = target && day ? Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
   const scale = target ? [0, 1, 2, 3].map(i => fmtInt(target * i / 3 / 10) === '0' ? '0' : fmtInt(Math.round(target * i / 3 / 10) * 10)) : [];
   const dateLine = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long', month: 'short', day: 'numeric' }).format(new Date(nowMs));
@@ -272,6 +276,12 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const glucose = signals.glucose || [], latestG = glucose[glucose.length - 1];
   const nights = signals.nights || [], lastNight = nights[nights.length - 1];
   const avgSleep = nights.length > 1 ? nights.slice(0, -1).reduce((s, n) => s + n.asleepMinutes!, 0) / (nights.length - 1) : null;
+  const dailySleep = useDailySleep(today);
+  const sleepNight = lastNight && lastNight.nightId >= addDays(today, -1) && lastNight.nightId <= today && lastNight.asleepMinutes !== null ? lastNight : null;
+  const recapSleepMinutes = recordedSleepMinutes(dailySleep.sleep);
+  const sleepMinutes = recapSleepMinutes ?? sleepNight?.asleepMinutes ?? null;
+  const sleepSource = recapSleepMinutes !== null ? sleepSourceLabel(dailySleep.sleep!) : sleepNight ? 'RingConn estimate' : '';
+  const sleepMissing = dailySleep.loading ? 'Checking sleep…' : dailySleep.sleep?.reason === 'collecting' ? 'Phone is still collecting sleep' : dailySleep.error || signals.errors.nights || dailySleep.sleep?.status === 'unavailable' ? 'Couldn’t load sleep' : dailySleep.sleep?.status === 'recorded' ? 'Sleep recorded; time asleep unavailable' : 'No sleep recorded for last night';
   const inRange = glucose.length ? Math.round(glucose.filter(g => g.valueMgDl >= 70 && g.valueMgDl <= 140).length / glucose.length * 100) : null;
 
   const foodReadStatus = nutrition.history ? null : nutrition.error ? 'Couldn’t load food log' : 'Loading food log…';
@@ -296,7 +306,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     caloriesLeft: left, target, eatenToday: day?.meals.length ? eaten : 0,
     weightAt: headlineW?.measuredAtMs ?? (latestScaleW ? Date.parse(latestScaleW.measuredAt) : null),
     weightDeltaWeek: wDelta, glucoseAt: latestG ? latestG.at : null,
-    sleepLastNight: !!lastNight && lastNight.nightId >= addDays(today, -1),
+    sleepLastNight: sleepMinutes !== null,
   } : null;
   const [metric, setMetric] = useState<DialMetric['tone']>('cal');
   const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
@@ -322,10 +332,10 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const fastStale = fastMin !== null && fastMin > 24 * 60;
   const activeFastMin = fastStale ? null : fastMin;
   const freshG = latestG && latestG.at <= nowMs && nowMs - latestG.at < GLUCOSE_FRESH_MS ? latestG : null;
-  const sleepNight = lastNight && lastNight.nightId >= addDays(today, -1) ? lastNight : null, SLEEP_GOAL = SLEEP_TARGET_MIN;
+  const SLEEP_GOAL = SLEEP_TARGET_MIN;
   const calorieUnavailable = nutritionError || !day || (day.meals.length ? !day.knownCalorieCount : !nutrition.history?.complete);
   const partialIntake = !!day?.partial || !nutrition.history?.complete;
-  const sleepMinutes = sleepNight?.asleepMinutes ?? null;
+
   // One sleep target for the arc, the sentence in the middle and the tray: SLEEP_TARGET_MIN.
   const sleep = sleepMinutes !== null ? sleepVerdict(sleepMinutes) : null;
   const gSource = glucoseSourceLabel(latestG?.method);
@@ -352,12 +362,12 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       chip: freshG ? String(freshG.valueMgDl) : '—', chipNote: freshG ? `mg/dL · ${gAge}` : latestG ? `last ${shortDate(latestG.at)}` : undefined,
       spoken: freshG ? `Latest glucose ${freshG.valueMgDl} milligrams per deciliter, a manual reading from ${clock(freshG.at)}, ${gAge}. The arc shows ${inRange} percent of readings in range over 14 days` : latestG ? `Glucose, no reading in the last 24 hours, last manual reading ${shortDate(latestG.at)}` : 'Glucose, no recent reading', drill: { label: 'Readings', run: onOpenHistory },
       facts: glucose.length ? [{ k: 'Latest', v: `${latestG!.valueMgDl} mg/dL · ${shortDate(latestG!.at)} ${clock(latestG!.at)}` }, { k: 'Age', v: freshG ? gAge! : `${gAge} · older than 24 h` }, { k: 'Source', v: gSource }, { k: 'Arc: readings in 70–140, 14 days', v: `${inRange}%` }, { k: 'Lowest to highest', v: `${Math.min(...glucose.map(g => g.valueMgDl))} to ${Math.max(...glucose.map(g => g.valueMgDl))} mg/dL` }, { k: 'Readings', v: String(glucose.length) }] : [{ k: 'Readings', v: 'None in 14 days' }] },
-    { key: 'sleep', label: 'Sleep', tone: 'sleep', state: !sleep ? 'empty' : sleep.reached ? 'milestone' : 'normal', fraction: sleepNight ? Math.min(1, sleepNight.asleepMinutes! / SLEEP_GOAL) : null, scale: ['0', '2h', '4h', '6h', '8h'],
-      eyebrow: 'Slept last night', value: sleepNight ? bigDuration(sleepNight.asleepMinutes!) : '—',
-      detail: sleepNight ? <>Ring estimate · <em>{sleep!.text}</em></> : signals.errors.nights ? 'Couldn’t load sleep' : 'No night uploaded',
-      chip: sleepNight ? durationLabel(sleepNight.asleepMinutes!) : '—', chipNote: sleepNight ? 'slept · estimate' : undefined,
-      spoken: sleepNight ? `Slept ${durationParts(sleepNight.asleepMinutes!).h} hours ${durationParts(sleepNight.asleepMinutes!).m} minutes last night, an estimate from your ring, ${sleep!.reached ? '8 hour target reached' : `${sleep!.short} under the 8 hour target`}` : 'Sleep, no night uploaded', drill: { label: 'History', run: onOpenHistory },
-      facts: sleepNight ? [{ k: 'Asleep', v: durationLabel(sleepNight.asleepMinutes!) }, ...(avgSleep !== null ? [{ k: 'Your average', v: durationLabel(avgSleep) }] : []), { k: 'Against 8 h target', v: sleep!.reached ? 'Reached' : `${sleep!.short} short` }, { k: 'Source', v: 'Ring estimate' }] : [{ k: 'Last night', v: 'Not uploaded' }] },
+    { key: 'sleep', label: 'Sleep', tone: 'sleep', state: !sleep ? 'empty' : sleep.reached ? 'milestone' : 'normal', fraction: sleepMinutes !== null ? Math.min(1, sleepMinutes / SLEEP_GOAL) : null, scale: ['0', '2h', '4h', '6h', '8h'],
+      eyebrow: 'Slept last night', value: sleepMinutes !== null ? bigDuration(sleepMinutes) : '—',
+      detail: sleepMinutes !== null ? <>{sleepSource} · <em>{sleep!.text}</em></> : sleepMissing,
+      chip: sleepMinutes !== null ? durationLabel(sleepMinutes) : '—', chipNote: sleepMinutes !== null ? sleepSource : undefined,
+      spoken: sleepMinutes !== null ? `Slept ${durationLabel(sleepMinutes)} last night, ${sleepSource}` : `Sleep. ${sleepMissing}`, drill: { label: 'Sleep in Fitness', run: onOpenFitness ?? onOpenHistory },
+      facts: sleepMinutes !== null ? [{ k: 'Asleep', v: durationLabel(sleepMinutes) }, ...(sleepSource.startsWith('RingConn') && avgSleep !== null ? [{ k: 'RingConn average', v: durationLabel(avgSleep) }] : []), { k: 'Against 8 h target', v: sleep!.reached ? 'Reached' : `${sleep!.short} short` }, { k: 'Source', v: sleepSource }] : [{ k: 'Last night', v: sleepMissing }] },
   ];
   const weightError = signals.errors.weight && !headlineW;
   const weightSub = weightError
@@ -445,7 +455,8 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
-    <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{nutrition.loading && !day ? <>&nbsp;</> : <>{say.before}<em>{say.accent}</em>{say.after}</>}</h2></div>
+    <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{showGuidance?guidance.title:`${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2>
+      {showGuidance&&<div className="nx-today-guidance" data-state={guidance.state}><p>{guidance.detail}</p>{guidance.action&&<button type="button" className="nx-guidance-action" disabled={guidance.action==='retry'&&nutrition.loading} onClick={runGuidance}>{guidance.actionLabel}<ChevronRight size={15} aria-hidden="true"/></button>}</div>}</div>
       <WelcomeBack assistantName={assistantName} sassy={sassy} portrait={portrait} mood={sky.mood} moodLabel={sky.label} moodCue={sky.orbCue} facts={recapFacts} onCamera={onCamera} onTalk={onTalk} onWeigh={() => setWeighOpen(true)} /></header>
     <TodayCommitmentBar
       sky={sky}
@@ -459,6 +470,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       onToggleDone={toggleDone}
       onClear={clear}
     />
+    {nutrition.error && !(showGuidance&&guidance.action==='retry') && <p className="nx-food-retry" role="status">{nutrition.history ? "Showing saved food data." : "Food data is unavailable; this does not mean you ate nothing."} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? "Checking…" : "Retry food log"}</button>}</p>}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
     <div className="nx-today-top">
       <div className="nx-today-dial">
@@ -543,7 +555,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
           <button type="button" className="nx-mic" onClick={onTalk} aria-label={`Talk to ${assistantName}`}><Mic size={22} aria-hidden="true" /><span>Talk to {assistantName}</span></button>
         </div>
         <div className="nx-minor" role="group" aria-label="More ways to log">
-          <button type="button" onClick={onExercise}><Dumbbell size={14} aria-hidden="true" />Exercise</button>
+          <button type="button" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onExercise(); }}><Dumbbell size={14} aria-hidden="true" />Exercise</button>
           <button type="button" onClick={onRecord}><Radio size={14} aria-hidden="true" />Record</button>
           <button type="button" onClick={onTip}><Lightbulb size={14} aria-hidden="true" />Quick tip</button>
         </div>

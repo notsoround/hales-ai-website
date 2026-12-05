@@ -16,9 +16,10 @@ import {ACTIONS_MARK,MAX_WRAPPED_INPUT,VOICE_INTRO,voiceClockFor,type VoiceClock
 import {currentAppState} from './assistantAppState';
 import {asksForPurchaseRecords, spendingQuestion, type SpendingQuestion} from './chatSpending';
 import {ChatSpendingAnswer} from './ChatSpendingAnswer';
+import { threadLabel, type ThreadSummary } from './chatThreadLabels';
 
 type Turn={id:string;text:string;status:string;response?:ChatReply;retryAfter:number;error?:string;alternatives?:{attemptId:string;response:ChatReply}[]};
-type Thread={id:string;title:string;turns:Turn[]};
+type Thread=ThreadSummary & {turns:Turn[]};
 type Result={thread:Thread;acquired?:boolean;execution?:string;attemptId?:string};
 type Recognition={lang:string;onresult:(event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void;onerror:()=>void;onend:()=>void;start:()=>void;stop:()=>void};
 type Retryable={kind:'list'}|{kind:'load'|'status';id:string};
@@ -46,10 +47,11 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   const [accountAnswer,setAccountAnswer]=useState<{request: SpendingQuestion; prompt: string; id: string} | null>(null);
   useEffect(() => { if (!cashSuggestions) setAccountAnswer(null); }, [cashSuggestions]);
   const suggest=useLab('assistant-actions')&&ACCOUNT_SESSIONS;
-  const [threads,setThreads]=useState<{id:string;title:string}[]>([]),[thread,setThread]=useState<Thread|null>(null);
+  const [threads,setThreads]=useState<ThreadSummary[]>([]),[thread,setThread]=useState<Thread|null>(null);
   const [input,setInput]=useState(()=>readChatStorage(draftKey)||''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[listening,setListening]=useState(false);
   const [unsaved,setUnsaved]=useState(receivedAnswers),[retryable,setRetryable]=useState<Retryable|null>(null),[sending,setSending]=useState(false);
   const [uncertainSettled,setUncertainSettled]=useState<string>('');
+  const [statusCheck,setStatusCheck]=useState<{threadId:string;unresolved:boolean;at:number}|null>(null);
   const requestedTurn=useRef('');
   const newThreadId=useRef(readChatStorage(newThreadKey)||crypto.randomUUID());
   const mounted=useRef(true),recognition=useRef<Recognition|null>(null),audioAllowed=useRef(false),listed=useRef(false);
@@ -82,13 +84,27 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
     writeChatStorage(callReviewDraftKey, null);
     composerRef.current?.focus();
   }, [active, busy, locked, input]);
-  const refresh=async()=>{const d=await libraryRequest<{threads:{id:string;title:string}[]}>({action:'quick_chat_list'});if(mounted.current)setThreads(d.threads)};
+  const refresh=async()=>{const d=await libraryRequest<{threads:ThreadSummary[]}>({action:'quick_chat_list'});if(mounted.current)setThreads(d.threads)};
   const selectThread=useCallback((value:Thread)=>{setThread(value);writeChatStorage(selectedKey,value.id);const pending=pendingBegin(value.id);if(pending&&value.turns.some(t=>t.id===pending.turnId))forgetBegin(value.id)},[]);
-  const open=async(id:string)=>{
+  const open = async (id: string, checked = false) => {
     if (id !== thread?.id) setAccountAnswer(null);
-    const gen=++loadGen.current;
-    setBusy(true);setError('');setRetryable(null);
-    try{const d=await libraryRequest<Result>({action:'quick_chat_get',threadId:id});if(mounted.current&&gen===loadGen.current)selectThread(d.thread)}catch(e){if(mounted.current&&gen===loadGen.current){setError(String(e));setRetryable({kind:'load',id})}}finally{if(mounted.current&&gen===loadGen.current)setBusy(false)}
+    const gen = ++loadGen.current;
+    setBusy(true); setError(''); setRetryable(null);
+    try {
+      const data = await libraryRequest<Result>({ action: 'quick_chat_get', threadId: id });
+      if (!mounted.current || gen !== loadGen.current) return;
+      selectThread(data.thread);
+      if (checked) {
+        const unresolved = data.thread.turns.some(turn => !turn.response && !['queued', 'running'].includes(turn.status) && turn.retryAfter === 0);
+        setStatusCheck({ threadId: id, unresolved, at: Date.now() });
+        const uncertain = data.thread.turns.find(turn => !turn.response && turn.status === 'uncertain' && !turn.error);
+        if (uncertain) setUncertainSettled(`${id}:${uncertain.id}`);
+      }
+    } catch (cause) {
+      if (mounted.current && gen === loadGen.current) { setError(String(cause)); setRetryable({ kind: 'load', id }); }
+    } finally {
+      if (mounted.current && gen === loadGen.current) setBusy(false);
+    }
   };
   useEffect(()=>{
     mounted.current=true;
@@ -228,7 +244,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
     if(!next)window.speechSynthesis?.cancel();
     onSpeakChange(next);
   };
-  const startNew=()=>{setAccountAnswer(null);loadGen.current++;setThread(null);newThreadId.current=crypto.randomUUID();writeChatStorage(newThreadKey,newThreadId.current);writeChatStorage(selectedKey,null);if(active)updateThreadUrl(null);setError('');setRetryable(null);setUncertainSettled('')};
+  const startNew=()=>{setAccountAnswer(null);setStatusCheck(null);loadGen.current++;setThread(null);newThreadId.current=crypto.randomUUID();writeChatStorage(newThreadKey,newThreadId.current);writeChatStorage(selectedKey,null);if(active)updateThreadUrl(null);setError('');setRetryable(null);setUncertainSettled('')};
   const retryLast=()=>{
     if(!retryable||busy)return;
     if(retryable.kind==='list'){
@@ -245,7 +261,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   const showSending=sending&&!thread?.turns.some(t=>!t.response);
   const canSend=!(locked||busy||!!unsaved.length||!input.trim()||!!(last&&last.status!=='completed'));
   return <section className="cc-chat space-y-4">
-    <div className="cc-chat-threads flex gap-2"><select aria-label="Saved conversations" className="cc-chat-saved min-w-0 flex-1 rounded-xl bg-slate-900 p-3" disabled={busy||!!unsaved.length} value={thread?.id||''} onChange={e=>e.target.value?void open(e.target.value):startNew()}><option value="">New conversation</option>{options.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select><button disabled={busy||!!unsaved.length} onClick={startNew} className="cc-chat-new rounded-xl bg-white/10 px-3">{ACCOUNT_SESSIONS&&<Plus size={15} aria-hidden="true"/>}New</button>{thread&&<button disabled={busy} onClick={()=>void open(thread.id)} className="cc-chat-refresh rounded-xl bg-white/10 px-3" aria-label={ACCOUNT_SESSIONS?'Refresh':undefined} title={ACCOUNT_SESSIONS?'Refresh':undefined}>{ACCOUNT_SESSIONS?<RotateCw size={16} aria-hidden="true"/>:'Refresh'}</button>}{ACCOUNT_SESSIONS&&<details className="cc-chat-about"><summary aria-label="About conversation privacy"><Info size={17} aria-hidden="true"/></summary><p>Private. Saved across your devices and searchable in your Library, which also keeps deeper research and original recordings. AI replies are interpretations, not verified facts.</p></details>}</div>
+    <div className="cc-chat-threads flex gap-2"><select aria-label="Saved conversations" className="cc-chat-saved min-w-0 flex-1 rounded-xl bg-slate-900 p-3" disabled={busy||!!unsaved.length} value={thread?.id||''} onChange={e=>e.target.value?void open(e.target.value):startNew()}><option value="">New conversation</option>{options.map((t,index)=><option key={t.id} value={t.id}>{threadLabel(t,index)}</option>)}</select><button disabled={busy||!!unsaved.length} onClick={startNew} className="cc-chat-new rounded-xl bg-white/10 px-3">{ACCOUNT_SESSIONS&&<Plus size={15} aria-hidden="true"/>}New</button>{thread&&<button disabled={busy} onClick={()=>void open(thread.id)} className="cc-chat-refresh rounded-xl bg-white/10 px-3" aria-label={ACCOUNT_SESSIONS?'Refresh':undefined} title={ACCOUNT_SESSIONS?'Refresh':undefined}>{ACCOUNT_SESSIONS?<RotateCw size={16} aria-hidden="true"/>:'Refresh'}</button>}{ACCOUNT_SESSIONS&&<details className="cc-chat-about"><summary aria-label="About conversation privacy"><Info size={17} aria-hidden="true"/></summary><p>Private. Saved across your devices and searchable in your Library, which also keeps deeper research and original recordings. AI replies are interpretations, not verified facts.</p></details>}</div>
     {!ACCOUNT_SESSIONS&&<p className="text-xs text-white/50">Private conversation history is saved across your devices and searchable in your library. AI replies are interpretations, not verified facts.</p>}
     {thread?.turns.map(t=>{
       const fromVoice=thread.title==='Save cards from a voice conversation' && shownMessage(t.text).startsWith(VOICE_INTRO);
@@ -253,9 +269,10 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
       const checkingUncertain=!t.response&&t.status==='uncertain'&&!t.error&&uncertainSettled!==`${thread.id}:${t.id}`;
       const inProgress=!t.response&&(t.status==='queued'||t.status==='running'||t.retryAfter>0||checkingUncertain||(sending&&t.id===last?.id));
       const allowanceNotice=['failed','uncertain'].includes(t.status)?allowanceErrors[t.error||'']:undefined;
-      const detail=t.status==='queued'||t.status==='running'?'Your reply is being prepared on the server. You can close this page.':sending&&t.id===last?.id?'Working on your reply…':checkingUncertain?'Checking for your reply…':allowanceNotice||(t.status==='failed'?(t.error==='request_budget_exceeded'?'This conversation is too large for the pilot reply limit. Your message is saved. Start a shorter conversation.':'The reply service rejected this attempt. Your message is saved.'):t.retryAfter>0?'Waiting for this reply. Check status shortly.':'This reply did not finish confirming. Your message is saved—check status or try again.');
-      return <div key={t.id} className="space-y-2"><p className="cc-chat-user ml-8 rounded-2xl bg-pink-700 p-4 whitespace-pre-wrap break-words"><span className="cc-chat-who block text-xs opacity-60">You · original message</span>{shownMessage(t.text)}</p>{t.response?<Answer response={t.response} seed={seed} legacySeed={fromVoice ? t.id : undefined} voiceClock={fromVoice ? voiceClockFor(t.text) : undefined} autoEstimate={active && requestedTurn.current===t.id} suggest={suggest} report={canReport&&t.status==='completed'?{kind:'quick_chat',threadId:thread.id,turnId:t.id}:undefined}/>:<div className={inProgress?'cc-chat-progress':'text-sm text-amber-200'} role={inProgress?'status':undefined}>{inProgress&&<span className="cc-chat-progress-label">Answer in progress</span>}<span className="text-sm text-amber-200">{detail}</span>{!busy&&<button className="underline ml-2" onClick={()=>void open(thread.id)}>Check status</button>}{!busy&&!unsaved.length&&t.retryAfter===0&&!['queued','running'].includes(t.status)&&!checkingUncertain&&<><button className="underline ml-2" onClick={()=>void send(t)}>Request another answer (may repeat the AI request)</button><button type="button" className="underline ml-2" onClick={startNew}>New chat</button></>}</div>}{t.alternatives?.map(a=><details key={a.attemptId}><summary className="text-sm text-amber-200 cursor-pointer">Another received AI answer</summary><Answer response={a.response} seed={seed} legacySeed={fromVoice ? t.id : undefined} voiceClock={fromVoice ? voiceClockFor(t.text) : undefined} suggest={suggest} report={canReport?{kind:'quick_chat',threadId:thread.id,turnId:t.id,attemptId:a.attemptId}:undefined}/></details>)}</div>;
+      const detail=t.status==='queued'||t.status==='running'?'Your reply is being prepared on the server. You can close this page.':sending&&t.id===last?.id?'Working on your reply…':checkingUncertain?'Checking for your reply…':allowanceNotice||(t.status==='failed'?(t.error==='request_budget_exceeded'?'This conversation is too large for the pilot reply limit. Your message is saved. Start a shorter conversation.':'The reply service rejected this attempt. Your message is saved.'):t.retryAfter>0?'Waiting for this reply. Check status shortly.':'This reply did not finish confirming. Your message is saved. Check for a saved answer, or copy the message into a new chat. Nothing is sent again automatically.');
+      return <div key={t.id} className="space-y-2"><p className="cc-chat-user ml-8 rounded-2xl bg-pink-700 p-4 whitespace-pre-wrap break-words"><span className="cc-chat-who block text-xs opacity-60">You · original message</span>{shownMessage(t.text)}</p>{t.response?<Answer response={t.response} seed={seed} legacySeed={fromVoice ? t.id : undefined} voiceClock={fromVoice ? voiceClockFor(t.text) : undefined} autoEstimate={active && requestedTurn.current===t.id} suggest={suggest} report={canReport&&t.status==='completed'?{kind:'quick_chat',threadId:thread.id,turnId:t.id}:undefined}/>:<div className={inProgress?'cc-chat-progress':'text-sm text-amber-200'} role={inProgress?'status':undefined}>{inProgress&&<span className="cc-chat-progress-label">Answer in progress</span>}<span className="text-sm text-amber-200">{detail}</span>{!busy&&<button className="underline ml-2" onClick={()=>void open(thread.id,true)}>Check status</button>}{!busy&&!unsaved.length&&t.retryAfter===0&&!['queued','running'].includes(t.status)&&!checkingUncertain&&<><button className="underline ml-2" onClick={()=>void send(t)}>Request another answer (may repeat the AI request)</button><button type="button" className="underline ml-2" onClick={()=>{const draft=shownMessage(t.text);startNew();setInput(draft);composerRef.current?.focus();}}>Use message in new chat</button></>}</div>}{t.alternatives?.map(a=><details key={a.attemptId}><summary className="text-sm text-amber-200 cursor-pointer">Another received AI answer</summary><Answer response={a.response} seed={seed} legacySeed={fromVoice ? t.id : undefined} voiceClock={fromVoice ? voiceClockFor(t.text) : undefined} suggest={suggest} report={canReport?{kind:'quick_chat',threadId:thread.id,turnId:t.id,attemptId:a.attemptId}:undefined}/></details>)}</div>;
     })}
+    {statusCheck&&statusCheck.threadId===thread?.id&&<p className="cc-muted cc-small" role="status">Checked {new Date(statusCheck.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}: {statusCheck.unresolved && thread?.turns.some(t=>!t.response) ? "No confirmed answer is saved yet. Checking did not request another answer. You can keep this conversation and use its message as a new draft." : "The saved conversation is up to date."}</p>}
     {cashSuggestions&&accountAnswer&&<ChatSpendingAnswer key={accountAnswer.id} request={accountAnswer.request} prompt={accountAnswer.prompt}/>}
     {ACCOUNT_SESSIONS&&!accountAnswer&&!thread&&!unsaved.length&&!locked&&<div className="nx-chat-empty"><strong>{assistantName==='Cupcake'?'Well? Out with it.':'What would you like to look at?'}</strong><span>{assistantName==='Cupcake'?'Your day, your numbers, what to eat next. I have opinions on all of it.':'Your day, your numbers, or what to eat next.'}</span></div>}
     {ACCOUNT_SESSIONS&&!thread&&!input.trim()&&!unsaved.length&&!locked&&<div className="cc-chat-starters" role="group" aria-label="Conversation starters">{STARTERS.map(text=><button type="button" key={text} onClick={()=>{setInput(text);composerRef.current?.focus();}}>{text}</button>)}</div>}

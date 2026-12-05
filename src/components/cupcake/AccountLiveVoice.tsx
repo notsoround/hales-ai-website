@@ -17,9 +17,9 @@ import './noir/noir-voice.css';
 type MediaState = 'idle' | 'connecting' | 'live' | 'ending';
 type ProvisionalLine = { role: 'user' | 'assistant'; text: string };
 const FAST_POLLS = 20;
-// The provider ends a web call when no caller audio arrives within ~15 seconds,
-// so a join that has not opened by then can never become a conversation.
-const JOIN_LIMIT_MS = 12000;
+// The prepared server policy gives mobile WebRTC 45 seconds to join. Keep the
+// local wait bounded and preload Daily before creating any paid provider call.
+const JOIN_LIMIT_MS = 35000;
 // After its hard deadline the server cleanup worker owns ending; allow it a margin.
 const CLOSE_GRACE_MS = 90000;
 const terminal = (session: VoiceSession | null) => session?.state === 'ended' || (session?.state === 'failed' && session.reason === 'voice_not_dispatched');
@@ -70,7 +70,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       stopLocal(); changeState('idle'); owner.clearRecovery(value.sessionId); currentRecovery.current = null; setRecovery(null); stopRequested.current = false;
       if (value.state === 'ended') { setRows(previous => [value, ...previous.filter(row => row.sessionId !== value.sessionId)].slice(0, 25)); setOpened(value); }
       setProvisional([]);
-      const heard = noAudioReason(remoteEnd.current); remoteEnd.current = '';
+      const heard = noAudioReason(remoteEnd.current) || value.reason === 'voice_no_customer_audio'; remoteEnd.current = '';
       setNotice(value.state === 'failed' ? 'The server confirmed this request was never sent. Microphone off; you can start when ready.' : hasSpeech(value) ? 'Conversation ended. The provider-fetched transcript is saved to your account.' : 'Conversation ended. No speech transcript was returned.');
       if (heard && !fresh.current) setError('The voice service could not hear your microphone, so it hung up. Check that this browser may use the microphone, then tap Start conversation.');
     } else if (value.state === 'ending' || stopRequested.current) {
@@ -209,6 +209,17 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       microphone.current = mic;
       const Daily = (await import('@daily-co/daily-js')).default;
       if (!alive.current || client.current !== owner || token !== generation.current) return;
+      const track = mic.getAudioTracks()[0];
+      if (!track || track.readyState !== 'live') throw Error('The microphone stopped before the call connected.');
+      track.enabled = true;
+      const call = Daily.createCallObject({ audioSource: track, videoSource: false, startVideoOff: true, startAudioOff: false });
+      transport.current = call;
+      setNotice('Preparing the audio connection…');
+      let loadTimer = 0;
+      try {
+        await Promise.race([call.load(), new Promise((_, reject) => { loadTimer = window.setTimeout(() => reject(Error('The audio connection could not prepare. Check your network and try again.')), 12000); })]);
+      } finally { clearTimeout(loadTimer); }
+      if (!alive.current || client.current !== owner || token !== generation.current || transport.current !== call || stopRequested.current) return;
       dispatched = true; locallyUnsent.current = false;
       setNotice(intent === 'resume' ? 'Reopening the same saved conversation…' : 'Starting the saved voice request…');
       const value = intent === 'resume' ? await owner.recover(saved.requestId) : await owner.start(saved.requestId);
@@ -219,9 +230,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       remember(value, owner);
       if (terminal(value)) return;
       if (value.state !== 'live' || !value.webCallUrl) { stopLocal(); changeState(value.state === 'ending' ? 'ending' : 'idle'); setNotice('Microphone off. The saved request has not confirmed a joinable conversation. Check its status.'); return; }
-      const track = mic.getAudioTracks()[0];
       if (!track || track.readyState !== 'live') throw Error('The microphone stopped before the call connected. Microphone off; tap Start conversation to try again.');
-      const call = Daily.createCallObject({ audioSource: track, videoSource: false, startVideoOff: true }); transport.current = call;
       const current = () => alive.current && client.current === owner && token === generation.current && transport.current === call;
       transcriptIds.current.clear(); setProvisional([]); setOpened(null); remoteEnd.current = '';
       call.on('track-started', event => {
@@ -246,11 +255,14 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       // The assistant leaving the room means the provider ended the call.
       call.on('participant-left', event => { if (current() && !event?.participant?.local) { remoteEnd.current ||= 'assistant-left'; stop(); } });
       call.on('error', () => { if (current()) { setError('The audio connection was interrupted. Microphone off; checking this saved conversation.'); stop(); } });
+      setNotice(`Connecting your microphone to ${assistantName}…`);
       let joinTimer = 0;
       try {
         await Promise.race([call.join({ url: value.webCallUrl }), new Promise((_, reject) => { joinTimer = window.setTimeout(() => reject(Error('The audio connection did not open in time. Microphone off; tap Start conversation to try again.')), JOIN_LIMIT_MS); })]);
       } finally { clearTimeout(joinTimer); }
       if (!current() || stopRequested.current) { try { await call.destroy(); } catch { /* Local audio was already stopped. */ } return; }
+      await call.setLocalAudio(true);
+      if (!current() || stopRequested.current) return;
       joinedDeadline.current = Date.now() + value.maxSeconds * 1000; setMuted(false); changeState('live'); setNotice('Microphone live. Your conversation will stop at its time limit.');
     } catch (cause) {
       if (!alive.current || client.current !== owner || token !== generation.current) return;
@@ -302,13 +314,13 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     <p role="status" className="cc-muted cc-small cc-mic-line">{notice}{mediaState === 'live' && muted ? ' Microphone muted.' : ''}{remaining !== null ? ` ${clock(remaining)} remaining.` : ''}</p>
     {audioBlocked && <p role="alert">Audio playback is blocked. Tap Resume audio and allow sound in this browser.</p>}
     {error && <p role="alert" className="cc-voice-error">{error}</p>}
-    {pending && !freshWaiting && <p className="cc-muted cc-small">Your microphone is off. Start new conversation closes the last one first, so you are never charged for two at once.</p>}
+    {pending && !freshWaiting && mediaState !== 'live' && mediaState !== 'connecting' && <p className="cc-muted cc-small">Your microphone is off. Start new conversation closes the last one first, so you are never charged for two at once.</p>}
     <details className="cc-fold"><summary>Microphone settings</summary>{active && <VoiceInputCheck deviceId={inputDevice} disabled={disabled || mediaState !== 'idle'} onTesting={value => { setTesting(value); callbacks.current.onTestingChange?.(value); }} onDevice={id => { setInputDevice(id); saveInputDevice(id); }}/>}</details>
     {!!provisional.length && <section className="cc-voice-provisional"><h3>Live captions · provisional</h3><p className="cc-muted cc-small">Temporary connection messages. They may be incomplete and are not your saved transcript.</p><div className="cc-transcript" aria-live="polite">{provisional.map((line, index) => <p key={index}><strong>{line.role === 'user' ? 'You' : assistantName}</strong>{line.text}</p>)}</div></section>}
     <section className="cc-voice-history" aria-label="Saved voice conversations"><div className="cc-heading-row"><h3>Saved voice conversations</h3><button className="cc-text-button" disabled={checking} onClick={() => void refresh()}>Refresh history</button></div><p className="cc-muted cc-small">Your latest 25 ended conversations. Opening one keeps the microphone off.</p>
       {!rows.length && <p className="cc-muted">No saved voice conversations loaded.</p>}
       {rows.map(row => <article key={row.sessionId} className="cc-card"><strong>{dateLabel(row.createdAt || row.result?.startedAt)}</strong><div className="cc-action-row"><button className="cc-secondary" disabled={checking} onClick={() => void open(row)}>Open saved conversation</button>{row.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(row.documentId)}`)}>View source transcript</a>}</div></article>)}
-      {opened && <article className="cc-card cc-voice-saved"><div className="cc-heading-row"><h3>Saved conversation</h3><button className="cc-text-button" onClick={() => setOpened(null)}>Close transcript</button></div>{result && hasSpeech(opened) ? <><p className="cc-muted cc-small">Provider-fetched speech-to-text estimate · may contain errors. This is the saved transcript, separate from temporary live captions.</p>{resultMessages.length ? resultMessages.map((message, index) => {
+      {opened && <article className="cc-card cc-voice-saved"><div className="cc-heading-row"><h3>Saved conversation</h3><button className="cc-text-button" onClick={() => setOpened(null)}>Close transcript</button></div>{opened.reason==='voice_no_customer_audio'&&<p role="alert">The voice service never received microphone audio. Check Microphone settings and your connection before starting again.</p>}{result && hasSpeech(opened) ? <><p className="cc-muted cc-small">Provider-fetched speech-to-text estimate · may contain errors. This is the saved transcript, separate from temporary live captions.</p>{resultMessages.length ? resultMessages.map((message, index) => {
         const key = opened.sessionId + ':' + index;
         const line = <p className="cc-voice-line" key={key}><strong>{message.role === 'user' ? 'You' : assistantName}</strong>{message.message}</p>;
         return canReport && message.role !== 'user' && message.message.trim() ? <div key={key}>{line}<ReportReply reply={{ kind: 'voice', sessionId: opened.sessionId, lineIndex: index }} /></div> : line;
