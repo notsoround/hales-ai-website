@@ -1,17 +1,23 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Moon } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Coins, Moon, Timer, Utensils } from 'lucide-react';
 import { sessionSnapshot, subscribeSession } from './accountSession';
-import { notifyDataChanged } from './dataChanges';
+import { notifyDataChanged, useDataChanged } from './dataChanges';
 import { fastingWindow } from './fastingScheduleModel';
+import { openLibraryReceipts } from './library';
+import { MealClockDialBand } from './MealClockDialBand';
+import { mealClockBand } from './mealClockDial';
+import { clockDuration, MEAL_CLOCK_WINDOW_MS, outsideMealClockView, type MealEnergyClock as ClockEstimate } from './mealEnergyClock';
 import { MealEnergyClock } from './MealEnergyClockCard';
 import { AccountScreenTime } from './noir/TodayScreenTime';
 import { durationLabel } from './noir/dialReadings';
 import { useNutritionData } from './nutritionApi';
-import { addDays, dayLabel, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay } from './nutritionModel';
+import { addDays, dayLabel, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay, type FoodHistoryMeal } from './nutritionModel';
 import { SavedMealDialog } from './SavedMealDialog';
-import { recordedSleepMinutes, sleepSourceLabel, useDailySleep } from './useDailySleep';
+import { bankCheckLabel, pendingActivity, spendMoney } from './spendingSummary';
+import { recordedSleepMinutes, sleepSourceLabel, useDailySleep, type DailySleep } from './useDailySleep';
 import { useFastingSchedule } from './useFastingSchedule';
 import { useMealEnergyClock } from './useMealEnergyClock';
+import { useSpendingSummary } from './useSpendingSummary';
 import './account-time-workspace.css';
 
 const EARLIEST_SLEEP_DATE = '1970-01-01';
@@ -19,6 +25,7 @@ const EARLIEST_SLEEP_DATE = '1970-01-01';
 type TimeWorkspaceProps = {
   onOpenFood: () => void;
   onOpenSleep: () => void;
+  onOpenSpending?: () => void;
 };
 
 export function AccountTimeWorkspace(props: TimeWorkspaceProps) {
@@ -26,27 +33,44 @@ export function AccountTimeWorkspace(props: TimeWorkspaceProps) {
   return session.identity ? <AccountTimeReading key={session.generation} {...props} /> : null;
 }
 
-function AccountTimeReading({ onOpenFood, onOpenSleep }: TimeWorkspaceProps) {
+function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => openLibraryReceipts({ bank: true }) }: TimeWorkspaceProps) {
   const [now, setNow] = useState(Date.now);
   const [mealId, setMealId] = useState<string | null>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
+  const [sleepHistoryOpen, setSleepHistoryOpen] = useState(false);
+  const [spendRevision, setSpendRevision] = useState(0);
+  const mealTrigger = useRef<HTMLElement | null>(null);
+  const sourcesSummary = useRef<HTMLElement | null>(null);
   const { history, settings, loading, error, reload } = useNutritionData();
   const { clock, activity } = useMealEnergyClock(history, settings, now, true, true);
-  const { plan } = useFastingSchedule();
-  const nextFast = plan && fastingWindow(plan, now);
   const today = nutritionDay(new Date(now));
   const lastMeal = history && lastLoggedMeal(history.meals, new Date(now));
   const lastMealTime = lastMeal?.consumedAt;
+  const elapsedMinutes = lastMealTime ? Math.floor((now - Date.parse(lastMealTime)) / 60000) : null;
   const missingTimes = Boolean(history?.undatedLoggedCount || history?.unknownTimeCount);
   const partialHistory = !!history && (!history.complete || missingTimes);
-  const checkingFood = !history && !error;
+  const { plan } = useFastingSchedule();
+  const window = plan && fastingWindow(plan, now);
+  const targetReached = window?.active && !partialHistory && elapsedMinutes !== null && plan && elapsedMinutes >= plan.hours * 60;
+  const sleep = useDailySleep(today);
+  const sleepMinutes = sleepDuration(sleep.sleep);
+  const spending = useSpendingSummary(today, 'day', spendRevision);
+  const refreshSpending = () => setSpendRevision(n => n + 1);
+  useDataChanged(['purchase'], refreshSpending);
+  const spend = spending.summary;
+  const knownSpend = typeof spend?.netCents === 'number';
+  const pending = spend ? pendingActivity(spend).preview : '';
+  const bankChecked = bankCheckLabel(spend?.coverage.bankCheckedAt);
+  const openMeal = (id: string, trigger: HTMLElement) => {
+    mealTrigger.current = trigger;
+    setMealId(id);
+  };
 
   useEffect(() => {
     const update = () => setNow(Date.now());
-    const timer = window.setInterval(update, 30_000);
+    const timer = globalThis.setInterval(update, 15_000);
     document.addEventListener('visibilitychange', update);
     return () => {
-      window.clearInterval(timer);
+      globalThis.clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
   }, []);
@@ -54,93 +78,153 @@ function AccountTimeReading({ onOpenFood, onOpenSleep }: TimeWorkspaceProps) {
   return <section className="cc-time-workspace" aria-labelledby="cc-time-title">
     <header className="cc-time-header">
       <h1 id="cc-time-title">Clock</h1>
-      <p><CalendarDays size={16} aria-hidden="true" /> <time dateTime={today}>
-        {dayLabel(today, { weekday: 'long', month: 'long', day: 'numeric' })}
-      </time> · Central time</p>
+      <time dateTime={today}>{dayLabel(today, { weekday: 'short', month: 'short', day: 'numeric' })} · Central</time>
     </header>
-    {clock ? <MealEnergyClock clock={clock} activity={activity} now={now}
-      historyComplete={!!history?.complete} timeMissing={missingTimes} initiallyExpanded
-      onOpenMeal={(id, trigger) => {
-        returnFocus.current = trigger;
-        setMealId(id);
-      }}
-      onOpenHistory={onOpenFood} /> :
-      <section className="cc-card cc-time-card" aria-labelledby="cc-time-meal-heading">
-        <h2 id="cc-time-meal-heading">Meal energy clock</h2>
-        <p role="status">{checkingFood || loading || (history && activity.loading) ?
-          'Checking the meal log and energy estimates…' : 'Meal energy clock is unavailable.'}</p>
-      </section>}
-    <section className="cc-card cc-time-card" aria-labelledby="cc-time-elapsed-heading">
-      <h2 id="cc-time-elapsed-heading">{partialHistory ? 'Time since latest timed meal entry' : 'Time since last logged meal'}</h2>
-      {lastMealTime ? <>
-        <p className="cc-time-reading">{durationLabel(Math.floor((now - Date.parse(lastMealTime)) / 60_000))}</p>
-        <p><time dateTime={lastMealTime}>{mealTimeLabel(lastMealTime)}</time></p>
-        <p>{partialHistory ? 'The log has gaps or meals without a saved time.' : 'Based on confirmed entries in your food log.'}</p>
-      </> : <p role="status">{checkingFood || loading ? 'Checking the meal log…' : !history ? 'Couldn’t load the meal log.' :
-        partialHistory ? 'No timed meal entry in the available history.' : 'No meals with a saved eating time yet.'}</p>}
-      {nextFast && <div className="cc-time-plan">
-        <strong>{nextFast.active ? 'Scheduled fasting window' : 'Next planned fast'}</strong>
-        <p><time dateTime={new Date(nextFast.start).toISOString()}>{mealTimeLabel(new Date(nextFast.start).toISOString())}</time>
-          {' – '}<time dateTime={new Date(nextFast.end).toISOString()}>{mealTimeLabel(new Date(nextFast.end).toISOString())}</time></p>
-        <p>From your fasting schedule.</p>
-      </div>}
-      {error && <p role="status">{error}</p>}
-      <div className="cc-time-actions">
-        <button type="button" className="cc-secondary" onClick={onOpenFood}>Food log <ChevronRight size={15} aria-hidden="true" /></button>
-        {error && <button type="button" className="cc-secondary" onClick={() => void reload()}>Retry meal log</button>}
+    {lastMeal && elapsedMinutes !== null && <section className="cc-time-hero cc-card" aria-labelledby="cc-time-meal-heading">
+      <h2 id="cc-time-meal-heading"><Utensils size={17} aria-hidden="true" /> Meal energy</h2>
+      <MealDial clock={clock} meal={lastMeal} elapsed={elapsedMinutes} now={now} />
+      <button className="cc-time-latest" type="button" onClick={event => openMeal(lastMeal.id, event.currentTarget)}>
+        <span><small>{partialHistory ? 'Latest timed entry' : 'Last logged meal'}</small><strong>{lastMeal.description || 'Logged meal'}</strong></span>
+        <time dateTime={lastMealTime ?? undefined}>{mealTimeLabel(lastMealTime, false)}</time>
+        <ChevronRight size={17} aria-hidden="true" />
+      </button>
+      {clock && <MealEnergyClock clock={clock} activity={activity} now={now} compact
+        historyComplete={!!history?.complete} timeMissing={missingTimes} onOpenMeal={openMeal} onOpenHistory={onOpenFood} />}
+    </section>}
+    <div className="cc-time-readings">
+      {(elapsedMinutes !== null || window) && <details className="cc-time-reading-panel cc-card">
+        <summary><Timer size={18} aria-hidden="true" /><span>Fasting<small>{partialHistory ? 'Since latest timed entry' : 'Since last logged meal'}</small></span>
+          {elapsedMinutes !== null && <strong>{durationLabel(elapsedMinutes)}</strong>}<ChevronDown size={16} aria-hidden="true" /></summary>
+        <div className="cc-time-reading-body">
+          <p>{partialHistory ? 'Some confirmed entries may be missing a time or absent from the loaded history.' : 'Elapsed time follows the last confirmed eating time in your food log.'}</p>
+          {window && plan && <>
+            <p>{window.active ? 'Scheduled window' : 'Next planned fast'} · <time dateTime={new Date(window.start).toISOString()}>{mealTimeLabel(new Date(window.start).toISOString())}</time>
+              {' – '}<time dateTime={new Date(window.end).toISOString()}>{mealTimeLabel(new Date(window.end).toISOString())}</time></p>
+            {window.active && elapsedMinutes !== null && !partialHistory && <p className="cc-time-target" data-reached={Boolean(targetReached)}>
+              {targetReached ? 'Logged time reached' : 'Working toward'} your saved {plan.hours} h target.
+            </p>}
+          </>}
+        </div>
+      </details>}
+      {sleepMinutes !== null && sleep.sleep && <details className="cc-time-reading-panel cc-card">
+        <summary><Moon size={18} aria-hidden="true" /><span>Sleep<small>{recordedSleepMinutes(sleep.sleep) === null ? 'Last night’s session' : 'Last night'}</small></span>
+          <strong>{durationLabel(sleepMinutes)}</strong><ChevronDown size={16} aria-hidden="true" /></summary>
+        <div className="cc-time-reading-body">
+          <SleepReading sleep={sleep.sleep} />
+          <button type="button" className="cc-secondary" onClick={() => { setSleepHistoryOpen(true); sourcesSummary.current?.focus(); }}>Sleep history</button>
+        </div>
+      </details>}
+      <AccountScreenTime refreshDay={today} compact />
+      {knownSpend && spend && <details className="cc-time-reading-panel cc-card">
+        <summary><Coins size={18} aria-hidden="true" /><span>Spent today<small>{spend.coverage.status === 'complete' ? 'Net spending' : 'Recorded subtotal'}</small></span>
+          <strong>{spendMoney(spend.netCents)}</strong><ChevronDown size={16} aria-hidden="true" /></summary>
+        <div className="cc-time-reading-body">
+          <dl>{([['Posted charges', spend.postedCents], ['Cash', spend.cashCents], ['Refunds', spend.refundCents]] as const)
+            .filter(([, cents]) => cents !== null)
+            .map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{spendMoney(cents)}</dd></div>)}</dl>
+          <p>{spend.coverage.bankComplete ? 'Posted charges and logged cash, less refunds.' : 'Bank coverage is incomplete. This subtotal uses the records available.'}</p>
+          {pending && <p>{pending} · separate from this total</p>}
+          {bankChecked && <p>{bankChecked}</p>}
+          <button type="button" className="cc-secondary" onClick={onOpenSpending}>Receipts and bank history <ChevronRight size={15} aria-hidden="true" /></button>
+        </div>
+      </details>}
+    </div>
+    <details className="cc-time-sources" open={sleepHistoryOpen || undefined} onToggle={event => setSleepHistoryOpen(event.currentTarget.open)}>
+      <summary ref={sourcesSummary}>Sources and history <ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="cc-time-reading-body">
+        {!lastMeal && <p>{loading || (!history && !error) ? 'Checking your meal log…' : !history ? 'Couldn’t load your meal log.' : 'No confirmed meal with a saved eating time.'}</p>}
+        {error && <p>{error} <button type="button" onClick={() => void reload()}>Retry meal log</button></p>}
+        <p>Screen time covers the Android apps in your saved reports.</p>
+        {!knownSpend && <p>{spending.failed ? 'Couldn’t load spending.' : spend ? 'No spending total is available for today.' : 'Checking spending…'}
+          {spending.failed && <> <button type="button" onClick={refreshSpending}>Retry spending</button></>}</p>}
+        <div className="cc-time-links">
+          <button className="cc-secondary" type="button" onClick={onOpenFood}>Food log</button>
+          <button className="cc-secondary" type="button" onClick={onOpenSpending}>Receipts and bank history</button>
+        </div>
+        {sleepHistoryOpen && <SleepHistory today={today} onOpenSleep={onOpenSleep} />}
       </div>
-    </section>
-    <SleepReading today={today} onOpenSleep={onOpenSleep} />
-    <AccountScreenTime refreshDay={today} expanded />
+    </details>
     {mealId && <SavedMealDialog mealId={mealId} meals={history?.meals ?? []} onSelect={setMealId}
-      onClose={() => setMealId(null)} returnFocus={returnFocus} onUpdated={() => notifyDataChanged('food')} />}
+      onClose={() => setMealId(null)} returnFocus={mealTrigger} onUpdated={() => notifyDataChanged('food')} />}
   </section>;
 }
 
-function SleepReading({ today, onOpenSleep }: Pick<TimeWorkspaceProps, 'onOpenSleep'> & { today: string }) {
+function MealDial({ clock, meal, elapsed, now }: { clock: ClockEstimate | null; meal: FoodHistoryMeal; elapsed: number; now: number }) {
+  const band = clock && mealClockBand(clock);
+  const active = !!band?.segments.length;
+  const expired = outsideMealClockView(meal, now);
+  const balance = band?.remaining;
+  const measured = active && typeof balance === 'number';
+  const elapsedFraction = Math.min(1, elapsed * 60_000 / MEAL_CLOCK_WINDOW_MS);
+  const protein = meal.total?.protein_g;
+  return <>
+    <div className="cc-time-dial" data-meter={measured ? 'depletion' : 'elapsed'}>
+      <svg viewBox="0 0 256 220" aria-hidden="true">
+        <path className="cc-time-arc-track" d="M 51.6 204.4 A 108 108 0 1 1 204.4 204.4" />
+        {active && band ? <MealClockDialBand band={band} size={256} radius={98} /> :
+          <path className="cc-time-arc-fill" d="M 51.6 204.4 A 108 108 0 1 1 204.4 204.4" pathLength={1}
+            strokeDasharray={`${elapsedFraction} 1`}/>}
+      </svg>
+      <div className="cc-time-dial-reading">
+        <strong>{measured ? (balance > 0 && balance < 1 ? '<1' : '~' + Math.round(balance).toLocaleString()) : durationLabel(elapsed)}</strong>
+        <span>{measured ? band?.partial ? 'known kcal remaining' : 'estimated kcal remaining' : 'since latest meal entry'}</span>
+        {measured && band?.finish && <small>{band.finish.clipped ? 'View clears in ' : 'Estimated time left '}<b>{clockDuration(band.finish.inMs)}</b></small>}
+        {expired && <small>Outside the 16-hour view</small>}
+        {!expired && !measured && !!clock?.recentMealCount && <small>{balance === 0 ? 'Estimated balance cleared' : 'Energy estimate unavailable'}</small>}
+      </div>
+    </div>
+    <p className="cc-time-meal-summary">
+      {measured ? <span>{durationLabel(elapsed)} since latest meal entry</span> : <span>Elapsed time from the saved food log</span>}
+      {typeof protein === 'number' && Number.isFinite(protein) && protein >= 0 && <span>{Math.round(protein * 10) / 10} g protein logged</span>}
+    </p>
+  </>;
+}
+
+function sleepDuration(sleep: DailySleep | null) {
+  const asleep = recordedSleepMinutes(sleep);
+  const session = sleep?.status === 'recorded' ? sleep.sessionMinutes : null;
+  return asleep ?? (typeof session === 'number' && Number.isFinite(session) && session >= 0 && session <= 1440 ? session : null);
+}
+
+function SleepReading({ sleep }: { sleep: DailySleep }) {
+  const reportedAt = typeof sleep.reportedAt === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(sleep.reportedAt) &&
+    Number.isFinite(Date.parse(sleep.reportedAt)) ? sleep.reportedAt : null;
+  return <>
+    <p>{sleepSourceLabel(sleep)}</p>
+    {reportedAt && <p>{sleep.source === 'google_sleep_api_phone' ? 'Phone estimate ended' : 'Reported'}{' '}
+      <time dateTime={reportedAt}>{mealTimeLabel(reportedAt)}</time></p>}
+    <p>Bedtime and wake time aren’t included in this summary.</p>
+  </>;
+}
+
+function SleepHistory({ today, onOpenSleep }: Pick<TimeWorkspaceProps, 'onOpenSleep'> & { today: string }) {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const headingId = useId();
   const dateId = useId();
   const day = selectedDay ?? today;
   const { sleep, loading, error, retry } = useDailySleep(day);
-  const asleep = recordedSleepMinutes(sleep);
-  const session = sleep?.status === 'recorded' && typeof sleep.sessionMinutes === 'number' &&
-    Number.isFinite(sleep.sessionMinutes) && sleep.sessionMinutes >= 0 && sleep.sessionMinutes <= 1440 ? sleep.sessionMinutes : null;
-  const reportedAt = sleep?.status === 'recorded' && typeof sleep.reportedAt === 'string' &&
-    /(?:Z|[+-]\d\d:\d\d)$/.test(sleep.reportedAt) && Number.isFinite(Date.parse(sleep.reportedAt)) ? sleep.reportedAt : null;
+  const minutes = sleepDuration(sleep);
   const unavailable = error || sleep?.status === 'unavailable';
   const selectDay = (value: string) => {
     if (validDay(value) && value >= EARLIEST_SLEEP_DATE && value <= today) setSelectedDay(value === today ? null : value);
   };
-
-  return <section className="cc-card cc-time-card" aria-labelledby={headingId}>
-    <h2 id={headingId}><Moon size={19} aria-hidden="true" /> Sleep</h2>
-    <div className="cc-time-date-field">
-      <label htmlFor={dateId}>Sleep date</label>
-      <div className="cc-time-date-controls">
-        <button type="button" className="cc-secondary" aria-label="Previous sleep date" disabled={day === EARLIEST_SLEEP_DATE} onClick={() => selectDay(addDays(day, -1))}>
-          <ChevronLeft size={19} aria-hidden="true" />
-        </button>
-        <input id={dateId} type="date" value={day} min={EARLIEST_SLEEP_DATE} max={today} onChange={event => selectDay(event.target.value)} />
-        <button type="button" className="cc-secondary" aria-label="Next sleep date" onClick={() => selectDay(addDays(day, 1))} disabled={day >= today}>
-          <ChevronRight size={19} aria-hidden="true" />
-        </button>
-      </div>
+  return <section className="cc-time-sleep-history" aria-label="Sleep history">
+    <h2>Sleep history</h2>
+    <label htmlFor={dateId}>Sleep date</label>
+    <div className="cc-time-date-controls">
+      <button type="button" className="cc-secondary" aria-label="Previous sleep date" disabled={day === EARLIEST_SLEEP_DATE} onClick={() => selectDay(addDays(day, -1))}>
+        <ChevronLeft size={19} aria-hidden="true" />
+      </button>
+      <input id={dateId} type="date" value={day} min={EARLIEST_SLEEP_DATE} max={today} onChange={event => selectDay(event.target.value)} />
+      <button type="button" className="cc-secondary" aria-label="Next sleep date" onClick={() => selectDay(addDays(day, 1))} disabled={day >= today}>
+        <ChevronRight size={19} aria-hidden="true" />
+      </button>
     </div>
     {loading ? <p role="status">Checking sleep…</p> :
-      unavailable ? <p role="status">Couldn’t load sleep for this date.</p> :
+      unavailable ? <p role="status">Couldn’t load sleep for this date. <button type="button" onClick={retry}>Retry sleep</button></p> :
       sleep?.status === 'recorded' ? <>
-        {asleep !== null && <p className="cc-time-reading">{durationLabel(asleep)} <small>asleep</small></p>}
-        {session !== null && <p className={asleep === null ? 'cc-time-reading' : undefined}>{durationLabel(session)} <small>session</small></p>}
-        {asleep === null && session === null && <p>Sleep recorded. Duration unavailable.</p>}
-        <p>{sleepSourceLabel(sleep)}</p>
-        {reportedAt && <p>{sleep.source === 'google_sleep_api_phone' ? 'Phone estimate ended' : 'Reported'}{' '}
-          <time dateTime={reportedAt}>{mealTimeLabel(reportedAt)}</time></p>}
-        <p>Bedtime and wake time aren’t included in this summary.</p>
+        <p>{minutes === null ? 'Sleep recorded. Duration unavailable.' : durationLabel(minutes) + (recordedSleepMinutes(sleep) === null ? ' session' : ' asleep')}</p>
+        <SleepReading sleep={sleep} />
       </> : <p role="status">{sleep?.reason === 'collecting' ? 'Phone is still collecting sleep.' : 'No sleep recorded for this date.'}</p>}
-    <div className="cc-time-actions">
-      <button type="button" className="cc-secondary" onClick={onOpenSleep}>Fitness <ChevronRight size={15} aria-hidden="true" /></button>
-      {unavailable && <button type="button" className="cc-secondary" onClick={retry}>Retry sleep</button>}
-    </div>
+    <button className="cc-secondary" type="button" onClick={onOpenSleep}>Fitness <ChevronRight size={15} aria-hidden="true" /></button>
   </section>;
 }
