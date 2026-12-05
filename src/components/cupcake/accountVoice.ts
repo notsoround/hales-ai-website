@@ -94,7 +94,9 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
     || (value.reason !== undefined && (typeof value.reason !== 'string' || value.reason.length > 200))) throw invalid();
   const out: VoiceSession = {sessionId:value.sessionId,state:value.state as VoiceSession['state'],expiresAt:value.expiresAt,maxSeconds:value.maxSeconds};
   if (value.allowanceLimited === true) { out.allowanceLimited = true; out.reservedMicros = value.reservedMicros as number; }
-  if (value.cameraAvailable === true && typeof value.cameraFrameLimit === 'number' && Number.isSafeInteger(value.cameraFrameLimit) && value.cameraFrameLimit > 0) {
+  if (typeof value.cameraAvailable === 'boolean' && typeof value.cameraFrameLimit === 'number'
+      && Number.isSafeInteger(value.cameraFrameLimit) && value.cameraFrameLimit > 0
+      && (value.cameraAvailable || value.cameraFramesRemaining === 0)) {
     out.cameraFrameLimit = value.cameraFrameLimit;
     if (typeof value.cameraFramesRemaining === 'number' && Number.isSafeInteger(value.cameraFramesRemaining) &&
         value.cameraFramesRemaining >= 0 && value.cameraFramesRemaining <= value.cameraFrameLimit) out.cameraFramesRemaining = value.cameraFramesRemaining;

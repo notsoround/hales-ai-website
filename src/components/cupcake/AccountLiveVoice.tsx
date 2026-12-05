@@ -670,7 +670,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         throw new DOMException('Sharing stopped.', 'AbortError');
       }
       if (cause instanceof AccountRequestError) {
-        const limit = /budget|allowance|exhausted|frame_limit/.test(cause.code);
+        const limit = /budget|allowance|exhausted|camera_limit/.test(cause.code);
+        if (cause.code === 'voice_scene_unconfirmed' || cause.code === 'voice_scene_in_progress') throw cause;
         throw new LiveCallCameraUnavailableError(limit
           ? 'Camera allowance reached for this call. You can keep talking.'
           : 'Cupcake couldn’t read this view. You can keep talking.');
