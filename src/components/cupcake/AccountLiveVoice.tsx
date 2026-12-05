@@ -29,12 +29,13 @@ const noAudioReason = (reason: unknown) => typeof reason === 'string' && /custom
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
 const dateLabel = (value: unknown) => { const time = deadline(value); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Saved conversation'; };
 
-export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, intakeInterview = false, onReviewIntake, onExitInterview }: {
-  intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
+export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview }: {
+  hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
   assistantName: string; active: boolean; keepMediaOnHide: boolean; disabled: boolean;
   onStateChange: (state: MediaState) => void; onStopReady: (stop: (() => void) | null) => void;
   onTestingChange?: (testing: boolean) => void;
 }) {
+  const [includeSetup, setIncludeSetup] = useState(false);
   const [config, setConfig] = useState<VoiceConfig | null>(null);
   const [session, setSession] = useState<VoiceSession | null>(null), [recovery, setRecovery] = useState<VoiceRecovery | null>(null);
   const [rows, setRows] = useState<VoiceSession[]>([]), [opened, setOpened] = useState<VoiceSession | null>(null);
@@ -200,7 +201,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     let dispatched = false;
     try {
       // The explicit start saves its id before capture; denied permission never sends it.
-      const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined) : currentRecovery.current!;
+      const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined, !intakeInterview && hasCompleteSetup && includeSetup) : currentRecovery.current!;
       currentRecovery.current = saved; setRecovery(saved);
       locallyUnsent.current = intent === 'start';
       if (intent === 'start' && terminal(currentSession.current)) { currentSession.current = null; setSession(null); }
@@ -223,12 +224,13 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (!alive.current || client.current !== owner || token !== generation.current || transport.current !== call || stopRequested.current) return;
       dispatched = true; locallyUnsent.current = false;
       setNotice(intent === 'resume' ? 'Reopening the same saved conversation…' : 'Starting the saved voice request…');
-      const value = intent === 'resume' ? await owner.recover(saved.requestId) : await owner.start(saved.requestId);
+      const value = intent === 'resume' ? await owner.recover(saved.requestId) : await owner.start(saved.requestId, intakeInterview ? 'intake' : undefined, !intakeInterview && hasCompleteSetup && includeSetup);
       if (!alive.current || client.current !== owner || token !== generation.current || stopRequested.current) {
         if (!terminal(value)) { if (alive.current && client.current === owner) { currentSession.current = value; setSession(value); void finish(owner, value); } else owner.endOnPageHide(value.sessionId); }
         return;
       }
       remember(value, owner);
+      setIncludeSetup(false);
       if (terminal(value)) return;
       if (value.state !== 'live' || !value.webCallUrl) { stopLocal(); changeState(value.state === 'ending' ? 'ending' : 'idle'); setNotice('Microphone off. The saved request has not confirmed a joinable conversation. Check its status.'); return; }
       if (!track || track.readyState !== 'live') throw Error('The microphone stopped before the call connected. Microphone off; tap Start conversation to try again.');
@@ -307,6 +309,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     </details>
     {intakeInterview && config?.available && !config.intakeAvailable && <p role="status">Voice interviews are unavailable. You can still enter your answers in setup.</p>}
     {!config?.available && <p role="status" className="cc-muted">{config ? `Live voice is currently unavailable. You can still use Text or Record.` : 'Checking live voice availability…'}</p>}
+    {!intakeInterview && hasCompleteSetup && config?.intakeAvailable && mediaState === 'idle' && (!pending || missing) &&
+      <label className="cc-voice-setup"><input type="checkbox" checked={includeSetup} onChange={event => setIncludeSetup(event.target.checked)}/>
+        Include my saved goal and coaching style in this call</label>}
     <div className="cc-action-row">
       {!pending && mediaState === 'idle' && <button className="cc-primary" disabled={!active || disabled || testing || checking || !config?.available || (intakeInterview && !config.intakeAvailable)} onClick={() => void connect('start')}><Headphones size={20}/>Start conversation</button>}
       {missing && pending && mediaState === 'idle' && <button className="cc-primary" disabled={!active || disabled || testing || checking || !config?.available || (intakeInterview && !config.intakeAvailable)} onClick={() => void connect('start')}><Headphones size={20}/>Start conversation</button>}

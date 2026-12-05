@@ -3,7 +3,7 @@ import { personalStorage } from './personalStorage';
 export { AccountRequestError } from './accountSession';
 
 export type VoiceConfig = { intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number };
-export type VoiceRecovery = { purpose?: 'intake'; requestId: string; sessionId?: string };
+export type VoiceRecovery = { includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
   source: 'vapi_authenticated_call_read'; evidenceType: 'speech-to-text estimate'; providerCallId: string;
@@ -26,11 +26,12 @@ const invalid = () => new AccountRequestError('The voice service returned an inc
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 function recovery(value: unknown): VoiceRecovery {
-  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose')
+  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose' && k !== 'includeSetup')
+    || (value.includeSetup !== undefined && (value.includeSetup !== true || value.purpose !== undefined))
     || (value.purpose !== undefined && value.purpose !== 'intake')
     || typeof value.requestId !== 'string' || !UUID.test(value.requestId)
     || (value.sessionId !== undefined && (typeof value.sessionId !== 'string' || !UUID.test(value.sessionId)))) throw invalid();
-  return { requestId: value.requestId, ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
+  return { requestId: value.requestId, ...(value.includeSetup === true ? {includeSetup: true as const} : {}), ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
 }
 
 function savedResult(value: unknown): VoiceResult {
@@ -124,13 +125,12 @@ export class AccountVoiceClient {
     try {this.storage.setItem(KEY,JSON.stringify(value));if (JSON.stringify(this.readRecovery()) !== JSON.stringify(value)) throw Error();}
     catch {throw new AccountRequestError('This browser cannot save voice recovery. Enable local storage before starting a conversation.', 'voice_recovery_unavailable');}
   }
-  prepare(purpose?: 'intake'): VoiceRecovery {
+  prepare(purpose?: 'intake', includeSetup = false): VoiceRecovery {
     const held = this.readRecovery();
-    if (held) {
-      if (held.purpose !== purpose) throw new AccountRequestError('Finish the previous voice request before switching conversations.', 'voice_request_purpose_conflict');
-      return held;
-    }
-    const value = { requestId: crypto.randomUUID(), ...(purpose ? { purpose } : {}) };
+    if (held?.sessionId) return held;
+    // Keep the original id even after a failed microphone check. The server
+    // rejects a purpose or context change if this id has already dispatched.
+    const value = { requestId: held?.requestId || crypto.randomUUID(), ...(includeSetup ? {includeSetup: true as const} : {}), ...(purpose ? { purpose } : {}) };
     this.save(value);
     return value;
   }
@@ -162,9 +162,13 @@ export class AccountVoiceClient {
     if (sessions.some(s=>s.state!=='ended') || new Set(sessions.map(s=>s.sessionId)).size!==sessions.length) throw invalid();
     return sessions;
   }
-  async start(requestId: string) {
+  async start(requestId: string, purpose?: 'intake', includeSetup = false) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
-    return this.accept(await this.request('start',{request_id:requestId,...(held.purpose ? {purpose:held.purpose} : {})}),true,requestId);
+    if (held.purpose !== purpose || Boolean(held.includeSetup) !== includeSetup) {
+      throw new AccountRequestError('Voice setup changed. Check the existing request before trying again.', 'voice_request_setup_conflict');
+    }
+    const body = { request_id: requestId, ...(purpose ? { purpose } : {}), ...(includeSetup ? { includeSetup: true } : {}) };
+    return this.accept(await this.request('start', body), true, requestId);
   }
   async recover(requestId: string) {
     if (!UUID.test(requestId)) throw invalid();

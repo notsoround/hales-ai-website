@@ -16,7 +16,7 @@ import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
 import { todayGuidance } from './todayGuidance';
-import { useTodayGuidance } from '../todayGuidancePreference';
+import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
 import { useLab } from '../labsFlags';
@@ -232,6 +232,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
   const showGuidance=useTodayGuidance();
+  const nextStepVisible = useNextStepVisible();
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -469,7 +470,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
         <span><strong>Live conversation</strong><small>Talk to {assistantName}</small></span>
       </button>
     </div>
-    <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} setupGoal={setupGoal} coachingStyle={coachingStyle} />
+    {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} setupGoal={setupGoal} coachingStyle={coachingStyle} />}
     <TodayCommitmentBar
       sky={sky}
       commitment={commitment ? { ...commitment, done: effectiveDone } : null}
