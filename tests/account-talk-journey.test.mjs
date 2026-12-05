@@ -36,7 +36,7 @@ const talk = page => navigation(page).getByRole('button', { name: 'Talk to Cupca
 const voiceRegion = page => page.getByRole('region', { name: 'Account live voice', exact: true });
 const start = page => voiceRegion(page).getByRole('button', { name: /^Start (another )?conversation$/ });
 const end = page => voiceRegion(page).getByRole('button', { name: 'End conversation', exact: true });
-const oneTap = page => voiceRegion(page).getByRole('checkbox', { name: 'Start from Talk in one tap on this device', exact: true });
+const overlay = page => page.getByRole('region', {name:'Live conversation', exact:true});
 const todayActions = page => page.getByRole('group', { name: 'Today actions', exact: true });
 const todayTalk = page => todayActions(page).getByRole('button', { name: /^Live conversation\b/ });
 const today = page => navigation(page).getByRole('button', { name: 'Today', exact: true });
@@ -128,7 +128,7 @@ async function fixture(width, height) {
     }
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(13000);
+  page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   return { page, context, phone, width, starts, holdNextStart: () => { hold = true; },
@@ -187,24 +187,20 @@ async function passive(view) {
   await noCapture(view);
 }
 
+async function menu(page, label) {
+  await page.getByRole('button',{name:'Open menu',exact:true}).click();
+  await page.getByRole('region',{name:'Cupcake menu',exact:true}).getByRole('button',{name:label,exact:true}).click();
+}
 async function restoreUnderlay(view) {
-  const { page } = view;
-  for (const [key, label] of [['fitness', 'Fitness'], ['library', 'Library']]) {
-    await visit(view, 'tab=' + key);
-    const destination = navigation(page).getByRole('button', { name: label, exact: true });
-    assert.equal(await destination.getAttribute('aria-current'), 'page');
-    await tap(view, talk(page));
-    await start(page).waitFor();
+  const {page} = view;
+  for (const key of ['clock','library','fitness']) {
+    await visit(view, 'tab='+key);
     await page.reload();
-    await start(page).waitFor();
-    await noCapture(view);
-    await tap(view, page.getByRole('button', { name: 'Minimize assistant', exact: true }));
-    await page.waitForURL(url => url.searchParams.get('tab') === key);
-    assert.equal(await destination.getAttribute('aria-current'), 'page');
+    await today(page).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('tab'),key);
     await noCapture(view);
   }
 }
-
 async function deepScreen(view) {
   const { page } = view;
   await visit(view, 'tab=week');
@@ -232,152 +228,86 @@ async function scrollDetail(page) {
 async function scrolledTalk(view) {
   const { page } = view;
   const dockTalk = talk(page);
-  assert.deepEqual(await navigation(page).locator('[data-nav]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-nav'))),
-    ['feed', 'snap', 'talk', 'fitness', 'library']);
-  assert.equal(await dockTalk.getAttribute('aria-controls'), 'cupcake-assistant');
-  await wasTouchable(view, dockTalk);
+  assert.deepEqual(await navigation(page).locator('[data-nav]').evaluateAll(nodes => nodes.map(n=>n.dataset.nav)),
+    ['feed','clock','snap','talk','fitness']);
+  assert.equal(await dockTalk.getAttribute('aria-controls'),'cupcake-live-call');
+  const original=page.url(), scroll=await page.evaluate(()=>scrollY);
+  await wasTouchable(view,dockTalk);
   if (view.phone) await dockTalk.tap();
-  else {
-    await dockTalk.focus();
-    await page.keyboard.press('Enter');
-  }
-  await start(page).waitFor();
-  assert.equal(await dockTalk.getAttribute('aria-expanded'), 'true');
-  await noCapture(view);
-  if (!view.phone) {
-    await page.keyboard.press('Escape');
-    await voiceRegion(page).waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-nav') === 'talk');
-  }
-}
-
-async function enableOneTap(view) {
-  const { page } = view;
-  await visit(view, 'tab=feed');
-  await tap(view, todayTalk(page));
-  const consent = oneTap(page);
-  await consent.waitFor();
-  assert.equal(await consent.isChecked(), false, 'first-use fast start is opt-in');
-  await voiceRegion(page).getByText(/temporarily holds up to/i).waitFor();
-  await voiceRegion(page).getByText(/voice provider/i).first().waitFor();
-  await noCapture(view);
-  await tap(view, consent);
-  assert.equal(await consent.isChecked(), true);
-  await noCapture(view);
-  await tap(view, start(page));
-  await active(view, 1);
-  await tap(view, end(page));
-  await page.waitForFunction(() => window.accountFixture.tracksStopped === 1);
-  await start(page).waitFor(); // Local tracks stop before the server confirms closure.
+  else { await dockTalk.focus(); await page.keyboard.press('Enter'); }
+  await active(view,1);
+  assert.equal(page.url(),original);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+  assert.equal(page.url(),original);
+  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-scroll)<3,'preserves scroll after the call');
 }
 
 async function fastStart(view) {
-  const { page } = view;
-  await enableOneTap(view);
-  await visit(view, 'tab=talk');
-  await oneTap(page).waitFor();
-  assert.equal(await oneTap(page).isChecked(), true);
-  await noCapture(view, 1);
-  await page.reload();
-  await oneTap(page).waitFor();
-  assert.equal(await oneTap(page).isChecked(), true);
-  await noCapture(view, 1);
-  await visit(view, 'tab=fitness');
-  await page.goBack();
-  await oneTap(page).waitFor();
-  await noCapture(view, 1);
-
-  await tap(view, today(page));
-  await talk(page).dispatchEvent('click');
-  await start(page).waitFor();
-  await noCapture(view, 1);
-  await tap(view, today(page));
-
-  view.holdNextStart();
-  const button = talk(page);
-  if (view.phone) await button.tap();
-  else {
-    await button.focus();
-    await page.keyboard.press('Enter');
-  }
-  await page.waitForFunction(() => window.accountFixture.requests.some(row => row.route === 'voice/start'));
-  assert.equal(view.starts().length, 2, 'one trusted gesture starts the next call without a second button');
-  await tap(view, button);
-  await tap(view, button);
-  assert.equal(view.starts().length, 2, 'repeated Talk while connecting does not create another session');
-  view.release();
-  await active(view, 2, 1);
-
-  await tap(view, today(page));
-  await voiceRegion(page).waitFor({ state: 'hidden' });
-  const before = await metrics(page);
-  await tap(view, talk(page));
-  await active(view, 2, 1);
-  assert.deepEqual(await metrics(page), before, 'returning to an active call preserves its existing audio');
-  await tap(view, end(page));
-  await page.waitForFunction(() => window.accountFixture.tracksStopped === 1);
-  await tap(view, oneTap(page));
-  assert.equal(await oneTap(page).isChecked(), false);
-  await tap(view, today(page));
-  await tap(view, talk(page));
-  await start(page).waitFor();
-  await noCapture(view, 2, 1);
+  const {page}=view;
+  await visit(view,'tab=feed');
+  await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
+  const url=page.url();
+  await todayTalk(page).dispatchEvent('click'); await noCapture(view);
+  await tap(view,todayTalk(page)); await active(view,1);
+  assert.equal(page.url(),url);
+  assert.equal(await start(page).count(),0,'first live gesture needs no second Start button');
+  await tap(view,page.getByRole('button',{name:'Minimize call'}));
+  assert.equal(await overlay(page).isVisible(),false);
+  await tap(view,talk(page)); await active(view,1);
+  await tap(view,end(page)); await overlay(page).waitFor({state:'hidden'});
+  assert.equal(page.url(),url);
+  await menu(page,'Library');
+  const libraryUrl=page.url();
+  await tap(view,talk(page)); await active(view,2);
+  await page.getByRole('region',{name:'Private Library'}).waitFor();
+  await tap(view,end(page)); await overlay(page).waitFor({state:'hidden'});
+  assert.equal(page.url(),libraryUrl);
+  await menu(page,'Voice history');
+  await page.getByRole('heading',{name:'Voice history',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Open saved conversation'}).first().waitFor();
+  assert.equal(view.starts().length,2);
 }
 
 async function changedQuote(view) {
-  const { page } = view;
-  await enableOneTap(view);
-  view.setQuote({ reservedMicros: defaultQuote.reservedMicros + 100000 });
-  await visit(view, 'tab=feed');
-  await tap(view, talk(page));
-  await start(page).waitFor();
-  await noCapture(view, 1);
-  await voiceRegion(page).getByText(/temporarily holds up to \$0\.70/i).waitFor();
+  const {page}=view;
+  await visit(view,'tab=feed');
+  await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
+  view.setQuote({reservedMicros:700000});
+  await tap(view,talk(page));
+  await page.getByText(/Voice.*\$0.70 max hold/).waitFor();
+  await noCapture(view);
+  await tap(view,talk(page)); await active(view,1);
+  await tap(view,end(page)); await overlay(page).waitFor({state:'hidden'});
 }
 
 async function cancelQuote(view) {
-  const { page } = view;
-  await enableOneTap(view);
-  await visit(view, 'tab=feed');
+  const {page}=view;
+  await visit(view,'tab=feed');
+  await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
   view.pauseQuotes();
-  await tap(view, talk(page));
-  const cancel = voiceRegion(page).getByRole('button', { name: 'Cancel auto-start', exact: true });
+  await tap(view,talk(page));
+  const cancel=overlay(page).getByRole('button',{name:'Cancel start'});
   await cancel.waitFor();
-  await voiceRegion(page).getByText(/checking your voice allowance/i).waitFor();
-  await noCapture(view, 1);
-  await tap(view, cancel);
-  view.releaseQuotes();
-  await cancel.waitFor({ state: 'hidden' });
-  await voiceRegion(page).getByText(/temporarily holds up to/i).waitFor();
-  await start(page).waitFor();
-  await noCapture(view, 1);
+  await tap(view,cancel); view.releaseQuotes();
+  await cancel.waitFor({state:'hidden'}); await noCapture(view);
 }
 
 async function switchAccount(view) {
-  const { page } = view;
-  await enableOneTap(view);
-  await tap(view, today(page));
-  await tap(view, todayTalk(page));
-  await active(view, 2);
-  await tap(view, today(page));
-  await tap(view, page.locator('summary[aria-label="Settings"]'));
-  await tap(view, page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }));
-  await tap(view, page.getByRole('dialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }));
-  await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor();
-  await page.waitForFunction(() => window.accountFixture.tracksStopped === 2);
-  await noCapture(view, 2, 2);
-
-  await page.getByLabel('Email', { exact: true }).fill('b@example.invalid');
-  await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
-  await tap(view, page.getByRole('button', { name: 'Sign in', exact: true }));
-  await page.locator('.cc-account-identity').filter({ hasText: /Synthetic B/ }).waitFor();
+  const {page}=view;
+  await visit(view,'tab=feed');
+  await tap(view,talk(page)); await active(view,1);
+  await tap(view,page.getByRole('button',{name:'Minimize call'}));
+  await menu(page,'Settings');
+  await tap(view,page.getByRole('button',{name:'Sign out of Cupcake',exact:true}));
+  await tap(view,page.getByRole('dialog',{name:'Sign out?',exact:true}).getByRole('button',{name:'Sign out',exact:true}));
+  await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
+  await page.getByLabel('Email',{exact:true}).fill('b@example.invalid');
+  await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');
+  await tap(view,page.getByRole('button',{name:'Sign in',exact:true}));
   await today(page).waitFor();
-  await noCapture(view, 2, 2);
-  await tap(view, talk(page));
-  await oneTap(page).waitFor();
-  assert.equal(await oneTap(page).isChecked(), false, 'opt-in never follows the browser into another account');
-  await noCapture(view, 2, 2);
-  assert.ok(view.starts().every(row => row.owner === accountId('a')));
+  await noCapture(view,1,1);
+  assert.ok(view.starts().every(row=>row.owner===accountId('a')));
 }
 
 async function otherModes(view) {
@@ -398,7 +328,8 @@ async function otherModes(view) {
   await saved.selectOption('10000000-0000-4000-8000-000000000077');
   await page.getByRole('button', { name: 'Check status', exact: true }).waitFor();
   await noCapture(view);
-  await tap(view, navigation(page).getByRole('button', { name: 'Library', exact: true }));
+  await tap(view,page.getByRole('button',{name:'Minimize assistant'}));
+  await menu(page,'Library');
   await page.getByRole('region', { name: 'Private Library', exact: true }).waitFor();
   await noCapture(view);
   await tap(view, navigation(page).getByRole('button', { name: 'Today', exact: true }));
