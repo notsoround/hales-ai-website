@@ -24,7 +24,7 @@
   font-size: .82rem;
   color: var(--cc-text-2);
 }
-.cc-time-hero {
+.cc-time-workspace .cc-time-hero.cc-card {
   min-width: 0;
   padding: 14px;
   overflow: hidden;
@@ -154,7 +154,7 @@
 .cc-time-readings:not(:has(> *)) {
   display: none;
 }
-.cc-time-workspace .cc-time-reading-panel {
+.cc-app .cc-time-workspace .cc-time-reading-panel {
   min-width: 0;
   padding: 0 12px;
 }
