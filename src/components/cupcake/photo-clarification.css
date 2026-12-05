@@ -64,6 +64,14 @@ body:has(.cc-photo-clarification[open]) {
   overflow-wrap: anywhere;
 }
 
+.cc-photo-clarification h2:focus {
+  outline: none;
+}
+
+.cc-photo-question-trigger {
+  min-height: 44px;
+}
+
 .cc-photo-clarification__meal,
 .cc-photo-clarification__notice {
   margin: 0 0 15px;

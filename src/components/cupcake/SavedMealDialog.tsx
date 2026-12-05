@@ -164,7 +164,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       <h3 ref={mealHeading} tabIndex={-1}>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
-      {question && <button ref={followupButton} type="button" className="cc-text-button" aria-haspopup="dialog"
+      {question && <button ref={followupButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog"
         disabled={portionBusy || explanationOpen} onClick={() => setFollowupMeal(currentMeal.id)}>Quick question</button>}
       {question && followupMeal === currentMeal.id && <PhotoClarificationSheet meal={currentMeal} prompt={question}
         onClose={() => setFollowupMeal(null)} returnFocus={() => followupButton.current || mealHeading.current}

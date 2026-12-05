@@ -296,7 +296,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
             {receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}
             {followupNotice && <p>{followupNotice}</p>}
           </div>
-          {question && <button ref={questionButton} type="button" className="cc-text-button" aria-haspopup="dialog" onClick={() => setFollowupMeal(receipt.id)}>Quick question</button>}
+          {question && <button ref={questionButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog" onClick={() => setFollowupMeal(receipt.id)}>Quick question</button>}
           {onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}
         </div> : <>
         {intent.attach_to_meal_id ? <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(intent)}>Check photo attachment</button> : <>
