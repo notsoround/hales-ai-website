@@ -3591,7 +3591,7 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
 /*  compact-voice-orb.css  */
 :root[data-cc-scheme=light] .cc-app[data-entry=account] > .cc-call-overlay.cc-call-overlay--orb:not([hidden]) {
     background-image: none;
-    background-color: color-mix(in srgb, var(--cc-bg) 95%, transparent);
+    background-color: var(--cc-bg);
     box-shadow: 0 12px 48px rgba(0,0,0,0.1)
 }
 :root[data-cc-scheme=light] .cc-voice-orb {

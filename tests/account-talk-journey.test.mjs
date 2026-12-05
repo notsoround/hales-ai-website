@@ -255,6 +255,7 @@ async function fastStart(view) {
   const url=page.url();
   await talk(page).dispatchEvent('click'); await noCapture(view);
   await tap(view,talk(page)); await active(view,1);
+  assert.equal(await page.locator('.cc-assistant-status:visible').count(),0,'the open orb is the active call control');
   assert.equal(page.url(),url);
   if (process.env.ORB_JOURNEY_SCREENSHOT && view.phone) {
     await overlay(page).locator('[data-phase="listening"]').waitFor();

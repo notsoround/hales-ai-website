@@ -2,7 +2,7 @@
   width: min(280px, calc(100% - 24px));
   padding: 0 16px 16px;
   border-radius: 36px;
-  background: color-mix(in srgb, var(--cc-bg) 95%, transparent);
+  background: var(--cc-bg);
   box-shadow: 0 12px 48px #0005;
 }
 
