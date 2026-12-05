@@ -14,7 +14,7 @@ const receipts = () => [{ ...original, ...(partial && {date:null, currency:null}
 const purchases = () => transactions.map((transactionId, index) => ({ transactionId, merchant: index < 2 ? 'Marina Market' : 'Harbor Bakery', date: weak && index < 2 ? oldDay : today, amount:index < 2 ? weak ? 31 : 24 : 8,currency:'USD',pending:false,matchedReceiptId:index === 2 ? matchedAtStart : chosen() === transactionId ? receiptId : null }));
 const confirms: string[] = [];
 const noSuggestedMatch = ['empty','weak'].includes(new URLSearchParams(location.search).get('reconcile') || '');
-const scope = 'acc_synthetic_a';
+const scope = new URLSearchParams(location.search).get('syntheticOwner') === 'B' ? 'acc_synthetic_b' : 'acc_synthetic_a';
 function respond(owner: string, body: Record<string, unknown>): object | undefined {
   if (owner !== scope) return;
   if (body.action === 'bank_connection_status') return { configured:true,connections:[] };
