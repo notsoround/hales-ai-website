@@ -1,5 +1,4 @@
-/** Today's instrument panel for the account app: the calorie dial, one camera button with voice beside it,
- *  a strip of three key readings, and touchable charts for intake, glucose and weight. Everything below it is drill-down. */
+/** Today's dashboard for the account app, starting with camera and conversation. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, ChevronRight, Dumbbell, Footprints, Lightbulb, Mic, PhoneMissed, Radio, RotateCw, X } from 'lucide-react';
 import { spendSourceLabel } from '../savesModel';
@@ -17,7 +16,7 @@ import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
 import { todayGuidance } from './todayGuidance';
-import { useTodayGuidance } from '../todayGuidancePreference';
+import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
 import { useLab } from '../labsFlags';
@@ -32,6 +31,7 @@ import { DialScene } from './DialScene';
 import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
+import { TodayNextStep } from './TodayNextStep';
 import { commitmentActionKind, commitmentSuggestions, isCommitmentSatisfied, resolveLivingSky } from './livingSky';
 import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
@@ -231,6 +231,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
   const showGuidance=useTodayGuidance();
+  const nextStepVisible = useNextStepVisible();
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -249,7 +250,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const [weighOpen, setWeighOpen] = useState(false);
   const [skyPref, setSkyPref] = useAccountSky();
   const openWeightHistory = onOpenWeight ?? onOpenHistory;
-  const today = nutritionDay();
+  const today = nutritionDay(new Date(nowMs));
   const { commitment, commit, toggleDone, clear } = useTodayCommitment(today);
   const days14 = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)), [today]);
   const intake = useMemo(() => nutrition.history ? nutritionDays(nutrition.history.meals, days14, nutrition.settings) : null, [nutrition.history, nutrition.settings, days14]);
@@ -458,6 +459,17 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{showGuidance?guidance.title:`${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2>
       {showGuidance&&<div className="nx-today-guidance" data-state={guidance.state}><p>{guidance.detail}</p>{guidance.action&&<button type="button" className="nx-guidance-action" disabled={guidance.action==='retry'&&nutrition.loading} onClick={runGuidance}>{guidance.actionLabel}<ChevronRight size={15} aria-hidden="true"/></button>}</div>}</div>
       <WelcomeBack assistantName={assistantName} sassy={sassy} portrait={portrait} mood={sky.mood} moodLabel={sky.label} moodCue={sky.orbCue} facts={recapFacts} onCamera={onCamera} onTalk={onTalk} onWeigh={() => setWeighOpen(true)} /></header>
+    <div className="nx-today-actions" role="group" aria-label="Today actions">
+      <button type="button" className="nx-today-action nx-cam" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onCamera(); }}>
+        <span className="nx-today-action-icon"><Camera size={20} aria-hidden="true" /></span>
+        <span><strong>Meal camera</strong><small>Log a meal</small></span>
+      </button>
+      <button type="button" className="nx-today-action nx-mic" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onTalk(); }}>
+        <span className="nx-today-action-icon"><Mic size={20} aria-hidden="true" /></span>
+        <span><strong>Live conversation</strong><small>Talk to {assistantName}</small></span>
+      </button>
+    </div>
+    {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
     <TodayCommitmentBar
       sky={sky}
       commitment={commitment ? { ...commitment, done: effectiveDone } : null}
@@ -550,10 +562,6 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
               <div key={label}><b>{Math.round(value)}<small>g</small></b><span>{label}</span><i><u style={{ width: `${Math.min(100, value / goal * 100)}%` }} /></i></div>)}
           </div>
         )}
-        <div className="nx-dock">
-          <button type="button" className="nx-cam" onClick={onCamera}><Camera size={20} aria-hidden="true" />Log a meal</button>
-          <button type="button" className="nx-mic" onClick={onTalk} aria-label={`Talk to ${assistantName}`}><Mic size={22} aria-hidden="true" /><span>Talk to {assistantName}</span></button>
-        </div>
         <div className="nx-minor" role="group" aria-label="More ways to log">
           <button type="button" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onExercise(); }}><Dumbbell size={14} aria-hidden="true" />Exercise</button>
           <button type="button" onClick={onRecord}><Radio size={14} aria-hidden="true" />Record</button>
