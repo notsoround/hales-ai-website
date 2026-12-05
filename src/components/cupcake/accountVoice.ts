@@ -1,3 +1,4 @@
+import { encodeVoiceFrame } from './voiceCameraFrame';
 import { accountVoice, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
@@ -16,6 +17,9 @@ export type VoiceResult = {
   billing: 'held'|'provider-reported'; billingReport: Record<string, unknown>;
 };
 export type VoiceSession = {
+  cameraFrameLimit?: number;
+  cameraFramesRemaining?: number;
+  cameraFrameReserveMicros?: number;
   purpose?: 'intake';
   includedSetup?: true;
   sessionId: string; state: 'prepared'|'dispatching'|'live'|'ending'|'uncertain'|'ended'|'failed';
@@ -90,6 +94,14 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
     || (value.reason !== undefined && (typeof value.reason !== 'string' || value.reason.length > 200))) throw invalid();
   const out: VoiceSession = {sessionId:value.sessionId,state:value.state as VoiceSession['state'],expiresAt:value.expiresAt,maxSeconds:value.maxSeconds};
   if (value.allowanceLimited === true) { out.allowanceLimited = true; out.reservedMicros = value.reservedMicros as number; }
+  if (typeof value.cameraAvailable === 'boolean' && typeof value.cameraFrameLimit === 'number'
+      && Number.isSafeInteger(value.cameraFrameLimit) && value.cameraFrameLimit > 0
+      && (value.cameraAvailable || value.cameraFramesRemaining === 0)) {
+    out.cameraFrameLimit = value.cameraFrameLimit;
+    if (typeof value.cameraFramesRemaining === 'number' && Number.isSafeInteger(value.cameraFramesRemaining) &&
+        value.cameraFramesRemaining >= 0 && value.cameraFramesRemaining <= value.cameraFrameLimit) out.cameraFramesRemaining = value.cameraFramesRemaining;
+    if (validHold(value.cameraFrameReserveMicros)) out.cameraFrameReserveMicros = value.cameraFrameReserveMicros;
+  }
   const reviewSnapshot = readVoiceReviewSnapshot(value.reviewSnapshot);
   if (reviewSnapshot) out.reviewSnapshot = reviewSnapshot;
   if (value.purpose === 'intake') out.purpose = 'intake';
@@ -148,7 +160,7 @@ export class AccountVoiceClient {
     return this.snapshot.identity.account_id;
   }
   dispose() { this.disposed = true; }
-  private async request(route: 'config'|'list'|'start'|'recover'|'status'|'end', body: Record<string,unknown>, signal?: AbortSignal) {
+  private async request(route: 'config'|'list'|'start'|'recover'|'status'|'end'|'scene', body: Record<string,unknown>, signal?: AbortSignal) {
     this.assert(); const value = await accountVoice<unknown>(route,body,this.snapshot,signal);this.assert();return value;
   }
   readRecovery(): VoiceRecovery|null {
@@ -185,6 +197,16 @@ export class AccountVoiceClient {
       this.save({...held,sessionId:session.sessionId});
     }
     return session;
+  }
+  async describeScene(sessionId: string, jpeg: Blob, signal: AbortSignal): Promise<string> {
+    this.assert();
+    if (!UUID.test(sessionId)) throw invalid();
+    const image = await encodeVoiceFrame(jpeg, signal);
+    const result = await this.request('scene', {session_id:sessionId, request_id:crypto.randomUUID(), image_base64:image}, signal);
+    signal.throwIfAborted();
+    if (!object(result) || result.sessionId !== sessionId || typeof result.observation !== 'string' ||
+        !result.observation.trim() || bytes(result.observation) > 2400) throw invalid();
+    return result.observation.trim();
   }
   async config(signal?: AbortSignal): Promise<VoiceConfig> {
     const value=await this.request('config',{},signal);

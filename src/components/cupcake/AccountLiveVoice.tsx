@@ -9,6 +9,8 @@ import { claimVoiceStartIntent, voiceStartIntentIsCurrent, type VoiceStartIntent
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
+import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
+import { sceneMessage } from './voiceCameraFrame';
 import CompactVoiceOrb, { type VoiceOrbPhase } from './CompactVoiceOrb';
 import VoiceInputCheck from './VoiceInputCheck';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
@@ -95,6 +97,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const joinedCall = useRef<string | null>(null);
   const transport = useRef<DailyCall | null>(null), players = useRef(new Map<string, RemoteAudio>());
   const speakingHold = useRef(0);
+  const lastSharedCameraSession = useRef<string | null>(null);
   const stopRequested = useRef(false), connecting = useRef(false), reading = useRef(false), ending = useRef(false), joinedDeadline = useRef(0);
   const stopCause = useRef<StopCause | null>(null);
   const locallyUnsent = useRef(false), fresh = useRef(false), freshUntil = useRef(0), remoteEnd = useRef('');
@@ -642,6 +645,57 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       }));
     } catch { /* The verified receipt in the app is independent of voice delivery. */ }
   }}/>;
+  function joinedCameraCall(sessionId: string) {
+    return alive.current && state.current === 'live' && !stopRequested.current && joinedCall.current === sessionId
+      && currentSession.current?.sessionId === sessionId
+      && Date.now() < Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current.expiresAt))
+      ? transport.current : null;
+  }
+
+  function liveCameraTransport(sessionId: string) {
+    return entry.current.active && entry.current.compact && document.visibilityState === 'visible'
+      ? joinedCameraCall(sessionId) : null;
+  }
+
+  async function shareCameraFrame(jpeg: Blob, signal: AbortSignal) {
+    const owner = client.current;
+    const id = session?.sessionId;
+    const call = id && liveCameraTransport(id);
+    if (!id || !owner || !call) throw new DOMException('Call closed.', 'AbortError');
+    let observation: string;
+    try {
+      observation = await owner.describeScene(id, jpeg, signal);
+    } catch (cause) {
+      if (signal.aborted || client.current !== owner || liveCameraTransport(id) !== call) {
+        throw new DOMException('Sharing stopped.', 'AbortError');
+      }
+      if (cause instanceof AccountRequestError) {
+        const limit = /budget|allowance|exhausted|camera_limit/.test(cause.code);
+        if (cause.code === 'voice_scene_unconfirmed' || cause.code === 'voice_scene_in_progress') throw cause;
+        throw new LiveCallCameraUnavailableError(limit
+          ? 'Camera allowance reached for this call. You can keep talking.'
+          : 'Cupcake couldn’t read this view. You can keep talking.');
+      }
+      throw cause;
+    }
+    signal.throwIfAborted();
+    owner.assert();
+    if (client.current !== owner || liveCameraTransport(id) !== call) throw new DOMException('Call changed.', 'AbortError');
+    call.sendAppMessage(sceneMessage(observation, lastSharedCameraSession.current !== id));
+    lastSharedCameraSession.current = id;
+  }
+
+  function cameraSharingChanged(sharing: boolean) {
+    if (sharing || !session || lastSharedCameraSession.current !== session.sessionId) return;
+    const call = joinedCameraCall(session.sessionId);
+    lastSharedCameraSession.current = null;
+    if (call) {
+      try {
+        call.sendAppMessage(JSON.stringify({type:'add-message', triggerResponseEnabled:false,
+          message:{role:'system',content:'The user stopped sharing the camera. Earlier views are past observations. Ask them to share again for a current view.'}}));
+      } catch { /* The local camera has already stopped. */ }
+    }
+  }
   if (compact) {
     const checkingQuote = checkingOneTap || (checkingAllowance && mediaState === 'idle' && !pending);
     const phase: VoiceOrbPhase = checkingQuote ? 'checking' : mediaState !== 'live' ? mediaState
@@ -668,11 +722,15 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const details = (mediaState === 'live' || canRetryCompact) && <>
       {hold !== undefined && <p>{mediaState === 'live' ? `Held from your shared AI allowance · ${money(hold)}`
         : `Starting temporarily holds up to ${money(hold)}.`}</p>}
+      {session?.cameraFrameReserveMicros && <p>Sharing a view uses up to {money(session.cameraFrameReserveMicros)} of this hold. Camera images go to Cupcake’s image provider. The call receives a description.</p>}
       <p>{session?.purpose === 'intake' || intakeInterview ? 'Vapi receives your microphone audio for this setup interview.'
         : 'Vapi receives your microphone audio and saved account context.'}</p>
     </>;
     const orb = <section className="cc-account-voice" aria-label="Account live voice">
-      <CompactVoiceOrb phase={phase} assistantName={assistantName} idleMessage={idleMessage} muted={muted}
+      <CompactVoiceOrb camera={mediaState === 'live' && session?.cameraFrameLimit ? (
+        <LiveCallCamera key={session.sessionId} active={active && compact} onFrame={shareCameraFrame}
+          onSharingChange={cameraSharingChanged} frameLimit={session.cameraFramesRemaining ?? session.cameraFrameLimit} />
+      ) : undefined} phase={phase} assistantName={assistantName} idleMessage={idleMessage} muted={muted}
         remaining={mediaState === 'live' ? remaining : null} wrappingUp={wrappingUp}
         onMute={mediaState === 'live' ? toggleMute : undefined} onEnd={mediaState === 'live' ? stop : undefined}
         onCancel={checkingOneTap ? () => cancelOneTapQuote.current?.() : mediaState === 'connecting' ? stop : undefined}

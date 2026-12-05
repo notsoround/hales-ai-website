@@ -316,7 +316,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
     : !day || !day.meals.length
       ? (mealHint ? `${mealHint} time` : 'Nothing logged yet')
       : pace === null
-        ? `${day.meals.length} ${day.meals.length === 1 ? 'meal' : 'meals'} logged`
+        ? `${day.mealCount} ${day.mealCount === 1 ? 'meal' : 'meals'} logged`
         : pace > 0.12 ? 'Ahead of pace' : pace < -0.2 ? 'Room to eat' : 'On pace';
 
   const latestMeal = useMemo(() => latestConsumedMeal(nutrition.history?.meals, nowMs), [nutrition.history?.meals, nowMs]);
@@ -360,7 +360,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
         : target !== null ? `${fmtInt(Math.abs(left!))} ${left! < 0 ? 'over' : 'left'} · ${fmtInt(target)} goal` : <em>{status}</em>),
       chip: calorieUnavailable ? '—' : fmtInt(eaten), chipNote: calorieUnavailable ? undefined : 'kcal eaten',
       spoken: foodReadStatus ? `Calories. ${foodReadStatus}` : calorieUnavailable && !nutritionError ? 'Calories, no total yet' : dialLabel, drill: { label: 'Food log', run: onOpenFood },
-      facts: foodReadStatus ? [{ k: 'Food log', v: foodReadStatus }] : [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${day?.partial ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(!calorieUnavailable && target !== null ? [{ k: left! >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.meals.length ?? 0) }] },
+      facts: foodReadStatus ? [{ k: 'Food log', v: foodReadStatus }] : [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${day?.partial ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(!calorieUnavailable && target !== null ? [{ k: left! >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.mealCount ?? 0) }] },
     { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', ...[1,2,3,4].map(n => `${goalHours*n/4}h`)],
       eyebrow: activeFastMin === null ? 'Fasting' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
       detail: foodReadStatus ?? (fastStale ? <>Last logged meal {shortDate(lastMealAt!)} · {clock(lastMealAt!)}</> : activeFastMin === null ? 'No meal logged yet' : <>Since your last logged meal · <em>{activeFastMin >= FAST_GOAL ? `${goalHours} h elapsed` : `${durationLabel(FAST_GOAL - activeFastMin)} to ${goalHours} h`}</em></>),
@@ -410,7 +410,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       : 'Open Fitness to see synced steps';
   const stepSub = stepGoalMet ? `Goal reached · ${stepProvenance}` : stepProvenance;
   const localHour = new Date(nowMs).getHours();
-  const mealsTodayCount = day?.meals.length ?? 0;
+  const mealsTodayCount = day?.mealCount ?? 0;
   const stepsTodayCount = stepsToday?.count ?? 0;
   const weighHistoryKnown = Array.isArray(signals.weightPage?.measurements);
   const loggedWeighIn = weight.some(record => record.correction?.operation !== 'exclude' && nutritionDay(new Date(record.measuredAt)) === today);

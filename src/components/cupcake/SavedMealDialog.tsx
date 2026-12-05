@@ -9,7 +9,7 @@ import { MealDialog } from './MealDialog';
 import { shortMealTitle, sourceLabel } from './presentationText';
 import type { FoodMeal } from './DashboardView';
 import { libraryRequest } from './library';
-import { dayLabel, mealIsCounted, mealNeighbors, mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
+import { dayLabel, mealGroupKey, mealIsCounted, mealNeighbors, mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { PhotoViewer } from './PhotoViewer';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } from './accountSession';
@@ -127,6 +127,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     return () => { current = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [mealId, legacy, photoRetry, currentMeal, noPhoto]);
   const adjacent = mealNeighbors(meals, mealId || '');
+  const group = currentMeal ? mealGroupKey(currentMeal) : null;
+  const related = group ? meals.filter(row => row.id !== mealId && mealIsCounted(row) && mealGroupKey(row) === group) : [];
+  const navigationNoun = meals.some(row => row.sameMealAs) ? 'entry' : 'meal';
   // Portion is always a fraction of the original estimate; the server rescales and returns the saved meal.
   // Chips always show in the account app so the feature is discoverable; a meal the server did not
   // describe (older Food Sheet rows, or a details fallback) shows them disabled with the reason.
@@ -145,16 +148,21 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     } finally { setPortionBusy(false); }
   };
   return <MealDialog open={!!mealId} onClose={onClose} returnFocus={returnFocus}>
-    <nav className="cc-meal-navigation" aria-label="Browse saved meals">
-      <button className="cc-secondary" disabled={!adjacent.previous} onClick={() => adjacent.previous && onSelect(adjacent.previous.id)}><ArrowLeft size={16}/>Previous meal</button>
-      <span>{adjacent.position ? `Meal ${adjacent.position} of ${adjacent.total}` : 'Saved meal'}</span>
-      <button className="cc-secondary" disabled={!adjacent.next} onClick={() => adjacent.next && onSelect(adjacent.next.id)}>Next meal<ArrowRight size={16}/></button>
+    <nav className="cc-meal-navigation" aria-label={navigationNoun === 'entry' ? 'Browse food entries' : 'Browse saved meals'}>
+      <button className="cc-secondary" disabled={!adjacent.previous} onClick={() => adjacent.previous && onSelect(adjacent.previous.id)}><ArrowLeft size={16}/>Previous {navigationNoun}</button>
+      <span>{adjacent.position ? `${navigationNoun === 'entry' ? 'Entry' : 'Meal'} ${adjacent.position} of ${adjacent.total}` : 'Saved meal'}</span>
+      <button className="cc-secondary" disabled={!adjacent.next} onClick={() => adjacent.next && onSelect(adjacent.next.id)}>Next {navigationNoun}<ArrowRight size={16}/></button>
     </nav>
     {error ? <div role="alert"><p className="cc-error">{error}</p><button className="cc-secondary" onClick={() => setRetry(n => n + 1)}>Retry</button></div> : !currentMeal ? <p role="status">Loading saved meal…</p> : <>
       {ACCOUNT_SESSIONS && logged && manual && noPhoto && currentMeal.description &&
         <SavedMealArtwork key={'art-'+currentMeal.id} mealId={currentMeal.id} description={currentMeal.description} />}
       <h3>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
+      {currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
+      {related.length > 0 && <details className="cc-meal-description"><summary>Other courses in this meal</summary>
+          <ul>{related.map(course => <li key={course.id}><button type="button" className="cc-text-button"
+            onClick={() => onSelect(course.id)}>{shortMealTitle(course.description || 'Saved course')}</button></li>)}</ul>
+        </details>}
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
       {photoBusy && <p role="status">Opening private photo…</p>}
       {photoError && <div role="alert"><p className="cc-error">{photoError}</p><button className="cc-secondary" onClick={() => setPhotoRetry(n => n + 1)}>Retry photo</button></div>}

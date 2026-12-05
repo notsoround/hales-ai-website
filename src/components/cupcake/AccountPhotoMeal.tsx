@@ -4,6 +4,7 @@ import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, s
 import { receiptWorkspaceUrl } from './receiptNavigation';
 import { receiptDraftStore } from './accountReceiptDraft';
 import { photoDraftStore, type PhotoIntent } from './accountFoodPhotoDraft';
+import { eligibleMealCourse, type AccountMealCourse } from './accountMealCourse';
 import { nearbyMealsWithoutPhoto } from './mealOverlap';
 import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { prepareFoodImage } from './prepareFoodImage';
@@ -32,7 +33,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const [note, setNote] = useState(''), [fileTime, setFileTime] = useState(true), [consumedAt, setConsumedAt] = useState('');
   const [backgroundTick, setBackgroundTick] = useState(0);
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [missing, setMissing] = useState(false);
-  const [choice,setChoice] = useState<{photo:PhotoIntent; meals:FoodHistoryMeal[] | null} | null>(null);
+  const [choice,setChoice] = useState<{photo:PhotoIntent; meals:FoodHistoryMeal[] | null; course:AccountMealCourse | null} | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraIntent, setCameraIntent] = useState<CaptureIntent>('meal');
   const picker = useRef<HTMLInputElement>(null), sending = useRef(false), alive = useRef(true);
@@ -68,6 +69,9 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
     const saved = await accountData<{ meal: FoodMeal }>({ action: 'food_get', mealId: row.meal_id }); active();
     if (foreground && current.current?.request_id !== original.request_id) return;
     if (saved.meal?.id !== row.meal_id || saved.meal.source !== 'account-photo-estimate' || saved.meal.logDestination !== 'account-local' || !saved.meal.accountLoggedAt || saved.meal.logState !== 'logged' || saved.meal.countedInTotals !== true || Date.parse(saved.meal.consumedAt || '') !== Date.parse(original.consumed_at)) throw Error('The meal is not yet confirmed in your food log. Check the same request again.');
+    if (saved.meal.sameMealAs !== original.same_meal_as || (original.same_meal_as && !saved.meal.mealGroupId)) {
+      throw Error('The saved course does not match your choice. Check the same request again.');
+    }
     await store.remove(original.request_id); active();
     void removeReviewPhoto(original.request_id, captureStorageScope()).catch(() => undefined);
     if (foreground && current.current?.request_id !== original.request_id || completed.current.has(original.request_id)) return;
@@ -125,17 +129,35 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
         completed.current.add(original.request_id); setReceipt(saved.meal); await reloadDrafts(); notifyDataChanged('food'); onSavedRef.current();
       } else await accept(await accountFoodPhoto<PhotoResult>({ ...original }), original);
     }
-    catch (cause) { if (alive.current) { setError(errorText(cause)); setMissing(false); } }
+    catch (cause) {
+      if (!alive.current || sessionSnapshot().generation !== generation) return;
+      if (cause instanceof AccountRequestError && cause.code === 'photo_course_unavailable' && original.same_meal_as) {
+        try {
+          const staged = await store.reopenRejectedCourse(original); active();
+          current.current = null; setIntent(null);
+          await reloadDrafts();
+          await checkNearby(staged, false);
+          setError(cause.message);
+          return;
+        } catch (recoveryError) {
+          if (alive.current && sessionSnapshot().generation === generation) setError(errorText(recoveryError));
+          return;
+        }
+      }
+      setError(errorText(cause)); setMissing(false);
+    }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
   const checkNearby = async (photo: PhotoIntent, allowAutomaticUpload: boolean) => {
     let meals: FoodHistoryMeal[] | null = null;
+    let course: AccountMealCourse | null = null;
     try {
-      const history = await accountData<{meals: FoodHistoryMeal[]}>({action:'food_history',limit:80});
+      const history = await accountData<{meals: FoodHistoryMeal[]; sameMealCandidate?: AccountMealCourse}>({action:'food_history',limit:80});
       if (Array.isArray(history.meals)) meals = nearbyMealsWithoutPhoto(history.meals, Date.parse(photo.consumed_at));
+      course = eligibleMealCourse(history.sameMealCandidate, photo.consumed_at);
     } catch { /* The owner can still decide to log a new meal after a failed lookup. */ }
     active();
-    if (!meals || meals.length || !allowAutomaticUpload) { setChoice({photo, meals}); return; }
+    if (!meals || meals.length || course || !allowAutomaticUpload) { setChoice({photo, meals, course}); return; }
     sending.current = false;
     await upload(photo);
   };
@@ -213,12 +235,18 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
   const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file); }}/>;
   const isActive = !!(intent || receipt || choice || busy || error || savedChoices.length);
   const resumable = drafts.filter(row => row.request_id !== intent?.request_id);
+  const course = choice?.course;
   return <section className="cc-card cc-account-photo" data-compact={compact || undefined} data-active={isActive ? 'true' : undefined} aria-label="Photo meal logging">
     {(!compact || intent) && <div className="cc-account-photo-head"><h3>Log a food photo</h3>{!intent && !receipt && <p className="cc-muted cc-small">Snap it and you’re done. The whole plate is estimated and logged for you.</p>}</div>}
     {choice && <div className="cc-account-photo-progress">
       <img src={choice.photo.image} alt="Selected meal photo"/>
-      <strong>{choice.meals === null ? 'Couldn’t check for a recent meal.' : choice.meals.length ? 'Photo of a meal you already logged?' : 'Ready to log this saved photo?'}</strong>
+      <strong>{course ? 'Part of the same meal?' : choice.meals === null ? 'Couldn’t check for a recent meal.' : choice.meals.length ? 'Photo of a meal you already logged?' : 'Ready to log this saved photo?'}</strong>
       <p className="cc-muted cc-small">Saved on this device until you choose.{choice.meals?.length ? ' Attaching it keeps the original meal’s calories.' : ''}</p>
+      {course && <>
+        <p className="cc-muted cc-small">Previous photo: {course.description}. Another course adds nutrition to the same meal.</p>
+        <button type="button" className="cc-primary" disabled={busy}
+          onClick={() => void upload({ ...choice.photo, same_meal_as: course.id })}>Add as another course</button>
+      </>}
       {choice.meals?.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
         onClick={()=>void upload({...choice.photo,attach_to_meal_id:meal.id})}>Attach to {meal.description} · {mealTimeLabel(meal.consumedAt,false)}</button>)}
       <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(choice.photo)}>Log as a new meal</button>
@@ -244,7 +272,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false }: { com
       <img src={intent.image} alt="Selected meal photo"/>
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
       {filedReceipt?.requestId===intent.request_id ? <div role="status">Filed as a receipt. No meal counted.{' '}
-        <a href={receiptWorkspaceUrl({receipt:filedReceipt.receiptId})}>Open receipt</a></div> : receipt ? <div role="status" className="cc-account-photo-receipt"><h4>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : 'Meal saved to your food log'}</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
+        <a href={receiptWorkspaceUrl({receipt:filedReceipt.receiptId})}>Open receipt</a></div> : receipt ? <div role="status" className="cc-account-photo-receipt"><h4>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : intent.same_meal_as ? 'Course added to the same meal' : 'Meal saved to your food log'}</h4><strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>{receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}{onOpenMeal && <button type="button" className="cc-text-button" onClick={() => onOpenMeal(receipt.id)}>Meal details &amp; photo →</button>}</div> : <>
         {intent.attach_to_meal_id ? <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(intent)}>Check photo attachment</button> : <>
         {receiptOnly && <><p role="status">This photo shows a receipt. No calories added.</p>
           <button type="button" className="cc-primary" disabled={busy} onClick={() => void sendReceipt()}>Send to Receipts</button></>}

@@ -15,12 +15,12 @@ const labels: Record<Exclude<VoiceOrbPhase, 'speaking' | 'idle'>, string> = {
 
 export default function CompactVoiceOrb({
   phase, assistantName, idleMessage, muted, remaining, wrappingUp, onMute, onEnd,
-  onCancel, onResumeAudio, recovery, details, error,
+  onCancel, onResumeAudio, camera, recovery, details, error,
 }: {
   phase: VoiceOrbPhase; assistantName: string; idleMessage: string; muted: boolean;
   remaining: number | null; wrappingUp: boolean;
   onMute?: () => void; onEnd?: () => void; onCancel?: () => void; onResumeAudio?: () => void;
-  recovery?: ReactNode; details?: ReactNode; error?: string;
+  camera?: ReactNode; recovery?: ReactNode; details?: ReactNode; error?: string;
 }) {
   const label = phase === 'idle' ? idleMessage : phase === 'speaking' ? `${assistantName} speaking` : labels[phase];
   const time = remaining === null ? null : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
@@ -31,10 +31,11 @@ export default function CompactVoiceOrb({
       <span role="timer" aria-label="Conversation time remaining">{time} left</span>
       {wrappingUp && <span> · Wrapping up</span>}
     </p>}
-    {(onMute || onEnd || onCancel) && <div className="cc-voice-orb__controls">
+    {(onMute || onEnd || onCancel || camera) && <div className={camera ? 'cc-voice-orb__controls cc-voice-orb__controls--camera' : 'cc-voice-orb__controls'}>
       {onMute && <button type="button" className="cc-voice-orb__control" aria-label={muted ? 'Unmute microphone' : 'Mute microphone'} onClick={onMute}>
         <span aria-hidden="true">{muted ? <MicOff size={21} /> : <Mic size={21} />}</span>{muted ? 'Unmute' : 'Mute'}
       </button>}
+      {camera}
       {onEnd && <button type="button" className="cc-voice-orb__control cc-voice-orb__control--end" aria-label="End conversation" onClick={onEnd}>
         <span aria-hidden="true"><PhoneOff size={21} /></span>End call
       </button>}

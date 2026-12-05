@@ -1,4 +1,4 @@
-import { addDays, mealIsCounted, nutritionDay, nutritionDayStart, settingsForDay, type FoodHistoryMeal, type NutritionSettings } from './nutritionModel';
+import { addDays, countMealGroups, mealIsCounted, nutritionDay, nutritionDayStart, settingsForDay, type FoodHistoryMeal, type NutritionSettings } from './nutritionModel';
 
 const HOUR = 3_600_000;
 export const MEAL_CLOCK_WINDOW_MS = 16 * HOUR;
@@ -182,6 +182,6 @@ export function buildMealEnergyClock({ meals, settings, now, restingKcalPerDay, 
   const partial = rows.some(row => row.remainingKcal === null);
   const rate = resting ? resting / (24 * HOUR) : dailyRates.get(nutritionDay(new Date(now)));
   const finish = projectFinish(rows, rate, now);
-  return { rows, finish, lastOutsideView, recentMealCount: recent.length, remainingKcal: baseline === 'unavailable' || (recent.length > 0 && !resolved) ? null : knownTotal,
+  return { rows, finish, lastOutsideView, recentMealCount: countMealGroups(recent.map(row => row.meal)), remainingKcal: baseline === 'unavailable' || (recent.length > 0 && !resolved) ? null : knownTotal,
     baseline, partial, walkingKcal, workoutKcal };
 }

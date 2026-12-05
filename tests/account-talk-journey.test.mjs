@@ -103,12 +103,20 @@ async function fixture(width, height) {
         }
         return result(200, session);
       }
-      if (!['voice/end', 'voice/recover', 'voice/status'].includes(route)) {
+      if (!['voice/end', 'voice/recover', 'voice/status','voice/scene'].includes(route)) {
         throw Error('Unexpected voice endpoint: ' + route);
       }
       const row = rows.find(entry => entry.owner === owner && (body.session_id
         ? entry.session.sessionId === body.session_id : entry.requestId === body.request_id));
       if (!row) return result(404, { error: 'voice_session_not_found' });
+      if (route === 'voice/scene') {
+        assert.equal(row.session.state,'live');
+        assert.match(body.request_id,/^[a-f0-9-]{36}$/);
+        const image=Buffer.from(body.image_base64,'base64');
+        assert.equal(image.readUInt16BE(0),0xffd8);
+        assert.ok(image.length <= 180 * 1024);
+        return result(200,{sessionId:row.session.sessionId,observation:'A jar of salsa and a bag of chips.'});
+      }
       if (route === 'voice/end' && row.session.state !== 'ended') {
         const { callId, webCallUrl: _room, ...durable } = row.session;
         row.session = { ...durable, state: 'ended',
@@ -201,9 +209,9 @@ async function restoreUnderlay(view) {
 }
 async function deepScreen(view) {
   const { page } = view;
-  await visit(view, 'tab=week');
-  await page.locator('.cc-dashboard-entry').first().click();
-  await page.locator('.cc-dashboard-detail').waitFor();
+  await visit(view, 'tab=week&talkDeepDetail=1');
+  await page.locator('.cc-dashboard-entry[data-signal-id="synthetic-deep-detail"]').click();
+  await page.locator('.cc-dashboard-detail').getByRole('heading', { name: 'Synthetic long timeline detail' }).waitFor();
   await scrollDetail(page);
   await scrolledTalk(view);
 }
@@ -213,6 +221,7 @@ async function fitnessDetail(view) {
   await visit(view, 'tab=fitness');
   await page.locator('.nx-fitness-weight').getByRole('button', { name: 'Full history', exact: true }).click();
   await page.locator('.cc-weight-history .cc-dashboard-range').waitFor();
+  await page.locator('.cc-weight-points [data-signal-id]').last().waitFor();
   await scrollDetail(page);
   await scrolledTalk(view);
 }
@@ -225,6 +234,13 @@ async function scrollDetail(page) {
     window.scrollTo({top:innerWidth < 600 && extent > 500 ? Math.floor(extent * 0.65) : extent, behavior:'instant'});
   });
   await page.waitForFunction(() => scrollY > 0);
+  await page.evaluate(() => document.fonts.ready);
+  // Mobile scroll anchoring can adjust a programmatic jump on the next frame.
+  await page.waitForFunction(async () => {
+    const top = scrollY, height = document.documentElement.scrollHeight;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return top === scrollY && height === document.documentElement.scrollHeight;
+  });
 }
 
 async function scrolledTalk(view) {
@@ -235,17 +251,26 @@ async function scrolledTalk(view) {
   assert.equal(await dockTalk.getAttribute('aria-controls'),'cupcake-live-call');
   const original=page.url();
   const measure = () => page.evaluate(() => ({top:scrollY,max:document.documentElement.scrollHeight-innerHeight}));
-  const before = await measure(), scroll = before.top;
   await wasTouchable(view,dockTalk);
+  // Measure the source immediately before the trusted activation, as the orb does.
+  await dockTalk.evaluate(button => button.addEventListener('click', event => {
+    if (event.isTrusted) window.syntheticTalkOrigin = {
+      top:scrollY,max:document.documentElement.scrollHeight-innerHeight,
+    };
+  }, {capture:true,once:true}));
   if (view.phone) await dockTalk.tap();
   else { await dockTalk.focus(); await page.keyboard.press('Enter'); }
   await active(view,1);
+  const before = await page.evaluate(() => window.syntheticTalkOrigin);
+  assert.ok(before?.top > 0, 'Talk was activated from a genuinely scrolled reading position');
   assert.equal(page.url(),original);
   await tap(view,end(page));
   await overlay(page).waitFor({state:'hidden'});
   assert.equal(page.url(),original);
-  const after = await measure(), afterScroll = after.top;
-  assert.ok(Math.abs(afterScroll - Math.min(scroll, after.max)) < 3, 'preserves scroll after the call '+JSON.stringify({before,after}));
+  await ticks(page);
+  const after = await measure();
+  assert.ok(Math.abs(after.top - Math.min(before.top, after.max)) < 3,
+    'preserves scroll after the call '+JSON.stringify({before,after}));
 }
 
 async function fastStart(view) {
@@ -349,6 +374,46 @@ async function otherModes(view) {
   assert.ok((await metrics(page)).media.every(call => !call.audio), 'camera never opens audio');
 }
 
+async function liveCamera(view) {
+  const {page} = view;
+  view.setQuote({cameraAvailable:true, cameraFrameLimit:8, cameraFramesRemaining:8, cameraFrameReserveMicros:6000});
+  await visit(view,'tab=feed');
+  await page.evaluate(() => {
+    window.syntheticCameraStream = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width=640; canvas.height=480;
+      const paint = canvas.getContext('2d');
+      const draw = () => { paint.fillStyle='#315c47';paint.fillRect(0,0,640,480);paint.fillStyle='white';paint.fillText('Fictional salsa',150,150); };
+      draw();
+      const stream=canvas.captureStream(10);
+      const timer=setInterval(draw,100);
+      const track = stream.getVideoTracks()[0];
+      window.syntheticCameraTrack = track;
+      const stop=track.stop.bind(track);
+      track.stop=()=>{ clearInterval(timer);stop(); };
+      return stream;
+    };
+  });
+  await tap(view,talk(page));
+  await active(view,1);
+  const orb=overlay(page);
+  const startCamera=orb.getByRole('button',{name:'Share camera',exact:true});
+  await startCamera.waitFor();
+  assert.ok((await metrics(page)).media.every(m=>!m.video));
+  await tap(view,startCamera);
+  await page.waitForFunction(()=>window.voiceFixture.voiceAppMessages.some(m=>String(m).includes('jar of salsa')));
+  const seen = await page.evaluate(()=>window.voiceFixture.voiceAppMessages.map(x=>JSON.parse(x)).filter(x=>x.message?.content?.includes('jar of salsa')));
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].triggerResponseEnabled,true);
+  assert.ok(!JSON.stringify(seen).includes('image_base64'));
+  await tap(view,orb.getByRole('button',{name:'Stop sharing camera',exact:true}));
+  await page.waitForFunction(()=>window.syntheticCameraTrack.readyState==='ended');
+  await orb.getByRole('button',{name:'Mute microphone',exact:true}).waitFor();
+  await tap(view,end(page));
+  await orb.waitFor({state:'hidden'});
+  assert.equal(view.starts().length,1);
+}
+
 let completed = 0;
 const failures = [];
 async function check(name, width, height, test) {
@@ -387,6 +452,7 @@ try {
   await check('fitness-detail', 390, 560, fitnessDetail);
   await check('fast-start', 390, 760, fastStart);
   await check('fast-start', 1280, 820, fastStart);
+  await check('live-camera', 390, 760, liveCamera);
   await check('changed-quote', 390, 760, changedQuote);
   await check('cancel-quote', 390, 760, cancelQuote);
   await check('account-switch', 390, 760, switchAccount);

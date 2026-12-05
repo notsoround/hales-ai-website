@@ -5,7 +5,7 @@ import { stepsSourceLabel } from '../stepsApi';
 
 type RecordStatus = 'recorded' | 'no_record' | 'unavailable';
 type Reading = { status: RecordStatus; source?: string };
-type Entry = { description: string; at: string; calories?: number | null; minutes?: number | null; partial?: boolean };
+type Entry = { description: string; at: string; calories?: number | null; minutes?: number | null; partial?: boolean; course?: boolean };
 type Log = Reading & {
   recordCount: number | null; entries: Entry[]; entriesTruncated: boolean; partial: boolean;
   loggedCalories?: number | null; loggedMinutes?: number | null;
@@ -53,7 +53,7 @@ function summary(recap: Recap) {
 }
 
 function entries(recap: Recap) {
-  return [...recap.meals.entries.map(entry => ({ ...entry, kind: 'Meal' })), ...recap.exercise.entries.map(entry => ({ ...entry, kind: 'Workout' }))]
+  return [...recap.meals.entries.map(entry => ({ ...entry, kind: entry.course ? 'Course' : 'Meal' })), ...recap.exercise.entries.map(entry => ({ ...entry, kind: 'Workout' }))]
     .sort((a,b) => Date.parse(a.at) - Date.parse(b.at)).map(entry => {
       const calories = present(entry.calories) ? number(entry.calories) + ' est. kcal' + (entry.partial ? ' (partial)' : '') : '';
       const amount = present(entry.minutes) ? duration(entry.minutes) : calories;

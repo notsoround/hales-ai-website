@@ -1,0 +1,67 @@
+.cc-live-camera {
+  display: contents;
+}
+
+.cc-voice-orb__controls.cc-voice-orb__controls--camera {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 300px);
+  gap: 8px;
+}
+
+.cc-voice-orb .cc-voice-orb__controls--camera .cc-voice-orb__control {
+  min-width: 0;
+  padding-inline: 2px;
+}
+
+.cc-live-camera__description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cc-live-camera__panel {
+  order: 1;
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 2px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.cc-live-camera__panel[hidden],
+.cc-live-camera__preview[hidden] {
+  display: none;
+}
+
+.cc-live-camera__preview {
+  display: block;
+  width: min(100%, 208px);
+  aspect-ratio: 16 / 9;
+  height: auto;
+  object-fit: contain;
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+  background: var(--cc-bg, #0b0e10);
+}
+
+.cc-live-camera__panel p {
+  margin: 0;
+  color: var(--cc-text-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.cc-live-camera__panel .cc-live-camera__error {
+  color: var(--cc-text);
+}
+
+.cc-live-camera__toggle:disabled {
+  opacity: .58;
+  cursor: default;
+}

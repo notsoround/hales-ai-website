@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { outsideMealClockView } from './mealEnergyClock';
 import { mealDialColor } from './mealClockDial';
-import { dayLabel, elapsedLabel, loggedMeals, mealTimeLabel, NUTRITION_TIME_ZONE, periodNutrition, signedCalories, type FoodHistoryMeal, type NutritionDay } from './nutritionModel';
+import { dayLabel, elapsedLabel, loggedMeals, mealGroupKey, mealTimeLabel, NUTRITION_TIME_ZONE, periodNutrition, signedCalories, type FoodHistoryMeal, type NutritionDay } from './nutritionModel';
 import './food-calendar.css';
 
 const shortTime = new Intl.DateTimeFormat('en-US', { timeZone: NUTRITION_TIME_ZONE, hour: 'numeric', minute: '2-digit' });
@@ -22,12 +22,12 @@ export function FoodDayTimeline({ day, historyMeals, now, clockEnabled, timeline
   const priorById = new Map(ordered.map((meal, i) => [meal.id, ordered[i - 1]]));
   const timing = day.meals.map(meal => {
     const prior = priorById.get(meal.id);
-    const gap = prior?.consumedAt && meal.consumedAt ? Date.parse(meal.consumedAt) - Date.parse(prior.consumedAt) : 0;
+    const gap = prior?.consumedAt && meal.consumedAt && mealGroupKey(prior) !== mealGroupKey(meal) ? Date.parse(meal.consumedAt) - Date.parse(prior.consumedAt) : 0;
     const outside = clockEnabled && outsideMealClockView(meal, now.getTime());
     return { meal, prior, gap, outside };
   }).filter(row => row.gap > 0 || row.outside);
   return <div className="cc-nutrition-timeline cc-food-day" ref={timelineRef} tabIndex={-1} aria-label="Meals and timing">
-    <div className="cc-nutrition-heading"><h3>Meals</h3><span>{day.meals.length} logged</span></div>
+    <div className="cc-nutrition-heading"><h3>Meals</h3><span>{day.mealCount} logged</span></div>
     {!day.meals.length && <p className="cc-nutrition-empty">No meals logged on this date.</p>}
     {day.meals.map(meal => {
       const kcal = meal.total?.calories;
@@ -35,9 +35,9 @@ export function FoodDayTimeline({ day, historyMeals, now, clockEnabled, timeline
       const timestamp = Date.parse(meal.consumedAt || '');
       return <div key={meal.id} className="cc-nutrition-timeline-item">
         <button className="cc-food-day-row" type="button" onClick={() => onOpenMeal(meal.id)}>
-          <i aria-hidden="true" style={{ backgroundColor: mealDialColor(meal.id) }}/>
+          <i aria-hidden="true" style={{ backgroundColor: mealDialColor(mealGroupKey(meal)) }}/>
           <time dateTime={Number.isFinite(timestamp) ? meal.consumedAt! : undefined}>{Number.isFinite(timestamp) ? shortTime.format(timestamp) : 'No time'}</time>
-          <span className="cc-food-day-title">{mealTitle(meal.description)}</span>
+          <span className="cc-food-day-title">{meal.sameMealAs && 'Another course · '}{mealTitle(meal.description)}</span>
           <span className="cc-food-day-kcal">{hasCalories ? <>{meal.totalIsPartial && <abbr title="Partial estimate">~</abbr>}{Math.round(kcal).toLocaleString()} <small>kcal</small></> : <><span aria-hidden="true">—</span><span className="cc-food-sr">Calories unknown</span></>}</span>
           <ChevronRight size={15} aria-hidden="true"/>
         </button>
@@ -60,7 +60,7 @@ export function FoodCalendarGrid({ days, scale, today, onChooseDay }: {
       {weekdays.map(weekday => <span key={weekday} aria-hidden="true" className="cc-nutrition-weekday">{weekday}</span>)}
       {Array.from({ length: inset }, (_, i) => <span key={'blank-' + i} aria-hidden="true"/>)}
       {days.map(day => {
-        const count = day.meals.length;
+        const count = day.mealCount;
         const known = day.knownCalorieCount > 0;
         const upcoming = day.day > today;
         const value = Math.round(day.calories);

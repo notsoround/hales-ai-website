@@ -34,7 +34,7 @@ export function useNutritionSnapshot() {
 }
 
 export type FoodArchivePage = { meals: FoodHistoryMeal[]; total: number; nextCursor?: string | null; hasMore?: boolean; pendingCount: number; pendingByDay?: NutritionHistory['pendingByDay']; undatedLoggedCount: number; undatedMealIds?: string[]; coverageNote?: string };
-export type FoodLedgerEntry = { id: string; type: string; date: string; time?: string; title?: string; calories?: number | null; details?: { mealId?: string | null; protein?: number | null; carbs?: number | null; fat?: number | null; sugar?: number | null } };
+export type FoodLedgerEntry = { id: string; type: string; date: string; time?: string; title?: string; calories?: number | null; details?: { mealId?: string | null; mealGroupId?: string; sameMealAs?: string; protein?: number | null; carbs?: number | null; fat?: number | null; sugar?: number | null } };
 export type FoodLedgerPage = { items?: FoodLedgerEntry[]; nextCursor?: string | null; coverage?: { scope?: string; complete?: boolean; notes?: string[] } };
 
 /** Parse only a saved, valid clock time. Missing/noon defaults and ambiguous DST clocks are never meal timestamps. */
@@ -69,6 +69,9 @@ export function mergeFoodHistory(archive: FoodArchivePage, ledger: FoodLedgerEnt
     const calories = typeof entry.calories === 'number' && Number.isFinite(entry.calories) && entry.calories >= 0 ? entry.calories : null;
     meals.set(canonical, { id: canonical, source: 'food_sheet', date: entry.date, description: entry.title || 'Logged food',
       consumedAt: foodLedgerTime(entry.date, entry.time), sheetLoggedAt: 'canonical_food_sheet', countedInTotals: true, imageStored: false,
+      ...(entry.details?.mealGroupId && /^meal_[a-f0-9]{32}$/.test(entry.details.mealGroupId) &&
+          entry.details.sameMealAs && /^meal_[a-f0-9]{32}$/.test(entry.details.sameMealAs)
+        ? { mealGroupId: entry.details.mealGroupId, sameMealAs: entry.details.sameMealAs } : {}),
       total: { calories, protein_g: entry.details?.protein ?? null, carbs_g: entry.details?.carbs ?? null, fat_g: entry.details?.fat ?? null, sugar_g: entry.details?.sugar ?? null }, totalIsPartial: calories === null });
   }
   const ids = archive.undatedMealIds;
