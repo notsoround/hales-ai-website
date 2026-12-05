@@ -3,16 +3,17 @@ import { Sparkles, X } from 'lucide-react';
 import { accountData, AccountRequestError, sessionSnapshot } from './accountSession';
 import type { FoodMeal } from './DashboardView';
 import { shortMealTitle } from './presentationText';
-import { readPhotoClarification, samePhotoMeal, type PhotoClarification, type PhotoQuestion } from './photoClarification';
+import { readPhotoClarification, samePhotoMeal, type PhotoClarification, type PhotoDeclineReason, type PhotoQuestion } from './photoClarification';
 import './photo-clarification.css';
 
-type Attempt = { revision: number; optionId: string | null };
+type Attempt = { revision: number } & ({ optionId: string; declineReason?: never } | { optionId: null; declineReason: PhotoDeclineReason });
 type Recovery = { attempt: Attempt; committed: boolean; canRetry?: boolean };
 type Result = { meal: FoodMeal; unchanged: boolean };
 
 function matchesAnswer(result: PhotoClarification | null, attempt: Attempt) {
   return result !== null && result.status !== 'pending' && result.revision === attempt.revision + 1
-    && result.selectedOptionId === attempt.optionId;
+    && result.selectedOptionId === attempt.optionId
+    && (result.status !== 'skipped' || result.declineReason === attempt.declineReason);
 }
 
 export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, returnFocus }: {
@@ -69,7 +70,8 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
       if (!checkOnly) {
         try {
           const saved = await accountData<Result>({ action: 'food_photo_clarification_set', mealId: meal.id,
-            expectedRevision: attempt.revision, optionId: attempt.optionId }, signal);
+            expectedRevision: attempt.revision, optionId: attempt.optionId,
+            ...(attempt.optionId === null ? { declineReason: attempt.declineReason } : {}) }, signal);
           if (!samePhotoMeal(meal, saved.meal) || typeof saved.unchanged !== 'boolean'
             || !matchesAnswer(readPhotoClarification(saved.meal.photoClarification), attempt)) throw Error('The answer receipt could not be verified.');
           committed = true;
@@ -87,9 +89,9 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
         callbacks.current.onClose();
       } else if (latest.status !== 'pending') {
         const matching = matchesAnswer(latest, attempt);
-        callbacks.current.onReadback(result.meal, matching
-          ? latest.status === 'applied' ? 'Estimate updated.' : undefined
-          : 'Showing the latest saved estimate.');
+        const message = latest.status === 'applied' ? 'Estimate updated.'
+          : latest.declineReason === 'other' ? 'Marked as something else. Estimate unchanged.' : 'Question skipped. Estimate unchanged.';
+        callbacks.current.onReadback(result.meal, matching ? message : 'Showing the latest saved estimate.');
         callbacks.current.onClose();
       } else if (latest.revision !== attempt.revision) {
         callbacks.current.onReadback(result.meal);
@@ -111,9 +113,10 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
   }
 
   const dismiss = () => { if (!pending.current) callbacks.current.onClose(); };
-  const select = (id: string | null) => void run({ revision: question.revision, optionId: id });
+  const select = (id: string) => void run({ revision: question.revision, optionId: id });
+  const decline = (reason: PhotoDeclineReason) => void run({ revision: question.revision, optionId: null, declineReason: reason });
   return <dialog className="cc-photo-clarification" ref={dialog} aria-labelledby={label} aria-describedby={description}
-    onCancel={event => { event.preventDefault(); dismiss(); }}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
     onClick={event => {
       if (event.target !== event.currentTarget) return;
       const bounds = event.currentTarget.getBoundingClientRect();
@@ -133,8 +136,8 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
           disabled={busy} onClick={() => select(option.id)}>{option.label}</button>)}
       </div>
       <div className="cc-photo-clarification__decline">
-        <button type="button" disabled={busy} onClick={() => select(null)}>Other</button>
-        <button type="button" disabled={busy} onClick={() => select(null)}>Skip</button>
+        <button type="button" disabled={busy} onClick={() => decline('other')}>Other</button>
+        <button type="button" disabled={busy} onClick={() => decline('skip')}>Skip</button>
       </div>
     </>}
     {recovery && <div className="cc-photo-clarification__decline">

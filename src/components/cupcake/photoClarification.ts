@@ -1,9 +1,10 @@
 import type { FoodMeal } from './DashboardView';
 
 export type PhotoQuestion = { status: 'pending'; revision: number; question: string; options: Array<{ id: string; label: string }> };
+export type PhotoDeclineReason = 'other' | 'skip';
 export type PhotoResolution =
   | { status: 'applied'; revision: number; selectedOptionId: string }
-  | { status: 'skipped'; revision: number; selectedOptionId: null };
+  | { status: 'skipped'; revision: number; selectedOptionId: null; declineReason: PhotoDeclineReason };
 export type PhotoClarification = PhotoQuestion | PhotoResolution;
 
 const optionId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,32}$/.test(value);
@@ -17,8 +18,8 @@ export function readPhotoClarification(value: unknown): PhotoClarification | nul
   if (row.status === 'applied' && optionId(row.selectedOptionId)) {
     return { status: row.status, revision: row.revision, selectedOptionId: row.selectedOptionId };
   }
-  if (row.status === 'skipped' && row.selectedOptionId === null) {
-    return { status: row.status, revision: row.revision, selectedOptionId: null };
+  if (row.status === 'skipped' && row.selectedOptionId === null && (row.declineReason === 'other' || row.declineReason === 'skip')) {
+    return { status: row.status, revision: row.revision, selectedOptionId: null, declineReason: row.declineReason };
   }
   if (row.status !== 'pending' || !visibleText(row.question, 100) || !Array.isArray(row.options)
     || row.options.length < 2 || row.options.length > 4) return null;
