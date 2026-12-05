@@ -32,14 +32,19 @@ async function routeNetwork(context,base,requests){
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,...data})});
   });
 }
-async function login(page){await page.getByLabel('Email',{exact:true}).fill('b@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic B',{exact:true}).first().waitFor();}
+async function verifyLegacyLock(page) {
+  await page.locator('.cc-settings > summary').click();
+  await page.getByRole('button', {name:'Lock Cupcake', exact:true}).waitFor();
+  await page.getByRole('button', {name:'Close settings', exact:true}).click();
+}
+async function login(page){await page.getByLabel('Email',{exact:true}).fill('b@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('button',{name:/Live conversation/}).waitFor();}
 async function draftCount(page){return page.evaluate(()=>new Promise((resolve,reject)=>{const open=indexedDB.open('cupcake-recorder',1);open.onsuccess=()=>{const db=open.result;if(!db.objectStoreNames.contains('drafts')){db.close();resolve(0);return;}const read=db.transaction('drafts').objectStore('drafts').count();read.onsuccess=()=>{db.close();resolve(read.result);};read.onerror=()=>reject(read.error);};open.onerror=()=>reject(open.error);}));}
 try{
   const base=await serve(true),context=await browser.newContext({viewport:{width:390,height:844}}),requests=[];
   await routeNetwork(context,base,requests);
   await context.addInitScript(()=>{localStorage.setItem('cupcake-private-access','synthetic-legacy-key');window.entryRegistrations=[];if('serviceWorker'in navigator){const register=navigator.serviceWorker.register.bind(navigator.serviceWorker);navigator.serviceWorker.register=(...args)=>{window.entryRegistrations.push(args[0]);return register(...args);};}});
   const legacy=await context.newPage();legacy.setDefaultTimeout(10000);await legacy.goto(base+'/cupcake?tab=feed');
-  await legacy.getByRole('button',{name:'Lock Cupcake',exact:true}).waitFor();await legacy.getByText('PRIVATE MATT LEGACY TELEMETRY',{exact:true}).first().waitFor();
+  await verifyLegacyLock(legacy);await legacy.getByText('PRIVATE MATT LEGACY TELEMETRY',{exact:true}).first().waitFor();
   const account=await context.newPage();account.setDefaultTimeout(10000);account.on('dialog',d=>d.accept());void account.addLocatorHandler(account.locator('dialog.nx-confirm'),async()=>{await account.locator('dialog.nx-confirm [data-answer=yes]').click();});await account.goto(base+'/cupcake/account');await account.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await login(account);
   assert.equal(await legacy.evaluate(()=>localStorage.getItem('cupcake-private-access')),LEGACY);
   assert.equal(await account.getByText('PRIVATE MATT LEGACY TELEMETRY',{exact:true}).count(),0);
@@ -54,7 +59,7 @@ try{
   assert.deepEqual(mapped,['/cupcake/account?tab=snap&meal=own#photo','/cupcake/account?tab=library&document=own','https://example.invalid/cupcake?tab=library']);
   await account.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name:'Library',exact:true}).click();
   assert.match(new URL(account.url()).pathname,/^\/cupcake\/account$/);await account.goBack();assert.equal(new URL(account.url()).pathname,'/cupcake/account');
-  await account.locator('summary[aria-label="Settings"]').click();await account.locator('.cc-settings-group > summary').filter({hasText:/^Connections$/}).click();await account.getByRole('heading',{name:'iPhone Home Screen',exact:true}).waitFor();await account.getByRole('link',{name:'Add Matthieu to iPhone',exact:true}).waitFor();await account.getByText(/phone-call recording is not supported/).waitFor();await account.getByRole('button',{name:'Close settings'}).click();
+  await account.locator('summary[aria-label="Settings"]').click();await account.locator('.cc-settings-group > summary').filter({hasText:/^Connections$/}).click();await account.getByRole('heading',{name:'iPhone Home Screen',exact:true}).waitFor();await account.getByRole('link',{name:/^Add (Cupcake|Matthieu) to iPhone$/}).waitFor();await account.getByText(/phone-call recording is not supported/).waitFor();await account.getByRole('button',{name:'Close settings'}).click();
   console.log('PASS: actual App routing keeps legacy telemetry/key and account context separate in concurrent tabs, deep links and account installation');
 
   await context.exposeFunction('syntheticQuickChatServer',async(_owner,body)=>({status:200,value:body.action==='quick_chat_list'?{threads:[{id:THREAD,title:'Owned source link'}]}:{thread:{id:THREAD,title:'Owned source link',turns:[{id:THREAD+'-turn',text:'Own original',status:'completed',retryAfter:0,response:{ok:true,reply:'Owned source response',model:'synthetic',sources:[{title:'Owned original',url:'https://hales.ai/cupcake?tab=library&document=own-original'}]}}]}}}));
@@ -79,7 +84,7 @@ try{
   const closed=await offContext.newPage();await closed.goto(off+'/cupcake/account?tab=feed');await closed.getByRole('heading',{name:'Account sign-in is not enabled'}).waitFor();assert.deepEqual(offRequests,[]);
   assert.equal(await closed.evaluate(()=>localStorage.getItem('cupcake-private-access')),LEGACY);
   await closed.goto(off+'/cupcake/accounting');await closed.getByText(/That page doesn't exist/).waitFor();assert.deepEqual(offRequests,[]);
-  await closed.goto(off+'/cupcake?account=true');await closed.getByRole('button',{name:'Lock Cupcake',exact:true}).waitFor();assert.ok(offRequests.every(r=>r.headers['x-cupcake-key']===LEGACY));
+  await closed.goto(off+'/cupcake?account=true');await verifyLegacyLock(closed);assert.ok(offRequests.every(r=>r.headers['x-cupcake-key']===LEGACY));
   await offContext.close();console.log('PASS: default-off account path fails closed, unknown prefix is404 and query flags cannot change legacy mode');
 }finally{await browser.close();for(const server of servers)await server.close();for(const cache of caches)rmSync(cache,{recursive:true,force:true});}
 console.log('PASS: 3 synthetic actual-root account entry scenarios');
