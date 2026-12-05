@@ -309,14 +309,23 @@ try {
   await spoken.getByRole('region',{name:'Suggested changes'}).first().getByText('Already saved.',{exact:true}).waitFor();
   assert.equal(new Set((await byAction('food_description_estimate')).map(req=>req.request_id)).size,2);
 
+  const duplicateMealKeys = [];
+  spoken.on('console', message => {
+    if (message.type() === 'error' && /two children with the same key/.test(message.text())) duplicateMealKeys.push(message.text());
+  });
   await spoken.getByRole('button',{name:'Open old snack'}).click();
   const savedDialog=spoken.getByRole('dialog');
+  const explanationHeading = savedDialog.getByRole('heading', { name: 'What I actually ate' });
+  await explanationHeading.waitFor();
+  assert.deepEqual(duplicateMealKeys, [], 'the nutrition and explanation editors coexist with distinct React identities');
   await savedDialog.getByRole('button',{name:'Estimate nutrition'}).click();
   await savedDialog.getByRole('button',{name:'Apply estimate'}).waitFor();
   assert.equal((await byAction('food_description_estimate_apply')).length,0);
   await savedDialog.getByRole('button',{name:'Apply estimate'}).click();
   assert.equal((await byAction('food_description_estimate_apply'))[0].generateIllustration,undefined);
   await savedDialog.getByText('180 kcal',{exact:true}).waitFor();
+  await explanationHeading.waitFor();
+  assert.equal(await savedDialog.getByRole('button',{name:'Estimate nutrition'}).count(),0);
   await savedDialog.getByText('Estimate details & sources').click();
   await savedDialog.getByText('Provided nutrition · protein').waitFor();
   assert.equal((await byAction('food_description_estimate_apply'))[0].mealId,'meal_synthetic_blank');
@@ -330,6 +339,7 @@ try {
   await savedDialog.getByText('Calories (edited)',{exact:true}).waitFor();
   assert.deepEqual((await byAction('food_calories_correct'))[0],{action:'food_calories_correct',mealId:'meal_synthetic_blank',calories:95,expectedCalories:180});
   assert.equal((await byAction('food_manual_log')).length,2);
+  assert.deepEqual(duplicateMealKeys, []);
   assert.deepEqual(preview.errors,[]); await preview.context.close();
   console.log('PASS: synthetic spoken meal prompts for details, previews calories, preserves known zero, replays one save across Recap/chat, and attaches to the old meal in place');
 
