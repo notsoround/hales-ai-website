@@ -41,6 +41,7 @@ const saved: Record<string, Map<string, Entry>> = { A: new Map(persisted.A || []
 const persist = () => sessionStorage.setItem('synthetic-photo-server', JSON.stringify({ A: [...saved.A], B: [...saved.B] }));
 const manualPizza = {id:'meal_'+'1'.repeat(32),source:'manual-entry',description:'Two slices of synthetic pizza',logState:'logged',countedInTotals:true,
   consumedAt:new Date(Date.now()-15*60000).toISOString(),total:{calories:440},imageStored:false};
+const previousPhoto = { id: 'meal_' + '7'.repeat(32), description: 'Synthetic soup course', loggedAt: stamp, consumedAt: stamp };
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
   held: null as 'upload' | 'get' | 'history' | null,
@@ -70,12 +71,17 @@ window.fetch = async (input, init) => {
   if (body.action === 'receipt_get') return response({receipt:{id:body.receiptId,status:'saved_unread'}});
   if (body.action === 'food_history') {
     if (fixture.mode === 'holdHistory') await hold('history');
-    return response({meals:fixture.mode==='existing'?[manualPizza]:[]});
+    return response({meals:fixture.mode==='existing'?[manualPizza]:[],
+      ...(scope === 'A' && ['course', 'courseStale'].includes(fixture.mode) ? { sameMealCandidate: previousPhoto } : {})});
   }
   if (url.pathname.endsWith('/food/photo/analyze')) {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
     if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw Error('Synthetic upload lost before persistence'); }
     const intent = body as PhotoIntent;
+    if (fixture.mode === 'courseStale' && intent.same_meal_as) {
+      fixture.mode = 'normal';
+      return Response.json({ ok: false, error: 'photo_course_unavailable' }, { status: 409 });
+    }
     if (fixture.mode === 'corrected') {
       const mealId='meal_'+'c'.repeat(32);
       return response({request:{request_id:intent.request_id,attempt:'synthetic',meal_id:mealId,status:'completed',error:null,dispatched:true},
@@ -88,6 +94,7 @@ window.fetch = async (input, init) => {
     }
     const previous = saved[scope].get(intent.request_id);
     const entry: Entry = previous || { body: intent, status: fixture.mode === 'uncertain' ? 'uncertain' : fixture.mode === 'failed' ? 'failed' : 'queued', meal: { id: 'meal_' + intent.request_id.replaceAll('-', ''), status: 'ready', description, source: 'account-photo-estimate', logDestination: 'account-local', accountLoggedAt: new Date().toISOString(), consumedAt: intent.consumed_at, logState: 'logged', countedInTotals: true, total: { calories: null, protein_g: 20 }, totalIsPartial: true, imageStored: true } };
+    if (intent.same_meal_as) Object.assign(entry.meal, { mealGroupId: intent.same_meal_as, sameMealAs: intent.same_meal_as });
     saved[scope].set(intent.request_id, entry); persist();
     if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw Error('Synthetic response lost after request committed'); }
     if (fixture.mode === 'holdUpload') await hold('upload');

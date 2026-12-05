@@ -33,7 +33,7 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal, showPro
         {image ? <img src={image} alt={photo ? '' : art?.url ? 'AI meal illustration' : 'Meal illustration'} width="40" height="40" loading="lazy" decoding="async"/> : <Utensils size={17} aria-hidden="true"/>}
       </span>
       <span className="cc-meal-clock-detail">
-        <strong>{meal.description || 'Logged meal'}</strong>
+        <strong>{meal.sameMealAs && 'Another course · '}{meal.description || 'Logged meal'}</strong>
         <span className="cc-meal-clock-meta"><time dateTime={meal.consumedAt ?? undefined}>{mealTimeLabel(meal.consumedAt, false)}</time> · {amount}</span>
         {remainingKcal !== null && row.kcal !== null && row.kcal > 0 && <span className="cc-meal-clock-track" aria-hidden="true"><span style={{ backgroundColor: mealDialColor(meal.id), width: Math.min(100, remainingKcal / row.kcal * 100) + '%' }}/></span>}
       </span>
@@ -78,7 +78,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
   const photos = useMealThumbnails(photoIds, true, 'meal-energy-clock');
   const balance = clock.remainingKcal;
   const unknownMeals = clock.rows.filter(row => row.kcal === null).length;
-  const showBalance = balance !== null && clock.recentMealCount > unknownMeals && (balance > 0 || historyComplete);
+  const showBalance = balance !== null && clock.recentMealCount > 0 && (balance > 0 || historyComplete);
   const olderMeal = clock.recentMealCount === 0 ? clock.lastOutsideView : null;
   const olderDay = olderMeal?.consumedAt && nutritionDay(olderMeal.consumedAt);
   let emptyMessage = 'No meals with a saved eating time in the last 16 hours.';
@@ -124,7 +124,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
         <details className="cc-meal-clock-method">
           <summary>How the clock works</summary>
           <p>A finish time projects the current baseline without additional meals or activity. New walking or workout records can bring it forward. A meal that reaches the 16-hour cutoff leaves the view with any remaining balance.</p>
-          <p>Estimated burn is shared equally among active meals. Two meals each get half, three each get a third. When one reaches zero, its share goes to the others. A new meal joins at its logged time.</p>
+          <p>Estimated burn is shared equally among active food entries. A separately timed course joins at its own logged time. When an entry reaches zero, its share goes to the others.</p>
           <p>Each colored segment shows how much of a meal’s logged calories are still on the clock. Meals with unknown calories are excluded. After 16 hours a meal leaves the clock and stays in your food log.</p>
           {clock.baseline === 'resting' && <>
             <p>{activity.restingSource === 'scale'

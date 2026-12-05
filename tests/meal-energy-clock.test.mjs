@@ -10,6 +10,18 @@ const meal = (id, at, calories) => ({ id, description: id, source: 'manual-entry
 const clock = (meals, now, extra = {}) => buildMealEnergyClock({ meals, settings, now, restingKcalPerDay: 2400, ...extra });
 const near = (n, expected) => assert.ok(typeof n === 'number' && Math.abs(n - expected) < 1e-7, `${n} should equal ${expected}`);
 
+test('counts a multi-course meal once and retains each course’s real time and energy', () => {
+  const starter = meal('starter', noon - HOUR, 300);
+  const course = meal('course', noon - HOUR / 2, 125);
+  const grouped = { ...course, mealGroupId: starter.id, sameMealAs: starter.id };
+  const result = clock([starter, grouped, grouped], noon);
+  assert.equal(result.recentMealCount, 1);
+  assert.deepEqual(result.rows.map(row => [row.meal.id, row.at, row.kcal]), [
+    ['starter', noon - HOUR, 300], ['course', noon - HOUR / 2, 125],
+  ]);
+  near(result.remainingKcal, clock([starter, course], noon).remainingKcal);
+});
+
 test('anchors sharing to eaten time, crosses midnight and never banks idle burn', () => {
   const late = Date.parse('2026-11-27T23:00:00-06:00');
   const meals = [meal('second', late + 2 * HOUR, 550), meal('first', late, 320), meal('older', late - 10 * HOUR, 100)];

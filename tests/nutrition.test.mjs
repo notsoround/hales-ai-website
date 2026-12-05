@@ -20,6 +20,15 @@ assert.equal(settingsForDay(settings, '2026-10-16').calorieTarget, 2200);
 const eaten = meal(1, '2026-10-17T13:00:00Z', 500, { createdAt: '2026-10-19T00:00:00Z' });
 const dates = nutritionDays([eaten, eaten, meal(2, '2026-10-17T16:00:00Z', 200), meal(3, '2026-10-17T15:00:00Z', 999, { sheetLoggedAt: null })], ['2026-10-17'], settings, now);
 assert.equal(dates[0].calories, 700, 'parent IDs count once and unlogged analyses do not count');
+const starter = meal(80, '2026-10-17T04:55:00Z', 300);
+const course = meal(81, '2026-10-17T05:10:00Z', 125, { mealGroupId: starter.id, sameMealAs: starter.id });
+const groupedDays = nutritionDays([starter, course, course], ['2026-10-16', '2026-10-17'], settings, now);
+assert.deepEqual(groupedDays.map(day => day.calories), [300, 125], 'course calories retain their own Central date');
+assert.equal(periodNutrition(groupedDays, '2026-10-17').mealCount, 1, 'one grouped meal across two dates is counted once in the period');
+assert.equal(periodNutrition(groupedDays, '2026-10-17').calories, 425, 'each course contributes exactly once');
+const sameDay = nutritionDays([eaten, { ...course, mealGroupId: eaten.id, sameMealAs: eaten.id }], ['2026-10-17'], settings, now);
+assert.equal(sameDay[0].mealCount, 1);
+assert.equal(lastLoggedMeal([starter, course], now).id, course.id, 'fasting and Clock retain the latest actual eating time');
 const accountPhoto = meal(41, '2026-10-17T13:15:00Z', 325, {
   sheetLoggedAt: null, source: 'account-photo-estimate', logDestination: 'account-local',
   accountLoggedAt: '2026-10-17T14:00:00Z', logState: 'logged',

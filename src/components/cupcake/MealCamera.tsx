@@ -11,7 +11,8 @@ import { useScreenAwake } from './nativeFeel';
 import { labelCapture, openCaptureReview, type CaptureKind, type CaptureIntent } from './accountMealPhotoHandoff';
 import { CapturePreview } from './camera/CapturePreview';
 import { ACCOUNT_SESSIONS } from './accountMode';
-import { assertGeneration, sessionSnapshot } from './accountSession';
+import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
+import { eligibleMealCourse, type AccountMealCourse } from './accountMealCourse';
 import './account-camera.css';
 
 /**
@@ -68,6 +69,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   const [taking, setTaking] = useState(false);
   const [focus, setFocus] = useState<{ x: number; y: number; key: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [recentMeal, setRecentMeal] = useState<{ candidate: AccountMealCourse; generation: number } | null>(null);
   useScreenAwake(open);
   const camera = useCameraStream(open && !reviewing, video);
   const { state } = camera;
@@ -95,6 +97,20 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   }, [open]);
 
   useEffect(() => { if (!open) { setPreview(null); setReviewMode('normal'); setPreviousKind(null); } }, [open]);
+  useEffect(() => {
+    setRecentMeal(null);
+    if (!ACCOUNT_SESSIONS || !open || intent === 'receipt' || replaceReceipt) return;
+    const { identity, generation } = sessionSnapshot();
+    if (!identity) return;
+    const controller = new AbortController();
+    void accountData<{ sameMealCandidate?: AccountMealCourse }>({ action: 'food_history', recentPhotoOnly: true }, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted && sessionSnapshot().generation === generation && result.sameMealCandidate) {
+          setRecentMeal({ candidate: result.sameMealCandidate, generation });
+        }
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [open, intent, replaceReceipt]);
   const deliver = (file: File) => {
     try { if (ACCOUNT_SESSIONS) assertGeneration(ownerGeneration.current); } catch { return; }
     captureCycle.current++;
@@ -181,6 +197,8 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   if (!open) return null;
   const meal = intent === 'auto' ? 'Camera' : intent === 'receipt' ? 'Receipt' : context?.mealLabel?.trim() || mealForTime(now);
   const kcal = wholeNumber(context?.caloriesLeft), protein = wholeNumber(context?.proteinLeftG);
+  const course = intent !== 'receipt' && !replaceReceipt && recentMeal?.generation === sessionSnapshot().generation
+    && eligibleMealCourse(recentMeal.candidate, now.toISOString(), now.getTime());
   const live = state === 'live';
   const status = state === 'blocked' ? 'Camera off · tap the shutter' : state === 'starting' ? '' : taking ? 'Hold still…' :
     intent === 'meal' ? statusVoice()[track] : track === 'locked' ? 'Ready' : 'Hold steady';
@@ -216,9 +234,10 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
       <p className="cc-cam-status" aria-hidden="true" data-empty={!status}><i/>{status}</p>
 
       <div className="cc-cam-bottom">
-        {(kcal !== null || protein !== null) && <ul className="cc-cam-chips" aria-label="Left today">
+        {(kcal !== null || protein !== null || course) && <ul className="cc-cam-chips" aria-label={course ? 'Camera context' : 'Left today'}>
           {kcal !== null && <li><b>{kcal.toLocaleString()}</b> kcal left</li>}
           {protein !== null && <li><b>{protein.toLocaleString()}</b> g protein</li>}
+          {course && <li><span role="status">Recent meal photo · you can add another course</span></li>}
         </ul>}
         <div className="cc-cam-controls">
           <button type="button" className="cc-cam-library" disabled={taking || capturing} aria-label="Choose from library" onClick={() => library.current?.click()}><Images size={22} strokeWidth={1.6}/></button>

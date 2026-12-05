@@ -3,6 +3,7 @@ export type NutritionScale = 'day' | 'week' | 'month' | 'year';
 export type FoodHistoryMeal = {
   nutritionEstimateStatus?: 'pending'|'applied'|'unavailable';
   id: string; description: string; consumedAt?: string | null; date?: string; source?: 'food_sheet' | 'manual-entry' | 'account-photo-estimate'; createdAt?: string; photoTakenAt?: string;
+  mealGroupId?: string; sameMealAs?: string;
   sheetLoggedAt?: string | null; accountLoggedAt?: string; logDestination?: string; logState?: string; countedInTotals?: boolean;
   total?: { calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; sugar_g?: number | null; fiber_g?: number | null };
   totalIsPartial?: boolean; calorieRange?: { low: number; high: number } | null; imageStored?: boolean; illustrationRequested?: boolean;
@@ -54,6 +55,10 @@ export function loggedMeals(meals: FoodHistoryMeal[]): FoodHistoryMeal[] {
   return meals.map(meal => ({ meal, day: mealDay(meal) })).filter(({ meal, day }) => { if (!meal.id || seen.has(meal.id) || !mealIsCounted(meal) || !day) return false; seen.add(meal.id); return true; })
     .sort((a, b) => a.day.localeCompare(b.day) || (a.meal.consumedAt && b.meal.consumedAt ? Date.parse(a.meal.consumedAt) - Date.parse(b.meal.consumedAt) : a.meal.consumedAt ? -1 : b.meal.consumedAt ? 1 : 0) || a.meal.id.localeCompare(b.meal.id)).map(({ meal }) => meal);
 }
+export function mealGroupKey(meal: Pick<FoodHistoryMeal, 'id' | 'mealGroupId'>): string { return meal.mealGroupId || meal.id; }
+export function countMealGroups(meals: readonly FoodHistoryMeal[]): number {
+  return new Set(meals.map(mealGroupKey)).size;
+}
 export function mealDay(meal: FoodHistoryMeal): string { return meal.consumedAt && /(Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt) ? nutritionDay(meal.consumedAt) : meal.date && validDay(meal.date) ? meal.date : ''; }
 export function mealNeighbors(meals: FoodHistoryMeal[], id: string): { previous: FoodHistoryMeal | null; next: FoodHistoryMeal | null; position: number; total: number } {
   const ordered = loggedMeals(meals); const index = ordered.findIndex(m => m.id === id);
@@ -95,7 +100,7 @@ export function nutritionDayStart(day: string): number {
   for (let i = 0; i < 3; i++) { const p = Object.fromEntries(format.formatToParts(new Date(result)).map(x => [x.type, x.value])); const local = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)); result += nominal - local; }
   return result;
 }
-export type NutritionDay = { day: string; meals: FoodHistoryMeal[]; calories: number; knownCalorieCount: number; unknownCalories: number; partial: boolean; target: number | null; expenditure: number | null; balance: number | null; elapsedFraction: number };
+export type NutritionDay = { day: string; meals: FoodHistoryMeal[]; mealCount: number; calories: number; knownCalorieCount: number; unknownCalories: number; partial: boolean; target: number | null; expenditure: number | null; balance: number | null; elapsedFraction: number };
 export function nutritionDays(meals: FoodHistoryMeal[], days: string[], settings = EMPTY_NUTRITION_SETTINGS, now = new Date()): NutritionDay[] {
   const ordered = loggedMeals(meals), today = nutritionDay(now);
   const buckets = new Map<string, FoodHistoryMeal[]>();
@@ -107,7 +112,7 @@ export function nutritionDays(meals: FoodHistoryMeal[], days: string[], settings
     const expenditure = knownNumber(basis?.expenditureEstimate) && basis.expenditureEstimate > 0 ? basis.expenditureEstimate * fraction : null;
     const calories = entries.reduce((sum, m) => sum + (knownNumber(m.total?.calories) ? m.total!.calories! : 0), 0);
     const unknownCalories = entries.filter(m => !knownNumber(m.total?.calories)).length;
-    return { day, meals: entries, calories, knownCalorieCount: entries.length - unknownCalories, unknownCalories, partial: unknownCalories > 0 || entries.some(m => m.totalIsPartial), target: knownNumber(basis?.calorieTarget) && basis.calorieTarget > 0 ? basis.calorieTarget : null, expenditure, balance: entries.length && !unknownCalories && !entries.some(m => m.totalIsPartial) && expenditure !== null ? calories - expenditure : null, elapsedFraction: fraction };
+    return { day, meals: entries, mealCount: countMealGroups(entries), calories, knownCalorieCount: entries.length - unknownCalories, unknownCalories, partial: unknownCalories > 0 || entries.some(m => m.totalIsPartial), target: knownNumber(basis?.calorieTarget) && basis.calorieTarget > 0 ? basis.calorieTarget : null, expenditure, balance: entries.length && !unknownCalories && !entries.some(m => m.totalIsPartial) && expenditure !== null ? calories - expenditure : null, elapsedFraction: fraction };
   });
 }
 export function periodNutrition(days: NutritionDay[], today = nutritionDay()) {
@@ -117,6 +122,6 @@ export function periodNutrition(days: NutritionDay[], today = nutritionDay()) {
   const expenditure = elapsed.length && elapsed.every(d => d.expenditure !== null) ? elapsed.reduce((sum, d) => sum + d.expenditure!, 0) : null;
   // A date without a log is unknown intake, never evidence of zero consumption.
   const allDaysLogged = elapsed.length > 0 && withMeals.length === elapsed.length;
-  return { calories, target, expenditure, partial, knownCalorieCount: elapsed.reduce((sum, d) => sum + d.knownCalorieCount, 0), mealCount: elapsed.reduce((sum, d) => sum + d.meals.length, 0), daysWithLogs: withMeals.length, elapsedDays: elapsed.length, balance: allDaysLogged && !partial && expenditure !== null ? calories - expenditure : null };
+  return { calories, target, expenditure, partial, knownCalorieCount: elapsed.reduce((sum, d) => sum + d.knownCalorieCount, 0), mealCount: countMealGroups(elapsed.flatMap(d => d.meals)), daysWithLogs: withMeals.length, elapsedDays: elapsed.length, balance: allDaysLogged && !partial && expenditure !== null ? calories - expenditure : null };
 }
 export function signedCalories(value: number): string { return `${value < 0 ? '−' : value > 0 ? '+' : ''}${Math.round(Math.abs(value)).toLocaleString('en-US')}`; }

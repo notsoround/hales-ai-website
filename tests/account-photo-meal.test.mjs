@@ -114,6 +114,49 @@ try {
   }
   console.log('PASS: a photo after a described meal only attaches or logs another meal after the owner chooses.');
 
+  for (const decision of ['course', 'new', 'stale', 'lost']) {
+    const test = await open(), p = test.page;
+    await mode(p, decision === 'stale' ? 'courseStale' : 'course');
+    await choose(p);
+    await p.getByText('Part of the same meal?', { exact: true }).waitFor();
+    assert.equal((await uploads(p)).length, 0, 'no upload before the choice');
+    const [draft] = await p.evaluate(() => window.photoFixture.choices());
+    if (decision === 'new') {
+      await p.evaluate(() => window.photoFixture.switchOwner('B'));
+      assert.equal((await p.evaluate(() => window.photoFixture.choices())).length, 0);
+      assert.equal(await p.getByText('Part of the same meal?', { exact: true }).count(), 0);
+      await p.evaluate(() => window.photoFixture.switchOwner('A'));
+      await p.getByRole('button', { name: /Review unsent meal photo/ }).click();
+      await p.getByRole('button', { name: 'Log as a new meal', exact: true }).click();
+      await saved(p);
+      assert.deepEqual((await uploads(p)).map(row => row.body), [draft]);
+    } else {
+      if (decision === 'lost') await mode(p, 'lost');
+      await p.getByRole('button', { name: 'Add as another course', exact: true }).click();
+      const selected = { ...draft, same_meal_as: 'meal_' + '7'.repeat(32) };
+      if (decision === 'stale') {
+        await p.getByText('The previous photo changed. Choose where to log your saved photo.').waitFor();
+        await p.getByRole('button', { name: 'Log as a new meal', exact: true }).click();
+        await saved(p);
+        assert.deepEqual((await uploads(p)).map(row => row.body), [selected, draft]);
+      } else {
+        if (decision === 'lost') {
+          await p.getByRole('alert').waitFor();
+          assert.deepEqual((await uploads(p)).map(row => row.body), [selected]);
+          await p.reload();
+          await resume(p);
+          assert.equal((await uploads(p)).length, 0, 'an accepted course is recovered by status alone');
+        }
+        await p.getByRole('heading', { name: 'Course added to the same meal', exact: true }).waitFor();
+        if (decision !== 'lost') assert.deepEqual((await uploads(p)).map(row => row.body), [selected]);
+      }
+    }
+    assert.equal(await p.evaluate(() => window.photoFixture.savedCallbacks), 1);
+    assert.deepEqual(test.errors, []);
+    await test.context.close();
+  }
+  console.log('PASS: another course versus new meal, account-switched draft recovery, stale choice recovery and no replay of a committed course.');
+
   // Shutter/picker -> confirmation -> nearby-meal lookup. Leaving between these
   // steps must preserve one account-owned capture without starting an estimate.
   for (const interrupted of ['during lookup', 'at choice', 'discard']) {

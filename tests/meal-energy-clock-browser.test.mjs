@@ -40,6 +40,10 @@ try {
       portion: { editable: true, fraction: 1, label: 'full', choices: [0.25, 0.5, 0.75, 1], adjusted: false },
     }));
     const query = new URLSearchParams(location.search);
+    const groupNextPhoto = query.has('groupNextPhoto');
+    const priorMeal = meals.at(-1);
+    window.cameraMealReads = 0;
+    const recentMealRead = groupNextPhoto ? new Promise(resolve => { window.releaseRecentMeal = resolve; }) : null;
     const foodRead = query.has('holdMeals') ? new Promise(resolve => { window.releaseMealHistory = resolve; }) : null;
     if (query.has('emptyMeals')) meals.length = 0;
     const mixed = query.has('mixedClock');
@@ -69,7 +73,8 @@ try {
     window.syntheticMealUpload = input => {
       window.photoUploads++;
       photoMeal = { ...meals[0], id:'meal_'+'a'.repeat(32), description:'Synthetic soup photo', consumedAt:input.consumed_at,
-        accountLoggedAt:input.consumed_at, total:{calories:330} };
+        accountLoggedAt:input.consumed_at, total:{calories:330},
+        ...(input.same_meal_as === priorMeal?.id ? { sameMealAs: priorMeal.id, mealGroupId: priorMeal.id } : {}) };
       photoRequest = {request_id:input.request_id, meal_id:photoMeal.id, attempt:'synthetic-photo-attempt', status:'queued', dispatched:false, error:null};
       return {request:photoRequest};
     };
@@ -87,7 +92,14 @@ try {
       }
       if (body.action === 'food_history' && window.mealHistoryOffline) throw Error('Synthetic interrupted meal read');
       if (body.action === 'food_history') {
-        const result = { meals, total: meals.length, ...pending, undatedLoggedCount: 0 };
+        const recent = groupNextPhoto && !photoRequest ? { sameMealCandidate: { id: priorMeal.id, description: priorMeal.description,
+          loggedAt: priorMeal.accountLoggedAt, consumedAt: priorMeal.consumedAt } } : {};
+        if (body.recentPhotoOnly) {
+          window.cameraMealReads++;
+          return recentMealRead ? recentMealRead.then(() => ({ meals: [], ...recent })) : { meals: [] };
+        }
+        const result = { meals, total: meals.length, ...pending, undatedLoggedCount: 0,
+          ...recent };
         return foodRead ? foodRead.then(() => result) : result;
       }
       if (body.action === 'food_settings_get') return { settings: { calorieTarget: target, expenditureEstimate: expenditure, effectiveFrom: '2026-11-01' } };
@@ -120,26 +132,60 @@ try {
   });
   // An unread meal history cannot establish zero calories or an empty fasting record.
   // Leave Food while its actual upload is queued. Today must pick up the worker result by reading it.
-  await page.goto(base + '/cupcake/account?tab=snap');
-  const fileInput=page.getByLabel('Choose meal photo file');
-  await fileInput.waitFor({state:'attached'});
-  await page.getByRole('region',{name:'Food calendar'}).waitFor();
-  await fileInput.evaluate(async input=>{
-    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=24;
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve));
-    const transfer=new DataTransfer();
-    transfer.items.add(new File([blob],'soup.png',{type:'image/png',lastModified:Date.now()}));
-    input.files=transfer.files;
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  });
-  await page.getByText('Photo saved. Waiting to estimate your meal…',{exact:true}).waitFor();
-  await page.locator('button[data-nav="feed"]').click();
-  await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,660kcal');
-  await page.getByRole('status').filter({hasText:'Estimating meal photo…'}).waitFor();
-  await page.evaluate(()=>window.finishPhotoAnalysis());
-  await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,990kcal');
-  assert.equal(await page.evaluate(()=>window.photoUploads),1);
-  assert.equal(await page.getByText('Estimating meal photo…',{exact:true}).count(),0);
+  for (const grouped of [false, true]) {
+    await page.goto(base + '/cupcake/account' + (grouped ? '?tab=feed&groupNextPhoto=1' : '?tab=snap'));
+    let fileInput = page.getByLabel('Choose meal photo file');
+    if (grouped) {
+      await page.locator('button[data-nav="snap"]').click();
+      const camera = page.getByRole('dialog', { name:'Camera', exact:true });
+      await page.waitForFunction(() => window.cameraMealReads === 1);
+      assert.equal(await camera.getByRole('button', { name:'Choose from library' }).isEnabled(), true);
+      assert.equal(await camera.getByText(/Recent meal photo/).count(), 0);
+      await page.evaluate(() => window.releaseRecentMeal());
+      await camera.getByText(/Recent meal photo/).waitFor();
+      fileInput = camera.getByLabel('Choose photo from library');
+    } else {
+      await page.getByRole('region',{name:'Food calendar'}).waitFor();
+    }
+    await fileInput.waitFor({state:'attached'});
+    await fileInput.evaluate(async input => {
+      const canvas=document.createElement('canvas');canvas.width=32;canvas.height=24;
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([blob],'soup.png',{type:'image/png',lastModified:Date.now()}));
+      input.files=transfer.files;
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    if (grouped) {
+      const review = page.getByRole('dialog', { name:'Review capture' });
+      await review.getByRole('radio', { name:'Meal', exact:true }).check();
+      await review.getByRole('button', { name:'Log meal', exact:true }).click();
+      await page.getByText('Part of the same meal?', { exact:true }).waitFor();
+      assert.equal(await page.evaluate(() => window.photoUploads), 0);
+      await page.getByRole('button', { name:'Add as another course', exact:true }).click();
+    }
+    await page.getByText('Photo saved. Waiting to estimate your meal…',{exact:true}).waitFor();
+    await page.locator('button[data-nav="feed"]').click();
+    await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,660kcal');
+    await page.getByRole('status').filter({hasText:'Estimating meal photo…'}).waitFor();
+    await page.evaluate(()=>window.finishPhotoAnalysis());
+    await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,990kcal');
+    assert.equal(await page.evaluate(()=>window.photoUploads),1);
+    assert.equal(await page.getByText('Estimating meal photo…',{exact:true}).count(),0);
+    if (grouped) {
+      await page.locator('button[data-nav="snap"]').click();
+      await page.getByRole('dialog', { name:'Camera', exact:true }).getByRole('button', { name:'Food log', exact:true }).click();
+      await page.getByRole('group', { name:'Calendar scale' }).getByRole('button', { name:'Week', exact:true }).click();
+      await page.getByRole('group', { name:'Weekly food calendar' }).getByRole('button', { name:/6 meals, 1,990 kcal/ }).click();
+      await page.getByRole('button', { name:/Another course.*Synthetic soup photo/ }).click();
+      const details = page.getByRole('dialog', { name:'Meal details' });
+      await details.getByText('Logged as another course.', { exact:true }).waitFor();
+      await details.getByText('Other courses in this meal', { exact:true }).click();
+      await details.getByRole('button', { name:/Blackberry tart/ }).click();
+      await details.getByText('Blackberry tart', { exact:true }).waitFor();
+      console.log('Signed-in camera adds one course, refreshes Today calories without raising the meal count, and links to the prior original in Food.');
+    }
+  }
   for (const empty of [false, true]) {
     await page.goto(base + '/cupcake/account?tab=feed&holdMeals=1&noTarget=1' + (empty ? '&emptyMeals=1' : ''));
     const face = page.locator('.nx-md-face');

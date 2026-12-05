@@ -378,6 +378,7 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       target_photo_exists: 'That meal already has a photo. Choose another meal.',
       photo_review_busy: 'This upload is still processing. Refresh once it finishes.',
       photo_request_conflict: 'This saved request belongs to different photo details. Check your food history before starting another.',
+      photo_course_unavailable: 'The previous photo changed. Choose where to log your saved photo.',
       photo_already_saved: 'This photo already has a saved meal. Open it in your food history instead of logging it twice.',
       photo_retry_not_allowed: 'This estimate cannot safely be repeated. Check the saved photo status; your original is kept.',
       photo_invalid_time: 'Choose the actual meal time within the last 400 days, no later than five minutes from now.',

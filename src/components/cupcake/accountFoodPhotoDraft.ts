@@ -1,12 +1,14 @@
 import { assertStorageScope, captureStorageScope, type StorageScope } from './personalStorage';
 
-export type PhotoIntent = { request_id: string; image: string; consumed_at: string; photo_taken_at: string | null; photo_time_basis: 'file_last_modified' | 'user_entered' | 'unknown'; confirm_consumed: true; estimate_visible_portion: true; note?: string; attach_to_meal_id?: string };
+export type PhotoIntent = { request_id: string; image: string; consumed_at: string; photo_taken_at: string | null; photo_time_basis: 'file_last_modified' | 'user_entered' | 'unknown'; confirm_consumed: true; estimate_visible_portion: true; note?: string; attach_to_meal_id?: string; same_meal_as?: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const mealId = /^meal_[a-f0-9]{32}$/;
 export function validPhotoIntent(value: unknown): value is PhotoIntent {
   const row = value as PhotoIntent;
   return !!row && uuid.test(row.request_id) && typeof row.image === 'string' && row.image.length <= 1_700_000 && /^data:image\/(jpeg|png|webp);base64,/.test(row.image)
     && typeof row.consumed_at === 'string' && Number.isFinite(Date.parse(row.consumed_at)) && /(Z|[+-]\d\d:\d\d)$/.test(row.consumed_at)
-    && (row.attach_to_meal_id === undefined || /^meal_[a-f0-9]{32}$/.test(row.attach_to_meal_id))
+    && (row.attach_to_meal_id === undefined || mealId.test(row.attach_to_meal_id))
+    && (row.same_meal_as === undefined || row.attach_to_meal_id === undefined && mealId.test(row.same_meal_as))
     && row.confirm_consumed === true && row.estimate_visible_portion === true && (row.note === undefined || typeof row.note === 'string' && row.note.length <= 1000)
     && (row.photo_time_basis === 'unknown' ? row.photo_taken_at === null : ['file_last_modified', 'user_entered'].includes(row.photo_time_basis) && typeof row.photo_taken_at === 'string' && Number.isFinite(Date.parse(row.photo_taken_at)));
 }
@@ -14,7 +16,7 @@ const choiceKey = (id: string) => 'choice:' + id;
 type PendingChoice = { request_id: string; choice: PhotoIntent };
 function isPendingChoice(value: unknown): value is PendingChoice {
   const row = value as PendingChoice | undefined;
-  return !!row && validPhotoIntent(row.choice) && row.request_id === choiceKey(row.choice.request_id) && !row.choice.attach_to_meal_id;
+  return !!row && validPhotoIntent(row.choice) && row.request_id === choiceKey(row.choice.request_id) && !row.choice.attach_to_meal_id && !row.choice.same_meal_as;
 }
 /** Browser recovery is bound to the account captured when the component mounted. */
 export function photoDraftStore() {
@@ -54,7 +56,7 @@ export function photoDraftStore() {
     // Preserve the prepared bytes before looking for nearby meals. The wrapped row is
     // deliberately not a valid upload until the owner or the normal no-match path files it.
     stage: (photo: PhotoIntent) => transaction<{ photo: PhotoIntent; submitted: boolean }>('readwrite', (store, done) => {
-      if (!validPhotoIntent(photo) || photo.attach_to_meal_id) throw Error('Invalid meal capture.');
+      if (!validPhotoIntent(photo) || photo.attach_to_meal_id || photo.same_meal_as) throw Error('Invalid meal capture.');
       const uploaded = store.get(photo.request_id);
       const waiting = store.get(choiceKey(photo.request_id));
       waiting.onsuccess = () => {
@@ -87,12 +89,24 @@ export function photoDraftStore() {
         }
         const capture = { ...intent };
         delete capture.attach_to_meal_id;
+        delete capture.same_meal_as;
         if (!isPendingChoice(waiting.result) || JSON.stringify(capture) !== JSON.stringify(waiting.result.choice)) {
           store.transaction.abort(); return;
         }
         store.add(intent);
         store.delete(choiceKey(intent.request_id));
         done(undefined);
+      };
+    }),
+    reopenRejectedCourse: (intent: PhotoIntent) => transaction<PhotoIntent>('readwrite', (store, done) => {
+      const uploaded = store.get(intent.request_id);
+      uploaded.onsuccess = () => {
+        if (!intent.same_meal_as || JSON.stringify(uploaded.result) !== JSON.stringify(intent)) { store.transaction.abort(); return; }
+        const capture = { ...intent };
+        delete capture.same_meal_as;
+        store.delete(intent.request_id);
+        store.add({ request_id: choiceKey(intent.request_id), choice: capture });
+        done(capture);
       };
     }),
     discardChoice: (id: string) => transaction<void>('readwrite', (store, done) => {
