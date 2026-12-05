@@ -8,21 +8,26 @@
     import { createRoot } from 'react-dom/client';
     import { AccountTimeWorkspace } from '../src/components/cupcake/AccountTimeWorkspace';
     import { ACCOUNT_SESSIONS } from '../src/components/cupcake/accountMode';
+    import { writeLab } from '../src/components/cupcake/labsFlags';
     import { restoreSession } from '../src/components/cupcake/accountSession';
     import '../src/index.css';
     import '../src/components/cupcake/design/tokens.css';
     import '../src/components/cupcake/design/cupcake-theme.css';
     import '../src/components/cupcake/account-base.css';
     import '../src/components/cupcake/noir/account-noir.css';
+    import '../src/components/cupcake/noir/noir-light.css';
 
     if (!import.meta.env.DEV || !ACCOUNT_SESSIONS) throw Error('Clock fixture requires local account mode.');
+    if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.ccScheme = 'light';
     const navigate = target => document.documentElement.dataset.fixtureDestination = target;
     await restoreSession();
+    if (window.clockFixture.configuredPlan) writeLab('fasting-schedule', true);
     createRoot(document.getElementById('root')).render(createElement('main', {
       className: 'cc-app', 'data-entry': 'account', 'data-appearance': 'caribbean',
     }, createElement(AccountTimeWorkspace, {
       onOpenFood: () => navigate('food'),
       onOpenSleep: () => navigate('fitness'),
+      onOpenSpending: () => navigate('bank'),
     })));
   </script>
 </body>
