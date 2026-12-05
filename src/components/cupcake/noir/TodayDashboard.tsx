@@ -16,7 +16,8 @@ import { notifyDataChanged, useDataChanged } from '../dataChanges';
 import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
-import { todayLine } from './voice';
+import { todayGuidance } from './todayGuidance';
+import { useTodayGuidance } from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
 import { useLab } from '../labsFlags';
@@ -229,6 +230,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
 }) {
   const photoProcessing = useSubmittedMealPhotos(nutrition.history);
+  const showGuidance=useTodayGuidance();
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -259,7 +261,8 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
   const target = day?.target ?? null, eaten = day?.calories ?? 0, left = target !== null ? target - eaten : null;
   const pace = target && day ? eaten / target - Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(new Date(nowMs)));
-  const say = todayLine({ persona: sassy ? 'cupcake' : 'matthieu', name, hour, meals: day?.meals.length ?? 0, left, pace, mealHint });
+  const guidance=todayGuidance({name,now:nowMs,history:nutrition.history,error:nutrition.error,processing:photoProcessing});
+  const runGuidance=()=>{if(guidance.action==='meal'&&guidance.mealId)setClockMealId(guidance.mealId);else if(guidance.action==='camera')onCamera();else if(guidance.action==='retry'&&nutrition.reload)nutrition.reload();else onOpenFood();};
   const expected = target && day ? Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
   const scale = target ? [0, 1, 2, 3].map(i => fmtInt(target * i / 3 / 10) === '0' ? '0' : fmtInt(Math.round(target * i / 3 / 10) * 10)) : [];
   const dateLine = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long', month: 'short', day: 'numeric' }).format(new Date(nowMs));
@@ -452,7 +455,8 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
-    <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{nutrition.error ? <>Your food log couldn’t refresh.<em>Let’s check it again.</em></> : !nutrition.history ? <>Checking your food log…</> : <>{say.before}<em>{say.accent}</em>{say.after}</>}</h2></div>
+    <header className="nx-today-head"><div><span>{dateLine}</span><h2 className="nx-say">{showGuidance?guidance.title:`${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2>
+      {showGuidance&&<div className="nx-today-guidance" data-state={guidance.state}><p>{guidance.detail}</p>{guidance.action&&<button type="button" className="nx-guidance-action" disabled={guidance.action==='retry'&&nutrition.loading} onClick={runGuidance}>{guidance.actionLabel}<ChevronRight size={15} aria-hidden="true"/></button>}</div>}</div>
       <WelcomeBack assistantName={assistantName} sassy={sassy} portrait={portrait} mood={sky.mood} moodLabel={sky.label} moodCue={sky.orbCue} facts={recapFacts} onCamera={onCamera} onTalk={onTalk} onWeigh={() => setWeighOpen(true)} /></header>
     <TodayCommitmentBar
       sky={sky}
@@ -466,7 +470,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       onToggleDone={toggleDone}
       onClear={clear}
     />
-    {nutrition.error && <p className="nx-food-retry" role="status">{nutrition.history ? "Showing saved food data." : "Food data is unavailable; this does not mean you ate nothing."} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? "Checking…" : "Retry food log"}</button>}</p>}
+    {nutrition.error && !(showGuidance&&guidance.action==='retry') && <p className="nx-food-retry" role="status">{nutrition.history ? "Showing saved food data." : "Food data is unavailable; this does not mean you ate nothing."} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? "Checking…" : "Retry food log"}</button>}</p>}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
     <div className="nx-today-top">
       <div className="nx-today-dial">

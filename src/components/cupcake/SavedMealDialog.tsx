@@ -171,8 +171,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         />
       )}
       <div className="cc-meal-macros">
-        {[[currentMeal.calorieSource==='user_corrected' ? 'Calories (edited)' : manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g'], ...(manual ? [['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g']] : [])].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
+        {[[currentMeal.calorieSource==='user_corrected' ? 'Calories (edited)' : manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g']].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
       </div>
+      {currentMeal.calorieRange && <p className="cc-muted">Estimated range: {currentMeal.calorieRange.low}–{currentMeal.calorieRange.high} kcal.</p>}
       {ACCOUNT_SESSIONS && currentMeal.source==='manual-entry' && logged && <MealCaloriesEditor key={'calories-'+currentMeal.id} meal={currentMeal}
         onSaved={updated=>{ setMeal(previous=>previous?.id===updated.id ? {...previous,...updated} : previous);setEditNotice('Calories updated.');notifyDataChanged('food');onUpdated?.(); }}
         onConflict={()=>{setEditNotice('This meal changed. Check the latest calories before editing again.');setRetry(v=>v+1);}}/>}
@@ -198,7 +199,6 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       </div>}
       {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
         onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
-      {currentMeal.calorieRange && <p className="cc-muted">Estimated range: {currentMeal.calorieRange.low}–{currentMeal.calorieRange.high} kcal.</p>}
       {currentMeal.totalIsPartial && <p className="cc-error">{manual && !estimatedDescription ? 'Partial entry' : 'Partial estimate'}: some nutrition is missing. This is not a complete meal total.</p>}
       {manual && !estimatedDescription && <p className="cc-muted">Manually entered meal{noPhoto ? ' · no photo' : ''}. Nutrition values were entered by you; missing values remain unknown.</p>}
       {legacy && <p className="cc-muted cc-small">This older food-log entry has no linked original photo.</p>}
