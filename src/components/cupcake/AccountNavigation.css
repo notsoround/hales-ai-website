@@ -95,19 +95,45 @@
   white-space: nowrap;
 }
 
+.cc-account-nav-notice {
+  box-sizing: border-box;
+  margin: 0;
+  color: var(--cc-text-2);
+  font-size: 11px;
+  line-height: 15px;
+}
+
 @media (max-width: 1023px) {
+  .cc-app[data-entry=account]:has(.cc-account-nav-notice) {
+    --cc-nav-terms-height: 44px;
+    --cc-nav-offset: calc(70px + var(--cc-nav-terms-height));
+  }
+
   .cc-app[data-entry=account] .cc-nav.cc-account-nav {
     box-sizing: border-box;
     block-size: calc(var(--cc-nav-offset, 70px) + env(safe-area-inset-bottom, 0px));
     padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
   }
 
-  .cc-account-nav > div {
-    block-size: 100%;
+  .cc-account-nav-items {
+    flex: 0 0 auto;
+    block-size: calc(100% - var(--cc-nav-terms-height, 0px));
+    inline-size: 100%;
     max-inline-size: 560px;
     margin-inline: auto;
     grid-auto-flow: row;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .cc-account-nav-notice {
+    display: grid;
+    flex: 0 0 var(--cc-nav-terms-height);
+    place-content: center;
+    padding: 5px 8px 9px;
+    text-align: center;
   }
 
   .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
@@ -162,6 +188,15 @@
     box-sizing: border-box;
     padding: max(22px, env(safe-area-inset-top, 0px)) 12px env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px));
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .cc-account-nav-notice {
+    margin-block-start: auto;
+    padding: 10px;
+    border-block-start: 1px solid var(--cc-border);
   }
 
   .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button {
