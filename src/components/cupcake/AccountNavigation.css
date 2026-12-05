@@ -15,7 +15,7 @@
 }
 
 .cc-app[data-entry=account] .cc-account-nav .cc-account-nav-button:focus-visible,
-:root .cc-app[data-entry=account] .cc-top > .cc-header-chat:focus-visible {
+:root .cc-app[data-entry=account] .cc-top > .cc-header-home:focus-visible {
   outline: 2px solid var(--cc-pink);
   outline-offset: -2px;
 }
@@ -239,7 +239,7 @@
   }
 }
 
-:root .cc-app[data-entry=account] .cc-top > .cc-header-chat {
+:root .cc-app[data-entry=account] .cc-top > .cc-header-home {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
@@ -257,11 +257,11 @@
   cursor: pointer;
 }
 
-.cc-header-chat > .cc-assistant-portrait {
+.cc-header-home > .cc-assistant-portrait {
   flex: none;
 }
 
-.cc-header-chat-copy {
+.cc-header-home-copy {
   position: relative;
   display: grid;
   min-inline-size: 0;
@@ -269,12 +269,12 @@
 }
 
 @media (max-width: 600px) {
-  .cc-header-chat .cc-account-owner {
+  .cc-header-home .cc-account-owner {
     inset-inline-start: 0;
   }
 }
 
-.cc-app[data-entry=account] .cc-top > .cc-header-chat .cc-header-chat-copy small {
+.cc-app[data-entry=account] .cc-top > .cc-header-home .cc-header-home-copy small {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -284,14 +284,14 @@
   line-height: 1;
 }
 
-.cc-header-chat-copy small svg {
+.cc-header-home-copy small svg {
   flex: none;
   inline-size: 12px;
   block-size: 12px;
 }
 
 @media (hover: hover) {
-  :root .cc-app[data-entry=account] .cc-top > .cc-header-chat:hover {
+  :root .cc-app[data-entry=account] .cc-top > .cc-header-home:hover {
     border-color: var(--cc-border);
     background: var(--cc-accent-wash);
   }
