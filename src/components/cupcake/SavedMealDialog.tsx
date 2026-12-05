@@ -181,7 +181,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       {currentMeal.nutritionEstimateStatus==='pending' && <p role="status" className="cc-small">Estimating calories. Today and Food will update automatically.</p>}
       {currentMeal.nutritionEstimateStatus==='unavailable' && currentMeal.total?.calories==null && <p className="cc-small">Calorie estimate unavailable. You can enter the calories here.</p>}
       {ACCOUNT_SESSIONS && manual && logged && !currentMeal.nutritionEstimateStatus && !estimatedDescription && currentMeal.total?.calories==null && currentMeal.description && <DescriptionNutrition
-        key={currentMeal.id} seed={currentMeal.id} description={currentMeal.description} reported={currentMeal.total}
+        key={'nutrition-estimate-'+currentMeal.id} seed={currentMeal.id} description={currentMeal.description} reported={currentMeal.total}
         onSave={async ({estimateId,generateIllustration})=>{
           if(!estimateId) throw Error('An estimate is required to update this meal.');
           const result=await accountData<{meal:FoodMeal}>({action:'food_description_estimate_apply',mealId:currentMeal.id,request_id:estimateId,...(generateIllustration ? {generateIllustration} : {})});
@@ -197,7 +197,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         {!portion.editable && portion.blockedReason && <p id="cc-portion-note" className="cc-muted cc-small">{PORTION_BLOCKED[portion.blockedReason]}</p>}
         {portionError && <p role="alert" className="cc-error">{portionError}</p>}
       </div>}
-      {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
+      {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={'meal-explanation-'+currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
         onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
       {currentMeal.totalIsPartial && <p className="cc-error">{manual && !estimatedDescription ? 'Partial entry' : 'Partial estimate'}: some nutrition is missing. This is not a complete meal total.</p>}
       {manual && !estimatedDescription && <p className="cc-muted">Manually entered meal{noPhoto ? ' · no photo' : ''}. Nutrition values were entered by you; missing values remain unknown.</p>}
