@@ -12,15 +12,15 @@ function accountHomeScreenBrand() {
   };
 }
 
-export function AndroidInstallInstructions({ standalone, canInstall, onInstall }: {
-  standalone: boolean; canInstall: boolean; onInstall: () => void;
+export function AndroidInstallInstructions({ onAndroid, standalone, canInstall, onInstall }: {
+  onAndroid: boolean; standalone: boolean; canInstall: boolean; onInstall: () => void;
 }) {
   const brand = accountHomeScreenBrand();
   return <div className="nx-connect-steps">
-    {!standalone && (brand.namedLink && canInstall
+    {!standalone && (onAndroid && brand.namedLink && canInstall
       ? <button type="button" className="nx-connect-cta" onClick={onInstall}>Install {brand.name}</button>
       : <ol>
-        {!brand.namedLink && <li>Open <a className="cc-text-button" href={brand.url}>{brand.name}’s install page</a> in Chrome.</li>}
+        {(!onAndroid || !brand.namedLink) && <li>On your Android phone, open <a className="cc-text-button" href={brand.url}>{brand.name}’s install page</a> in Chrome.</li>}
         <li>In Chrome’s menu, choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
       </ol>)}
     <p>Press and hold the installed icon for <strong>Scan food or receipt</strong>, <strong>Talk</strong>, or <strong>Message</strong>.</p>

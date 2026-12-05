@@ -1,0 +1,265 @@
+// Run the normal signed-in routes against browser-generated audio and a fictional account.
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createServer } from 'vite';
+
+const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-device-setup-'));
+const server = await createServer({
+  cacheDir,
+  optimizeDeps: { include: ['lucide-react', 'tesseract.js', '@mediapipe/tasks-vision'] },
+  plugins: [{ name: 'fake-first-run', configureServer(vite) {
+    vite.middlewares.use((req, _res, next) => {
+      const [path, search] = req.url?.split('?') || [];
+      if (path === '/cupcake/account') req.url = '/tests/account-browser-preview.html' + (search ? '?' + search : '');
+      next();
+    });
+  } }],
+  resolve: { alias: { '@daily-co/daily-js': resolve('tests/account-voice-daily.ts') } },
+  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
+  server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
+});
+await server.listen();
+const origin = new URL(server.resolvedUrls.local[0]).origin;
+const base = origin + '/cupcake/account';
+const { chromium, webkit } = createRequire(import.meta.url)(
+  process.env.PLAYWRIGHT_MODULE || join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'),
+);
+const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
+const browser = await engine.launch({ headless: true });
+const pageErrors = new Map();
+const userAgents = {
+  android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+  ios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+};
+
+async function open(platform) {
+  const context = await browser.newContext({ viewport: { width: platform === 'desktop' ? 1280 : 320, height: 844 }, serviceWorkers: 'block' });
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return url.origin === origin || /^(data|blob):$/.test(url.protocol) ? route.continue() : route.abort();
+  });
+  await context.addInitScript(userAgent => {
+    if (userAgent) Object.defineProperty(navigator, 'userAgent', { value: userAgent });
+    sessionStorage.setItem('synthetic-legacy-seeded', '1');
+    window.voiceFixture = { calls: [], joins: [], leaves: 0, destroys: 0, voiceAppMessages: [] };
+    const live = new Map(), meals = new Map(), uploads = [];
+    const sessionId = '20000000-0000-4000-8000-000000000001';
+    const callId = '20000000-0000-4000-8000-000000000002';
+    const startedAt = new Date().toISOString();
+    const messages = [{ role: 'user', message: 'I want to try meal capture.' }, { role: 'assistant', message: 'Try the meal camera on Today.' }];
+    window.syntheticVoiceServer = async (owner, route, body) => {
+      const reply = value => ({ status: 200, value: { ok: true, ...value } });
+      if (route === 'voice/config') return reply({ available: true, maxSeconds: 60, reservedMicros: 200000 });
+      if (route === 'voice/list') return reply({ sessions: live.get(owner)?.state === 'ended' ? [live.get(owner)] : [] });
+      if (route === 'voice/start' && !live.has(owner) && body.request_id) {
+        const session = { sessionId, callId, state: 'live', maxSeconds: 60, expiresAt: Date.now() / 1000 + 90, webCallUrl: 'https://vapi.daily.co/synthetic-room' };
+        live.set(owner, session);
+        return reply(session);
+      }
+      const session = live.get(owner);
+      if (session?.sessionId === body.session_id && route === 'voice/end') {
+        const ended = { sessionId, maxSeconds: 60, expiresAt: session.expiresAt, state: 'ended', result: {
+          source: 'vapi_authenticated_call_read', evidenceType: 'speech-to-text estimate', providerCallId: callId,
+          startedAt, endedAt: new Date().toISOString(), transcript: null, messages, billing: 'provider-reported', billingReport: { cost: 0.01 },
+        } };
+        live.set(owner, ended); return reply(ended);
+      }
+      if (session?.sessionId === body.session_id && route === 'voice/status') {
+        const { callId: _callId, webCallUrl: _url, ...status } = session;
+        return reply(status);
+      }
+      throw Error('Unexpected synthetic voice action ' + route);
+    };
+    const mealId = 'meal_' + '7'.repeat(32);
+    window.syntheticMealUpload = input => {
+      uploads.push(input);
+      const meal = {
+        id: mealId, status: 'ready', source: 'account-photo-estimate', description: 'Fictional first meal',
+        createdAt: new Date().toISOString(), consumedAt: input.consumed_at, accountLoggedAt: new Date().toISOString(),
+        logState: 'logged', logDestination: 'account-local', countedInTotals: true, imageStored: true,
+        total: { calories: 300, protein_g: 20, carbs_g: 12, fat_g: 10 }, totalIsPartial: false,
+      };
+      meals.set(input.request_id, meal);
+      return {
+        request: { request_id: input.request_id, attempt: 'attempt_' + input.request_id, meal_id: mealId, status: 'completed', error: null, dispatched: true },
+        meal,
+      };
+    };
+    window.syntheticHealthServer = async (_owner, route) => {
+      if (route === 'health/sync') return { status: 200, value: { ok: true, devices: [], metrics: [], last_received_at: null, last_observed_at: null, coverage_note: 'Synthetic empty connection' } };
+      if (route === 'health/devices/list') return { status: 200, value: { ok: true, devices: [] } };
+      throw Error('Unexpected health setup action ' + route);
+    };
+    window.syntheticReceiptNavigation = (owner, body) => {
+      const ownedMeals = owner === 'acc_synthetic_a' ? [...meals.values()] : [];
+      if (body.action === 'food_history') return { meals: ownedMeals, total: ownedMeals.length, nextCursor: null, pendingCount: 0 };
+      if (body.action === 'food_get') return { meal: ownedMeals.find(meal => meal.id === body.mealId) };
+      if (body.action === 'recordings_list') return { recordings: [], total: 0, hasMore: false, nextCursor: null };
+    };
+    window.firstRunFixture = { messages, uploads };
+  }, userAgents[platform]);
+  const page = await context.newPage();
+  const errors = [];
+  const diagnostics = [];
+  pageErrors.set(page, { errors, diagnostics });
+  page.on('console', message => { if (message.type() === 'error') diagnostics.push(message.text()); });
+  page.on('requestfailed', request => { if (request.url().startsWith(origin)) diagnostics.push(request.url() + ' ' + request.failure()?.errorText); });
+  page.on('response', response => { if (response.status() >= 400 && response.url().startsWith(origin)) diagnostics.push(response.url() + ' ' + response.status()); });
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(base);
+  return { context, page, errors };
+}
+
+async function signIn(page, member) {
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill(member + '@example.invalid');
+  await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('group', { name: 'Today actions', exact: true }).waitFor();
+}
+
+const setupCard = page => page.getByRole('region', { name: 'Set up your phone', exact: true });
+const settings = page => page.getByRole('dialog', { name: 'Settings', exact: true });
+const settingsGroup = (page, title) => settings(page).locator('.cc-settings-group > summary').filter({ hasText: new RegExp('^' + title + '$') });
+const deviceSelect = page => settings(page).getByLabel('Phone setup instructions', { exact: true });
+const navigation = page => page.getByRole('navigation', { name: 'Cupcake', exact: true });
+const assertFit = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+const closeSettings = page => settings(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+const openSettings = page => page.locator('summary[aria-label="Settings"]').click();
+
+try {
+  const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
+  await signIn(page, 'a');
+  const setup = setupCard(page);
+  await setup.waitFor();
+  assert.equal(await setup.getByRole('button').first().innerText(), engine === webkit ? 'iPhone setup' : 'Android setup');
+  const actions = page.getByRole('group', { name: 'Today actions', exact: true });
+  const camera = actions.getByRole('button', { name: /^Meal camera/ });
+  const voice = actions.getByRole('button', { name: /^Live conversation/ });
+  assert.ok((await camera.boundingBox()).y < (await setup.boundingBox()).y);
+  await assertFit(page);
+
+  await voice.click();
+  const live = page.getByRole('region', { name: 'Account live voice', exact: true });
+  const start = live.getByRole('button', { name: 'Start conversation', exact: true });
+  await start.waitFor();
+  assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
+  await start.click();
+  await live.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+  await page.evaluate(() => window.firstRunFixture.messages.forEach(({ role, message }, i) => {
+    window.voiceFixture.calls[0].emit('app-message', { data: { type: 'transcript', transcriptType: 'final', role, transcript: message, id: 'fixture-' + i } });
+  }));
+  await live.getByText('Try the meal camera on Today.', { exact: false }).waitFor();
+  await live.getByRole('button', { name: 'End conversation', exact: true }).click();
+  await live.getByRole('button', { name: 'View this conversation', exact: true }).click();
+  await live.getByRole('article', { name: 'Saved conversation', exact: true }).getByText('Try the meal camera on Today.', { exact: false }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.voiceFixture.joins), ['https://vapi.daily.co/synthetic-room']);
+  await page.waitForFunction(() => window.accountFixture.tracksStopped === 1);
+  assert.equal(await page.evaluate(() => window.accountFixture.requests.filter(row => row.route === 'voice/start').length), 1);
+  await page.getByRole('button', { name: 'Minimize assistant', exact: true }).click();
+
+  await camera.click();
+  const capture = page.getByRole('dialog', { name: 'Meal camera', exact: true });
+  await capture.getByLabel('Choose meal photo from library').setInputFiles('src/components/cupcake/noir/scenes/meal-art/salad.webp');
+  const preview = page.getByRole('dialog', { name: 'Review capture', exact: true });
+  await preview.waitFor();
+  assert.equal(await page.evaluate(() => window.firstRunFixture.uploads.length), 0);
+  await preview.getByRole('button', { name: 'Save now', exact: true }).click();
+  await page.getByRole('heading', { name: 'Meal saved to your food log', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.firstRunFixture.uploads.length), 1);
+  await navigation(page).getByRole('button', { name: 'Today', exact: true }).click();
+  await setup.waitFor();
+  console.log('PASS first sign-in reached an explicit simulated voice connection, saved speech and confirmed meal-photo upload before choosing setup.');
+
+  const beforeSetup = await page.evaluate(() => window.accountFixture.requests.length);
+  await setup.getByRole('button', { name: 'Android setup', exact: true }).click();
+  await deviceSelect(page).waitFor();
+  assert.equal(await deviceSelect(page).inputValue(), 'android');
+  const connectionRows = settings(page).locator('.nx-connect-item > summary');
+  assert.match(await connectionRows.first().innerText(), /Android Home screen/);
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('Android Home screen'));
+  await settings(page).getByText(/Cupcake Android preview/).waitFor();
+  await settings(page).getByRole('link', { name: /install page/ }).waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(index => window.accountFixture.requests.slice(index).some(row => /^native\/|^health\/devices\/(create|revoke)$/.test(row.route)), beforeSetup), false);
+  await settingsGroup(page, 'Appearance').click();
+  const simple = settings(page).getByRole('switch', { name: 'Simplified Today', exact: true });
+  await simple.check();
+  await closeSettings(page);
+  const more = page.getByRole('button', { name: 'More on Today', exact: true });
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#today-dashboard-details').isVisible(), false);
+  assert.equal(await page.locator('#today-extra-details').isVisible(), false);
+  assert.ok(await camera.isVisible() && await voice.isVisible());
+  await more.press('Enter');
+  assert.equal(await more.getAttribute('aria-expanded'), 'true');
+  await page.getByRole('group', { name: 'More ways to log', exact: true }).getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('button', { name: 'Start microphone recording', exact: true }).waitFor();
+  await assertFit(page);
+  await page.getByRole('button', { name: 'Minimize assistant', exact: true }).click();
+
+  await page.goto(base + '?tab=fitness');
+  await page.locator('.nx-fitness-weight').waitFor();
+  await assertFit(page);
+  await page.goto(base + '?tab=snap');
+  await page.getByRole('button', { name: 'Snap photo', exact: true }).waitFor();
+  await assertFit(page);
+  await page.goto(base + '?tab=library');
+  await page.getByRole('region', { name: 'Private Library', exact: true }).waitFor();
+  await assertFit(page);
+  await page.goto(base);
+  await more.waitFor();
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  assert.equal(await setup.count(), 0);
+  await openSettings(page);
+  await settingsGroup(page, 'Connections').click();
+  assert.equal(await deviceSelect(page).inputValue(), 'android');
+  await deviceSelect(page).selectOption('ios');
+  assert.match(await connectionRows.first().innerText(), /iPhone Home Screen/);
+  await settings(page).getByRole('link', { name: /^Add .+ to iPhone$/ }).waitFor();
+  await settings(page).getByRole('button', { name: 'Create Apple Health connection', exact: true }).waitFor();
+  await deviceSelect(page).selectOption('auto');
+  assert.match(await connectionRows.first().innerText(), engine === webkit ? /iPhone Home Screen/ : /Android Home screen/);
+  await settings(page).getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click();
+  await page.getByRole('alertdialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signIn(page, 'b');
+  await setup.waitFor();
+  assert.equal(await more.count(), 0);
+  await setup.getByRole('button', { name: 'iPhone setup', exact: true }).click();
+  assert.equal(await deviceSelect(page).inputValue(), 'ios');
+  assert.deepEqual(await page.evaluate(() => ['a', 'b'].map(member => {
+    const key = 'cupcake-account-v1:acc_synthetic_' + member + ':';
+    return [localStorage.getItem(key + 'cupcake-device-setup'), localStorage.getItem(key + 'cupcake-simple-today')];
+  })), [['auto', 'on'], ['ios', null]]);
+  assert.equal(await page.evaluate(() => window.accountFixture.requests.some(row => /^native\/|^health\/devices\/(create|revoke)$/.test(row.route))), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log('PASS Android/iPhone choice and automatic ordering, account isolation, simplified Today disclosure, and Record/Fitness/Food/Library entry points.');
+
+  const desktop = await open('desktop');
+  await signIn(desktop.page, 'a');
+  await setupCard(desktop.page).getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await desktop.page.reload();
+  await navigation(desktop.page).waitFor();
+  assert.equal(await setupCard(desktop.page).count(), 0);
+  await openSettings(desktop.page);
+  await settingsGroup(desktop.page, 'Connections').click();
+  assert.equal(await deviceSelect(desktop.page).inputValue(), 'auto');
+  assert.match(await deviceSelect(desktop.page).locator('option:checked').innerText(), /computer/);
+  await desktop.page.getByText(/On your Android phone, open/).waitFor();
+  await desktop.page.getByRole('link', { name: /^Add .+ to iPhone$/ }).waitFor();
+  assert.equal(await desktop.page.evaluate(() => window.accountFixture.micRequests), 0);
+  assert.deepEqual(desktop.errors, []);
+  await desktop.context.close();
+  console.log('PASS desktop skip persists and shows both phone install paths without starting capture.');
+} catch (error) {
+  const page = browser.contexts().at(-1)?.pages().at(-1);
+  if (page && !page.isClosed()) console.error(pageErrors.get(page), (await page.locator('body').innerText()).slice(-4000));
+  throw error;
+} finally {
+  await browser.close();
+  await server.close();
+  rmSync(cacheDir, { recursive: true, force: true });
+}

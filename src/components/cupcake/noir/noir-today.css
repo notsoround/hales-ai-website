@@ -4,6 +4,10 @@
 /* Today instrument panel (account app). Phone first: one column. Desktop: dial column beside the readings and charts. */
 .cc-app { --nx-display: "Outfit", -apple-system, "SF Pro Display", Roboto, sans-serif; --nx-text: "Inter", -apple-system, "SF Pro Text", Roboto, sans-serif; }
 .nx-today { display: grid; gap: 14px; margin: 0 0 22px; font-family: var(--nx-text); color: var(--nx-ink); }
+.nx-today-details { display: grid; gap: 14px; min-width: 0; }
+.nx-today-details[hidden], .cc-app[data-entry=account] .cc-today-grid[hidden] { display: none; }
+.nx-today-more { width: fit-content; min-height: 44px; }
+.nx-today-more[aria-expanded=true] svg { transform: rotate(90deg); }
 .nx-today-head { display: grid; gap: 4px; }
 .nx-today-head span { font: 500 11px/1 var(--nx-text); letter-spacing: .12em; text-transform: uppercase; color: var(--nx-ink-3); }
 .nx-today-head h2 { margin: 0; font: 300 26px/1.15 var(--nx-display); letter-spacing: -.02em; color: var(--nx-ink); text-wrap: balance; }

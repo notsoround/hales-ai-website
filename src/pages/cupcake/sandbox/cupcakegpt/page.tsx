@@ -12,6 +12,9 @@ import { ConnectionNotice } from '../../../../components/cupcake/ConnectionNotic
 import { appConfirm } from '../../../../components/cupcake/appConfirm';
 import { AccountInstallInstructions } from '../../../../components/cupcake/AccountInstallInstructions';
 import { AccountAppleHealth } from '../../../../components/cupcake/AccountAppleHealth';
+import { AccountDeviceSetup } from '../../../../components/cupcake/AccountDeviceSetup';
+import { readDeviceChoice, saveDeviceChoice, type DeviceChoice } from '../../../../components/cupcake/accountDeviceChoice';
+import { useSimpleToday } from '../../../../components/cupcake/todayGuidancePreference';
 import AccountHealthSyncCard from '../../../../components/cupcake/AccountHealthSyncCard';
 import { ACCOUNT_SESSIONS, ACCOUNT_UNAVAILABLE, CUPCAKE_ENTRY, privateFetch as fetch } from '../../../../components/cupcake/accountMode';
 import { personalStorage } from '../../../../components/cupcake/personalStorage';
@@ -286,6 +289,8 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [weekInitialView, setWeekInitialView] = useState<'weight' | null>(null);
   const [settingsOpenReq, setSettingsOpenReq] = useState(0);
   const [settingsCloseReq, setSettingsCloseReq] = useState(0);
+  const [connectionsOpenReq, setConnectionsOpenReq] = useState(0);
+  const [deviceChoice, setDeviceChoice] = useState(() => ACCOUNT_SESSIONS && accountIdentity ? readDeviceChoice() : null);
   const [sharingOpenReq, setSharingOpenReq] = useState(0);
   const [sharingCloseReq, setSharingCloseReq] = useState(0);
   const [sharingMounted, setSharingMounted] = useState(() => ACCOUNT_SESSIONS && tabFromSearch(location.search) === 'reports');
@@ -304,13 +309,19 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [install, setInstall] = useState<InstallPrompt | null>(null);
   useBackClose(!!quickAction, () => setQuickAction(null));
   useScreenAwake(mediaBusy);
-  const openSettings = useCallback((section?: 'sharing') => {
+  const openSettings = useCallback((section?: 'sharing' | 'connections') => {
     setSettingsOpenReq(n => n + 1);
+    if (section === 'connections') setConnectionsOpenReq(n => n + 1);
     if (section === 'sharing') {
       setSharingMounted(true);
       setSharingOpenReq(n => n + 1);
     }
   }, []);
+  const chooseDevice = (choice: DeviceChoice) => {
+    if (!ACCOUNT_SESSIONS || !accountIdentity) return;
+    setDeviceChoice(choice);
+    if (!saveDeviceChoice(choice)) setPersistenceNotice('This browser couldn’t save your phone setup choice. It applies until this page closes.');
+  };
   const setTab = useCallback((next: TabKey) => {
     if (ACCOUNT_SESSIONS && next === 'reports') {
       openSettings('sharing');
@@ -443,7 +454,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {ACCOUNT_SESSIONS&&accountIdentity&&<SettingsGroup id="settings-sharing" title="Sharing & Reports" openRequest={sharingOpenReq} closeRequest={sharingCloseReq} onToggle={open=>setSharingMounted(open)}>{sharingMounted&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>{setTab('feed');setSharingMounted(false);setSharingCloseReq(n=>n+1);setSettingsCloseReq(n=>n+1);}}/></SectionBoundary>}</SettingsGroup>}
       {accountIdentity&&<><SettingsGroup title="Account & security">{ACCOUNT_SESSIONS&&<AiAllowanceBar/>}<AccountControls identity={accountIdentity} assistantName={assistantName} includePrivacy={false}/></SettingsGroup><SettingsGroup title="Download my data"><AccountSelfExport/></SettingsGroup><SettingsGroup title="Close account access" danger><AccountClosureControls owner={accountIdentity.account_id}/></SettingsGroup></>}
       <SettingsGroup title="App & updates">{ACCOUNT_SESSIONS&&<p className="cc-muted cc-small cc-app-version">Version v{CUPCAKE_VERSION}</p>}<AppUpdateNotice busy={mediaBusy} part="check"/>{install&&<button type="button" className="cc-text-button" onClick={promptInstall}>Install Cupcake on this device ↗</button>}{!ACCOUNT_SESSIONS&&<p className="cc-muted cc-small">To keep Cupcake handy: browser menu → Install app / Add to Home screen.</p>}</SettingsGroup>
-      {ACCOUNT_SESSIONS&&<SettingsGroup title="Connections"><ConnectionsHub assistantName={assistantName} appleHealth={<AccountAppleHealth/>} iphoneInstall={<AccountInstallInstructions/>} canInstall={!!install} onInstall={promptInstall}/></SettingsGroup>}
+      {ACCOUNT_SESSIONS&&<SettingsGroup title="Connections" openRequest={connectionsOpenReq}><ConnectionsHub choice={deviceChoice||'auto'} onChoice={chooseDevice} openRequest={connectionsOpenReq} appleHealth={<AccountAppleHealth/>} iphoneInstall={<AccountInstallInstructions/>} canInstall={!!install} onInstall={promptInstall}/></SettingsGroup>}
       {ACCOUNT_SESSIONS&&accountIdentity&&<SettingsGroup title="Labs"><AccountLabsSettings/></SettingsGroup>}
       {ACCOUNT_SESSIONS&&<details className="cc-settings-extra"><summary>Saved thinking</summary><div><SavedThinkingSection/></div></details>}
     </CupcakeSettings></header>
@@ -453,7 +464,8 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {access==='opening'&&<p className="cc-card" role="status">Opening Cupcake…</p>}
       {access==='retry'&&<div className="cc-card" role="alert"><p>Couldn't connect. Your saved sign-in is still on this device. Try again.</p><button type="button" className="cc-secondary" onClick={retrySavedSignIn}>Try again</button></div>}
       {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&quickAction&&<QuickReset key={quickAction} mode={quickAction} onBack={()=>setQuickAction(null)} onMode={setQuickAction}/>}
-      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}/></SectionBoundary>}
+      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}
+        deviceSetup={accountIdentity&&deviceChoice===null?<AccountDeviceSetup onChoose={choice=>{chooseDevice(choice);openSettings('connections');}} onSkip={()=>chooseDevice('auto')}/>:null}/></SectionBoundary>}
       {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace onOpenWeight={openWeightHistory}/></SectionBoundary>}
       {access==='ready'&&!ACCOUNT_SESSIONS&&screen==='reports'&&accountIdentity&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>setTab('feed')}/></SectionBoundary>}
       {access==='ready'&&<AssistantShell open={assistantOpen} library={tab==='library'} mode={assistantMode} onMode={openAssistantMode} onOpen={()=>openAssistantMode(activity.kind==='voice'?'voice':activity.kind==='record'?'record':assistantMode)} onMinimize={()=>setTab(returnTab.current)} onLibrary={()=>setTab('library')} busy={mediaBusy} activity={activity} persona={appearance.persona} name={assistantName}>
@@ -498,7 +510,7 @@ function todaySpend(items:FeedItem[]|null,feed:{total:number|null;source:string;
   const summed=purchases.length?purchases.reduce((s,it)=>s+(it.amount as number),0):null;
   return {amount:feed?.total??summed,count:purchases.length,lastTime:last?.time||null,lastTitle:last?.title||null,source:feed?.source||'',checkedAt:feed?.checkedAt??null,loading:items===null&&!failed,failed,onRefresh:refresh,onOpen:open};
 }
-function TodayHome({setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
+function TodayHome({setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0,deviceSetup}:{accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;deviceSetup?:React.ReactNode;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
   const [items,setItems]=useState<FeedItem[]|null>(null);
   const [err,setErr]=useState(false);
   const [coverage,setCoverage]=useState('');
@@ -509,7 +521,10 @@ function TodayHome({setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName
   const exercise=useTodayExercise();
   const [logExerciseRequest,setLogExerciseRequest]=useState(0);
   const [mealCameraOpen,setMealCameraOpen]=useState(false);
-  const [foldOpen,setFoldOpen]=useState(false);
+  const simpleToday = useSimpleToday() && ACCOUNT_SESSIONS;
+  const [fullDetails,setFullDetails]=useState(false);
+  const [simpleDetails,setSimpleDetails]=useState(()=>window.history.state?.cupcakeReturnControl==='steps');
+  const [foldOpen,setFoldOpen]=simpleToday?[simpleDetails,setSimpleDetails]:[fullDetails,setFullDetails];
   const timelineItems=React.useMemo(()=>items?(ACCOUNT_SESSIONS?items:mergeTimelineItems(items,exerciseTimelineItems(exercise.entries))):null,[items,exercise.entries]);
   const loadId=useRef(0);
   const load=useCallback(()=>{
@@ -538,6 +553,7 @@ function TodayHome({setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName
   const nextUp=ACCOUNT_SESSIONS&&nutrition.history&&mealWindow&&(!lastMeal||Date.now()-Date.parse(lastMeal.consumedAt||'')>3*36e5)?mealWindow:null;
   return <>
     {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} portrait={persona?<AssistantPortrait persona={persona} name={assistantName} small/>:null} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
+      deviceSetup={deviceSetup} more={simpleToday?{open:foldOpen,toggle:()=>setFoldOpen(open=>!open)}:undefined}
       onCamera={()=>setMealCameraOpen(true)} onTalk={()=>setTab('talk')} onRecord={()=>setTab('record')} onExercise={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}
       onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}
     {ACCOUNT_SESSIONS&&<MealCamera open={mealCameraOpen} context={todayFoodContext(nutrition.history,nutrition.settings)} onOpenFoodLog={()=>setTab('snap')} onClose={()=>setMealCameraOpen(false)} onPhoto={file=>{queueAccountMealPhoto(file);setTab('snap');}}/>}
@@ -547,9 +563,9 @@ function TodayHome({setTab,onOpenWeight,setQuickAction,openTalkAbout,accountName
     {!ACCOUNT_SESSIONS&&<SectionBoundary label="Saves"><SavesHero todayItems={items} nutrition={nutrition} onOpenWins={()=>setTab('week')} onTalkAbout={it=>openTalkAbout(toEntry(it,0))} onOpenItem={openItem}/></SectionBoundary>}
     {needs>0&&<button type="button" className="cc-card cc-needs-ok" onClick={()=>{try{personalStorage('sessionStorage').setItem('cupcake-food-review','1');}catch{/* The food screen still lists meals that need a decision. */}setTab('snap');}}>{needs===1?'1 food photo needs attention':`${needs} food photos need attention`}</button>}
     {!ACCOUNT_SESSIONS&&nextUp&&<div className="cc-card cc-next-up" role="note" aria-label="Next up"><div><span className="cc-eyebrow">Next up · {nextUp}</span><p><strong>{nextUp} time.</strong> Snap your plate when it lands and it’s logged for you.</p></div><button type="button" className="cc-primary" onClick={()=>setMealCameraOpen(true)}><Camera size={18}/>Meal photo</button></div>}
-    <div className={`cc-today-grid${foldOpen?' is-fold-open':''}`}>
+    <div className={`cc-today-grid${foldOpen?' is-fold-open':''}`} id="today-extra-details" hidden={simpleToday&&!foldOpen}>
     {ACCOUNT_SESSIONS&&<h3 className="cc-notyet-head">Not logged yet</h3>}
-    {ACCOUNT_SESSIONS&&<button type="button" className="cc-notyet-toggle" aria-expanded={foldOpen} onClick={()=>setFoldOpen(open=>!open)}><span>{ACCOUNT_SESSIONS?'More detail':'Not logged yet'}</span><small>{foldOpen?'Hide':'Show'}</small></button>}
+    {ACCOUNT_SESSIONS&&!simpleToday&&<button type="button" className="cc-notyet-toggle" aria-expanded={foldOpen} onClick={()=>setFoldOpen(open=>!open)}><span>{ACCOUNT_SESSIONS?'More detail':'Not logged yet'}</span><small>{foldOpen?'Hide':'Show'}</small></button>}
     {ACCOUNT_SESSIONS&&<SectionBoundary label="Saves"><SavesHero todayItems={items} nutrition={nutrition} onOpenWins={()=>setTab('week')} onTalkAbout={it=>openTalkAbout(toEntry(it,0))} onOpenItem={openItem}/></SectionBoundary>}
     {ACCOUNT_SESSIONS&&<SectionBoundary label="Apple Health uploads"><AccountHealthSyncCard/></SectionBoundary>}
     <SectionBoundary label="Food today"><NutritionTodayCard {...nutrition} compact={ACCOUNT_SESSIONS} onRetry={()=>void nutrition.reload()} onOpenMeal={setSelectedMeal} onOpenCalendar={()=>setTab('snap')}/></SectionBoundary>
