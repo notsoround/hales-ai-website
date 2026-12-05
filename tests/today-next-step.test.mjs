@@ -33,10 +33,30 @@ const { chromium, webkit } = createRequire(import.meta.url)(
 const browser = await (process.env.TODAY_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true });
 const today = origin + '/cupcake/account?tab=feed&breakfast';
 const nextStep = page => page.getByRole('region', { name: 'Next right step' });
-const actions = page => page.getByRole('group', { name: 'Today actions' });
+const meter = page => page.getByRole('tablist', { name: 'Reading on the dial' });
+const camera = page => page.getByRole('navigation').getByRole('button', { name: 'Camera and food log' });
+const score = page => page.getByRole('group', { name: 'Today’s commitment score' });
+const reminder = page => page.getByRole('group', { name: 'Morning weigh-in reminder' });
+async function showAppearance(page) {
+  const dialog = await openAccountSettings(page);
+  const group = dialog.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ });
+  if (!await group.evaluate(element => element.parentElement.open)) await group.click();
+  return dialog;
+}
+async function chooseCommitment(page, text) {
+  await page.getByRole('button', { name: 'Set today’s commitment' }).click();
+  await page.getByRole('textbox', { name: 'Custom commitment for today' }).fill(text);
+  await page.locator('.nx-commit-form').getByRole('button', { name: 'Save', exact: true }).click();
+}
+async function openRecap(page) {
+  await page.getByRole('button', { name: /^Notifications and recap/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Notifications and recap' });
+  await dialog.getByRole('button', { name: 'Today’s recap' }).click();
+  return dialog.getByRole('region', { name: 'Today’s recap', exact: true });
+}
 function assertFocus(element) { return element === document.activeElement; }
 
-async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guidance = true } = {}) {
+async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block', colorScheme: scheme });
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -46,16 +66,18 @@ async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guida
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.setFixedTime(new Date(`2026-12-05T${String(hour + 6).padStart(2, '0')}:30:00Z`));
-  await page.addInitScript(({ scheme, guidance }) => {
+  await page.addInitScript(({ scheme, guidance, weighReminder, simplified }) => {
     sessionStorage.setItem('synthetic-legacy-seeded', '1');
     localStorage.setItem('cupcake-account-scheme-v1', scheme);
+    if (weighReminder) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-morning-weigh-reminder', 'on');
+    if (simplified) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-simple-today', 'on');
     if (!guidance) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-today-guidance', 'off');
     window.syntheticVoiceServer = async (_owner, route) => {
       if (route === 'voice/config') return { status: 200, value: { ok: true, available: true, maxSeconds: 60, reservedMicros: 200000 } };
       if (route === 'voice/list') return { status: 200, value: { ok: true, sessions: [] } };
       throw Error('Unexpected voice dispatch ' + route);
     };
-  }, { scheme, guidance });
+  }, { scheme, guidance, weighReminder, simplified });
   await page.goto(today + query);
   return { context, page, errors };
 }
@@ -63,18 +85,20 @@ async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guida
 try {
   for (const width of [320, 390, 1280]) {
     for (const scheme of ['dark', 'light']) {
-      const { context, page, errors } = await open({ width, scheme });
+      const { context, page, errors } = await open({ width, scheme, simplified: true });
       await page.getByRole('heading', { name: 'Breakfast logged.' }).waitFor({ timeout: 12000 }).catch(async error => {
         const view = await page.locator('body').innerText();
         throw new Error(`Today fixture did not load at ${width}px in ${scheme}: ${errors.join(', ')} ${view.slice(0, 500)}`, { cause: error });
       });
-      const camera = actions(page).getByRole('button', { name: /^Meal camera/ });
-      const voice = actions(page).getByRole('button', { name: /^Live conversation/ });
+      assert.equal(await page.getByRole('group', { name: 'Today actions', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('region', { name: 'Set up your phone', exact: true }).count(), 0);
+      await page.locator('#today-dashboard-details').waitFor({ state: 'hidden' });
+      await nextStep(page).waitFor();
       await page.evaluate(() => document.fonts.ready);
-      const cameraBox = await camera.boundingBox(), voiceBox = await voice.boundingBox();
-      assert.ok(cameraBox && voiceBox && cameraBox.y < 400 && voiceBox.y === cameraBox.y);
-      assert.equal(cameraBox.width, voiceBox.width);
-      assert.ok(cameraBox.height >= 44 && voiceBox.height >= 44);
+      for (const label of ['Calories', 'Fasting', 'Glucose', 'Sleep']) {
+        await meter(page).getByRole('tab', { name: new RegExp('^' + label) }).waitFor();
+      }
+      assert.ok((await meter(page).boundingBox()).y < 650, 'the four readings appear near the top of Today');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       if (process.env.TODAY_SCREENSHOTS && width === 390) await page.screenshot({ path: join(process.env.TODAY_SCREENSHOTS, `today-${scheme}.png`) });
       await page.getByRole('button', { name: 'Review breakfast' }).click();
@@ -82,24 +106,14 @@ try {
       await meal.getByText('Fiber', { exact: true }).waitFor();
       await page.keyboard.press('Escape');
       await meal.waitFor({ state: 'hidden' });
-      await voice.press('Enter');
-      const start = page.getByRole('region', { name: 'Account live voice' }).getByRole('button', { name: 'Start conversation' });
-      await start.waitFor();
-      await page.waitForFunction(() => !document.querySelector('.cc-account-voice .cc-primary').disabled);
-      assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
-      assert.ok((await page.evaluate(() => window.accountFixture.requests.filter(r => r.route.startsWith('voice/')).map(r => r.route))).every(route => ['voice/config', 'voice/list'].includes(route)));
-      await page.getByRole('button', { name: 'Minimize assistant' }).click();
-      await camera.press('Enter');
-      const dialog = page.getByRole('dialog', { name: 'Meal camera' });
-      await dialog.getByRole('button', { name: 'Open phone camera' }).waitFor();
-      await dialog.getByRole('button', { name: 'Choose from library' }).waitFor();
       if (width === 390 && scheme === 'dark') {
-        await dialog.locator('input[aria-label="Choose meal photo from library"]').setInputFiles('src/components/cupcake/noir/scenes/meal-art/salad.webp');
-        await page.getByRole('dialog', { name: 'Review capture' }).waitFor();
+        await camera(page).press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'Camera', exact: true });
+        await dialog.getByRole('button', { name: 'Choose from library' }).waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await camera(page).evaluate(assertFocus), true);
       }
-      await page.keyboard.press('Escape');
-      await page.locator('dialog.cc-cam[open]').waitFor({ state: 'hidden' });
-      assert.equal(await camera.evaluate(assertFocus), true);
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -138,8 +152,8 @@ try {
     await page.reload();
     await nextStep(page).getByText('Notice one thing you did today').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Review breakfast' }).count(), 0);
-    await actions(page).getByRole('button', { name: /^Meal camera/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Meal camera' });
+    await camera(page).click();
+    const dialog = page.getByRole('dialog', { name: 'Camera', exact: true });
     await dialog.getByRole('button', { name: 'Food log', exact: true }).click();
     assert.match(page.url(), /[?&]tab=snap(?:&|$)/);
     await page.getByRole('button', { name: 'Manual entry', exact: true }).click();
@@ -149,12 +163,8 @@ try {
   }
   {
     const { context, page, errors } = await open();
-    const appearance = async () => {
-      await openAccountSettings(page);
-      await page.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ }).click();
-    };
     await nextStep(page).waitFor();
-    await appearance();
+    await showAppearance(page);
     const stepSwitch = page.getByRole('switch', { name: 'Next right step', exact: true });
     const mealSwitch = page.getByRole('switch', { name: 'Today meal feedback', exact: true });
     await stepSwitch.uncheck();
@@ -162,9 +172,9 @@ try {
     assert.equal(await mealSwitch.isChecked(), true);
     assert.equal(await page.getByRole('heading', { name: 'Breakfast logged.' }).count(), 1);
     await page.reload();
-    await actions(page).waitFor();
+    await meter(page).waitFor();
     assert.equal(await nextStep(page).count(), 0);
-    await appearance();
+    await showAppearance(page);
     assert.equal(await stepSwitch.isChecked(), false);
     assert.equal(await mealSwitch.isChecked(), true);
     await stepSwitch.check();
@@ -172,7 +182,76 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
-  console.log('PASS Today routing, 320–1280px light/dark layout, breakfast details, contextual steps, feedback, persistence and manual meal access.');
+  {
+    const { context, page, errors } = await open({ query: '&testedSteps' });
+    await meter(page).waitFor();
+    assert.equal(await score(page).count(), 0, 'Today has no score until the user chooses a measurable commitment');
+    await chooseCommitment(page, 'Walk 1,000 steps');
+    await score(page).getByText('500 of 1,000 steps today', { exact: true }).waitFor();
+    await score(page).getByText('50%', { exact: true }).waitFor();
+    const progress = score(page).getByRole('progressbar', { name: 'Step commitment progress' });
+    assert.equal(await progress.getAttribute('value'), '500');
+    assert.equal(await progress.getAttribute('max'), '1000');
+    assert.equal(await reminder(page).count(), 0, 'morning reminder requires opt-in');
+
+    const settings = await showAppearance(page);
+    await settings.getByRole('switch', { name: 'Morning weigh-in reminder', exact: true }).check();
+    await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await reminder(page).getByRole('button', { name: 'Log weight', exact: true }).click();
+    const weigh = page.getByRole('dialog', { name: 'Log a weigh-in', exact: true });
+    await weigh.getByRole('button', { name: 'Close weigh-in', exact: true }).click();
+    await reminder(page).getByRole('button', { name: 'Dismiss weigh-in reminder for today', exact: true }).click();
+    await page.reload();
+    await score(page).getByText('50%', { exact: true }).waitFor();
+    assert.equal(await reminder(page).count(), 0, 'dismissal survives reload');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  for (const weight of [
+    { query: '', expected: '0 of 1 point', wantsReminder: true, source: 'From weigh-ins logged today' },
+    { query: '&weightReadFailure', expected: 'Pending', wantsReminder: false, source: 'Weigh-in history unavailable' },
+    { query: '&weighedToday', expected: '1 of 1 point', wantsReminder: false, source: 'From weigh-ins logged today' },
+  ]) {
+    const { context, page, errors } = await open({ query: weight.query, weighReminder: true });
+    await meter(page).waitFor();
+    await chooseCommitment(page, 'Quick weigh-in');
+    await score(page).getByText(weight.expected, { exact: true }).waitFor();
+    await score(page).getByText(weight.source, { exact: true }).waitFor();
+    assert.equal(await reminder(page).isVisible(), weight.wantsReminder);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  {
+    const { context, page, errors } = await open({ hour: 14, weighReminder: true });
+    await meter(page).waitFor();
+    await chooseCommitment(page, 'Quick weigh-in');
+    await score(page).getByText('0 of 1 point', { exact: true }).waitFor();
+    assert.equal(await reminder(page).count(), 0, 'no reminder after noon Central');
+    await page.getByRole('navigation').getByRole('button', { name: 'Clock', exact: true }).click();
+    const recap = await openRecap(page);
+    await recap.getByText('1 logged · 540 est. kcal', { exact: true }).waitFor();
+    let dialog = page.getByRole('dialog', { name: 'Notifications and recap' });
+    await dialog.getByText('Weight needs a check', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Close notifications' }).click();
+    await page.clock.setFixedTime(new Date('2026-12-06T16:30:00Z'));
+    await openRecap(page);
+    dialog = page.getByRole('dialog', { name: 'Notifications and recap' });
+    assert.equal(await dialog.getByText('1 logged · 540 est. kcal', { exact: true }).count(), 0, 'yesterday’s snapshot cannot appear');
+    await dialog.getByRole('button', { name: 'Open Today', exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Log a weigh-in', exact: true }).click();
+    const weigh = page.getByRole('dialog', { name: 'Log a weigh-in', exact: true });
+    await weigh.waitFor();
+    assert.match(page.url(), /tab=feed/);
+    await weigh.getByRole('button', { name: 'Close weigh-in', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
+    assert.equal(await page.evaluate(() => window.accountFixture.requests.filter(call => call.route === 'voice/start').length), 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  console.log('PASS Today readings and next step, 320–1280px light/dark layout, private meal details, known/unknown/completed score, 50% measured steps, morning reminder behavior, shared recap, and manual meal access.');
 } finally {
   await browser.close();
   await server.close();
