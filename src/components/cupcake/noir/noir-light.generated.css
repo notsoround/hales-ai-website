@@ -7338,7 +7338,7 @@ html[data-cc-scheme=light] .cc-app[data-entry=account] .cc-chat select.cc-chat-s
     background-image: none;
     background-color: transparent
 }
-:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > :is(.cc-secondary, :root[data-cc-scheme=light] .cc-settings-trigger, :root[data-cc-scheme=light] button:not(.cc-header-chat)), :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-settings > summary {
+:root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > :is(.cc-secondary, .cc-settings-trigger, button):not(.cc-header-chat), :root[data-cc-scheme=light] .cc-app[data-entry=account] .cc-top > .cc-settings > summary {
     border-color: var(--nx-hair);
     background-image: none;
     background-color: var(--nx-surface);
