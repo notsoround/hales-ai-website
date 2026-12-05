@@ -80,7 +80,7 @@ try {
   await voice.getByText(/Live voice is currently unavailable/).waitFor();
   assert.equal(await fixture(page,()=>window.accountFixture.micRequests),0);
   await page.getByRole('button',{name:'Minimize call'}).click();
-  await page.getByRole('button',{name:'Record',exact:true}).click();
+  await page.locator('.cc-chat-composer').getByRole('button',{name:'Record',exact:true}).click();
   await page.getByRole('button',{name:'Start microphone recording'}).click();await page.getByRole('button',{name:'Stop recording',exact:true}).waitFor();
   await fixture(page,()=>{window.accountFixture.serverOwner(null);void window.accountFixture.request({action:'projects'}).catch(()=>{});});
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.waitForFunction(()=>window.accountFixture.recorderStops>0&&window.accountFixture.tracksStopped>0);
