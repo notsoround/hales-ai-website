@@ -1,0 +1,46 @@
+import type { FoodMeal } from './DashboardView';
+
+export type PhotoQuestion = { status: 'pending'; revision: number; question: string; options: Array<{ id: string; label: string }> };
+export type PhotoResolution =
+  | { status: 'applied'; revision: number; selectedOptionId: string }
+  | { status: 'skipped'; revision: number; selectedOptionId: null };
+export type PhotoClarification = PhotoQuestion | PhotoResolution;
+
+const optionId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,32}$/.test(value);
+const visibleText = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value === value.trim() && value.length > 0 && [...value].length <= max && !/\p{Cc}/u.test(value);
+
+export function readPhotoClarification(value: unknown): PhotoClarification | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0) return null;
+  if (row.status === 'applied' && optionId(row.selectedOptionId)) {
+    return { status: row.status, revision: row.revision, selectedOptionId: row.selectedOptionId };
+  }
+  if (row.status === 'skipped' && row.selectedOptionId === null) {
+    return { status: row.status, revision: row.revision, selectedOptionId: null };
+  }
+  if (row.status !== 'pending' || !visibleText(row.question, 100) || !Array.isArray(row.options)
+    || row.options.length < 2 || row.options.length > 4) return null;
+  const ids = new Set<string>(), labels = new Set<string>();
+  const options: PhotoQuestion['options'] = [];
+  for (const choice of row.options) {
+    if (!choice || typeof choice !== 'object' || !optionId(choice.id) || !visibleText(choice.label, 40)) return null;
+    const label = choice.label.toLocaleLowerCase();
+    if (ids.has(choice.id) || labels.has(label) || label === 'other' || label === 'skip') return null;
+    ids.add(choice.id); labels.add(label); options.push({ id: choice.id, label: choice.label });
+  }
+  return { status: 'pending', revision: row.revision, question: row.question, options };
+}
+
+export function pendingPhotoQuestion(meal: FoodMeal | null | undefined) {
+  if (meal?.source !== 'account-photo-estimate' || meal.logState !== 'logged' || meal.countedInTotals !== true) return null;
+  const clarification = readPhotoClarification(meal.photoClarification);
+  return clarification?.status === 'pending' ? clarification : null;
+}
+
+export function samePhotoMeal(original: FoodMeal, returned: FoodMeal | undefined): returned is FoodMeal {
+  return !!returned && returned.id === original.id && returned.source === original.source
+    && returned.sameMealAs === original.sameMealAs && returned.mealGroupId === original.mealGroupId
+    && returned.logState === 'logged' && returned.countedInTotals === true;
+}

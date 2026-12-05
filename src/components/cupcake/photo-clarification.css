@@ -1,0 +1,132 @@
+body:has(.cc-photo-clarification[open]) {
+  overflow: hidden;
+}
+
+.cc-photo-clarification {
+  box-sizing: border-box;
+  width: min(396px, calc(100vw - 28px));
+  max-height: calc(100dvh - 30px);
+  padding: clamp(17px, 5vw, 24px);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--cc-border, #32505b);
+  border-radius: 26px;
+  background: var(--cc-surface, #0c171d);
+  color: var(--cc-text, #edf8fc);
+  box-shadow: 0 20px 64px #04071157;
+  font-family: var(--nx-text, system-ui, sans-serif);
+}
+
+.cc-photo-clarification::backdrop {
+  background: #07101666;
+  backdrop-filter: blur(5px);
+}
+
+.cc-photo-clarification__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+
+.cc-photo-clarification__icon,
+.cc-photo-clarification .cc-photo-clarification__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--cc-border);
+  border-radius: 15px;
+  color: var(--cc-text);
+  background: var(--cc-surface-2);
+}
+
+.cc-photo-clarification .cc-photo-clarification__close {
+  border-color: transparent;
+  color: var(--cc-text-2);
+  background: transparent;
+  cursor: pointer;
+}
+
+.cc-photo-clarification__icon {
+  color: var(--cc-pink-bright);
+  background: var(--cc-accent-wash);
+}
+
+.cc-photo-clarification h2 {
+  margin: 0 0 6px;
+  color: var(--cc-text);
+  font: 620 clamp(23px, 6vw, 31px)/1.12 var(--nx-text, system-ui, sans-serif);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+
+.cc-photo-clarification__meal,
+.cc-photo-clarification__notice {
+  margin: 0 0 15px;
+  color: var(--cc-text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cc-photo-clarification__notice { color: var(--cc-text); }
+
+.cc-photo-clarification__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-photo-clarification .cc-photo-clarification__chip,
+.cc-photo-clarification__decline button {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 15px;
+  border: 1px solid var(--cc-border);
+  border-radius: 999px;
+  color: var(--cc-text);
+  background: var(--cc-surface-2);
+  font: 620 13px/1.25 var(--nx-text, system-ui, sans-serif);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.cc-photo-clarification .cc-photo-clarification__chip:hover {
+  border-color: var(--cc-pink);
+  background: var(--cc-accent-wash);
+}
+
+.cc-photo-clarification__decline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 10px;
+}
+
+.cc-photo-clarification__decline button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--cc-text-2);
+}
+
+.cc-photo-clarification button:disabled {
+  cursor: default;
+  opacity: .62;
+}
+
+.cc-photo-clarification button:focus-visible {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .cc-photo-clarification {
+    margin-block: auto max(14px, env(safe-area-inset-bottom));
+  }
+}

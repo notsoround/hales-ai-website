@@ -17,6 +17,8 @@ import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } f
 import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
 import { mealIllustration } from './noir/mealIllustration';
 import { useLab } from './labsFlags';
+import { pendingPhotoQuestion } from './photoClarification';
+import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 
 function SavedMealArtwork({ mealId, description }: { mealId: string; description: string }) {
   const { generation } = useSyncExternalStore(subscribeSession, sessionSnapshot);
@@ -88,19 +90,22 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
   const [portionBusy, setPortionBusy] = useState(false), [portionError, setPortionError] = useState('');
   const [explanationOpen,setExplanationOpen] = useState(false);
+  const [followupMeal, setFollowupMeal] = useState<string | null>(null);
+  const mealHeading = useRef<HTMLHeadingElement>(null), followupButton = useRef<HTMLButtonElement>(null);
   const historical = meals.find(m => m.id === mealId && m.source === 'food_sheet');
   const legacy = historical && !historical.id.startsWith('meal_') ? historical : undefined;
   const currentMeal = meal?.id === mealId ? meal : null;
   const manual = currentMeal?.source === 'manual-entry' || !!currentMeal?.manualLoggedAt;
   const estimatedDescription = !!currentMeal?.descriptionEstimateId || currentMeal?.estimateSource==='AI description estimate';
   const [editNotice,setEditNotice]=useState('');
-  useEffect(()=>{setEditNotice('');},[mealId]);
+  useEffect(()=>{setEditNotice(''); setFollowupMeal(null);},[mealId]);
   useDataChanged(['food'],()=>{ if(currentMeal?.nutritionEstimateStatus==='pending') setRetry(v=>v+1); });
   const analysis = currentMeal?.descriptionAnalysis;
   const reportedCalories = analysis?.reportedNutrients?.includes('calories') ?? false;
   const evidenceItems = analysis?.items ?? currentMeal?.items;
   const noPhoto = currentMeal?.imageStored === false || (manual && currentMeal?.imageStored !== true);
   const logged = !!currentMeal && mealIsCounted(currentMeal);
+  const question = ACCOUNT_SESSIONS ? pendingPhotoQuestion(currentMeal) : null;
   useEffect(() => {
     let current = true;
     setMeal(previous=>previous?.id===mealId ? previous : null); setError('');
@@ -156,9 +161,17 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     {error ? <div role="alert"><p className="cc-error">{error}</p><button className="cc-secondary" onClick={() => setRetry(n => n + 1)}>Retry</button></div> : !currentMeal ? <p role="status">Loading saved meal…</p> : <>
       {ACCOUNT_SESSIONS && logged && manual && noPhoto && currentMeal.description &&
         <SavedMealArtwork key={'art-'+currentMeal.id} mealId={currentMeal.id} description={currentMeal.description} />}
-      <h3>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
+      <h3 ref={mealHeading} tabIndex={-1}>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
       {currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
+      {question && <button ref={followupButton} type="button" className="cc-text-button" aria-haspopup="dialog"
+        disabled={portionBusy || explanationOpen} onClick={() => setFollowupMeal(currentMeal.id)}>Quick question</button>}
+      {question && followupMeal === currentMeal.id && <PhotoClarificationSheet meal={currentMeal} prompt={question}
+        onClose={() => setFollowupMeal(null)} returnFocus={() => followupButton.current || mealHeading.current}
+        onReadback={(updated, message) => {
+          setMeal(previous => previous?.id === updated.id ? updated : previous);
+          setEditNotice(message || ''); notifyDataChanged('food'); onUpdated?.();
+        }}/>}
       {related.length > 0 && <details className="cc-meal-description"><summary>Other courses in this meal</summary>
           <ul>{related.map(course => <li key={course.id}><button type="button" className="cc-text-button"
             onClick={() => onSelect(course.id)}>{shortMealTitle(course.description || 'Saved course')}</button></li>)}</ul>
