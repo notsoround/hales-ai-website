@@ -168,7 +168,7 @@ try {
     await finish(view, 'voice delivery failure leaves the already verified receipt available');
   }
   for (const mode of ['live', 'auto', 'pending', 'failed', 'cancelled', 'already', 'unverified']) {
-    const view = await open('postCall=' + mode), { page, panel } = view;
+    const view = await open('postCall=' + mode + (mode === 'auto' ? '&allowance' : '')), { page, panel } = view;
     const note = panel.getByRole('region', { name: 'Post-call note', exact: true });
     await start(view);
     if (mode === 'live') {
@@ -210,6 +210,7 @@ try {
       const outcome = '6 missed calls marked reviewed ' + timing + ' the conversation.';
       await note.getByText(outcome, { exact:true }).waitFor();
       await note.getByRole('link', { name: 'Open Reviewed', exact: true }).waitFor();
+      if (mode === 'auto') await panel.getByText(/Up to 24 minutes 57 seconds with your current allowance/).waitFor();
       await page.reload();
       await panel.getByRole('button', { name: 'Open saved conversation', exact: true }).last().click();
       await note.getByText(outcome, { exact:true }).waitFor();
