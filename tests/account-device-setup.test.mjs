@@ -138,12 +138,10 @@ try {
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
   await signIn(page, 'a');
   const setup = setupCard(page);
-  await setup.waitFor();
-  assert.equal(await setup.getByRole('button').first().innerText(), engine === webkit ? 'iPhone setup' : 'Android setup');
-  const actions = page.getByRole('group', { name: 'Today actions', exact: true });
-  const camera = actions.getByRole('button', { name: /^Meal camera/ });
+  assert.equal(await setup.count(), 0);
+  const camera = navigation(page).getByRole('button', { name: 'Camera and food log', exact:true });
   const voice = navigation(page).getByRole('button', { name: 'Talk to Cupcake', exact: true });
-  assert.ok((await camera.boundingBox()).y < (await setup.boundingBox()).y);
+  await camera.waitFor();
   await assertFit(page);
 
   const beforeVoice = page.url();
@@ -180,16 +178,18 @@ try {
   await page.getByRole('heading', { name: 'Meal saved to your food log', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.firstRunFixture.uploads.length), 1);
   await navigation(page).getByRole('button', { name: 'Today', exact: true }).click();
-  await setup.waitFor();
+  assert.equal(await setup.count(), 0);
   console.log('PASS first sign-in reached an explicit simulated voice connection, saved speech and confirmed meal-photo upload before choosing setup.');
 
   const beforeSetup = await page.evaluate(() => window.accountFixture.requests.length);
-  await setup.getByRole('button', { name: 'Android setup', exact: true }).click();
+  await openSettings(page);
+  await settingsGroup(page, 'Connections').click();
+  await deviceSelect(page).selectOption('android');
   await deviceSelect(page).waitFor();
   assert.equal(await deviceSelect(page).inputValue(), 'android');
   const connectionRows = settings(page).locator('.nx-connect-item > summary');
   assert.match(await connectionRows.first().innerText(), /Android Home screen/);
-  await page.waitForFunction(() => document.activeElement?.textContent?.includes('Android Home screen'));
+  assert.equal(await deviceSelect(page).evaluate(el => el.labels[0].textContent), 'Phone setup instructions');
   await settings(page).getByText(/Cupcake Android preview/).waitFor();
   await settings(page).getByRole('link', { name: /install page/ }).waitFor({ state: 'attached' });
   assert.equal(await page.evaluate(index => window.accountFixture.requests.slice(index).some(row => /^native\/|^health\/devices\/(create|revoke)$/.test(row.route)), beforeSetup), false);
@@ -234,9 +234,12 @@ try {
   await settings(page).getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click();
   await page.getByRole('alertdialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }).click();
   await signIn(page, 'b');
-  await setup.waitFor();
+  assert.equal(await setup.count(), 0);
   assert.equal(await more.count(), 0);
-  await setup.getByRole('button', { name: 'iPhone setup', exact: true }).click();
+  await openSettings(page);
+  await settingsGroup(page, 'Connections').click();
+  assert.equal(await deviceSelect(page).inputValue(), 'auto');
+  await deviceSelect(page).selectOption('ios');
   assert.equal(await deviceSelect(page).inputValue(), 'ios');
   assert.deepEqual(await page.evaluate(() => ['a', 'b'].map(member => {
     const key = 'cupcake-account-v1:acc_synthetic_' + member + ':';
@@ -249,7 +252,7 @@ try {
 
   const desktop = await open('desktop');
   await signIn(desktop.page, 'a');
-  await setupCard(desktop.page).getByRole('button', { name: 'Skip for now', exact: true }).click();
+  assert.equal(await setupCard(desktop.page).count(), 0);
   await desktop.page.reload();
   await navigation(desktop.page).waitFor();
   assert.equal(await setupCard(desktop.page).count(), 0);

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Library, Menu, Settings } from 'lucide-react';
+import { History, Library, Menu, MessageCircle, Settings } from 'lucide-react';
 import './account-menu.css';
 
-export function AccountMenu({ onHistory, onLibrary, onSettings }: {
-  onHistory: () => void; onLibrary: () => void; onSettings: () => void;
+export function AccountMenu({ onChat, onHistory, onLibrary, onSettings }: {
+  onChat: () => void; onHistory: () => void; onLibrary: () => void; onSettings: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -37,6 +37,7 @@ export function AccountMenu({ onHistory, onLibrary, onSettings }: {
       <Menu size={21} aria-hidden="true"/><span>Menu</span>
     </button>
     <section hidden={!open} id="cupcake-menu" aria-label="Cupcake menu">
+      <button type="button" onClick={() => choose(onChat)}><MessageCircle size={19}/>Text chat</button>
       <button type="button" onClick={() => choose(onHistory)}><History size={19}/>Voice history</button>
       <button type="button" onClick={() => choose(onLibrary)}><Library size={19}/>Library</button>
       <button type="button" onClick={() => choose(onSettings)}><Settings size={19}/>Settings</button>

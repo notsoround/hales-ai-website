@@ -315,10 +315,9 @@ try {
           await assertPalette(page, light, 'Today', false, account);
         }
         await page.setViewportSize({width: 320, height: 900});
-        const chat = page.getByRole('button', {name: 'Chat with Cupcake', exact: true});
-        await chat.click();
+        await openMenuChoice(page, 'Text chat');
         await page.locator('#cupcake-assistant.is-panel').waitFor();
-        assert.equal(await chat.getAttribute('aria-expanded'), 'true');
+        await page.getByRole('button', {name: 'Return to Today', exact:true}).waitFor();
         assert.equal(await talk.getAttribute('aria-expanded'), 'false');
         await page.getByRole('button', {name: 'Minimize assistant', exact: true}).press('Enter');
         await assertPalette(page, light, 'Today', false, account);

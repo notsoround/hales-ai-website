@@ -37,8 +37,6 @@ const voiceRegion = page => page.getByRole('region', { name: 'Account live voice
 const start = page => voiceRegion(page).getByRole('button', { name: /^Start (another )?conversation$/ });
 const end = page => voiceRegion(page).getByRole('button', { name: 'End conversation', exact: true });
 const overlay = page => page.getByRole('region', {name:'Live conversation', exact:true});
-const todayActions = page => page.getByRole('group', { name: 'Today actions', exact: true });
-const todayTalk = page => todayActions(page).getByRole('button', { name: /^Live conversation\b/ });
 const today = page => navigation(page).getByRole('button', { name: 'Today', exact: true });
 const ticks = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const metrics = page => page.evaluate(() => ({
@@ -248,8 +246,8 @@ async function fastStart(view) {
   await visit(view,'tab=feed');
   await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
   const url=page.url();
-  await todayTalk(page).dispatchEvent('click'); await noCapture(view);
-  await tap(view,todayTalk(page)); await active(view,1);
+  await talk(page).dispatchEvent('click'); await noCapture(view);
+  await tap(view,talk(page)); await active(view,1);
   assert.equal(page.url(),url);
   assert.equal(await start(page).count(),0,'first live gesture needs no second Start button');
   await tap(view,page.getByRole('button',{name:'Minimize call'}));
@@ -315,13 +313,13 @@ async function otherModes(view) {
   await visit(view, 'tab=feed');
   const screenshot = process.env.TALK_JOURNEY_SCREENSHOT;
   if (screenshot) {
-    await todayActions(page).waitFor();
+    await talk(page).waitFor();
     await page.evaluate(() => document.fonts.ready);
     await wasTouchable(view, talk(page));
     mkdirSync(path.dirname(screenshot), { recursive: true });
     await page.screenshot({ path: screenshot });
   }
-  await tap(view, page.getByRole('button', { name: 'Chat with Cupcake', exact: true }));
+  await menu(page, 'Text chat');
   await page.locator('.cc-chat textarea').fill('Fictional unsent question');
   const saved = page.getByLabel('Saved conversations');
   await saved.locator('option').nth(2).waitFor({ state: 'attached' });
@@ -333,7 +331,7 @@ async function otherModes(view) {
   await page.getByRole('region', { name: 'Private Library', exact: true }).waitFor();
   await noCapture(view);
   await tap(view, navigation(page).getByRole('button', { name: 'Today', exact: true }));
-  await tap(view, todayActions(page).getByRole('button', { name: /^(Meal camera|Camera)/ }));
+  await tap(view, navigation(page).getByRole('button', { name: 'Camera and food log', exact: true }));
   await page.waitForFunction(() => window.talkJourneyMedia.some(call => call.video && !call.audio));
   assert.equal(view.starts().length, 0);
   assert.ok((await metrics(page)).media.every(call => !call.audio), 'camera never opens audio');

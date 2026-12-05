@@ -22,8 +22,8 @@ const readHidden = () => { try { const saved = personalStorage('localStorage').g
 const save = (key: string, value: string) => { try { personalStorage('localStorage').setItem(key, value); } catch { /* Still usable for this visit. */ } };
 const modes = [{ key: 'text', label: 'Text', Icon: MessageCircle }, { key: 'voice', label: 'Live voice', Icon: Headphones }, { key: 'record', label: 'Record', Icon: Mic }] as const;
 
-export function AssistantShell({ historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
-  historyView?: boolean; talkDisabled?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode, event?: React.MouseEvent<HTMLButtonElement>) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
+export function AssistantShell({ onHome, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+  onHome?: () => void; historyView?: boolean; talkDisabled?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode, event?: React.MouseEvent<HTMLButtonElement>) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
   busy: boolean; activity: { kind: 'voice'|'record'|'library'|null; label: string }; persona: Persona; name: string; children: ReactNode;
 }) {
   const [position, setPosition] = useState(readPosition);
@@ -146,7 +146,7 @@ export function AssistantShell({ historyView = false, talkDisabled = false, open
   };
   return <>
     <section ref={shell} id="cupcake-assistant" hidden={!open && !library} className={`cc-assistant-workspace ${library ? 'is-library' : 'is-panel'}`} aria-label={historyView ? 'Voice history' : library ? 'Private Library' : `${name} assistant`} style={{ '--assistant-vh': `${viewport.height}px`, '--assistant-vtop': `${viewport.top}px` } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && open && !e.defaultPrevented && !document.querySelector('dialog[open],.cc-photo-viewer,.cc-detail')) { e.preventDefault(); onMinimize(); } }}>
-      <header className="cc-assistant-head" hidden={library}><AssistantPortrait persona={persona} name={name} small busy={busy}/><div><h2 ref={heading} tabIndex={-1}>{name}</h2>{(!ACCOUNT_SESSIONS || busy) && <p>{busy ? activity.label : 'Here with you · choose how to connect'}</p>}</div><button type="button" className="cc-assistant-icon" aria-label="Minimize assistant" onClick={onMinimize}><Minus size={20}/></button></header>
+      <header className="cc-assistant-head" hidden={library}>{onHome ? <button type="button" className="cc-assistant-home" onClick={onHome} aria-label="Return to Today"><AssistantPortrait persona={persona} name={name} small busy={busy}/></button> : <AssistantPortrait persona={persona} name={name} small busy={busy}/>}<div><h2 ref={heading} tabIndex={-1}>{name}</h2>{(!ACCOUNT_SESSIONS || busy) && <p>{busy ? activity.label : 'Here with you · choose how to connect'}</p>}</div><button type="button" className="cc-assistant-icon" aria-label="Minimize assistant" onClick={onMinimize}><Minus size={20}/></button></header>
       {ACCOUNT_SESSIONS ? (
         !library && mode !== 'text' && <div className="cc-assistant-mode-bar" role="group" aria-label="Assistant mode">
           <button type="button" className="cc-assistant-back" onClick={() => onMode('text')}><ArrowLeft size={15} aria-hidden="true"/>Back to chat</button>
