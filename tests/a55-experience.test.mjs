@@ -95,7 +95,7 @@ try {
   {
     const {page,context,errors}=await open('tab=feed');
     await page.getByRole('button',{name:/^Notifications/}).click();
-    await page.getByRole('dialog',{name:'Notifications',exact:true}).getByText('Weight needs a check',{exact:true}).click();
+    await page.getByRole('dialog',{name:'Notifications and recap',exact:true}).getByText('Weight needs a check',{exact:true}).click();
     await page.waitForFunction(()=>document.activeElement?.id==='cc-fitness-weight');
     const weight=await page.locator('#cc-fitness-weight').boundingBox();assert.ok(weight&&weight.y>=0&&weight.y<250,JSON.stringify({weight,scroll:await page.evaluate(()=>scrollY)}));
     assert.deepEqual(errors,[]);checks+=2;await context.close();

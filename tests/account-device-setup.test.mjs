@@ -265,7 +265,7 @@ try {
   assert.equal(await desktop.page.evaluate(() => window.accountFixture.micRequests), 0);
   assert.deepEqual(desktop.errors, []);
   await desktop.context.close();
-  console.log('PASS desktop skip persists and shows both phone install paths without starting capture.');
+  console.log('PASS optional desktop setup stays in Settings and shows both phone install paths without starting capture.');
 } catch (error) {
   const page = browser.contexts().at(-1)?.pages().at(-1);
   if (page && !page.isClosed()) console.error(pageErrors.get(page), (await page.locator('body').innerText()).slice(-4000));

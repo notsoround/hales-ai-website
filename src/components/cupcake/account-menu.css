@@ -26,9 +26,3 @@
 @media(min-width:1024px) { .cc-app[data-entry=account] > .cc-call-overlay:not([hidden]) { bottom:18px; right:18px; } }
 .cc-assistant-home { display:grid; place-items:center; min-width:44px; min-height:44px; border:0; padding:0; background:none; color:inherit; border-radius:50%; cursor:pointer; }
 .cc-assistant-home:focus-visible { outline:2px solid var(--cc-pink); }
-.cc-app[data-entry=account] > .cc-call-overlay--orb:not([hidden]) {
- width:min(312px,calc(100% - 24px)); padding:10px 12px 14px; border-radius:32px;
- background:var(--cc-bg); box-shadow:0 12px 52px #0005;
-}
-.cc-call-overlay--orb > header { justify-content:flex-end; padding:0; margin-bottom:-32px; position:relative; z-index:1; border:0; pointer-events:none; }
-.cc-call-overlay--orb > header button { pointer-events:auto; }

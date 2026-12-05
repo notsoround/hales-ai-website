@@ -1,4 +1,4 @@
-import { openAccountSettings, openAccountLibrary } from '../account-menu-navigation.mjs';
+import { openAccountSettings, openAccountLibrary, openAccountChat } from '../account-menu-navigation.mjs';
 import{createRequire}from'node:module';import{writeFileSync,mkdirSync}from'node:fs';import{createServer}from'/Users/halesai/Personal Projects/hales-ai-website-account-voice/node_modules/vite/dist/node/index.js';
 const require=createRequire(import.meta.url),{chromium}=require('/Users/halesai/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root=process.env.ASSESS_ROOT||'/tmp/cupcake-ui-full-current-0314c27',out=process.env.ASSESS_OUT||'/Users/halesai/voice-vault/output/cupcake-full-ui-review-2026-11-08/baseline';mkdirSync(out,{recursive:true});let fixture='account-browser-preview',cases=[];
@@ -12,7 +12,7 @@ const closeCamera=async p=>{for(let i=0;i<4&&await p.locator('.cc-cam-controls')
   if (n === 'Assistant') {
     const minimize = p.getByRole('button', { name: 'Minimize assistant', exact: true });
     if (await minimize.isVisible()) await minimize.click();
-    else await p.getByRole('button', { name: /^Chat with / }).click();
+    else await openAccountChat(p);
     return;
   }
   await p.locator('.cc-nav').getByRole('button',{name:n==='Food'?'Camera and food log':n,exact:true}).click();

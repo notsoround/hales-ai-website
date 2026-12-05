@@ -301,14 +301,27 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [sleepDrill, setSleepDrill] = useState(false);
   const [compactHost, setCompactHost] = useState<HTMLDivElement | null>(null);
   const callTrigger = useRef<HTMLButtonElement | null>(null);
+  const callPosition = useRef<{url:string; top:number} | null>(null);
+  const restoreCallPosition = useRef(false);
   const callHeading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { if (compactCall) callHeading.current?.focus({preventScroll:true}); }, [compactCall]);
+  useLayoutEffect(() => {
+    if (compactCall) {
+      callHeading.current?.focus({preventScroll:true});
+    } else if (restoreCallPosition.current) {
+      restoreCallPosition.current = false;
+      const origin = callPosition.current;
+      if (origin?.url === location.href) window.scrollTo({top:origin.top, behavior:'instant'});
+    }
+  }, [compactCall]);
   const historyView = tab === 'voice-history';
   const displayMode = historyView ? 'voice' : assistantMode;
   const assistantOpen = isAssistantTab(tab);
   const closeCompact = useCallback(() => {
+    restoreCallPosition.current = true;
     setCompactCall(false); setVoiceStartIntent(null);
-    const trigger = callTrigger.current;
+    const source = callTrigger.current;
+    const trigger = source?.isConnected && source.getClientRects().length ? source :
+      document.querySelector<HTMLButtonElement>('.cc-account-nav [data-nav="talk"]');
     const focus = document.activeElement;
     if (trigger?.isConnected && trigger.getClientRects().length && (focus === document.body || focus?.closest('#cupcake-live-call'))) {
       trigger.focus({preventScroll:true});
@@ -432,7 +445,10 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     if (!ACCOUNT_SESSIONS || !accountIdentity) { setTab('talk'); return; }
     if (talkDisabled || !event.nativeEvent.isTrusted) return;
     event.currentTarget.focus({preventScroll:true});
-    callTrigger.current = event.currentTarget;
+    callTrigger.current = event.currentTarget.closest('.nx-notif-panel')
+      ? document.querySelector<HTMLButtonElement>('.nx-notif-btn') : event.currentTarget;
+    callPosition.current = {url:location.href, top:window.scrollY};
+    restoreCallPosition.current = false;
     setCompactCall(true);
     if (callBusy || mediaBusy || quoteState.state !== 'ready') return;
     setInterviewMode(false);
@@ -547,7 +563,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       </button>
     ) : <><AssistantPortrait persona={appearance.persona} name={assistantName} small/><div><strong className="cc-account-identity">{accountIdentity?<AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name||accountIdentity.email}/>:assistantName}</strong><small>Your private companion</small>{!ACCOUNT_SESSIONS&&<span className="cc-version" title="App version">Original · v{CUPCAKE_VERSION}</span>}</div></>}{ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover recap={{assistantName, snapshot:recap, onCamera:event=>launchCamera?.(event.currentTarget), onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu onChat={() => openAssistantMode('text')} onLibrary={() => setTab('library')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
       {accountIdentity && (intake.profile || intake.loadError) && <SettingsGroup title="Personal setup">
-        {intake.profile ? <button className="cc-secondary" onClick={() => {setReviewInterview(undefined); setSetupOpen(true); setSettingsCloseReq(n => n + 1);}}>Review my preferences</button> :
+        {intake.profile ? <button className="cc-secondary" onClick={() => {setReviewInterview(undefined); setSetupOpen(true); setSettingsCloseReq(n => n + 1);}}>{intake.profile.status === 'complete' ? 'Review my preferences' : intake.profile.status === 'draft' ? 'Continue setup' : 'Personalize Cupcake'}</button> :
           <button className="cc-secondary" onClick={intake.reload}>Retry loading preferences</button>}
       </SettingsGroup>}
       <SettingsGroup title="Appearance"><AssistantAppearanceSettings {...appearance}/>{ACCOUNT_SESSIONS&&<AccountSchemeSettings choice={schemeChoice} onChange={setSchemeChoice}/>}{!ACCOUNT_SESSIONS&&<AccentHeatToggle heat={accentHeat} onChange={setAccentHeat}/>}</SettingsGroup>

@@ -238,7 +238,8 @@ async function scrolledTalk(view) {
   await tap(view,end(page));
   await overlay(page).waitFor({state:'hidden'});
   assert.equal(page.url(),original);
-  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-scroll)<3,'preserves scroll after the call');
+  const afterScroll=await page.evaluate(()=>scrollY);
+  assert.ok(Math.abs(afterScroll-scroll)<3, 'preserves scroll after the call (' + scroll + ' to ' + afterScroll + ')');
 }
 
 async function fastStart(view) {
@@ -249,6 +250,10 @@ async function fastStart(view) {
   await talk(page).dispatchEvent('click'); await noCapture(view);
   await tap(view,talk(page)); await active(view,1);
   assert.equal(page.url(),url);
+  if (process.env.ORB_JOURNEY_SCREENSHOT && view.phone) {
+    await overlay(page).locator('[data-phase="listening"]').waitFor();
+    await page.screenshot({path:process.env.ORB_JOURNEY_SCREENSHOT});
+  }
   assert.equal(await start(page).count(),0,'first live gesture needs no second Start button');
   await tap(view,page.getByRole('button',{name:'Minimize call'}));
   assert.equal(await overlay(page).isVisible(),false);

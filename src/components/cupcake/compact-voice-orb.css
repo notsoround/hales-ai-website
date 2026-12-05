@@ -1,14 +1,22 @@
 .cc-app[data-entry=account] > .cc-call-overlay.cc-call-overlay--orb:not([hidden]) {
-  width: min(352px, calc(100% - 24px));
+  width: min(280px, calc(100% - 24px));
   padding: 0 16px 16px;
-  border-radius: 26px;
+  border-radius: 36px;
+  background: color-mix(in srgb, var(--cc-bg) 95%, transparent);
+  box-shadow: 0 12px 48px #0005;
 }
 
 .cc-call-overlay.cc-call-overlay--orb > header {
   justify-content: flex-end;
+  position: relative;
+  z-index: 1;
+  margin-bottom: -28px;
+  pointer-events: none;
   padding: 2px 0 0;
   border: 0;
 }
+
+.cc-call-overlay--orb > header button { pointer-events: auto; }
 
 .cc-voice-orb {
   --voice-pearl: #e6fff3;
