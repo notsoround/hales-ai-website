@@ -515,8 +515,11 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
           onClear={clear}
         />
         {showScore && progress && <div className="nx-commitment-score" role="group" aria-label="Today’s commitment score">
-          <div><strong>Commitment score</strong><span>{progress.source}</span></div>
-          <b>{progress.points === null ? 'Pending' : progress.points + ' of 1 point'}</b>
+          <div><strong>Commitment score</strong><span>{progress.steps
+            ? `${fmtInt(progress.steps.recorded)} of ${fmtInt(progress.steps.target)} steps today`
+            : progress.source}</span></div>
+          <b>{progress.steps ? `${progress.steps.percentage}%` : progress.points === null ? 'Pending' : progress.points + ' of 1 point'}</b>
+          {progress.steps && <progress aria-label="Step commitment progress" value={Math.min(progress.steps.recorded, progress.steps.target)} max={progress.steps.target} />}
         </div>}
         {weighReminder && <div className="nx-weigh-reminder" role="group" aria-label="Morning weigh-in reminder">
           <Scale size={19} aria-hidden="true" />

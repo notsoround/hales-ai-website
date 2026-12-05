@@ -39,6 +39,8 @@
 .nx-commitment-score strong, .nx-weigh-reminder strong { display: block; font-size: 13px; color: var(--nx-ink); }
 .nx-commitment-score span, .nx-weigh-reminder span { display: block; font-size: 11px; color: var(--nx-ink-2); }
 .nx-commitment-score b { color: var(--nx-a); font-size: 13px; white-space: nowrap; }
+.nx-commitment-score { flex-wrap: wrap; }
+.nx-commitment-score progress { flex: 1 0 100%; inline-size: 100%; block-size: 5px; accent-color: var(--nx-a); }
 .nx-weigh-reminder > svg { flex: none; color: var(--nx-a); }
 .nx-weigh-reminder button {
   display: inline-grid; place-items: center; min-inline-size: 44px; min-block-size: 44px;

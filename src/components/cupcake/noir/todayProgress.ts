@@ -6,18 +6,31 @@ type Measurements = {
   weighed: boolean | null;
 };
 
-export function commitmentProgress(commitment: TodayCommitment | null, measured: Measurements) {
+type CommitmentProgress = {
+  points: 0 | 1 | null;
+  source: string;
+  steps?: { recorded: number; target: number; percentage: number };
+};
+
+export function commitmentProgress(commitment: TodayCommitment | null, measured: Measurements): CommitmentProgress | null {
   if (!commitment) return null;
-  if (commitment.done) return { points: 1, source: 'Marked complete by you' } as const;
+  if (commitment.done) return { points: 1, source: 'Marked complete by you' };
 
   const text = commitment.text.trim().toLowerCase();
-  const stepGoal = /^(?:walk )?(\d[\d,]*) steps?(?: today)?$/.exec(text);
+  const stepGoal = /^(?:walk )?(\d+|\d{1,3}(?:,\d{3})+) steps?(?: today)?$/.exec(text);
   if (stepGoal) {
     const count = Number(stepGoal[1].replace(/,/g, ''));
     if (!Number.isSafeInteger(count) || count < 1) return null;
-    return measured.steps === null
-      ? { points: null, source: 'Step data unavailable' } as const
-      : { points: measured.steps >= count ? 1 : 0, source: 'From steps logged today' } as const;
+    if (measured.steps === null) return { points: null, source: 'Step data unavailable' };
+    const done = measured.steps >= count;
+    return {
+      points: done ? 1 : 0,
+      source: 'From steps logged today',
+      steps: {
+        recorded: measured.steps, target: count,
+        percentage: done ? 100 : Math.floor(measured.steps / count * 100),
+      },
+    };
   }
   if (/^(?:quick )?weigh(?:-| )in(?: today)?$|^log (?:a |my )?weigh-in(?: today)?$/.test(text)) {
     return measured.weighed === null
