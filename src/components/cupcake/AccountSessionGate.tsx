@@ -124,6 +124,7 @@ export function AccountControls({ identity, assistantName = 'Cupcake', includePr
   };
   return <><section className="cc-account-controls" aria-label="Your account"><h3>{personalAssistantLabel(assistantName, identity.name||identity.email)}</h3><p>{identity.email}</p>
     <form onSubmit={event=>{event.preventDefault();void perform('password');}}>
+      <input type="email" name="username" autoComplete="username" value={identity.email} readOnly hidden/>
       <label className="cc-label">Current password<input type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} disabled={busy}/></label>
       <label className="cc-label">New password<input type="password" autoComplete="new-password" value={next} onChange={e=>setNext(e.target.value)} disabled={busy}/></label>
       <button className="cc-secondary" disabled={busy||!current||!next}>Change password</button>
@@ -133,5 +134,5 @@ export function AccountControls({ identity, assistantName = 'Cupcake', includePr
     {message&&<p role="status">{message}</p>}
     <button type="button" className="cc-text-button" disabled={busy} onClick={()=>void perform('sign-out')}>Sign out</button>
     <button type="button" className="cc-text-button" disabled={busy} onClick={()=>void perform('sign-out-all')}>Sign out all devices</button>
-  </section><NativeInstallationControls/>{includePrivacy&&<><AccountSelfExport/><AccountClosureControls owner={identity.account_id}/></>}</>;
+  </section><NativeInstallationControls/>{includePrivacy&&<><AccountSelfExport/><AccountClosureControls identity={identity}/></>}</>;
 }

@@ -27,10 +27,16 @@ try {
       };
     }, { name, persona });
     const page = await context.newPage(); page.setDefaultTimeout(12000);
-    await page.goto(base + 'cupcake/account?tab=talk');
+    await page.goto(base + 'cupcake/account' + (width === 390 ? '' : '?tab=talk'));
+    if (width === 390) {
+      await page.getByRole('group', { name: 'Today actions', exact: true })
+        .getByRole('button', { name: /^Live conversation Talk to / }).click();
+    }
     const panel = page.locator('#cupcake-assistant');
     await panel.getByRole('heading', { name: 'Live voice with ' + name, exact: true }).waitFor();
     await panel.getByText('Live voice is currently unavailable. You can still use Text or Record.', { exact: true }).waitFor();
+    assert.equal(await page.locator('dialog.cc-cam[open]').count(), 0);
+    assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
     assert.equal(await panel.getByRole('button', { name: 'Start conversation', exact: true }).isDisabled(), true);
     await panel.getByText('No saved voice conversations loaded.', { exact: true }).waitFor();
     assert.equal(await panel.getByText('Private voice session', { exact: false }).count(), 0);

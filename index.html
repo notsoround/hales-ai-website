@@ -7,7 +7,15 @@
     <title>Hales AI — Intelligence, Put to Work</title>
     <meta name="description" content="Independent AI studio led by Matt Hales. Enterprise systems, voice agents, and AI in the field — from fire-safety operations to mining communities." />
     <meta name="theme-color" content="#080c12" />
-    <link rel="preload" as="image" href="/images/signal-terrain.webp" />
+    <script>
+      if (window.location.pathname === '/') {
+        const heroPreload = document.createElement('link');
+        heroPreload.rel = 'preload';
+        heroPreload.as = 'image';
+        heroPreload.href = '/images/signal-terrain.webp';
+        document.head.append(heroPreload);
+      }
+    </script>
     <link rel="canonical" href="https://hales.ai/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://hales.ai/" />
