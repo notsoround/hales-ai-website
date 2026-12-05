@@ -13,14 +13,16 @@ const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-v
 await server.listen();
 const base = server.resolvedUrls.local[0], browser = await chromium.launch({ headless: true });
 let completed = 0;
-const open = async (query = '', width = 390) => {
+const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
   const page = await context.newPage(); page.setDefaultTimeout(10000);
+  if (virtualClock) await page.clock.install();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + 'cupcake/account?' + query);
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
-  await panel.getByText(/Up to 180 seconds per conversation/).waitFor();
+  await panel.getByText(query.includes('allowance=empty') ? /AI allowance is used or reserved/ : query.includes('allowance')
+    ? /Up to 25 minutes with your current allowance/ : query.includes('minute') ? /Up to 60 seconds per conversation/ : /Up to 180 seconds per conversation/).waitFor();
   return { context, page, panel, errors };
 };
 const voice = (page, method) => page.evaluate(method);
@@ -36,7 +38,213 @@ const finish = async ({ context, page, errors }, label) => {
   await context.close(); completed++; console.log('PASS ' + label);
 };
 const start = async ({ page, panel }) => { await panel.getByRole('button', { name: 'Start conversation', exact: true }).click(); await panel.getByRole('button', { name: 'End conversation', exact: true }).waitFor(); await wait(page, () => window.voiceFixture.joins.length === 1); };
+const restart = panel => panel.getByRole('button', { name: 'Start another conversation', exact: true });
+const callReview = page => page.getByRole('region', { name: 'Review missed calls', exact: true });
+const reviewRequests = page => voice(page, () => window.voiceFixture.requests.filter(row => row.body.action?.startsWith('missed_call_review_')));
+const promptReview = async (page, text = 'Can you mark my six missed calls as reviewed and archive them?') => {
+  await page.evaluate(command => window.voiceFixture.utterance(command), text);
+  await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).waitFor();
+};
 try {
+  {
+    const view = await open(), { page, panel } = view;
+    await start(view);
+    await promptReview(page);
+    assert.deepEqual((await reviewRequests(page)).map(row => row.body.action), ['missed_call_review_list']);
+    await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).evaluate(button => { button.click(); button.click(); });
+    await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+    let requests = await reviewRequests(page);
+    assert.deepEqual(requests.map(row => row.body.action), ['missed_call_review_list', 'missed_call_review_mark_all', 'missed_call_review_list']);
+    assert.equal(requests[1].body.confirmed, true);
+    assert.equal(requests[1].body.ids.length, 6);
+    assert.equal(requests[1].owner, 'acc_voice_a');
+    const sent = await voice(page, () => window.voiceFixture.voiceAppMessages);
+    assert.deepEqual(sent.map(raw => JSON.parse(raw)), [{ type: 'add-message', triggerResponseEnabled: true, message: {
+      role: 'system', content: 'Cupcake app receipt: missed_call_review_mark_all; newlyMarked=6; currentPendingCount=0',
+    } }]);
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await restart(panel).waitFor();
+    await page.reload();
+    await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+    requests = await reviewRequests(page);
+    assert.equal(requests.length, 0, 'reload restores only the app receipt');
+    const reviewed = callReview(page).getByRole('link', { name: 'Open Reviewed', exact: true });
+    assert.equal(await reviewed.getAttribute('href'), '/cupcake/account?tab=library&view=calls&callFilter=missed&callReview=reviewed');
+    await reviewed.click();
+    const library = page.getByRole('region', { name: 'Missed call review', exact: true });
+    await library.locator('details[open] > summary').filter({ hasText: /^Reviewed \(6\)$/ }).waitFor();
+    assert.equal(await library.getByRole('button', { name: 'Reopen', exact: true }).count(), 6);
+    await finish(view, 'in-call tap verifies six untouched originals, requests one spoken receipt, and opens Reviewed after reload');
+  }
+  {
+    const view = await open(), { page, panel } = view;
+    await start(view);
+    for (const [text, role, transcriptType] of [
+      ['Archive my six missed calls', 'assistant', 'final'],
+      ['Archive my six missed calls', 'user', 'partial'],
+      ['She said she archived the missed calls.', 'user', 'final'],
+      ['Can you archive calls in this app?', 'user', 'final'],
+      ['Archive the sixth missed call.', 'user', 'final'],
+      ['Do not archive my six missed calls.', 'user', 'final'],
+    ]) {
+      await page.evaluate(args => window.voiceFixture.utterance(...args), [text, role, transcriptType]);
+      assert.equal(await callReview(page).count(), 0, text);
+    }
+    assert.deepEqual(await reviewRequests(page), []);
+    await promptReview(page, 'Can you archive those missed calls?');
+    await voice(page, () => window.voiceFixture.utterance("No, don't do that."));
+    await callReview(page).waitFor({state:'hidden'});
+    await voice(page, () => { window.voiceFixture.endMessages = [
+      {role:'user', message:'Can you archive those missed calls?'},
+      {role:'user', message:"No, don't do that."},
+    ]; });
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await restart(panel).waitFor();
+    assert.equal(await callReview(page).count(), 0);
+    assert.ok((await reviewRequests(page)).every(row => row.body.action === 'missed_call_review_list'));
+    await finish(view, 'assistant echoes, partial speech, discussion, ordinals, negation, and cancellation cannot confirm a review');
+  }
+  {
+    const view = await open('behavior=deadline', 390, { virtualClock: true }), { page, panel } = view;
+    await voice(page, () => { window.voiceFixture.endMessages = [{role:'user', message:'Archive the six missed calls.'}]; });
+    await start(view);
+    assert.equal(await callReview(page).count(), 0);
+    await page.clock.fastForward(1400);
+    await restart(panel).waitFor();
+    await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+    await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+    assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    await finish(view, 'provider-fetched user speech offers confirmation after expiry without sending a voice receipt to an ended call');
+  }
+  {
+    const view = await open(), { page } = view;
+    await start(view); await promptReview(page);
+    await voice(page, () => window.voiceFixture.addPendingCall());
+    await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+    await callReview(page).getByRole('button', { name: 'Mark 7 reviewed', exact: true }).waitFor();
+    assert.equal((await reviewRequests(page)).filter(row => row.body.confirmed).length, 1);
+    assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    await callReview(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await callReview(page).waitFor({ state: 'hidden' });
+    await finish(view, 'a concurrent change requires a fresh explicit confirmation; Dismiss makes no additional write');
+  }
+  for (const mode of ['fail', 'loseReply', 'readFails', 'holdReply']) {
+    const view = await open(), { page } = view;
+    await start(view); await promptReview(page);
+    await page.evaluate(value => { window.voiceFixture.reviewMode = value; }, mode);
+    await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+    if (mode === 'holdReply') {
+      await wait(page, () => window.voiceFixture.reviewHeld);
+      await voice(page, () => window.voiceFixture.switchOwner('B'));
+      await voice(page, () => window.voiceFixture.releaseReview());
+      await callReview(page).waitFor({state:'hidden'});
+      assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    } else {
+      const retry = callReview(page).getByRole('button', { name: mode === 'readFails' ? 'Check reviewed list' : 'Retry same confirmation', exact: true });
+      await retry.waitFor();
+      assert.equal(await callReview(page).getByText(/^6 missed calls marked reviewed/).count(), 0);
+      assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+      if (mode !== 'fail') {
+        await voice(page, () => { window.voiceFixture.reviewMode = 'normal'; });
+        await retry.click();
+        await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+        const writes = (await reviewRequests(page)).filter(row => row.body.confirmed);
+        assert.equal(writes.length, mode === 'readFails' ? 1 : 2);
+        if (writes.length === 2) assert.deepEqual(writes[0].body, writes[1].body);
+        assert.equal((await voice(page, () => window.voiceFixture.voiceAppMessages)).length, 1);
+      }
+    }
+    await finish(view, 'verified receipt fences ' + mode);
+  }
+  {
+    const view = await open(), { page } = view;
+    await start(view); await promptReview(page);
+    await voice(page, () => { window.voiceFixture.failVoiceDelivery = true; });
+    await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+    await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+    assert.equal(await callReview(page).getByRole('button', { name: 'Retry same confirmation', exact: true }).count(), 0);
+    assert.equal((await reviewRequests(page)).filter(row => row.body.confirmed).length, 1);
+    assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    await finish(view, 'voice delivery failure leaves the already verified receipt available');
+  }
+  for (const mode of ['live', 'auto', 'pending', 'failed', 'cancelled', 'already', 'unverified']) {
+    const view = await open('postCall=' + mode + (mode === 'auto' ? '&allowance' : '')), { page, panel } = view;
+    const note = panel.getByRole('region', { name: 'Post-call note', exact: true });
+    await start(view);
+    if (mode === 'live') {
+      await promptReview(page, 'Archive the six missed calls');
+      await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+      await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+    }
+    await page.evaluate(value => {
+      const lines = [{role:'user', message:'Archive the six missed calls.'}];
+      if (value === 'auto') lines.push({role:'user', message:'Yes, archive all six missed calls.'});
+      if (value === 'cancelled') lines.push({role:'user', message:'Never mind.'});
+      window.voiceFixture.endMessages = lines;
+    }, mode);
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
+    if (mode === 'unverified') {
+      await note.getByText(/could not verify this call’s speech/).waitFor();
+      assert.equal(await callReview(page).count(), 0);
+      assert.deepEqual(await reviewRequests(page), []);
+      await finish(view, 'unverified post-call speech cannot create a pending review');
+      continue;
+    }
+    await note.getByText('A short saved note from this fictional conversation.', {exact:true}).waitFor();
+    assert.equal(await note.getByText('A short saved note from this fictional conversation.', {exact:true}).count(), 1);
+    assert.equal(await note.getByRole('listitem').getByText('Remind me to check the fictional plan on Monday.', {exact:true}).count(), 1);
+    await note.getByText('Suggested updates', {exact:true}).click();
+    await note.getByText('Meal: Fictional breakfast', {exact:true}).waitFor();
+    assert.equal(await note.getByRole('link', { name: 'Review other suggested updates', exact: true }).getAttribute('href'), '#voice-suggested-updates');
+    if (mode === 'pending') {
+      await note.getByText(/waiting for confirmation/).waitFor();
+      assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
+      await callReview(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
+      await callReview(page).waitFor({state:'hidden'});
+      await note.getByRole('button', { name: 'Show confirmation', exact: true }).click();
+      await wait(page, () => document.activeElement?.id === 'voice-missed-call-review');
+      await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+      await note.getByText('6 missed calls marked reviewed after the conversation.', {exact:true}).waitFor();
+    } else if (mode === 'live' || mode === 'auto') {
+      const timing = mode === 'live' ? 'during' : 'after';
+      const outcome = '6 missed calls marked reviewed ' + timing + ' the conversation.';
+      await note.getByText(outcome, { exact:true }).waitFor();
+      await note.getByRole('link', { name: 'Open Reviewed', exact: true }).waitFor();
+      if (mode === 'auto') await panel.getByText(/Up to 24 minutes 57 seconds with your current allowance/).waitFor();
+      await page.reload();
+      await panel.getByRole('button', { name: 'Open saved conversation', exact: true }).last().click();
+      await note.getByText(outcome, { exact:true }).waitFor();
+      assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
+    } else {
+      const outcome = mode === 'failed' ? /could not confirm missed-call review/
+        : mode === 'cancelled' ? /review was cancelled/ : /already reviewed when the app checked/;
+      await note.getByText(outcome).waitFor();
+      assert.equal(await callReview(page).count(), 0);
+      assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
+    }
+    if (mode === 'pending') {
+      const write = (await reviewRequests(page)).find(row => row.body.confirmed);
+      assert.equal(write.body.voiceSessionId, '20000000-0000-4000-8000-000000000002');
+      assert.equal(write.body.requestId, '50000000-0000-4000-8000-000000000005');
+      assert.equal(write.body.ids.length, 6);
+    }
+    if (mode !== 'live') assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    await finish(view, 'saved voice note and authoritative action history survives ' + mode);
+  }
+  {
+    const view = await open('postCall=late', 390, { virtualClock: true }), { page, panel } = view;
+    await start(view);
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
+    const note = panel.getByRole('region', { name: 'Post-call note', exact: true });
+    await note.getByText(/waiting for the voice service/i).waitFor();
+    assert.equal(await note.getByText(/marked reviewed/).count(), 0);
+    await page.clock.fastForward(5500);
+    await note.getByText('6 missed calls marked reviewed after the conversation.', { exact: true }).waitFor();
+    assert.deepEqual(await reviewRequests(page), []);
+    assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, 'late verified speech updates the saved note after a read-only refresh');
+  }
   // Availability off still exposes only owned ended history; opening/refreshing
   // and switching modes never capture audio or dispatch a paid request.
   for (const theme of ['caribbean', 'rose']) for (const width of [320, 390, 1280]) {
@@ -92,6 +300,9 @@ try {
     await panel.getByText(/not your saved transcript/).waitFor();
     await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
     await panel.getByText('Owned saved estimate.', { exact: false }).waitFor();
+    await panel.getByText(/^You ended the conversation\./).waitFor();
+    assert.equal(await panel.getByText(/reached its time limit/).count(), 0);
+    assert.equal(await restart(panel).isEnabled(), true);
     await panel.getByText(/Provider-fetched speech-to-text estimate/).waitFor();
     assert.equal(await panel.getByText('Temporary streamed words.', { exact: true }).count(), 0);
     state = await counts(page); assert.equal(state.active, 0); assert.equal(state.recovery, null); assert.equal(state.starts, 1);
@@ -186,7 +397,7 @@ try {
     await panel.getByText(/Wrapping up the conversation/).waitFor();
     assert.equal((await counts(page)).active, 0, 'microphone off at once');
     await panel.getByText('Owned saved estimate.', { exact: false }).waitFor({ timeout: 20000 });
-    await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    await restart(panel).waitFor();
     assert.equal((await counts(page)).recovery, null);
     await finish(view, 'slow server end resolves by itself without a tap');
   }
@@ -195,18 +406,29 @@ try {
     if (how === 'status') await voice(page, () => window.voiceFixture.remote('app-message', { data: { type: 'status-update', status: 'ended', endedReason: 'call.in-progress.error-assistant-did-not-receive-customer-audio' } }));
     else await voice(page, () => window.voiceFixture.remote('participant-left', { participant: { local: false } }));
     await wait(page, () => window.voiceFixture.activeTracks === 0 && window.voiceFixture.requests.some(row => row.route === 'voice/end'));
-    await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    await restart(panel).waitFor();
     if (how === 'status') await panel.getByText(/could not hear your microphone/).waitFor();
     await finish(view, `provider ending the call (${how}) stops the microphone and closes it`);
   }
   {
-    const view = await open(), { page, panel } = view;
+    const view = await open('minute', 320, { virtualClock: true }), { page, panel } = view;
     await voice(page, () => { window.voiceFixture.holdJoin = true; });
     await panel.getByRole('button', { name: 'Start conversation', exact: true }).click();
     await wait(page, () => window.voiceFixture.joins.length === 1);
-    await panel.getByText(/did not open in time/).waitFor({ timeout: 20000 });
+    const facts = panel.getByText(/Up to 60 seconds per conversation/);
+    assert.match(await facts.innerText(), /reserves \$0\.20/);
+    await panel.getByRole('button', { name: 'Cancel connection' }).waitFor();
+    assert.equal(await page.locator('.cc-live-bar').count(), 0, 'the account Talk panel has its own non-overlapping controls');
+    assert.equal(await facts.evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }), true, 'pricing and context remain unobstructed at 320px during connection');
+    await page.clock.fastForward(20_000);
+    assert.equal((await counts(page)).active, 1, 'the pending join keeps its microphone after 20 seconds');
+    await page.clock.fastForward(16_000);
+    await panel.getByText(/did not open in time/).waitFor();
     await wait(page, () => window.voiceFixture.activeTracks === 0 && window.voiceFixture.requests.some(row => row.route === 'voice/end'));
-    await panel.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    await restart(panel).waitFor();
     await finish(view, 'a join that never opens times out and closes the call');
   }
   {
@@ -220,6 +442,46 @@ try {
     await wait(page, () => window.voiceFixture.destroys >= 1);
     assert.equal((await counts(page)).recovery, null);
     await finish(view, 'empty artifact makes no saved speech claim; hung leave still destroys transport');
+  }
+  {
+    const view = await open('allowance'), { page, panel } = view;
+    await page.clock.install();
+    await panel.getByText(/temporarily holds up to \$5\.00/).waitFor();
+    await panel.getByText(/hold also limits other AI features/).waitFor();
+    await start(view);
+    const paid = await voice(page, () => window.voiceFixture.requests.find(row => row.route === 'voice/start').body);
+    assert.equal(paid.max_hold_micros, 5000000);
+    await panel.getByText(/\$5\.00 is held from your shared AI allowance/).waitFor();
+    await page.clock.fastForward(75000);
+    assert.equal(await panel.getByRole('timer').count(), 0);
+    assert.equal((await counts(page)).active, 1);
+    assert.equal((await counts(page)).starts, 1);
+    await panel.getByRole('button', { name: 'End conversation' }).click();
+    await panel.getByText(/^You ended the conversation\./).waitFor();
+    await panel.getByText(/24 minutes 57 seconds.*\$4\.99/).waitFor();
+    assert.equal((await counts(page)).active, 0);
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, 'allowance-backed voice passes one minute, sends only the shown hold, and requotes after hangup');
+  }
+  for (const [endedReason, notice] of [
+    ['silence-timed-out', /ended after a pause with no speech/],
+    ['exceeded-max-duration', /reached the safety limit set by your available AI allowance/],
+  ]) {
+    const view = await open('allowance'), { page, panel } = view;
+    await start(view);
+    await page.evaluate(reason => window.voiceFixture.remote('app-message', { data: { type: 'status-update', status: 'ended', endedReason: reason } }), endedReason);
+    await panel.getByText(notice).waitFor();
+    assert.equal((await counts(page)).active, 0);
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, `allowance-backed provider end ${endedReason} is explained without a new call`);
+  }
+  {
+    const view = await open('allowance=empty'), { page, panel } = view;
+    assert.equal(await panel.getByRole('button', { name: 'Start conversation', exact: true }).isDisabled(), true);
+    await panel.getByRole('button', { name: 'Check allowance' }).click();
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    await finish(view, 'insufficient allowance is visible before microphone permission');
   }
   {
     const view = await open(), { page, panel } = view; await start(view);
@@ -236,7 +498,44 @@ try {
     const view = await open('behavior=deadline'), { page, panel } = view; await start(view);
     await wait(page, () => window.voiceFixture.activeTracks === 0 && window.voiceFixture.requests.some(row => row.route === 'voice/end'));
     await panel.getByText('Owned saved estimate.', { exact: false }).waitFor();
+    await panel.getByText(/^This conversation reached its time limit\./).waitFor();
     assert.equal((await counts(page)).starts, 1); await finish(view, 'server hard deadline stops local capture and confirms end');
+  }
+  {
+    const view = await open('minute&behavior=slowEnd'), { page, panel } = view;
+    await page.clock.install();
+    await start(view);
+    const timer = panel.getByRole('timer', { name: 'Conversation time remaining' });
+    await timer.waitFor();
+    assert.match(await timer.innerText(), /^(1:00|0:59) left$/);
+    assert.equal(await panel.getByText('Wrapping up soon', { exact: true }).count(), 0);
+    await page.clock.fastForward(46000);
+    await panel.getByText('Wrapping up soon', { exact: true }).waitFor();
+    assert.match(await timer.innerText(), /^0:1[2345] left$/);
+    await page.clock.fastForward(15000);
+    await panel.getByText(/^Time is up\. Microphone off/).waitFor();
+    assert.equal((await counts(page)).active, 0);
+    assert.equal((await counts(page)).starts, 1);
+    assert.equal(await restart(panel).count(), 0);
+    await voice(page, () => window.voiceFixture.confirmEnd());
+    await panel.getByRole('button', { name: 'Check status now' }).click();
+    await panel.getByText(/^This conversation reached its time limit\./).waitFor();
+    await panel.getByText(/To pick up a topic, mention it again/).waitFor();
+    assert.equal((await counts(page)).starts, 1, 'settlement does not start another call');
+    await restart(panel).click();
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    assert.equal((await counts(page)).starts, 2);
+    assert.equal(await panel.getByText(/reached its time limit/).count(), 0);
+    await finish(view, 'one-minute countdown, late cue, timeout survives settlement and restart is explicit');
+  }
+  {
+    const view = await open('minute'), { page, panel } = view;
+    await start(view);
+    await voice(page, () => window.voiceFixture.remote('app-message', { data: { type: 'status-update', status: 'ended', endedReason: 'exceeded-max-duration' } }));
+    await panel.getByText(/^This conversation reached its time limit\./).waitFor();
+    await restart(panel).waitFor();
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, 'provider duration signal identifies a limit before the browser countdown completes');
   }
   {
     const view = await open(), { page, panel } = view; await start(view);
@@ -247,7 +546,7 @@ try {
     await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click();
     await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Talk preview', exact: true }).click();
-    assert.equal(await panel.getByRole('button', { name: 'Start conversation', exact: true }).isDisabled(), true, 'recording and live voice are mutually exclusive');
+    assert.equal(await restart(panel).isDisabled(), true, 'recording and live voice are mutually exclusive');
     await page.getByRole('button', { name: 'Record preview', exact: true }).click();
     await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
     await wait(page, () => window.voiceFixture.activeTracks === 0);
