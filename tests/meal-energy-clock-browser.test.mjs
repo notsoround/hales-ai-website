@@ -8,7 +8,7 @@ import { createServer } from 'vite';
 
 const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-meal-clock-'));
 const server = await createServer({
-  optimizeDeps: { entries: ['tests/account-browser-preview.tsx'] },
+  optimizeDeps: { entries: ['tests/account-browser-preview.tsx'], include: ['lucide-react', 'tesseract.js', '@mediapipe/tasks-vision'] },
   cacheDir, envDir: false, define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
   server: { host: '127.0.0.1', port: 0, hmr: false },
   plugins: [{ name: 'synthetic-food-route', configureServer(vite) {
@@ -26,7 +26,10 @@ const browser = await (process.env.CUPCAKE_TEST_BROWSER === 'webkit' ? webkit : 
 const coursesOnly = process.argv.includes('--meal-courses');
 async function run() {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-  await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return /^https?:$/.test(url.protocol) && url.origin !== base ? route.abort() : route.continue();
+  });
   await page.clock.install({ time: new Date('2026-11-12T20:00:00Z') });
   await page.addInitScript(() => {
     const owner = 'acc_synthetic_a';
@@ -42,6 +45,7 @@ async function run() {
     }));
     const query = new URLSearchParams(location.search);
     const groupNextPhoto = query.has('groupNextPhoto');
+    if (groupNextPhoto) sessionStorage.setItem('synthetic-legacy-seeded', '1');
     const priorMeal = meals.at(-1);
     window.cameraMealReads = 0;
     const recentMealRead = groupNextPhoto ? new Promise(resolve => { window.releaseRecentMeal = resolve; }) : null;
