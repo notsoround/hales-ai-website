@@ -60,8 +60,8 @@ function AccountTimeReading({ onOpenFood, onOpenSleep }: TimeWorkspaceProps) {
     </header>
     {clock ? <MealEnergyClock clock={clock} activity={activity} now={now}
       historyComplete={!!history?.complete} timeMissing={missingTimes} initiallyExpanded
-      onOpenMeal={id => {
-        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      onOpenMeal={(id, trigger) => {
+        returnFocus.current = trigger;
         setMealId(id);
       }}
       onOpenHistory={onOpenFood} /> :

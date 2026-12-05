@@ -17,7 +17,7 @@ function kcal(value: number) {
 }
 
 function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
-  row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; onOpenMeal: (id: string) => void;
+  row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; onOpenMeal: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   const { meal, remainingKcal, finish } = row;
   const described = meal.source === 'manual-entry' && !meal.imageStored;
@@ -43,7 +43,7 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
         : meal.nutritionEstimateStatus==='pending' ? 'The meter starts when your calorie estimate is ready.' : row.kcal === null ? 'A calorie estimate is needed to start this meter.' : 'More burn data is needed to estimate a finish time.'}</p>
       {image && !photo && <p>{art?.url ? 'AI meal illustration' : 'Meal illustration'}</p>}
       {row.kcal !== null && <p>{remainingKcal !== null ? `${kcal(remainingKcal)} of ${kcal(row.kcal)} kcal remaining` : `${kcal(row.kcal)} kcal logged`} · eaten {elapsedLabel(now - row.at)} ago</p>}
-      <button type="button" className="cc-text-button cc-meal-clock-more" onClick={() => onOpenMeal(meal.id)}>
+      <button type="button" className="cc-text-button cc-meal-clock-more" onClick={event => onOpenMeal(meal.id, event.currentTarget)}>
         {described && row.kcal === null && !meal.nutritionEstimateStatus ? 'Estimate nutrition' : 'View meal details'} <ChevronRight size={14} aria-hidden="true"/>
       </button>
     </div>
@@ -53,7 +53,7 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal }: {
 export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activity, historyComplete, timeMissing, initiallyExpanded = false }: {
   clock: ClockEstimate;
   now: number;
-  onOpenMeal: (mealId: string) => void;
+  onOpenMeal: (mealId: string, trigger: HTMLButtonElement) => void;
   onOpenHistory: (day: string) => void;
   historyComplete: boolean;
   timeMissing: boolean;

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-cc-scheme="dark">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clock fixture</title></head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import { createElement } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { AccountTimeWorkspace } from '../src/components/cupcake/AccountTimeWorkspace';
+    import { ACCOUNT_SESSIONS } from '../src/components/cupcake/accountMode';
+    import { restoreSession } from '../src/components/cupcake/accountSession';
+    import '../src/index.css';
+    import '../src/components/cupcake/design/tokens.css';
+    import '../src/components/cupcake/design/cupcake-theme.css';
+    import '../src/components/cupcake/account-base.css';
+    import '../src/components/cupcake/noir/account-noir.css';
+
+    if (!import.meta.env.DEV || !ACCOUNT_SESSIONS) throw Error('Clock fixture requires local account mode.');
+    const navigate = target => document.documentElement.dataset.fixtureDestination = target;
+    await restoreSession();
+    createRoot(document.getElementById('root')).render(createElement('main', {
+      className: 'cc-app', 'data-entry': 'account', 'data-appearance': 'caribbean',
+    }, createElement(AccountTimeWorkspace, {
+      onOpenFood: () => navigate('food'),
+      onOpenSleep: () => navigate('fitness'),
+    })));
+  </script>
+</body>
+</html>
