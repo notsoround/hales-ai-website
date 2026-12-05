@@ -2,7 +2,7 @@ import { accountVoice, AccountRequestError, assertGeneration, sessionSnapshot } 
 import { personalStorage } from './personalStorage';
 export { AccountRequestError } from './accountSession';
 
-export type VoiceConfig = { available: boolean; maxSeconds: number; reservedMicros: number };
+export type VoiceConfig = { available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
 export type VoiceRecovery = { requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
@@ -13,13 +13,17 @@ export type VoiceResult = {
 export type VoiceSession = {
   sessionId: string; state: 'prepared'|'dispatching'|'live'|'ending'|'uncertain'|'ended'|'failed';
   expiresAt: number; maxSeconds: number; reason?: string; result?: VoiceResult;
+  allowanceLimited?: true; reservedMicros?: number;
   callId?: string; webCallUrl?: string; createdAt?: number; documentId?: string;
 };
 const KEY = 'live-voice-v1';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const states = new Set(['prepared','dispatching','live','ending','uncertain','ended','failed']);
-const validSeconds = (v: unknown): v is number => Number.isInteger(v) && Number(v) >= 10 && Number(v) <= 180;
+const validSeconds = (v: unknown, allowanceLimited = false): v is number =>
+  Number.isInteger(v) && Number(v) >= 10 && Number(v) <= (allowanceLimited ? 43200 : 180);
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const validHold = (v: unknown): v is number => positive(v) && Number.isSafeInteger(v);
+const startErrors = new Set(['account_budget_exceeded','account_budget_unavailable','account_budget_reconciliation_required']);
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => new AccountRequestError('The voice service returned an incomplete response. Check this conversation before starting another.', 'voice_invalid_response');
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -56,9 +60,11 @@ function savedResult(value: unknown): VoiceResult {
 
 export function validateVoiceSession(value: unknown, roomAllowed = false): VoiceSession {
   if (!object(value) || typeof value.sessionId !== 'string' || !UUID.test(value.sessionId)
-    || !states.has(String(value.state)) || !positive(value.expiresAt) || !validSeconds(value.maxSeconds)
+    || !states.has(String(value.state)) || !positive(value.expiresAt) || !validSeconds(value.maxSeconds, value.allowanceLimited === true)
+    || (value.allowanceLimited !== undefined && (value.allowanceLimited !== true || !validHold(value.reservedMicros)))
     || (value.reason !== undefined && (typeof value.reason !== 'string' || value.reason.length > 200))) throw invalid();
   const out: VoiceSession = {sessionId:value.sessionId,state:value.state as VoiceSession['state'],expiresAt:value.expiresAt,maxSeconds:value.maxSeconds};
+  if (value.allowanceLimited === true) { out.allowanceLimited = true; out.reservedMicros = value.reservedMicros as number; }
   if (value.reason !== undefined) out.reason = value.reason as string;
   if (value.createdAt !== undefined) {if (!positive(value.createdAt)) throw invalid();out.createdAt=value.createdAt;}
   if (value.documentId !== undefined) {if (typeof value.documentId !== 'string' || !/^doc_[a-f0-9]{32}$/.test(value.documentId)) throw invalid();out.documentId=value.documentId;}
@@ -84,6 +90,7 @@ const errors: Record<string,string> = {
   voice_dispatch_uncertain: 'The connection result is uncertain. Check the saved request; starting it again automatically could create another charge.',
   voice_session_not_found: 'This request was not found in the current sign-in. Check your saved conversations before sending the same request.',
   voice_session_expired: 'This conversation reached its time limit. Check its final status and saved transcript.',
+  voice_allowance_refresh_required: 'Refresh the app to see your current voice allowance before starting.',
   voice_active_session: 'A voice conversation is already active. Resume or end it before starting another.',
   voice_not_dispatched: 'This request was not sent to the voice provider. You can start a new conversation.',
   voice_invalid_response: 'The voice service returned an incomplete response. Check this conversation before starting another.',
@@ -142,9 +149,16 @@ export class AccountVoiceClient {
   }
   async config(): Promise<VoiceConfig> {
     const value=await this.request('config',{});
-    if (!object(value) || typeof value.available !== 'boolean' || !validSeconds(value.maxSeconds)
-      || !Number.isSafeInteger(value.reservedMicros) || !positive(value.reservedMicros)) throw invalid();
-    return {available:value.available,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros};
+    if (!object(value) || typeof value.available !== 'boolean'
+      || (value.allowanceLimited !== undefined && value.allowanceLimited !== true)) throw invalid();
+    if (value.startError !== undefined) {
+      if (value.allowanceLimited !== true || typeof value.startError !== 'string' || !startErrors.has(value.startError)
+        || value.maxSeconds !== 0 || value.reservedMicros !== 0) throw invalid();
+      return {available:value.available, allowanceLimited:true, maxSeconds:0, reservedMicros:0, startError:value.startError};
+    }
+    if (!validSeconds(value.maxSeconds, value.allowanceLimited === true) || !validHold(value.reservedMicros)) throw invalid();
+    return {available:value.available,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
+      ...(value.allowanceLimited === true ? {allowanceLimited:true} : {})};
   }
   async list(): Promise<VoiceSession[]> {
     const value=await this.request('list',{});
@@ -153,9 +167,10 @@ export class AccountVoiceClient {
     if (sessions.some(s=>s.state!=='ended') || new Set(sessions.map(s=>s.sessionId)).size!==sessions.length) throw invalid();
     return sessions;
   }
-  async start(requestId: string) {
+  async start(requestId: string, maxHoldMicros?: number) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
-    return this.accept(await this.request('start',{request_id:requestId}),true,requestId);
+    return this.accept(await this.request('start',{request_id:requestId,
+      ...(maxHoldMicros !== undefined ? {max_hold_micros:maxHoldMicros} : {})}),true,requestId);
   }
   async recover(requestId: string) {
     if (!UUID.test(requestId)) throw invalid();

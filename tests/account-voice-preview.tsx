@@ -56,6 +56,15 @@ const saved = (): VoiceSession => ({ sessionId: HIST, state: 'ended', expiresAt:
     startedAt: '2026-11-08T15:00:00Z', endedAt: '2026-11-08T15:01:00Z', transcript: 'Owned saved estimate.',
     messages: [{ role: 'assistant', message: 'Owned saved estimate.' }], billing: 'provider-reported', billingReport: { cost: 0.01 } } });
 const publicSession = (value: VoiceSession) => { const plain = { ...value }; delete plain.webCallUrl; delete plain.callId; return plain; };
+const allowanceQuote = (owner: string, cap = 5000000) => {
+  const used = fixture.records().filter(row => row.owner === owner).reduce((sum, row) => sum +
+    (row.session.state === 'ended' ? 10000 : row.session.reservedMicros ?? 0), 0);
+  const remaining = Math.min(cap, Math.max(0, (params.get('allowance') === 'empty' ? 0 : 5000000) - used));
+  const seconds = Math.floor(remaining * 60 / 200000);
+  return seconds < 10
+    ? { maxSeconds: 0, reservedMicros: 0, allowanceLimited: true as const, startError: 'account_budget_exceeded' }
+    : { maxSeconds: seconds, reservedMicros: Math.ceil(seconds * 200000 / 60), allowanceLimited: true as const };
+};
 const ended = (value: VoiceSession): VoiceSession => {
   const sample = saved();
   return { ...publicSession(value), state: 'ended', documentId: sample.documentId,
@@ -106,13 +115,24 @@ window.fetch = async (input, init) => {
     throw Error('Unexpected synthetic data action ' + String(body.action));
   }
   if (route === 'recordings/list') return response(200, { recordings: [], total: 0, hasMore: false, nextCursor: null });
-  if (route === 'voice/config') return response(200, { available: fixture.available, maxSeconds, reservedMicros: params.has('minute') ? 200000 : 750000 });
+  const allowance = params.has('allowance') && identity === owners.A;
+  if (route === 'voice/config') return response(200, { available: fixture.available, ...(allowance
+    ? allowanceQuote(identity.account_id) : { maxSeconds, reservedMicros: params.has('minute') ? 200000 : 750000 }) });
   if (route === 'voice/list') return response(200, { sessions: [saved(), ...fixture.records().filter(row => row.owner === identity.account_id && row.session.state === 'ended').map(row => publicSession(row.session))] });
   const rows = fixture.records();
   if (route === 'voice/start') {
     if (fixture.recovery()?.requestId !== body.request_id) throw Error('Paid POST preceded durable UUID.');
     let row = rows.find(row => row.owner === identity.account_id && row.requestId === body.request_id);
-    if (!row) { row = { owner: identity.account_id, requestId: String(body.request_id), session: { sessionId: rows.length ? crypto.randomUUID() : LIVE, state: 'live', maxSeconds, createdAt: Date.now() / 1000, expiresAt: Date.now() / 1000 + (fixture.behavior === 'deadline' ? 1.1 : maxSeconds + 30), webCallUrl: 'https://vapi.daily.co/synthetic-room', callId: CALL } }; rows.push(row); fixture.persist(rows); }
+    if (!row) {
+      if (allowance && (typeof body.max_hold_micros !== 'number' || !Number.isSafeInteger(body.max_hold_micros))) throw Error('Expected the advertised allowance quote');
+      const quote = allowance ? allowanceQuote(identity.account_id, Number(body.max_hold_micros)) : { maxSeconds };
+      if ('startError' in quote) return response(429, { error: quote.startError });
+      row = { owner: identity.account_id, requestId: String(body.request_id), session: { sessionId: rows.length ? crypto.randomUUID() : LIVE,
+        state: 'live', ...quote, createdAt: Date.now() / 1000,
+        expiresAt: Date.now() / 1000 + (fixture.behavior === 'deadline' ? 1.1 : quote.maxSeconds + 30),
+        webCallUrl: 'https://vapi.daily.co/synthetic-room', callId: CALL } };
+      rows.push(row); fixture.persist(rows);
+    }
     if (fixture.behavior === 'holdStart') { fixture.held = true; await new Promise<void>(resolve => { fixture.release = resolve; }); fixture.held = false; }
     if (fixture.behavior === 'lostStart') { fixture.behavior = 'normal'; throw TypeError('Synthetic start response lost after commit.'); }
     return response(200, fixture.behavior === 'badRoom' ? { ...row.session, webCallUrl: 'https://attacker.example.invalid/room' } : row.session, fixture.behavior === 'wrongEcho');

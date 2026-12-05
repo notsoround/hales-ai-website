@@ -21,7 +21,8 @@ const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + 'cupcake/account?' + query);
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
-  await panel.getByText(query.includes('minute') ? /Up to 60 seconds per conversation/ : /Up to 180 seconds per conversation/).waitFor();
+  await panel.getByText(query.includes('allowance=empty') ? /AI allowance is used or reserved/ : query.includes('allowance')
+    ? /Up to 25 minutes with your current allowance/ : query.includes('minute') ? /Up to 60 seconds per conversation/ : /Up to 180 seconds per conversation/).waitFor();
   return { context, page, panel, errors };
 };
 const voice = (page, method) => page.evaluate(method);
@@ -363,6 +364,46 @@ try {
     await wait(page, () => window.voiceFixture.destroys >= 1);
     assert.equal((await counts(page)).recovery, null);
     await finish(view, 'empty artifact makes no saved speech claim; hung leave still destroys transport');
+  }
+  {
+    const view = await open('allowance'), { page, panel } = view;
+    await page.clock.install();
+    await panel.getByText(/temporarily holds up to \$5\.00/).waitFor();
+    await panel.getByText(/hold also limits other AI features/).waitFor();
+    await start(view);
+    const paid = await voice(page, () => window.voiceFixture.requests.find(row => row.route === 'voice/start').body);
+    assert.equal(paid.max_hold_micros, 5000000);
+    await panel.getByText(/\$5\.00 is held from your shared AI allowance/).waitFor();
+    await page.clock.fastForward(75000);
+    assert.equal(await panel.getByRole('timer').count(), 0);
+    assert.equal((await counts(page)).active, 1);
+    assert.equal((await counts(page)).starts, 1);
+    await panel.getByRole('button', { name: 'End conversation' }).click();
+    await panel.getByText(/^You ended the conversation\./).waitFor();
+    await panel.getByText(/24 minutes 57 seconds.*\$4\.99/).waitFor();
+    assert.equal((await counts(page)).active, 0);
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, 'allowance-backed voice passes one minute, sends only the shown hold, and requotes after hangup');
+  }
+  for (const [endedReason, notice] of [
+    ['silence-timed-out', /ended after a pause with no speech/],
+    ['exceeded-max-duration', /reached the safety limit set by your available AI allowance/],
+  ]) {
+    const view = await open('allowance'), { page, panel } = view;
+    await start(view);
+    await page.evaluate(reason => window.voiceFixture.remote('app-message', { data: { type: 'status-update', status: 'ended', endedReason: reason } }), endedReason);
+    await panel.getByText(notice).waitFor();
+    assert.equal((await counts(page)).active, 0);
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, `allowance-backed provider end ${endedReason} is explained without a new call`);
+  }
+  {
+    const view = await open('allowance=empty'), { page, panel } = view;
+    assert.equal(await panel.getByRole('button', { name: 'Start conversation', exact: true }).isDisabled(), true);
+    await panel.getByRole('button', { name: 'Check allowance' }).click();
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    await finish(view, 'insufficient allowance is visible before microphone permission');
   }
   {
     const view = await open(), { page, panel } = view; await start(view);

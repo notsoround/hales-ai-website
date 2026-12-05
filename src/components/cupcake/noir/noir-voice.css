@@ -2,6 +2,7 @@
 .cc-app[data-entry=account] .cc-account-voice { display: grid; gap: 12px; font-family: var(--nx-text); }
 .cc-app[data-entry=account] .cc-account-voice .cc-talk-heading { margin: 4px 0 0; font: 300 26px/1.15 var(--nx-display); letter-spacing: -.02em; }
 .cc-app[data-entry=account] .nx-voice-facts { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--nx-ink-3); }
+.cc-app[data-entry=account] .nx-voice-facts > p { margin: 0 0 4px; }
 .cc-app[data-entry=account] .nx-voice-about summary { cursor: pointer; font: 500 12.5px/1.6 var(--nx-text); color: var(--nx-ink-3); list-style: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 .cc-app[data-entry=account] .nx-voice-about summary::-webkit-details-marker { display: none; }
 .cc-app[data-entry=account] .nx-voice-about summary::after { content: "›"; transition: transform .2s; }
