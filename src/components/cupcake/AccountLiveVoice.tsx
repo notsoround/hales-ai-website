@@ -648,16 +648,18 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       : muted ? 'muted' : audioBlocked ? 'audio-paused' : assistantSpeaking ? 'speaking' : 'listening';
     const idleMessage = config?.startError
       ? voiceError(new AccountRequestError('', config.startError)) : notice;
-    const hasRecovery = canRetryCompact || pending || config?.startError || (!config && !checkingAllowance);
+    const recoveryPending = pending && (mediaState === 'idle' || mediaState === 'ending');
+    const canCheckQuote = !!config?.startError || (!config && !checkingAllowance);
+    const hasRecovery = canRetryCompact || recoveryPending || canCheckQuote;
     const recovery = hasRecovery && <div className="cc-action-row cc-voice-orb__recovery">
       {canRetryCompact && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={18} aria-hidden="true"/>Try live call again</button>}
       {canResume && <button className="cc-secondary" disabled={!active || disabled || testing || checking || !config?.available} onClick={() => void connect('resume')}><Headphones size={18} aria-hidden="true"/>Resume same conversation</button>}
       {allowanceVoice && pending && session && mediaState === 'idle' && <button className="cc-secondary" disabled={checking} onClick={stop}><Square size={16} aria-hidden="true"/>End saved conversation</button>}
       {!allowanceVoice && (mediaState === 'ending' || (pending && mediaState === 'idle' && !missing)) && <button className="cc-secondary"
         disabled={freshWaiting || !active || disabled || testing || !config?.available} onClick={startNew}>{freshWaiting ? 'Starting after the last one closes…' : 'Start new conversation'}</button>}
-      {pending && mediaState !== 'connecting' && mediaState !== 'live' && <button className="cc-text-button" disabled={checking}
+      {recoveryPending && <button className="cc-text-button" disabled={checking}
         onClick={() => void checkCurrent()}>{checking ? 'Checking…' : 'Check status now'}</button>}
-      {(config?.startError || (!config && !checkingAllowance)) && <button type="button" className="cc-text-button" onClick={() => {
+      {canCheckQuote && <button type="button" className="cc-text-button" onClick={() => {
         if (client.current) { setError(''); setNotice(REVIEW_VOICE); void reloadAllowance(client.current); }
       }}>{config ? 'Check allowance' : 'Check voice availability'}</button>}
     </div>;
@@ -665,7 +667,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const details = (mediaState === 'live' || canRetryCompact) && <>
       {hold !== undefined && <p>{mediaState === 'live' ? `Held from your shared AI allowance · ${money(hold)}`
         : `Starting temporarily holds up to ${money(hold)}.`}</p>}
-      <p>Vapi receives your microphone audio and saved account context.</p>
+      <p>{session?.purpose === 'intake' || intakeInterview ? 'Vapi receives your microphone audio for this setup interview.'
+        : 'Vapi receives your microphone audio and saved account context.'}</p>
     </>;
     const orb = <section className="cc-account-voice" aria-label="Account live voice">
       <CompactVoiceOrb phase={phase} assistantName={assistantName} idleMessage={idleMessage} muted={muted}

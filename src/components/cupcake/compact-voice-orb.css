@@ -137,7 +137,7 @@
   margin-top: 5px;
 }
 
-.cc-voice-orb__control {
+.cc-voice-orb .cc-voice-orb__control {
   display: grid;
   justify-items: center;
   align-content: start;
@@ -217,7 +217,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cc-voice-orb .cc-voice-orb__sphere {
+  .cc-voice-orb[data-phase] .cc-voice-orb__sphere {
     animation: none;
     transition: none;
   }
