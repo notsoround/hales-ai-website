@@ -106,13 +106,16 @@ export function AssistantShell({ open, library, mode, onMode, onOpen, onMinimize
       window.visualViewport?.removeEventListener('scroll', onViewportScroll);
     };
   }, [bounds, position, open, library, hidden]);
+  useLayoutEffect(() => {
+    if (ACCOUNT_SESSIONS && open) shell.current?.querySelector('.cc-assistant-body')?.scrollTo(0, 0);
+  }, [open, mode, library]);
   useEffect(() => {
     if (!open) return;
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     heading.current?.focus({ preventScroll: true });
     return () => {
       if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
-      else document.querySelector<HTMLButtonElement>('.cc-nav button:last-child')?.focus({ preventScroll: true });
+      else document.querySelector<HTMLButtonElement>(ACCOUNT_SESSIONS ? '.cc-nav [data-nav="talk"]' : '.cc-nav [data-nav="chat"]')?.focus({ preventScroll: true });
     };
   }, [open]);
   // On phones the open assistant covers the whole page: keep TalkBack/VoiceOver and the keyboard

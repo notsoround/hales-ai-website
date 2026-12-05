@@ -30,7 +30,7 @@ export function TodayCommitmentBar({
   suggestions: string[];
   skyPref: SkyPreference;
   actionLabel?: string;
-  onAction?: () => void;
+  onAction?: React.MouseEventHandler<HTMLButtonElement>;
   onToggleSkyPref: () => void;
   onCommit: (text: string) => void;
   onToggleDone: () => void;

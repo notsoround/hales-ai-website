@@ -17,7 +17,7 @@ export type RecapFacts = {
   lastMealAt: number | null; caloriesLeft: number | null; target: number | null; eatenToday: number;
   weightAt: number | null; weightDeltaWeek: number | null; glucoseAt: number | null; sleepLastNight: boolean;
 };
-type Action = { label: string; run: () => void };
+type Action = { label: string; run: React.MouseEventHandler<HTMLButtonElement> };
 
 const ago = (ms: number) => { const m = Math.round(ms / 60000); if (m < 60) return `${m} min`; const h = Math.round(m / 60); if (h < 36) return `${h} ${h === 1 ? 'hour' : 'hours'}`; const d = Math.round(h / 24); return `${d} days`; };
 
@@ -32,7 +32,7 @@ function useAway() {
 }
 
 export function WelcomeBack({ assistantName, sassy, portrait, mood, moodLabel, moodCue, facts, onCamera, onTalk, onWeigh }: {
-  assistantName: string; sassy: boolean; portrait: ReactNode; mood?: SkyMood; moodLabel?: string; moodCue?: string; facts: RecapFacts | null; onCamera: () => void; onTalk: () => void; onWeigh: () => void;
+  assistantName: string; sassy: boolean; portrait: ReactNode; mood?: SkyMood; moodLabel?: string; moodCue?: string; facts: RecapFacts | null; onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; onWeigh: () => void;
 }) {
   const previous = useAway();
   const recapEnabled = useLab('daily-recap') && ACCOUNT_SESSIONS;
@@ -75,7 +75,7 @@ export function WelcomeBack({ assistantName, sassy, portrait, mood, moodLabel, m
 
   const snapshot = <>
     {facts ? <dl>{lines.map(l => <div key={l.k}><dt>{l.k}</dt><dd className={l.tone ? `nx-${l.tone}` : undefined}>{l.v}</dd></div>)}{moodLabel && <div><dt>Sky &amp; mood</dt><dd>{moodLabel}{moodCue ? ` · ${moodCue}` : ''}</dd></div>}</dl> : <p className="nx-recap-loading">Pulling your numbers…</p>}
-    <div className="nx-recap-actions">{actions.map((a, i) => <button key={a.label} type="button" className={i === 0 ? 'is-primary' : undefined} onClick={() => { setOpen(false); a.run(); }}>{a.label}</button>)}</div>
+    <div className="nx-recap-actions">{actions.map((a, i) => <button key={a.label} type="button" className={i === 0 ? 'is-primary' : undefined} onClick={event => { setOpen(false); a.run(event); }}>{a.label}</button>)}</div>
   </>;
 
   return <div className="nx-recap">
