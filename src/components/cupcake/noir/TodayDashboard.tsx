@@ -225,8 +225,9 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, onCamera, onTalk, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, setupInvitation }: {
+export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nutrition, mealHint, missedCallsCount = 0, deviceSetup, more, onCamera, onTalk, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, setupInvitation }: {
   spend?: TodaySpend; name: string; assistantName: string; portrait: ReactNode; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
+  deviceSetup?: ReactNode; more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: () => void; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
   setupInvitation?: ReactNode;
 }) {
@@ -472,6 +473,11 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
     </div>
     {setupInvitation}
     {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
+    {deviceSetup}
+    {nutrition.error && !(showGuidance&&guidance.action==='retry') && <p className="nx-food-retry" role="status">{nutrition.history ? "Showing saved food data." : "Food data is unavailable; this does not mean you ate nothing."} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? "Checking…" : "Retry food log"}</button>}</p>}
+    <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
+    {more && <button type="button" className="cc-secondary nx-today-more" aria-expanded={more.open} aria-controls="today-dashboard-details today-extra-details" onClick={more.toggle}>More on Today <ChevronRight size={16} aria-hidden="true"/></button>}
+    <div className="nx-today-details" id="today-dashboard-details" hidden={more ? !more.open : undefined}>
     <TodayCommitmentBar
       sky={sky}
       commitment={commitment ? { ...commitment, done: effectiveDone } : null}
@@ -484,8 +490,6 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
       onToggleDone={toggleDone}
       onClear={clear}
     />
-    {nutrition.error && !(showGuidance&&guidance.action==='retry') && <p className="nx-food-retry" role="status">{nutrition.history ? "Showing saved food data." : "Food data is unavailable; this does not mean you ate nothing."} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? "Checking…" : "Retry food log"}</button>}</p>}
-    <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30} onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} />
     <div className="nx-today-top">
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
@@ -597,6 +601,7 @@ export function TodayDashboard({ spend, name, assistantName, portrait, sassy, nu
           formatTime={t => shortDate(t)} axisTimes={[0, 1, 2].map(i => { const t = Date.parse(w90[0]!.measuredAt) + (nowMs - Date.parse(w90[0]!.measuredAt)) * i / 2; return { t, label: i === 2 ? 'Today' : shortDate(t) }; })}
           label={`Weight over ${Math.round((nowMs - Date.parse(w90[0]!.measuredAt)) / 864e5)} days, latest ${latestScaleW.weightLb.toFixed(1)} pounds`} onScrub={setWeightScrub} />
       </article>}
+    </div>
     </div>
   </section>;
 }

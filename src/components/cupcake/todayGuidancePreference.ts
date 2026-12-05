@@ -15,3 +15,11 @@ const NEXT_STEP_KEY = 'cupcake-next-step-visible';
 const readNextStep = () => readTodayGuidance(NEXT_STEP_KEY);
 export const useNextStepVisible = () => useSyncExternalStore(subscribe, readNextStep, () => true);
 export const writeNextStepVisible = (value: boolean) => writeTodayGuidance(value, NEXT_STEP_KEY);
+
+const SIMPLE_TODAY_KEY = 'cupcake-simple-today';
+const readSimpleToday = () => {
+  try { return personalStorage('localStorage').getItem(SIMPLE_TODAY_KEY) === 'on'; }
+  catch { return false; }
+};
+export const useSimpleToday = () => useSyncExternalStore(subscribe, readSimpleToday, () => false);
+export const writeSimpleToday = (value: boolean) => writeTodayGuidance(value, SIMPLE_TODAY_KEY);
