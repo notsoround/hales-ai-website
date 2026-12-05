@@ -647,9 +647,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const phase: VoiceOrbPhase = checkingQuote ? 'checking' : mediaState !== 'live' ? mediaState
       : muted ? 'muted' : audioBlocked ? 'audio-paused' : assistantSpeaking ? 'speaking' : 'listening';
     const idleMessage = config?.startError
-      ? voiceError(new AccountRequestError('', config.startError)) : notice;
+      ? voiceError(new AccountRequestError('', config.startError))
+      : config?.available === false ? 'Live voice is currently unavailable.' : notice;
     const recoveryPending = pending && (mediaState === 'idle' || mediaState === 'ending');
-    const canCheckQuote = !!config?.startError || (!config && !checkingAllowance);
+    const canCheckQuote = mediaState === 'idle' && !checkingAllowance && (!!config?.startError || !config?.available);
     const hasRecovery = canRetryCompact || recoveryPending || canCheckQuote;
     const recovery = hasRecovery && <div className="cc-action-row cc-voice-orb__recovery">
       {canRetryCompact && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={18} aria-hidden="true"/>Try live call again</button>}
@@ -661,7 +662,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         onClick={() => void checkCurrent()}>{checking ? 'Checking…' : 'Check status now'}</button>}
       {canCheckQuote && <button type="button" className="cc-text-button" onClick={() => {
         if (client.current) { setError(''); setNotice(REVIEW_VOICE); void reloadAllowance(client.current); }
-      }}>{config ? 'Check allowance' : 'Check voice availability'}</button>}
+      }}>{config?.startError ? 'Check allowance' : 'Check voice availability'}</button>}
     </div>;
     const hold = activeHold ?? config?.reservedMicros;
     const details = (mediaState === 'live' || canRetryCompact) && <>
