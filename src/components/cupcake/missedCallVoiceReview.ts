@@ -1,5 +1,7 @@
 import { accountData } from './accountSession';
+import { cupcakeHref } from './accountMode';
 import { personalStorage } from './personalStorage';
+import { validReviewReceipt, type ReviewReceipt } from './accountVoicePostCall';
 
 const ID = /^[a-f0-9]{64}$/;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -7,17 +9,11 @@ const PENDING = 'voice-missed-call-review-request-v1';
 const RECEIPT = 'voice-missed-call-review-receipt-v1';
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const uuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
-export type ReviewReceipt = { requestId: string; newlyMarked: number; pendingCount: number; confirmedAt: string };
 export type VerifiedReview = { receipt: ReviewReceipt; currentPendingCount: number };
-export type ReviewRequest = { sessionId: string; requestId: string; ids: string[]; receipt?: ReviewReceipt };
-
-function validReceipt(value: unknown): value is ReviewReceipt {
-  return record(value) && uuid(value.requestId) && count(value.newlyMarked)
-    && value.newlyMarked >= 1 && value.newlyMarked <= 100 && count(value.pendingCount) && timestamp(value.confirmedAt);
-}
+export type ReviewRequest = { sessionId: string; requestId: string; ids: string[]; pinned?: true; receipt?: ReviewReceipt };
+export const missedCallReviewUrl = (review: 'pending' | 'reviewed') => cupcakeHref('/cupcake/account?tab=library&view=calls&callFilter=missed&callReview=' + review);
 
 export async function readMissedCalls(signal?: AbortSignal) {
   const queue = await accountData<unknown>({ action: 'missed_call_review_list' }, signal);
@@ -35,8 +31,9 @@ export async function readMissedCalls(signal?: AbortSignal) {
 export async function applyMissedCallReview(request: ReviewRequest) {
   const response = await accountData<unknown>({
     action: 'missed_call_review_mark_all', requestId: request.requestId, confirmed: true, ids: request.ids,
+    ...(request.pinned ? { voiceSessionId: request.sessionId } : {}),
   });
-  if (!record(response) || response.ok !== true || !validReceipt(response.receipt)
+  if (!record(response) || response.ok !== true || !validReviewReceipt(response.receipt)
     || response.receipt.requestId !== request.requestId || response.receipt.newlyMarked !== request.ids.length
     || typeof response.replayed !== 'boolean' || !count(response.currentPendingCount)) throw Error('Invalid call review receipt');
   return response.receipt;
@@ -49,12 +46,13 @@ export function readVoiceReviewRecovery(): { request?: ReviewRequest; saved?: Ve
     if (record(request) && uuid(request.sessionId) && uuid(request.requestId)
       && Array.isArray(request.ids) && request.ids.length >= 1 && request.ids.length <= 100
       && request.ids.every(id => typeof id === 'string' && ID.test(id)) && new Set(request.ids).size === request.ids.length
-      && (request.receipt === undefined || (validReceipt(request.receipt) && request.receipt.requestId === request.requestId
+      && (request.pinned === undefined || request.pinned === true)
+      && (request.receipt === undefined || (validReviewReceipt(request.receipt) && request.receipt.requestId === request.requestId
         && request.receipt.newlyMarked === request.ids.length))) out.request = request as ReviewRequest;
   } catch { /* The current view can still confirm and verify a request in memory. */ }
   try {
     const saved = JSON.parse(personalStorage('localStorage').getItem(RECEIPT) || 'null') as unknown;
-    if (record(saved) && validReceipt(saved.receipt) && count(saved.currentPendingCount)) {
+    if (record(saved) && validReviewReceipt(saved.receipt) && count(saved.currentPendingCount)) {
       out.saved = { receipt: saved.receipt, currentPendingCount: saved.currentPendingCount };
     }
   } catch { /* A browser receipt is only a copy of the verified server receipt. */ }

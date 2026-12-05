@@ -11,6 +11,7 @@ import VoiceInputCheck from './VoiceInputCheck';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
 import VoiceSaveCards from './VoiceSaveCards';
 import VoiceMissedCallReview, { type VoiceCallReviewIntent } from './VoiceMissedCallReview';
+import VoicePostCallNote from './VoicePostCallNote';
 import { missedCallVoiceIntent, savedMissedCallVoiceIntent } from './missedCallVoiceIntent';
 import { closeVoiceTransport } from './voiceHistory';
 import './account-live-voice.css';
@@ -27,6 +28,8 @@ const JOIN_LIMIT_MS = 35000;
 const CLOSE_GRACE_MS = 90000;
 const WRAP_UP_SECONDS = 15;
 const LIMIT_CLOSING = 'Time is up. Microphone off while we confirm the conversation ended.';
+const POST_CALL_CHECK_MS = 5000;
+const POST_CALL_EVIDENCE_GRACE_MS = 125000;
 const terminal = (session: VoiceSession | null) => session?.state === 'ended' || (session?.state === 'failed' && session.reason === 'voice_not_dispatched');
 const hasSpeech = (session: VoiceSession | null) => !!session?.result && (!!session.result.transcript?.trim() || session.result.messages.some(line => line.message.trim()));
 const deadline = (value: unknown) => typeof value === 'number' ? value * 1000 : typeof value === 'string' ? Date.parse(value) : NaN;
@@ -300,7 +303,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         if (transcriptIds.current.has(id)) return; transcriptIds.current.add(id);
         if (data.role === 'user') {
           const intent = missedCallVoiceIntent(data.transcript);
-          if (intent) setCallReviewIntent({ sessionId: value.sessionId, generation: sessionSnapshot().generation, intent });
+          if (intent) setCallReviewIntent({ sessionId: value.sessionId, generation: sessionSnapshot().generation, intent, snapshot: value.reviewSnapshot });
         }
         setProvisional(previous => [...previous, { role: data.role, text }].slice(-100));
       });
@@ -343,6 +346,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const activeHold = session?.allowanceLimited && !terminal(session) ? session.reservedMicros : undefined;
   const wrappingUp = mediaState === 'live' && remaining !== null && remaining <= WRAP_UP_SECONDS;
   const result = opened?.state === 'ended' ? opened.result : null;
+  const evidenceSession = opened?.postCall?.state === 'awaiting_evidence' ? opened.sessionId : undefined;
+  const evidenceExpiresAt = evidenceSession ? deadline(opened?.expiresAt) : 0;
+  const settledSession = opened?.sessionId === session?.sessionId ? opened : session;
   const resultMessages = result?.messages || [];
   const liveTranscriptText = result && hasSpeech(opened)
     ? (resultMessages.length
@@ -350,14 +356,38 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       : (result.transcript || '').trim())
     : '';
   useEffect(() => {
-    if (!opened || opened.sessionId !== session?.sessionId || !result?.messages.length || !client.current) return;
-    const intent = savedMissedCallVoiceIntent(result.messages);
+    if (!opened || opened.sessionId !== session?.sessionId || opened.postCall?.state || !client.current) return;
+    const review = opened.postCall?.review;
+    if (review && review.state !== 'pending_confirmation') return;
+    const intent = review ? { kind: 'review' as const, count: review.requestedCount ?? null }
+      : savedMissedCallVoiceIntent(result?.messages || []);
     if (!intent) return;
     try {
       client.current.assert();
-      setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation, intent });
+      setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation, intent, snapshot: opened.reviewSnapshot });
     } catch { /* The saved conversation belongs to the previous sign-in. */ }
   }, [opened, result, session?.sessionId]);
+  useEffect(() => {
+    const owner = client.current;
+    if (!active || !owner || !evidenceSession) return;
+    const until = evidenceExpiresAt + POST_CALL_EVIDENCE_GRACE_MS;
+    if (Date.now() + POST_CALL_CHECK_MS > until) return;
+    let ended = false;
+    let timer: number;
+    const check = async () => {
+      try {
+        const value = await owner.status(evidenceSession);
+        if (ended || !alive.current || client.current !== owner) return;
+        if (value.postCall?.state !== 'awaiting_evidence') {
+          setOpened(previous => previous?.sessionId === evidenceSession ? value : previous);
+          return;
+        }
+      } catch { /* Keep the known pending state and let the owner check again. */ }
+      if (!ended && Date.now() + POST_CALL_CHECK_MS <= until) timer = window.setTimeout(check, POST_CALL_CHECK_MS);
+    };
+    timer = window.setTimeout(check, POST_CALL_CHECK_MS);
+    return () => { ended = true; clearTimeout(timer); };
+  }, [active, evidenceSession, evidenceExpiresAt]);
   const canReport = useLab('reply-reports') && active;
   const voiceCards = useLab('voice-save-cards');
   return <section className="cc-account-voice" aria-label="Account live voice">
@@ -400,9 +430,15 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     {pending && !freshWaiting && mediaState !== 'live' && mediaState !== 'connecting' && <p className="cc-muted cc-small">{allowanceVoice ? 'Your microphone is off. Start another conversation after this one is closed and your allowance is checked.' : 'Your microphone is off. Start new conversation closes the last one first, so you are never charged for two at once.'}</p>}
     <details className="cc-fold"><summary>Microphone settings</summary>{active && <VoiceInputCheck deviceId={inputDevice} disabled={disabled || mediaState !== 'idle'} onTesting={value => { setTesting(value); callbacks.current.onTestingChange?.(value); }} onDevice={id => { setInputDevice(id); saveInputDevice(id); }}/>}</details>
     {!!provisional.length && <section className="cc-voice-provisional"><h3>Live captions · provisional</h3><p className="cc-muted cc-small">Temporary connection messages. They may be incomplete and are not your saved transcript.</p><div className="cc-transcript" aria-live="polite">{provisional.map((line, index) => <p key={index}><strong>{line.role === 'user' ? 'You' : assistantName}</strong>{line.text}</p>)}</div></section>}
-    <VoiceMissedCallReview signal={callReviewIntent} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
+    <VoiceMissedCallReview signal={callReviewIntent} settled={settledSession?.postCall?.review ? { sessionId: settledSession.sessionId, review: settledSession.postCall.review } : undefined} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
       const owner = client.current;
-      if (!owner || !alive.current || state.current !== 'live' || stopRequested.current || currentSession.current?.sessionId !== sessionId
+      if (!owner || !alive.current) return;
+      if (opened?.sessionId === sessionId && opened.reviewSnapshot) {
+        void owner.status(sessionId).then(value => {
+          if (alive.current && client.current === owner) setOpened(previous => previous?.sessionId === sessionId ? value : previous);
+        }).catch(() => { /* Verified app receipt stays visible until the next history read. */ });
+      }
+      if (state.current !== 'live' || stopRequested.current || currentSession.current?.sessionId !== sessionId
         || Date.now() >= Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current.expiresAt))) return;
       try {
         owner.assert();
@@ -425,9 +461,14 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         const line = <p className="cc-voice-line" key={key}><strong>{message.role === 'user' ? 'You' : assistantName}</strong>{message.message}</p>;
         return canReport && message.role !== 'user' && message.message.trim() ? <div key={key}>{line}<ReportReply reply={{ kind: 'voice', sessionId: opened.sessionId, lineIndex: index }} /></div> : line;
       }) : <p className="cc-voice-line">{result.transcript || 'No speech text was returned for this conversation.'}</p>}</> : <p className="cc-muted">No provider-fetched transcript is available for this ended conversation.</p>}
-      {liveTranscriptText && (voiceCards
+      {opened.postCall && <VoicePostCallNote postCall={opened.postCall} canOpenUpdates={!!liveTranscriptText} onCheck={() => void open(opened)}
+        onReview={opened.reviewSnapshot && opened.postCall.review?.state === 'pending_confirmation' ? () => {
+          setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation,
+            intent: { kind: 'review', count: opened.postCall?.review?.requestedCount ?? null }, snapshot: opened.reviewSnapshot, openedByOwner: true });
+        } : undefined}/>}
+      {liveTranscriptText && <div id="voice-suggested-updates">{voiceCards
         ? <VoiceSaveCards key={opened.sessionId} sessionId={opened.sessionId} transcriptText={liveTranscriptText} recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)} />
-        : <VoiceUpdatesCard key={opened.sessionId} transcriptText={liveTranscriptText} />)}
+        : <VoiceUpdatesCard key={opened.sessionId} transcriptText={liveTranscriptText} />}</div>}
       {opened.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(opened.documentId)}`)}>View source transcript</a>}</article>}
     </section>
   </section>;

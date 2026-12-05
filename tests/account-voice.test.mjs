@@ -167,6 +167,83 @@ try {
     assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
     await finish(view, 'voice delivery failure leaves the already verified receipt available');
   }
+  for (const mode of ['live', 'auto', 'pending', 'failed', 'cancelled', 'already', 'unverified']) {
+    const view = await open('postCall=' + mode), { page, panel } = view;
+    const note = panel.getByRole('region', { name: 'Post-call note', exact: true });
+    await start(view);
+    if (mode === 'live') {
+      await promptReview(page, 'Archive the six missed calls');
+      await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+      await callReview(page).getByText(/^6 missed calls marked reviewed/).waitFor();
+    }
+    await page.evaluate(value => {
+      const lines = [{role:'user', message:'Archive the six missed calls.'}];
+      if (value === 'auto') lines.push({role:'user', message:'Yes, archive all six missed calls.'});
+      if (value === 'cancelled') lines.push({role:'user', message:'Never mind.'});
+      window.voiceFixture.endMessages = lines;
+    }, mode);
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
+    if (mode === 'unverified') {
+      await note.getByText(/could not verify this call’s speech/).waitFor();
+      assert.equal(await callReview(page).count(), 0);
+      assert.deepEqual(await reviewRequests(page), []);
+      await finish(view, 'unverified post-call speech cannot create a pending review');
+      continue;
+    }
+    await note.getByText('A short saved note from this fictional conversation.', {exact:true}).waitFor();
+    assert.equal(await note.getByText('A short saved note from this fictional conversation.', {exact:true}).count(), 1);
+    assert.equal(await note.getByRole('listitem').getByText('Remind me to check the fictional plan on Monday.', {exact:true}).count(), 1);
+    await note.getByText('Suggested updates', {exact:true}).click();
+    await note.getByText('Meal: Fictional breakfast', {exact:true}).waitFor();
+    assert.equal(await note.getByRole('link', { name: 'Review other suggested updates', exact: true }).getAttribute('href'), '#voice-suggested-updates');
+    if (mode === 'pending') {
+      await note.getByText(/waiting for confirmation/).waitFor();
+      assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
+      await callReview(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
+      await callReview(page).waitFor({state:'hidden'});
+      await note.getByRole('button', { name: 'Show confirmation', exact: true }).click();
+      await wait(page, () => document.activeElement?.id === 'voice-missed-call-review');
+      await callReview(page).getByRole('button', { name: 'Mark 6 reviewed', exact: true }).click();
+      await note.getByText('6 missed calls marked reviewed after the conversation.', {exact:true}).waitFor();
+    } else if (mode === 'live' || mode === 'auto') {
+      const timing = mode === 'live' ? 'during' : 'after';
+      const outcome = '6 missed calls marked reviewed ' + timing + ' the conversation.';
+      await note.getByText(outcome, { exact:true }).waitFor();
+      await note.getByRole('link', { name: 'Open Reviewed', exact: true }).waitFor();
+      await page.reload();
+      await panel.getByRole('button', { name: 'Open saved conversation', exact: true }).last().click();
+      await note.getByText(outcome, { exact:true }).waitFor();
+      assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
+    } else {
+      const outcome = mode === 'failed' ? /could not confirm missed-call review/
+        : mode === 'cancelled' ? /review was cancelled/ : /already reviewed when the app checked/;
+      await note.getByText(outcome).waitFor();
+      assert.equal(await callReview(page).count(), 0);
+      assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
+    }
+    if (mode === 'pending') {
+      const write = (await reviewRequests(page)).find(row => row.body.confirmed);
+      assert.equal(write.body.voiceSessionId, '20000000-0000-4000-8000-000000000002');
+      assert.equal(write.body.requestId, '50000000-0000-4000-8000-000000000005');
+      assert.equal(write.body.ids.length, 6);
+    }
+    if (mode !== 'live') assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    await finish(view, 'saved voice note and authoritative action history survives ' + mode);
+  }
+  {
+    const view = await open('postCall=late', 390, { virtualClock: true }), { page, panel } = view;
+    await start(view);
+    await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
+    const note = panel.getByRole('region', { name: 'Post-call note', exact: true });
+    await note.getByText(/waiting for the voice service/i).waitFor();
+    assert.equal(await note.getByText(/marked reviewed/).count(), 0);
+    await page.clock.fastForward(5500);
+    await note.getByText('6 missed calls marked reviewed after the conversation.', { exact: true }).waitFor();
+    assert.deepEqual(await reviewRequests(page), []);
+    assert.deepEqual(await voice(page, () => window.voiceFixture.voiceAppMessages), []);
+    assert.equal((await counts(page)).starts, 1);
+    await finish(view, 'late verified speech updates the saved note after a read-only refresh');
+  }
   // Availability off still exposes only owned ended history; opening/refreshing
   // and switching modes never capture audio or dispatch a paid request.
   for (const theme of ['caribbean', 'rose']) for (const width of [320, 390, 1280]) {

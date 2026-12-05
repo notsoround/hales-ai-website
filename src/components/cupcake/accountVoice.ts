@@ -1,5 +1,6 @@
 import { accountVoice, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { personalStorage } from './personalStorage';
+import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
 export type VoiceConfig = { available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
@@ -15,6 +16,7 @@ export type VoiceSession = {
   expiresAt: number; maxSeconds: number; reason?: string; result?: VoiceResult;
   allowanceLimited?: true; reservedMicros?: number;
   callId?: string; webCallUrl?: string; createdAt?: number; documentId?: string;
+  reviewSnapshot?: VoiceReviewSnapshot; postCall?: VoicePostCall;
 };
 const KEY = 'live-voice-v1';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -65,12 +67,18 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
     || (value.reason !== undefined && (typeof value.reason !== 'string' || value.reason.length > 200))) throw invalid();
   const out: VoiceSession = {sessionId:value.sessionId,state:value.state as VoiceSession['state'],expiresAt:value.expiresAt,maxSeconds:value.maxSeconds};
   if (value.allowanceLimited === true) { out.allowanceLimited = true; out.reservedMicros = value.reservedMicros as number; }
+  const reviewSnapshot = readVoiceReviewSnapshot(value.reviewSnapshot);
+  if (reviewSnapshot) out.reviewSnapshot = reviewSnapshot;
   if (value.reason !== undefined) out.reason = value.reason as string;
   if (value.createdAt !== undefined) {if (!positive(value.createdAt)) throw invalid();out.createdAt=value.createdAt;}
   if (value.documentId !== undefined) {if (typeof value.documentId !== 'string' || !/^doc_[a-f0-9]{32}$/.test(value.documentId)) throw invalid();out.documentId=value.documentId;}
   if (value.result !== undefined) {
     if (value.state !== 'ended') throw invalid();
     out.result=savedResult(value.result);
+  }
+  if (out.state === 'ended') {
+    const postCall = readVoicePostCall(value.postCall);
+    if (postCall) out.postCall = postCall;
   }
   if (value.webCallUrl !== undefined || value.callId !== undefined) {
     if (!roomAllowed || value.state !== 'live' || typeof value.webCallUrl !== 'string' || value.webCallUrl.length > 8192

@@ -1,0 +1,55 @@
+import type { CallReviewActivity, VoicePostCall } from './accountVoicePostCall';
+import { missedCallReviewUrl as callsUrl } from './missedCallVoiceReview';
+
+const timing = (source: CallReviewActivity['source']) => source === 'live' ? 'during the conversation' : 'after the conversation';
+const countCalls = (count: number) => count === 1 ? '1 missed call' : `${count} missed calls`;
+
+export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, onCheck }: {
+  postCall: VoicePostCall;
+  canOpenUpdates: boolean;
+  onReview?: () => void;
+  onCheck: () => void;
+}) {
+  const { note, review, followUpNotes, suggestedUpdatePreviews } = postCall;
+  const receipt = review?.receipt;
+  return <section className="cc-card cc-voice-post-call" aria-label="Post-call note">
+    <h4>Post-call note</h4>
+    {postCall.state === 'awaiting_evidence' && <>
+      <p role="status">Waiting for the voice service to finish the transcript and check for updates.</p>
+      <button type="button" className="cc-text-button" onClick={onCheck}>Check post-call status</button>
+    </>}
+    {postCall.state === 'unavailable' && <p>A post-call note needs verified speech. The app could not verify this call’s speech.</p>}
+    {note && <p>{note.summary}</p>}
+    {followUpNotes.length > 0 && <>
+      <h5>Follow-up notes</h5>
+      <ul>{followUpNotes.map(line => <li key={line}>{line}</li>)}</ul>
+    </>}
+    {review && <section aria-label="Missed-call outcome">
+      <h5>Missed-call review</h5>
+      {(review.state === 'completed' || review.state === 'already_applied') && receipt && <>
+        <p>{countCalls(receipt.newlyMarked)} marked reviewed {timing(review.source)}.</p>
+        <p className="cc-muted cc-small">Confirmed <time dateTime={receipt.confirmedAt}>{new Date(receipt.confirmedAt).toLocaleString()}</time></p>
+        {review.currentPendingCount !== undefined && review.currentPendingCount > 0 && <p>{countCalls(review.currentPendingCount)} were still waiting at the last check.</p>}
+        <a className="cc-text-button" href={callsUrl('reviewed')}>Open Reviewed</a>
+      </>}
+      {review.state === 'already_applied' && !receipt && <>
+        <p>The requested calls were already reviewed when the app checked.</p>
+        <a className="cc-text-button" href={callsUrl('reviewed')}>Open Reviewed</a>
+      </>}
+      {review.state === 'pending_confirmation' && <>
+        <p>{review.requestedCount ? `Review of ${countCalls(review.requestedCount)} is waiting for confirmation.` : 'Missed-call review is waiting for confirmation.'}</p>
+        {onReview ? <button type="button" className="cc-text-button" onClick={onReview}>Show confirmation</button>
+          : <a className="cc-text-button" href={callsUrl('pending')}>Open missed calls</a>}
+      </>}
+      {review.state === 'cancelled' && <p>Missed-call review was cancelled {timing(review.source)}.</p>}
+      {review.state === 'failed' && <><p>The app could not confirm missed-call review {timing(review.source)}.</p>
+        <a className="cc-text-button" href={callsUrl('pending')}>Check missed calls</a></>}
+      {review.state === 'unavailable' && <><p>The app could not check the waiting calls {timing(review.source)}.</p>
+        <a className="cc-text-button" href={callsUrl('pending')}>Check missed calls</a></>}
+    </section>}
+    {suggestedUpdatePreviews.length > 0 && <>
+      <details><summary>Suggested updates</summary><ul>{suggestedUpdatePreviews.map(line => <li key={line}>{line}</li>)}</ul></details>
+      {canOpenUpdates && <p><a href="#voice-suggested-updates">Review other suggested updates</a> before saving them.</p>}
+    </>}
+  </section>;
+}

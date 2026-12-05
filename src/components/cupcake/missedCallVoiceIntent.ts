@@ -23,7 +23,7 @@ export function missedCallVoiceIntent(text: string): MissedCallVoiceIntent | nul
     return { kind: 'cancel' };
   }
   const prefix = /^(?:can|could|would) you /.exec(value)?.[0];
-  const command = prefix ? value.slice(prefix.length).replace(/\?$/, '') : value;
+  const command = prefix ? value.slice(prefix.length).replace(/\?$/, '') : value.replace(/^yes[, ]+/, '');
   const match = /^(?:please )?(archive|mark) ((?:all (?:of )?)?(?:(?:my|the|those) )?(?:[a-z\d-]+ ){0,2})missed call(s?)( reviewed| as reviewed)?( and archive them)?(?:,? please)?$/.exec(command);
   if (!match || (match[1] === 'mark') !== Boolean(match[4]) || (match[1] !== 'mark' && match[5])) return null;
   const qualifier = (match[2] || '').replace(/^all (?:of )?/, '').replace(/^(?:my|the|those) /, '').trim();
