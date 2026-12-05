@@ -49,7 +49,7 @@ assert_hash src/components/ChatInterface.tsx 94a9624c8afce7fa13d49911bb867fb2245
 assert_hash src/pages/cupcake/sandbox/cupcakegpt/page.tsx "$PAGE_SHA256"
 assert_hash public/lab/hal/index.html 0c8fed7b15bbd9fa71d20816b094716552dba952d6048159f5d53e3eea80163d
 assert_hash public/lab/sentinel/index.html b335733a0b39fc8580ed0b330f4826325eee6bda946c00b83aa22c89c46d63a2
-assert_hash index.html cd9d981f2c6d51b20772451583e20ab5cb82db71a3e0213a01ca866c6449e973
+assert_hash index.html f56cf0c73d5d861d3fb32d220383c0c535c15ae4ed773f11a687f635fe9d815b
 assert_hash public/favicon.svg 01bb4ff889b11ab699457c2bf39974900eda77d9405a2bd1291d27d983aaf421
 grep -Fq HalesExperience "$WORK/src/App.tsx"
 grep -Fq ChatInterface "$WORK/src/App.tsx"

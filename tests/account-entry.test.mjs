@@ -80,6 +80,15 @@ try{
   await context.close();
 
   const off=await serve(false),offContext=await browser.newContext(),offRequests=[];await routeNetwork(offContext,off,offRequests);
+  const homepage=await browser.newPage();
+  await homepage.route('**/*',route=>new URL(route.request().url()).origin===off?route.continue():route.abort());
+  await homepage.goto(off+'/',{waitUntil:'domcontentloaded'});
+  const terrainPreload=homepage.locator('head link[rel="preload"][as="image"][href="/images/signal-terrain.webp"]');
+  assert.equal(await terrainPreload.count(),1);
+  await homepage.goto(off+'/cupcake/account',{waitUntil:'domcontentloaded'});
+  assert.equal(await terrainPreload.count(),0);
+  await homepage.close();
+  console.log('PASS: the main document preloads the terrain image on the homepage only');
   await offContext.addInitScript(()=>localStorage.setItem('cupcake-private-access','synthetic-legacy-key'));
   const closed=await offContext.newPage();await closed.goto(off+'/cupcake/account?tab=feed');await closed.getByRole('heading',{name:'Account sign-in is not enabled'}).waitFor();assert.deepEqual(offRequests,[]);
   assert.equal(await closed.evaluate(()=>localStorage.getItem('cupcake-private-access')),LEGACY);
