@@ -6,6 +6,7 @@ const fixture = () => (window as unknown as { voiceFixture: Fixture }).voiceFixt
 class SyntheticCall {
   listeners = new Map<string, Listener[]>();
   destroyed = false;
+  audioLevelInterval = 0;
   constructor(readonly options: Record<string, unknown>) { fixture().calls.push(this); }
   on(name: string, listener: Listener) { this.listeners.set(name, [...this.listeners.get(name) || [], listener]); return this; }
   emit(name: string, value: unknown) { for (const listener of this.listeners.get(name) || []) listener(value); }
@@ -14,6 +15,9 @@ class SyntheticCall {
   async leave() { fixture().leaves++; if (fixture().holdLeave) await new Promise<void>(() => {}); }
   async destroy() { if (!this.destroyed) { this.destroyed = true; fixture().destroys++; } }
   async setLocalAudio() { /* No actual device or provider. */ }
+  async startRemoteParticipantsAudioLevelObserver(interval: number) { this.audioLevelInterval = interval; }
+  isRemoteParticipantsAudioLevelObserverRunning() { return this.audioLevelInterval > 0; }
+  stopRemoteParticipantsAudioLevelObserver() { this.audioLevelInterval = 0; }
   sendAppMessage(message: unknown) {
     if (fixture().failVoiceDelivery) throw Error('Synthetic voice delivery failed.');
     fixture().voiceAppMessages.push(message);
