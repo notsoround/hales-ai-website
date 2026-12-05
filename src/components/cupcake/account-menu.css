@@ -20,6 +20,7 @@
  background:var(--cc-bg); color:var(--cc-text); box-shadow:0 9px 40px #0005; overflow:auto; z-index:55;
 }
 .cc-call-overlay > header { display:flex; align-items:center; justify-content:space-between; padding:4px 0; gap:10px; border-bottom:1px solid var(--cc-border); }
+.cc-call-overlay > header h2 { font:inherit; font-weight:650; margin:0; }
 .cc-call-overlay > header button { display:grid; place-items:center; width:44px; height:44px; color:inherit; background:none; border:0; border-radius:12px; }
 .cc-call-overlay > header button:focus-visible { outline:2px solid var(--cc-pink); }
 @media(min-width:1024px) { .cc-app[data-entry=account] > .cc-call-overlay:not([hidden]) { bottom:18px; right:18px; } }

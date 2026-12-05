@@ -301,13 +301,18 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [sleepDrill, setSleepDrill] = useState(false);
   const [compactHost, setCompactHost] = useState<HTMLDivElement | null>(null);
   const callTrigger = useRef<HTMLButtonElement | null>(null);
+  const callHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { if (compactCall) callHeading.current?.focus({preventScroll:true}); }, [compactCall]);
   const historyView = tab === 'voice-history';
   const displayMode = historyView ? 'voice' : assistantMode;
   const assistantOpen = isAssistantTab(tab);
   const closeCompact = useCallback(() => {
     setCompactCall(false); setVoiceStartIntent(null);
     const trigger = callTrigger.current;
-    if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({preventScroll:true});
+    const focus = document.activeElement;
+    if (trigger?.isConnected && trigger.getClientRects().length && (focus === document.body || focus?.closest('#cupcake-live-call'))) {
+      trigger.focus({preventScroll:true});
+    }
   }, []);
   useBackClose(compactCall, closeCompact);
   const screen = assistantOpen ? returnTab.current : tab;
@@ -562,7 +567,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {access==='ready'&&screen==='snap'&&<SectionBoundary label="Food"><SnapView onBack={()=>setTab('feed')}/></SectionBoundary>}{access==='ready'&&screen==='week'&&<><button className="cc-text-button cc-week-back" onClick={()=>setTab('feed')}><ArrowLeft size={17}/>Back to Today</button><SectionBoundary label="Wins & losses"><WeekView initialView={ACCOUNT_SESSIONS?weekInitialView:null} onTalkAbout={openTalkAbout}/></SectionBoundary></>}
     </main>{ACCOUNT_SESSIONS && accountIdentity && <section id="cupcake-live-call" className="cc-call-overlay" hidden={!compactCall} aria-label="Live conversation"
       onKeyDown={event => { if (event.key === 'Escape') {event.stopPropagation();closeCompact();} }}>
-      <header><strong>Live with {assistantName}</strong><button type="button" aria-label="Minimize call" onClick={closeCompact}><Minus size={20} aria-hidden="true"/></button></header>
+      <header><h2 ref={callHeading} tabIndex={-1}>Live with {assistantName}</h2><button type="button" aria-label="Minimize call" onClick={closeCompact}><Minus size={20} aria-hidden="true"/></button></header>
       <div ref={setCompactHost}/>
     </section>}{ACCOUNT_SESSIONS && accountIdentity ? (
       <AccountNavigation assistantName={assistantName}
