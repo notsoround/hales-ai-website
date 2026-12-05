@@ -1,4 +1,5 @@
 // Card 12 (Nov 27 review): the phone header shows the assistant name uncut, and the build string lives in Settings.
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -59,7 +60,7 @@ try {
     });
     assert.ok(light.rings.length >= 3 && light.rings.every(ring => ring.ratio >= 3 && ring.opacity === 1), JSON.stringify(light.rings));
     assert.ok(light.keys.every(opacity => opacity >= 0.8), JSON.stringify(light.keys));
-    await page.locator('summary[aria-label="Settings"]').click();
+    await openAccountSettings(page);
     const group = page.locator('.cc-settings-group').filter({ hasText: 'App & updates' });
     await group.locator('summary').click();
     assert.match(await group.locator('.cc-app-version').innerText(), /^Version v\d{4}\.\d{2}\.\d{2}-\d+$/);

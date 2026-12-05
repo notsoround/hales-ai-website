@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -207,7 +208,7 @@ try {
       assert.equal(await page.locator('.nx-commit-action').count(), 0, 'quick-action button hides when done');
 
       // Toggle Sky atmosphere in Settings -> Appearance
-      await page.locator('.cc-settings > summary').click();
+      await openAccountSettings(page);
       const appearanceGroup = page.locator('.cc-settings-group').filter({ has: page.locator('summary', { hasText: /^Appearance$/ }) });
       await appearanceGroup.locator(':scope > summary').click();
       const skyGroup = page.getByRole('group', { name: 'Sky atmosphere', exact: true });
@@ -349,7 +350,7 @@ try {
       await page.getByRole('button', { name: /Owner A private focus/ }).waitFor();
 
       // Switch to owner B via Settings sign-out -> sign in as B
-      await page.locator('.cc-settings > summary').click();
+      await openAccountSettings(page);
       await page.getByRole('button', { name: /Sign out/ }).click();
       const confirmSignOut = page.locator('dialog.nx-confirm button[data-answer="yes"]');
       if (await confirmSignOut.count()) await confirmSignOut.click();

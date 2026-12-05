@@ -1,5 +1,6 @@
 // Light theme audit: finds dark islands (opaque dark backgrounds) and text below AA on its real background,
 // per screen, grouped by class. Run: SCHEME=light RICH=1 W=390 T=caribbean ASSESS_ROOT="$PWD" ASSESS_OUT=/tmp/x node tests/account-design/light-audit.mjs
+import { openAccountSettings } from '../account-menu-navigation.mjs';
 import {signedIn,nav,browser,server,out} from './lib.mjs';import{writeFileSync}from'node:fs';
 const widths=(process.env.W||'390').split(',').map(Number),themes=(process.env.T||'caribbean,rose').split(',');
 const scan=p=>p.evaluate(()=>{const parse=c=>{const m=c.match(/rgba?\(([^)]+)\)/);if(!m)return null;const v=m[1].split(/[ ,/]+/).filter(Boolean).map(Number);return{r:v[0],g:v[1],b:v[2],a:v.length>3?v[3]:1};};
@@ -17,7 +18,7 @@ const u=a=>[...new Set(a)];return{dark:u(dark),low:u(low)};});
 const report={};
 for(const w of widths)for(const t of themes){const v=await signedIn(w,t),{p}=v;await p.waitForTimeout(400);
  for(const tab of ['Today','Food','Fitness','Assistant']){if(tab!=='Today')await nav(p,tab);await p.waitForTimeout(500);report[`${t}-${w}-${tab}`]=await scan(p);}
- await nav(p,'Today');await p.locator('.cc-settings>summary').first().click({force:true}).catch(e=>console.log('settings',e.message.split('\n')[0]));await p.waitForTimeout(300);await p.locator('.cc-settings-group summary').evaluateAll(s=>s.forEach(x=>x.click()));await p.waitForTimeout(300);report[`${t}-${w}-Settings`]=await scan(p);await p.screenshot({path:`${out}/${t}-settings-${w}.png`,fullPage:true});
+ await nav(p,'Today');await openAccountSettings(p);await p.waitForTimeout(300);await p.locator('.cc-settings-group summary').evaluateAll(s=>s.forEach(x=>x.click()));await p.waitForTimeout(300);report[`${t}-${w}-Settings`]=await scan(p);await p.screenshot({path:`${out}/${t}-settings-${w}.png`,fullPage:true});
  await v.c.close();}
 writeFileSync(`${out}/light-audit.json`,JSON.stringify(report,null,1));for(const[k,r]of Object.entries(report))console.log(k,'dark',r.dark.length,'low',r.low.length);
 await browser.close();await server.close();

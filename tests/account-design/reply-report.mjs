@@ -1,4 +1,5 @@
 // Full account UI with synthetic chat, voice history, and report receipts. No external network or microphone.
+import { openAccountSettings } from '../account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -109,7 +110,7 @@ try {
   const setReports = async enabled => {
     const minimize = page.getByRole('button', { name: 'Minimize assistant', exact: true });
     if (await minimize.isVisible()) await minimize.click();
-    await page.locator('summary[aria-label="Settings"]').click();
+    await openAccountSettings(page);
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     const labs = settings.locator('.cc-settings-group').filter({ has: page.getByText('Labs', { exact: true }) });
     const summary = labs.locator('summary');

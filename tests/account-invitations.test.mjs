@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {homedir,tmpdir} from 'node:os';
@@ -54,11 +55,15 @@ async function context(viewport={width:390,height:844}){
   await context.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   const page=await context.newPage();page.setDefaultTimeout(10000);page.on('dialog',dialog=>dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});return {context,page};
 }
-async function nav(page,name){const settings=page.locator('details.cc-settings[open]');if(name==='Reports'){if(!await settings.count())await page.locator('summary[aria-label="Settings"]').click();const grp=page.locator('#settings-sharing');if(!await grp.evaluate(el=>el.open))await grp.locator(':scope > summary').click();return;}if(await settings.count())await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name,exact:true}).click();}
+async function openReports(page) {
+  const settings = await openAccountSettings(page);
+  const group = settings.locator('#settings-sharing');
+  if (!await group.evaluate(details => details.open)) await group.locator(':scope > summary').click();
+}
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic '+who.toUpperCase(),{exact:true}).first().waitFor();}
 async function safe(page){const state=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads,stored:[...Object.values(localStorage),...Object.values(sessionStorage)]}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);assert.ok(state.stored.every(value=>!value.includes('ci_'+'a'.repeat(43))&&!value.includes('ci_'+'b'.repeat(43))));for(const request of state.requests){assert.equal(request.headers['x-cupcake-key'],undefined);if(request.route.startsWith('sharing/')||request.route==='invitations/accept')assert.match(request.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}}
 try{
-  const coachBrowser=await context(),coachPage=coachBrowser.page;await coachPage.goto(base+'/cupcake/account');await login(coachPage,'b');await nav(coachPage,'Reports');
+  const coachBrowser=await context(),coachPage=coachBrowser.page;await coachPage.goto(base+'/cupcake/account');await login(coachPage,'b');await openReports(coachPage);
   await coachPage.getByRole('tab',{name:'My sharing & clients',exact:true}).click();
   await coachPage.locator('.cc-pilot-disclosure > summary').click();
   await coachPage.getByRole('button',{name:'My clients & invitations',exact:true}).click();await coachPage.getByLabel('Client email',{exact:true}).fill('a@example.invalid');
@@ -73,7 +78,7 @@ try{
   assert.equal(new URL(client.url()).hash,'');assert.equal(new URL(client.url()).search,'');assert.equal(relationships.length,0);assert.equal(grantCount,0);
   await client.getByRole('button',{name:'I already have an account',exact:true}).click();await client.getByLabel('Invited email',{exact:true}).fill('a@example.invalid');await client.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');await client.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');await client.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
   await client.getByRole('button',{name:'Sign in to accept',exact:true}).click();await client.getByRole('button',{name:'Accept invitation',exact:true}).click();await client.getByRole('heading',{name:'You’re connected',exact:true}).waitFor();assert.equal(relationships.length,1);assert.equal(grantCount,0);
-  assert.equal(await client.locator('form form').count(),0);assert.equal(await client.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await client.getByRole('button',{name:'Open my Cupcake',exact:true}).click();await nav(client,'Reports');await client.locator('.cc-pilot-disclosure > summary').click();await client.getByRole('button',{name:'Sharing controls',exact:true}).click();
+  assert.equal(await client.locator('form form').count(),0);assert.equal(await client.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await client.getByRole('button',{name:'Open my Cupcake',exact:true}).click();await openReports(client);await client.locator('.cc-pilot-disclosure > summary').click();await client.getByRole('button',{name:'Sharing controls',exact:true}).click();
   const recipient=client.getByLabel('Share my data with',{exact:true});await recipient.selectOption('relationship-one');
   const report=client.getByLabel('Share my clean health report',{exact:true}),photos=client.getByLabel('Share original meal photos (separate permission)',{exact:true});assert.equal(await report.isChecked(),false);assert.equal(await photos.isChecked(),false);assert.equal(await client.getByRole('button',{name:'Share selected data',exact:true}).isEnabled(),false);
   await report.check();await client.getByRole('button',{name:'Share my report',exact:true}).click();await client.getByText('Your sharing is active until the chosen expiry. You can revoke it below.',{exact:true}).waitFor();assert.deepEqual(relationships[0].grants[0].scopes,['clean-report']);assert.equal(await photos.isChecked(),false);assert.equal(await report.isChecked(),false);

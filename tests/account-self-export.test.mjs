@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -55,10 +56,10 @@ async function open() {
 async function login(page, owner) {
   await page.getByLabel('Email', { exact: true }).fill(owner + '@example.invalid'); await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.getByText('MyCupcake — Synthetic ' + owner.toUpperCase(), { exact: true }).first().waitFor();
 }
-async function settings(page) { await page.locator('summary[aria-label="Settings"]').click(); await page.locator('.cc-settings-group > summary').filter({hasText:'Download my data'}).click(); await page.getByRole('region', { name: 'Download your data', exact: true }).waitFor(); }
+async function settings(page) { await openAccountSettings(page); await page.locator('.cc-settings-group > summary').filter({hasText:'Download my data'}).click(); await page.getByRole('region', { name: 'Download your data', exact: true }).waitFor(); }
 const exportUI = page => page.getByRole('region', { name: 'Download your data', exact: true });
 const prepare = page => exportUI(page).getByRole('button', { name: 'Prepare my download', exact: true }).click();
-async function logout(page) { if (!await page.locator('details.cc-settings[open]').count()) await page.locator('summary[aria-label="Settings"]').click(); await page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click(); await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor(); }
+async function logout(page) { if (!await page.locator('details.cc-settings[open]').count()) await openAccountSettings(page); await page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click(); await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor(); }
 async function safe(page) {
   const fixture = await page.evaluate(() => ({ requests: window.accountFixture.requests, blocked: window.accountFixture.blocked, legacyReads: window.accountFixture.legacyReads })); assert.deepEqual(fixture.blocked, []); assert.equal(fixture.legacyReads, 0);
   for (const request of fixture.requests.filter(request => request.body.action === 'account_self_export')) { assert.equal(request.route, 'data'); assert.equal(request.credentials, 'include'); assert.equal(request.headers['x-cupcake-request'], 'account'); assert.match(request.headers['x-cupcake-account-context'], /^acc_synthetic_[ab]$/); assert.equal(request.headers['x-cupcake-key'], undefined); assert.equal(request.body.owner_id, undefined); }

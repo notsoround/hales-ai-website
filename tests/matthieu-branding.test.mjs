@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {homedir,tmpdir} from 'node:os';
@@ -37,7 +38,7 @@ async function assertSafe({page,external}){
   assert.equal(state.reads,0);assert.equal(state.mics,0);assert.deepEqual(state.blocked,[]);assert.deepEqual(external,[]);
   for(const request of state.requests){assert.equal(request.headers['x-cupcake-key'],undefined);assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}
 }
-async function settings(page){await page.locator('summary[aria-label="Settings"]').click();await page.locator('.cc-settings-group > summary').filter({hasText:/^Appearance$/}).click();await page.locator('.cc-settings-group > summary').filter({hasText:/^Account & security$/}).click();await page.getByText('Saved to your account.',{exact:true}).waitFor();}
+async function settings(page){await openAccountSettings(page);await page.locator('.cc-settings-group > summary').filter({hasText:/^Appearance$/}).click();await page.locator('.cc-settings-group > summary').filter({hasText:/^Account & security$/}).click();await page.getByText('Saved to your account.',{exact:true}).waitFor();}
 async function fit(page){for(const width of [320,390,1280]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`No horizontal overflow at ${width}px`);}}
 const entry='/cupcake/account?assistant=matthieu';
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();}
@@ -60,7 +61,7 @@ try{
   await page.reload();await header(page,'Matthieu — Synthetic B');await metadata(page,'Matthieu');await assertSafe(invited);
   console.log('PASS: public Matthieu link has matching login portrait/violet preset and metadata; Robyn saved persona controls header, settings, coach return and remembered reload');
 
-  await page.locator('summary[aria-label="Settings"]').click();await page.locator('.cc-settings .cc-lock').click();await matthieuGate(page);assert.equal(new URL(page.url()).searchParams.get('assistant'),'matthieu');assert.equal(await page.getByText('Synthetic B',{exact:false}).count(),0);assert.equal(await page.getByText('b@example.invalid',{exact:false}).count(),0);
+  await openAccountSettings(page);await page.locator('.cc-settings .cc-lock').click();await matthieuGate(page);assert.equal(new URL(page.url()).searchParams.get('assistant'),'matthieu');assert.equal(await page.getByText('Synthetic B',{exact:false}).count(),0);assert.equal(await page.getByText('b@example.invalid',{exact:false}).count(),0);
   await login(page,'a');await header(page,'MyCupcake — Synthetic A');await metadata(page,'Cupcake');assert.equal(await page.locator('.cc-app').getAttribute('data-appearance'),'caribbean');await page.locator('.cc-top').getByRole('img',{name:'Cupcake assistant character',exact:true}).waitFor();
   await settings(page);assert.equal(await page.getByRole('dialog',{name:'Settings',exact:true}).locator('.cc-settings-group').filter({hasText:'Account & security'}).locator('.cc-account-controls h3').innerText(),'MyCupcake — Synthetic A');assert.equal(await page.getByLabel('Assistant name',{exact:true}).inputValue(),'Cupcake');assert.equal(await page.getByLabel('Assistant appearance',{exact:true}).inputValue(),'caribbean');await assertSafe(invited);
   const currentMatt=await open(entry,{owner:A,width:1280});await header(currentMatt.page,'MyCupcake — Synthetic A');await metadata(currentMatt.page,'Cupcake');assert.equal(await currentMatt.page.locator('.cc-app').getAttribute('data-appearance'),'caribbean');await fit(currentMatt.page);await assertSafe(currentMatt);

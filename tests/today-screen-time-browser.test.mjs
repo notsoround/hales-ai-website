@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -21,7 +22,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 let browser;
 
 async function toggleInSettings(page, enabled) {
-  await page.locator('summary[aria-label="Settings"]').click();
+  await openAccountSettings(page);
   const panel = page.getByRole('dialog', { name: 'Settings', exact: true });
   const labs = panel.locator('.cc-settings-group').filter({ has: page.getByText('Labs', { exact: true }) });
   if ((await labs.getAttribute('open')) === null) await labs.locator('summary').first().click();

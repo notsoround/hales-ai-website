@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -40,13 +41,17 @@ async function syntheticCoachServer(owner,route,body,query){
   throw Error('Unknown coach route '+route);
 }
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic '+who.toUpperCase(),{exact:true}).first().waitFor();}
-async function nav(page,name){const settings=page.locator('details.cc-settings[open]');if(name==='Reports'){if(!await settings.count())await page.locator('summary[aria-label="Settings"]').click();const grp=page.locator('#settings-sharing');if(!await grp.evaluate(el=>el.open))await grp.locator(':scope > summary').click();return;}if(await settings.count())await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name,exact:true}).click();}
-async function logout(page){if(!await page.locator('details.cc-settings[open]').count())await page.locator('summary[aria-label="Settings"]').click();await page.getByRole('button',{name:'Sign out of Cupcake'}).click();await page.getByRole('alertdialog',{name:'Sign out?',exact:true}).getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.waitForFunction(()=>!document.querySelector('button.cc-primary')?.disabled);}
+async function openReports(page) {
+  const settings = await openAccountSettings(page);
+  const group = settings.locator('#settings-sharing');
+  if (!await group.evaluate(details => details.open)) await group.locator(':scope > summary').click();
+}
+async function logout(page){if(!await page.locator('details.cc-settings[open]').count())await openAccountSettings(page);await page.getByRole('button',{name:'Sign out of Cupcake'}).click();await page.getByRole('alertdialog',{name:'Sign out?',exact:true}).getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await page.waitForFunction(()=>!document.querySelector('button.cc-primary')?.disabled);}
 async function choose(page,id){const back=page.getByRole('button',{name:'All clients',exact:true});if(await back.count())await back.click();await page.locator(`[data-grant-id="${id}"]`).click();}
 async function safe(page){const s=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads}));assert.equal(s.reads,0);assert.deepEqual(s.blocked,[]);for(const r of s.requests.filter(r=>r.route.startsWith('coach/'))){assert.equal(r.credentials,'include');assert.equal(r.headers['x-cupcake-request'],'account');assert.match(r.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(r.headers['x-cupcake-key'],undefined);assert.equal(r.body.owner_id,undefined);assert.equal(r.body.account_id,undefined);}}
 try{
   const context=await browser.newContext({viewport:{width:390,height:844}});await context.exposeFunction('syntheticCoachServer',syntheticCoachServer);const page=await context.newPage();page.setDefaultTimeout(10000);page.on('dialog',dialog=>dialog.accept());await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
-  await page.goto(base+'/cupcake/account');await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await login(page,'b');await nav(page,'Reports');
+  await page.goto(base+'/cupcake/account');await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();await login(page,'b');await openReports(page);
   await page.waitForFunction(()=>document.querySelectorAll('[data-grant-id]').length===3);
   await choose(page,CLEAN);await page.getByRole('heading',{name:'Report — Shared A',exact:true}).waitFor();await page.getByRole('heading',{name:'Health numbers',exact:true}).waitFor();
   assert.equal(await page.getByText('FORBIDDEN PRIVATE NOTE',{exact:true}).count(),0);
@@ -58,10 +63,10 @@ try{
   const lastReport=requests.filter(r=>r.route==='coach/report').at(-1);assert.equal(lastReport.body.end,'2026-11-01');assert.equal(lastReport.body.start,'2026-10-03');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('button',{name:'MyCupcake — Synthetic B',exact:true}).click();assert.equal(await page.getByRole('heading',{name:'Report — Shared A',exact:true}).count(),0);
-  await nav(page,'Reports');await choose(page,CLEAN);await page.getByRole('heading',{name:'Health numbers',exact:true}).waitFor();await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('button',{name:/^Chat with /}).click();assert.equal(await page.getByRole('heading',{name:'Report — Shared A',exact:true}).count(),0);await page.getByRole('button',{name:'Minimize assistant'}).click();
+  await openReports(page);await choose(page,CLEAN);await page.getByRole('heading',{name:'Health numbers',exact:true}).waitFor();await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('button',{name:/^Chat with /}).click();assert.equal(await page.getByRole('heading',{name:'Report — Shared A',exact:true}).count(),0);await page.getByRole('button',{name:'Minimize assistant'}).click();
   console.log('PASS: active discovery, explicit own/report context, numeric/null/provenance coverage, 7/30-day dates and independent clean-report scope');
 
-  await nav(page,'Reports');await choose(page,PHOTO);await page.getByRole('button',{name:'Load photo',exact:true}).waitFor();
+  await openReports(page);await choose(page,PHOTO);await page.getByRole('button',{name:'Load photo',exact:true}).waitFor();
   const priorReportCount=requests.filter(r=>r.route==='coach/report').length;
   await page.evaluate(()=>{window.coachRevoked=[];const revoke=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=url=>{window.coachRevoked.push(url);revoke(url);};});
   await page.getByRole('button',{name:'Load photo',exact:true}).click();const image=page.getByRole('img',{name:'Authorized saved meal original',exact:true});await image.waitFor();const url=await image.getAttribute('src');assert.match(url,/^blob:/);assert.equal(requests.filter(r=>r.route==='coach/report').length,priorReportCount);
@@ -73,9 +78,9 @@ try{
   denyPhoto=false;wrongPhotoEcho=true;await page.getByRole('button',{name:'Load photo',exact:true}).click();await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();wrongPhotoEcho=false;
   console.log('PASS: independent photo permission, authenticated blob-only images, URL cleanup, refusals and wrong binary principal echo locks');
 
-  await login(page,'b');await nav(page,'Reports');const delayed=deferred();holdReport=delayed;await choose(page,BOTH);await page.getByRole('button',{name:'Load photo',exact:true}).waitFor();const photoDelay=deferred();holdPhoto=photoDelay;const priorBinary=requests.filter(r=>r.route==='coach/meal-photo').length;await page.getByRole('button',{name:'Load photo',exact:true}).click();
+  await login(page,'b');await openReports(page);const delayed=deferred();holdReport=delayed;await choose(page,BOTH);await page.getByRole('button',{name:'Load photo',exact:true}).waitFor();const photoDelay=deferred();holdPhoto=photoDelay;const priorBinary=requests.filter(r=>r.route==='coach/meal-photo').length;await page.getByRole('button',{name:'Load photo',exact:true}).click();
   await page.waitForFunction(previous=>window.accountFixture.requests.filter(r=>r.route==='coach/meal-photo').length>previous,priorBinary);
-  await logout(page);await login(page,'a');delayed.release();photoDelay.release();await nav(page,'Reports');
+  await logout(page);await login(page,'a');delayed.release();photoDelay.release();await openReports(page);
   await page.getByRole('tab',{name:/^Shared with me/}).click();await page.getByText('No active reports have been shared with this account.',{exact:false}).waitFor();assert.equal(await image.count(),0);assert.equal(await page.getByRole('heading',{name:'Health numbers',exact:true}).count(),0);
   await page.getByRole('tab',{name:'My sharing & clients',exact:true}).click();
   await page.getByRole('button',{name:'Sharing you authorized',exact:true}).click();
@@ -85,7 +90,7 @@ try{
   await confirmation.getByRole('button',{name:'Revoke',exact:true}).click();
   await cleanShare.waitFor({state:'detached'});
   assert.ok(grants.find(g=>g.id===CLEAN).revoked);
-  await logout(page);await login(page,'b');await nav(page,'Reports');await page.waitForFunction(()=>document.querySelectorAll('[data-grant-id]').length===2);assert.equal(await page.locator(`[data-grant-id="${CLEAN}"]`).count(),0);
+  await logout(page);await login(page,'b');await openReports(page);await page.waitForFunction(()=>document.querySelectorAll('[data-grant-id]').length===2);assert.equal(await page.locator(`[data-grant-id="${CLEAN}"]`).count(),0);
   await page.setViewportSize({width:1280,height:900});await choose(page,BOTH);await page.getByRole('heading',{name:'Health numbers',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('button',{name:'Load photo',exact:true}).click();await image.waitFor();const finalUrl=await image.getAttribute('src');await logout(page);assert.equal(await page.evaluate(url=>window.coachRevoked.includes(url),finalUrl),true);assert.equal(await image.count(),0);
   await safe(page);await context.close();

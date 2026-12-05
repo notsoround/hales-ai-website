@@ -1,5 +1,6 @@
 // Synthetic account fixture only; lib.mjs blocks nonlocal requests.
 // Run from the repository root with ASSESS_ROOT="$PWD" ASSESS_OUT=/tmp/chart-scrub.
+import { openAccountSettings } from '../account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 
 process.env.RICH = '1';
@@ -75,7 +76,7 @@ try {
   const desktop = await signedIn(1280, 'caribbean');
   try {
     const { p, errors } = desktop;
-    await p.locator('summary[aria-label="Settings"]').click();
+    await openAccountSettings(p);
     await p.locator('#settings-sharing > summary').click();
     await p.locator(`[data-grant-id="${grant.id}"]`).click();
     const steps = panelFor(p, '.cc-rep-card', 'Steps');

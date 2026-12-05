@@ -2,6 +2,7 @@
 // AbortSignal isolation, transient retry, persona cache/auto-retry, deferred AI allowance,
 // NotificationsPopover fallback/badge/seen persistence, focus hygiene, and Living Sky header glass.
 // All accounts and responses are synthetic local fixtures only.
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -381,27 +382,27 @@ try {
 
   // 2c. Opening Settings fetches ai_budget_status; pointer close returns activeElement without lingering outline.
   assert.equal(await page.evaluate(() => window.__tier7.budgetCalls), 0, 'still 0 ai_budget_status calls before opening Settings');
-  await page.locator('.cc-settings > summary').click();
+  await openAccountSettings(page);
   await page.waitForFunction(() => window.__tier7.budgetCalls >= 1);
   await page.locator('.cc-settings-group > summary').filter({ hasText: /^Account & security$/ }).click();
   await page.locator('.nx-allowance').waitFor();
   assert.match(await page.locator('.nx-allowance').innerText(), /\$3\.75 left/);
 
-  // Close Settings via mouse click on Close settings button: activeElement === summary, no lingering focus ring.
+  // Close Settings via mouse click on Close settings button: focus returns to Menu, no lingering focus ring.
   await page.getByRole('button', { name: 'Close settings', exact: true }).click();
   const settingsFocusAfterPointer = await page.evaluate(() => {
-    const summary = document.querySelector('.cc-settings > summary');
-    return { active: document.activeElement === summary, focusVisible: summary.matches(':focus-visible'), outline: getComputedStyle(summary).outlineStyle };
+    const menuButton = document.getElementById('cupcake-menu-button');
+    return { active: document.activeElement === menuButton, focusVisible: menuButton.matches(':focus-visible'), outline: getComputedStyle(menuButton).outlineStyle };
   });
-  assert.equal(settingsFocusAfterPointer.active, true, 'pointer close keeps document.activeElement on Settings summary');
-  assert.equal(settingsFocusAfterPointer.outline, 'none', 'pointer close leaves no stuck focus ring on Settings gear');
+  assert.equal(settingsFocusAfterPointer.active, true, 'pointer close keeps document.activeElement on the menu button');
+  assert.equal(settingsFocusAfterPointer.outline, 'none', 'pointer close leaves no stuck focus ring on the menu button');
 
   // Close Settings via scrim click too.
-  await page.locator('.cc-settings > summary').click();
+  await openAccountSettings(page);
   await page.locator('.cc-settings-scrim').click({ position: { x: 2, y: 2 } });
   const settingsFocusAfterScrim = await page.evaluate(() => {
-    const summary = document.querySelector('.cc-settings > summary');
-    return { active: document.activeElement === summary, outline: getComputedStyle(summary).outlineStyle };
+    const menuButton = document.getElementById('cupcake-menu-button');
+    return { active: document.activeElement === menuButton, outline: getComputedStyle(menuButton).outlineStyle };
   });
   assert.equal(settingsFocusAfterScrim.active, true);
   assert.equal(settingsFocusAfterScrim.outline, 'none');
@@ -461,7 +462,7 @@ try {
   await page.locator('.cc-top .cc-account-identity').filter({ hasText: 'Tier7 Rose — Synthetic A' }).waitFor();
   assert.equal(await page.locator('.cc-app').getAttribute('data-appearance'), 'rose', 'cached appearance renders immediately on reload');
   // Wait for auto-retry (600ms + 1500ms) to unlock Appearance automatically.
-  await page.locator('.cc-settings > summary').click();
+  await openAccountSettings(page);
   await page.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ }).click();
   await page.getByText('Saved to your account.', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Assistant name', { exact: true }).isDisabled(), false, 'auto-retry unlocked Appearance');
@@ -486,7 +487,7 @@ try {
   await page.locator('.cc-top .cc-account-identity').filter({ hasText: 'Tier7 Rose — Synthetic A' }).waitFor();
   await page.waitForTimeout(150);
   personaMode = 'ok';
-  await page.locator('.cc-settings > summary').click();
+  await openAccountSettings(page);
   await page.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ }).click();
   await page.getByText('Saved to your account.', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Assistant name', { exact: true }).isDisabled(), false, 'opening Settings unlocks Appearance via cc-settings-opened');

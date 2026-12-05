@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -50,12 +51,12 @@ async function open(init) {
   return { context, page, errors };
 }
 async function login(page, owner = 'a') { await page.getByLabel('Email', { exact: true }).fill(owner + '@example.invalid'); await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.getByText('MyCupcake — Synthetic ' + owner.toUpperCase(), { exact: true }).first().waitFor(); }
-async function settings(page) { await page.locator('summary[aria-label="Settings"]').click(); await page.locator('.cc-settings-group > summary').filter({hasText:/^Close account access$/}).click(); await ui(page).waitFor(); }
+async function settings(page) { await openAccountSettings(page); await page.locator('.cc-settings-group > summary').filter({hasText:/^Close account access$/}).click(); await ui(page).waitFor(); }
 const ui = page => page.getByRole('region', { name: 'Close your account', exact: true });
 const recovery = page => page.getByRole('region', { name: 'Saved account closure receipt', exact: true });
 async function review(page) { await ui(page).getByRole('button', { name: 'Review account closure', exact: true }).click(); await ui(page).getByRole('heading', { name: 'Before you close access', exact: true }).waitFor(); }
 async function fillConfirmation(page, password = 'Synthetic password 123!') { await ui(page).getByRole('checkbox').check(); await ui(page).getByLabel('Type CLOSE MY ACCOUNT', { exact: true }).fill('CLOSE MY ACCOUNT'); await ui(page).getByLabel('Current password to close', { exact: true }).fill(password); }
-async function logout(page) { if (!await page.locator('details.cc-settings[open]').count()) await page.locator('summary[aria-label="Settings"]').click(); await page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click(); await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor(); }
+async function logout(page) { if (!await page.locator('details.cc-settings[open]').count()) await openAccountSettings(page); await page.getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click(); await page.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor(); }
 async function safe(test) {
   const result = await test.page.evaluate(() => ({ blocked: window.accountFixture.blocked, legacyReads: window.accountFixture.legacyReads, requests: window.accountFixture.requests.filter(r => r.route.startsWith('privacy/close/')) }));
   assert.deepEqual(result.blocked, []); assert.equal(result.legacyReads, 0); assert.deepEqual(test.errors, []);

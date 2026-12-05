@@ -1,3 +1,4 @@
+import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -88,7 +89,7 @@ async function open() {
   return { page, context, downloads, errors };
 }
 async function login(page, owner = 'a') { await page.getByLabel('Email', { exact: true }).fill(owner + '@example.invalid'); await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.getByText('MyCupcake — Synthetic ' + owner.toUpperCase(), { exact: true }).first().waitFor(); }
-async function settings(page) { await page.locator('summary[aria-label="Settings"]').click(); await page.locator('.cc-settings-group > summary').filter({ hasText: 'Download my data' }).click(); await page.getByText('Download originals individually', { exact: true }).click(); }
+async function settings(page) { await openAccountSettings(page); await page.locator('.cc-settings-group > summary').filter({ hasText: 'Download my data' }).click(); await page.getByText('Download originals individually', { exact: true }).click(); }
 const ui = page => page.getByRole('region', { name: 'Individual original downloads', exact: true });
 const list = page => ui(page).getByRole('button', { name: /^(List my originals|Refresh original list)$/ }).click();
 const audio = (page, i = 0) => ui(page).getByRole('button', { name: `Download ${inventory(A).files[i + 2].filename} (synthetic_audio_${i})`, exact: true });
