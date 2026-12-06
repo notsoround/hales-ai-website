@@ -147,7 +147,9 @@ try {
         const dialog = page.getByRole('dialog', { name: 'Meal details', exact: true });
         const expected = ['logged', 'legacy'].includes(status) ? 'In your food log' : 'Not in calorie totals yet';
         await dialog.getByText('America/Chicago · ' + expected, { exact: true }).waitFor();
-        assert.equal(await dialog.getByText('Unknown', { exact: true }).count(), 4, 'Unknown nutrition does not determine logging status');
+        const macros = dialog.locator('.cc-meal-macros');
+        assert.deepEqual(await macros.locator('small').allTextContents(), ['Est. calories', 'Protein', 'Total carbs', 'Fat', 'Fiber', 'Sugar']);
+        assert.equal(await macros.getByText('Unknown', { exact: true }).count(), 6, 'Unknown nutrition does not determine logging status');
       }
       await page.close();
     } finally { await browser.close(); }

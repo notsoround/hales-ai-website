@@ -31,7 +31,6 @@ const { chromium, webkit } = createRequire(import.meta.url)(
   process.env.PLAYWRIGHT_MODULE || join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'),
 );
 const browser = await (process.env.TODAY_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true });
-const today = origin + '/cupcake/account?tab=feed&breakfast';
 const nextStep = page => page.getByRole('region', { name: 'Next right step' });
 const meter = page => page.getByRole('tablist', { name: 'Reading on the dial' });
 const camera = page => page.getByRole('navigation').getByRole('button', { name: 'Camera and food log' });
@@ -56,7 +55,7 @@ async function openRecap(page) {
 }
 function assertFocus(element) { return element === document.activeElement; }
 
-async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false } = {}) {
+async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block', colorScheme: scheme });
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -78,7 +77,7 @@ async function open({ width = 390, scheme = 'dark', query = '', hour = 10, guida
       throw Error('Unexpected voice dispatch ' + route);
     };
   }, { scheme, guidance, weighReminder, simplified });
-  await page.goto(today + query);
+  await page.goto(origin + '/cupcake/account?tab=' + tab + '&breakfast' + query);
   return { context, page, errors };
 }
 
@@ -108,6 +107,21 @@ try {
       assert.ok((await meter(page).boundingBox()).y < 650, 'recorded readings appear near the top of Today');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       if (process.env.TODAY_SCREENSHOTS && width === 390) await page.screenshot({ path: join(process.env.TODAY_SCREENSHOTS, `today-${scheme}.png`) });
+      const preview = page.locator('.nx-bell-preview');
+      await preview.waitFor();
+      const box = await preview.boundingBox(), bell = await page.locator('.nx-notif-btn').boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width + 1, 'message fits viewport');
+      assert.ok(box.x < bell.x + bell.width / 2 && box.x + box.width > bell.x + bell.width / 2, 'message points to bell');
+      assert.ok(box.y >= bell.y + bell.height - 1, 'message is below bell');
+      if (width === 390) {
+        await preview.getByRole('button', { name: 'Dismiss message' }).click();
+        await preview.waitFor({ state: 'detached' });
+        await page.reload();
+        await meter(page).waitFor();
+        await page.waitForTimeout(850);
+        assert.equal(await preview.count(), 0, 'dismissal survives a reload');
+        await page.getByRole('button', { name: /^Notifications and recap/ }).click();
+      }
       await page.getByRole('button', { name: 'Review breakfast' }).click();
       const meal = page.getByRole('dialog', { name: 'Meal details' });
       await meal.getByText('Fiber', { exact: true }).waitFor();
@@ -124,6 +138,43 @@ try {
       assert.deepEqual(errors, []);
       await context.close();
     }
+  }
+  {
+    const { context, page, errors } = await open({ tab: 'library' });
+    const bell = page.getByRole('button', { name: /^Notifications and recap/ });
+    await bell.waitFor();
+    assert.equal(await page.locator('.nx-bell-preview').count(), 0, 'other pages stay quiet');
+    await bell.click();
+    await page.locator('.nx-notif-panel').getByRole('button', { name: 'Review breakfast' }).click();
+    const details = page.getByRole('dialog', { name: 'Meal details' });
+    await details.getByText('Fiber', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await details.waitFor({ state: 'hidden' });
+    assert.equal(await bell.evaluate(assertFocus), true);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const { context, page, errors } = await open({ query: '&emptyLog' });
+    const preview = page.locator('.nx-bell-preview');
+    await preview.getByRole('button', { name: 'Log breakfast' }).click();
+    const cameraSheet = page.getByRole('dialog', { name: 'Camera', exact: true });
+    await cameraSheet.waitFor();
+    await page.keyboard.press('Escape');
+    await cameraSheet.waitFor({ state: 'hidden' });
+    await page.evaluate(() => {
+      window.a55Fixture.hasMeal = true;
+      window.dispatchEvent(new CustomEvent('cupcake-account-data-changed', {detail:'food'}));
+    });
+    const review = preview.getByRole('button', { name: 'Review breakfast' });
+    await review.waitFor();
+    await page.mouse.move(0, 0);
+    await preview.waitFor({ state: 'detached', timeout: 16000 });
+    await page.getByRole('button', { name: /^Notifications and recap/ }).click();
+    await page.locator('.nx-notif-panel').getByRole('button', { name: 'Review breakfast' }).click();
+    await page.getByRole('dialog', { name: 'Meal details' }).waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
   }
   {
     const { context, page, errors } = await open({ query: '&shortSleep' });
@@ -177,7 +228,7 @@ try {
     await stepSwitch.uncheck();
     await nextStep(page).waitFor({ state: 'hidden' });
     assert.equal(await mealSwitch.isChecked(), true);
-    assert.equal(await page.getByRole('heading', { name: 'Breakfast logged.' }).count(), 1);
+    assert.equal(await page.locator('.nx-today-head').getByRole('heading', { name: 'Breakfast logged.' }).count(), 0);
     await page.reload();
     await meter(page).waitFor();
     assert.equal(await nextStep(page).count(), 0);
@@ -257,7 +308,7 @@ try {
     await context.close();
   }
 
-  console.log('PASS Today readings and next step, 320–1280px light/dark layout, private meal details, known/unknown/completed score, 50% measured steps, morning reminder behavior, shared recap, and manual meal access.');
+  console.log('PASS bell preview, dismissal, expiry, saved meal and camera actions, Today readings and next step, 320–1280px light/dark layout, private meal details, known/unknown/completed score, 50% measured steps, morning reminder behavior, shared recap, and manual meal access.');
 } finally {
   await browser.close();
   await server.close();

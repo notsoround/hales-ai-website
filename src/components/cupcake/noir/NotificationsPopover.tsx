@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
 import { AccountRequestError } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
-import { useDataChanged } from '../dataChanges';
+import { notifyDataChanged, useDataChanged } from '../dataChanges';
+import { loadNutritionHistory, useNutritionSnapshot } from '../nutritionApi';
+import { useTodayGuidance } from '../todayGuidancePreference';
+import { useNowMinute } from '../useNowMinute';
+import { SavedMealDialog } from '../SavedMealDialog';
+import { todayGuidance } from './todayGuidance';
+import { BellMessage, BellMessagePreview } from './BellMessage';
 import { useBackClose } from '../nativeFeel';
 import { loadWeightPage, normalizeWeightMeasurements } from '../weightApi';
-import { lastLoggedMeal, nutritionDay, type FoodHistoryMeal } from '../nutritionModel';
+import { lastLoggedMeal, nutritionDay, type FoodHistoryMeal, type NutritionHistory } from '../nutritionModel';
 import { useLab } from '../labsFlags';
 import { openMissedCalls } from '../phoneCallHistory';
 import { personalStorage } from '../personalStorage';
@@ -354,11 +361,13 @@ function ItemIcon({ kind }: { kind: NotificationActionItem['kind'] }) {
 export function NotificationsPopover({
   onNavigate,
   onSummary,
-  recap,
+  recap, ownerName = 'there', previewOnToday = false,
 }: {
   onNavigate: (target: NotificationTarget) => void;
   onSummary?: (summary: NotificationsSummarySnapshot) => void;
   recap?: HeaderRecap;
+  ownerName?: string;
+  previewOnToday?: boolean;
 }) {
   const reviewEnabled = useLab('missed-call-review');
   const [open, setOpen] = useState(false);
@@ -458,6 +467,37 @@ export function NotificationsPopover({
     return () => document.removeEventListener('keydown', onKey, true);
   }, [open, close]);
 
+  const now = useNowMinute();
+  const day = nutritionDay(new Date(now));
+  const nutrition = useNutritionSnapshot();
+  const guidanceEnabled = useTodayGuidance();
+  const [reviewMealId, setReviewMealId] = useState<string | null>(null);
+  const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string } | null>(null);
+  // A direct visit to another tab may precede the first Today read. Fetch only when the owner opens the bell.
+  useEffect(() => {
+    if (!open || !guidanceEnabled || previewOnToday || nutrition.history || nutrition.error) return;
+    let current = true;
+    void loadNutritionHistory().then(data => {
+      if (current) setInboxFood(data);
+    }).catch(() => { if (current) setInboxFood({ history: null, error: 'Food log unavailable' }); });
+    return () => { current = false; };
+  }, [open, guidanceEnabled, previewOnToday, nutrition.history, nutrition.error, day]);
+  const food = open && !nutrition.history && !nutrition.error && inboxFood ? inboxFood : nutrition;
+  const message = todayGuidance({ name: ownerName, now, history: food.history, error: food.error,
+    processing: previewOnToday && recap?.snapshot?.day === day && recap.snapshot.photoProcessing });
+  const hasMessage = !!recap && guidanceEnabled && !!message.action;
+  const appRoot = triggerRef.current?.closest('.cc-app');
+  const actOnMessage = () => {
+    close(true);
+    if (message.action === 'meal' && message.mealId) setReviewMealId(message.mealId);
+    else if (message.action === 'camera' && triggerRef.current) recap?.onCamera(triggerRef.current);
+    else if (message.action === 'retry') {
+      if (!previewOnToday) onNavigate('snap');
+      notifyDataChanged('food');
+    }
+    else onNavigate('snap');
+  };
+
   const currentFingerprint = notificationSummaryFingerprint(summary);
   const seen = Boolean(currentFingerprint && currentFingerprint === seenFingerprint);
   const unread = seen ? 0 : (summary?.unreadCount ?? 0);
@@ -465,6 +505,7 @@ export function NotificationsPopover({
   const items = summary?.items ?? [];
 
   const handleToggle = () => {
+    setInboxFood(null);
     const next = !open;
     setOpen(next);
     if (next) {
@@ -506,6 +547,12 @@ export function NotificationsPopover({
         {unread > 0 && <span className="nx-notif-badge" aria-hidden="true">{badge}</span>}
       </button>
 
+      {hasMessage && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
+        anchor={triggerRef} eligible={previewOnToday && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
+        centerOpen={open} onAction={actOnMessage} />}
+      {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || inboxFood?.history?.meals || []} onSelect={setReviewMealId}
+        returnFocus={triggerRef} onClose={() => setReviewMealId(null)} onUpdated={() => notifyDataChanged('food')} />, appRoot)}
+
       {open && (
         <>
           <div className="nx-notif-scrim" aria-hidden="true" onClick={() => close(true)} />
@@ -536,6 +583,7 @@ export function NotificationsPopover({
               </div>
             </header>
 
+            {hasMessage && <BellMessage message={message} assistant={recap.assistantName} onAction={actOnMessage} />}
             {recap && <div className="nx-notif-recap">
               <button type="button" className="nx-notif-recap-toggle" aria-expanded={showRecap} aria-controls={recapId}
                 onClick={() => setShowRecap(value => !value)}>
