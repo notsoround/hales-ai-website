@@ -17,12 +17,13 @@ export type TodayRecapSnapshot = {
   glucoseAvailable: boolean;
   sleepLabel: string;
   moodLabel?: string;
+  photoProcessing?: boolean;
 };
 
 export type HeaderRecap = {
   assistantName: string;
   snapshot: TodayRecapSnapshot | null;
-  onCamera: MouseEventHandler<HTMLButtonElement>;
+  onCamera: (trigger: HTMLButtonElement) => void;
   onTalk: MouseEventHandler<HTMLButtonElement>;
   onWeigh: () => void;
   onOpenToday: () => void;
@@ -74,7 +75,7 @@ export function TodayHeaderRecap({ recap, onAction }: { recap: HeaderRecap; onAc
     {!snapshot && !detailed && <p>Open Today to see your current readings.</p>}
     <div className="nx-recap-actions">
       {!snapshot && !detailed && <button type="button" onClick={() => { onAction(); recap.onOpenToday(); }}>Open Today</button>}
-      <button type="button" onClick={event => { onAction(); recap.onCamera(event); }}>Log a meal</button>
+      <button type="button" onClick={event => { onAction(); recap.onCamera(event.currentTarget); }}>Log a meal</button>
       <button type="button" onClick={() => { onAction(); recap.onWeigh(); }}>Log a weigh-in</button>
       <button type="button" aria-controls="cupcake-live-call" aria-describedby="cupcake-voice-terms" disabled={recap.talkDisabled}
         onClick={event => { onAction(); recap.onTalk(event); }}>Talk to {recap.assistantName}</button>

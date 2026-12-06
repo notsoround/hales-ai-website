@@ -1,0 +1,44 @@
+.nx-bell-preview {
+  position: absolute;
+  z-index: 87;
+  top: calc(100% + 10px);
+  right: var(--bubble-right, 0px);
+  width: min(286px, calc(100vw - 24px));
+  --bubble-paper: #142125;
+  --bubble-line: color-mix(in srgb, var(--nx-a) 24%, var(--bubble-paper));
+}
+.cc-app[data-appearance=rose] .nx-bell-preview { --bubble-paper: #211c29; }
+:root[data-cc-scheme=light] .cc-app .nx-bell-preview { --bubble-paper: #fff; }
+.nx-bell-preview::before {
+  content: ''; position: absolute; top: -5px; left: calc(var(--bubble-tip, 85%) - 5px);
+  width: 10px; height: 10px; transform: rotate(45deg); z-index: 1;
+  border-left: 1px solid var(--bubble-line); border-top: 1px solid var(--bubble-line);
+  background: var(--bubble-paper);
+}
+.nx-bell-message {
+  position: relative; min-width: 0; padding: 12px 15px 11px; box-sizing: border-box;
+  border: 1px solid var(--nx-hair); border-radius: 17px;
+  color: var(--nx-ink); background: var(--nx-surface);
+  font-family: var(--nx-text); text-align: left;
+}
+.nx-bell-preview .nx-bell-message {
+  border-color: var(--bubble-line); background: var(--bubble-paper);
+  box-shadow: 0 12px 35px -12px rgb(0 0 0 / .48);
+}
+.nx-notif-panel .nx-bell-message { margin-top: 12px; }
+.nx-bell-message .nx-bell-author {
+  display: flex; align-items: center; gap: 6px; color: var(--nx-a);
+  font-size: 11px; font-weight: 650; line-height: 1.5;
+}
+.nx-bell-message h3 { margin: 5px 0 2px; font: 550 17px/1.23 var(--nx-display); color: var(--nx-ink); }
+.nx-bell-message p { margin: 0; font: 400 13px/1.4 var(--nx-text); color: var(--nx-ink-2); overflow-wrap: anywhere; }
+.nx-bell-message button { cursor: pointer; border: 0; background: transparent; }
+.nx-bell-message .nx-bell-action { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 0; font: 600 12px/1.5 var(--nx-text); color: var(--nx-a); }
+.nx-bell-action::after { content: ''; position: absolute; inset: 0; border-radius: 17px; }
+.nx-bell-action:focus-visible::after { outline: 2px solid var(--nx-a); outline-offset: 2px; }
+.nx-bell-dismiss { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--nx-ink-2); border-radius: 15px; }
+.nx-bell-dismiss:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .nx-bell-preview { transform-origin: var(--bubble-tip, 85%) top; animation: nx-bell-arrive .18s ease-out both; }
+  @keyframes nx-bell-arrive { from { opacity: 0; transform: translateY(-3px) scale(.98); } to { opacity: 1; transform: none; } }
+}

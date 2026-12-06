@@ -7,14 +7,14 @@ import { privateAccessHeaders } from './privateAccess';
 import { sessionSnapshot } from './accountSession';
 import { EMPTY_NUTRITION_SETTINGS, mealDay, nutritionDay, validDay, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 
-type SharedNutritionState = { generation: number; history: NutritionHistory | null; settings: NutritionSettings };
-const EMPTY_SHARED: SharedNutritionState = { generation: -1, history: null, settings: EMPTY_NUTRITION_SETTINGS };
+type SharedNutritionState = { generation: number; history: NutritionHistory | null; error: string; settings: NutritionSettings };
+const EMPTY_SHARED: SharedNutritionState = { generation: -1, history: null, error: '', settings: EMPTY_NUTRITION_SETTINGS };
 let sharedNutrition: SharedNutritionState = EMPTY_SHARED;
 const nutritionListeners = new Set<() => void>();
 
-function publishNutrition(history: NutritionHistory | null, settings: NutritionSettings) {
+function publishNutrition(history: NutritionHistory | null, settings: NutritionSettings, error: string) {
   const gen = ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0;
-  sharedNutrition = { generation: gen, history, settings };
+  sharedNutrition = { generation: gen, history, settings, error };
   for (const listener of nutritionListeners) listener();
 }
 
@@ -139,7 +139,7 @@ export function useNutritionData() {
     else errors.push(food.reason instanceof Error ? food.reason.message : 'Food history could not load.');
     if (preferences.status === 'fulfilled') { nextSettings = preferences.value.settings; setSettings(nextSettings); }
     else { setSettings(EMPTY_NUTRITION_SETTINGS); errors.push('Nutrition settings could not load. Target and energy comparisons are unavailable.'); }
-    publishNutrition(nextHistory, nextSettings);
+    publishNutrition(nextHistory, nextSettings, errors.join(' '));
     setError(errors.join(' ')); setLoading(false);
   }, []);
   useEffect(() => { void reload(); return invalidate; }, [reload, invalidate]);
@@ -147,7 +147,7 @@ export function useNutritionData() {
   const saveSettings = useCallback(async (version: NutritionSettingVersion) => {
     const response = await libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_save', calorieTarget: version.calorieTarget, expenditureEstimate: version.expenditureEstimate, effectiveFrom: version.effectiveFrom }, { foodGesture: true });
     setSettings(response.settings);
-    publishNutrition(getNutritionSnapshot().history, response.settings);
+    publishNutrition(getNutritionSnapshot().history, response.settings, getNutritionSnapshot().error);
   }, []);
   return { history, settings, loading, error, reload, saveSettings };
 }

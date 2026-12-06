@@ -7,7 +7,7 @@ const today = nutritionDay();
 const threadId = '10000000-0000-4000-8000-000000000077';
 const longTitle = 'Save cards from a voice conversation';
 const params = new URLSearchParams(location.search);
-const state = { failFood: params.has('foodError'), reads: 0, actions: [] as string[] };
+const state = { hasMeal: !params.has('emptyLog'), failFood: params.has('foodError'), reads: 0, actions: [] as string[] };
 const host = window as unknown as {
   a55Fixture: typeof state;
   syntheticReceiptNavigation: (owner: string, body: Record<string, unknown>) => object | undefined;
@@ -41,7 +41,7 @@ host.syntheticReceiptNavigation = (owner, body) => {
   if (body.action === 'food_history') {
     state.reads++;
     if (state.failFood) throw TypeError('Synthetic food read unavailable');
-    return { meals: [meal], total: 1, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0 };
+    return { meals: state.hasMeal ? [meal] : [], total: state.hasMeal ? 1 : 0, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0 };
   }
   if (body.action === 'food_get') return { meal };
   if (body.action === 'food_photo') return { photo: { dataUrl: sampleMeal } };
