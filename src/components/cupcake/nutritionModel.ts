@@ -32,6 +32,12 @@ export function foodDayCoverageReady(history: Pick<NutritionHistory, 'complete' 
   if (entries.length > 400 || entries.some(([date, count]) => !validDay(date) || !Number.isSafeInteger(count) || count < 1)) return false;
   return entries.reduce((total, [, count]) => total + count, 0) === pending && !byDay[day];
 }
+export function uncountedPhotoNotice(history: NutritionHistory | null | undefined, day: string): string | null {
+  const count = history?.pendingByDay?.[day];
+  return typeof count === 'number' && Number.isSafeInteger(count) && count > 0
+    ? count === 1 ? '1 saved photo hasn’t been counted' : `${count} saved photos haven’t been counted`
+    : null;
+}
 export function addDays(day: string, amount: number): string { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + amount); return d.toISOString().slice(0, 10); }
 export function dayLabel(day: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }): string {
   return new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));

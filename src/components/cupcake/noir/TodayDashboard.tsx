@@ -8,7 +8,7 @@ import { loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolve
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
 import { DAILY_STEP_GOAL, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
-import { addDays, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
+import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
 import { useSubmittedMealPhotos } from './useSubmittedMealPhotos';
 import { notifyDataChanged, useDataChanged } from '../dataChanges';
@@ -267,10 +267,12 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
     const sum = (k: 'protein_g' | 'carbs_g' | 'fat_g') => day?.meals.reduce((s, m) => s + (typeof m.total?.[k] === 'number' ? m.total[k]! : 0), 0) ?? 0;
     return { protein: sum('protein_g'), carbs: sum('carbs_g'), fat: sum('fat_g') };
   }, [day]);
-  const target = day?.target ?? null, eaten = day?.calories ?? 0, left = target !== null ? target - eaten : null;
+  const completeIntake = !!nutrition.history && foodDayCoverageReady(nutrition.history, today) && !!day?.knownCalorieCount && !day.partial;
+  const uncountedPhotos = uncountedPhotoNotice(nutrition.history, today);
+  const target = day?.target ?? null, eaten = day?.calories ?? 0, left = target !== null && completeIntake ? target - eaten : null;
   const pace = target && day ? eaten / target - Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(new Date(nowMs)));
-  const expected = target && day ? Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
+  const expected = completeIntake && target && day ? Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
   const scale = target ? [0, 1, 2, 3].map(i => fmtInt(target * i / 3 / 10) === '0' ? '0' : fmtInt(Math.round(target * i / 3 / 10) * 10)) : [];
   const dateLine = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long', month: 'short', day: 'numeric' }).format(new Date(nowMs));
 
@@ -333,8 +335,8 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const activeFastMin = fastStale ? null : fastMin;
   const freshG = latestG && latestG.at <= nowMs && nowMs - latestG.at < GLUCOSE_FRESH_MS ? latestG : null;
   const SLEEP_GOAL = SLEEP_TARGET_MIN;
-  const calorieUnavailable = nutritionError || !day || (day.meals.length ? !day.knownCalorieCount : !nutrition.history?.complete);
-  const partialIntake = !!day?.partial || !nutrition.history?.complete;
+  const calorieUnavailable = nutritionError || !day?.knownCalorieCount;
+  const partialIntake = !completeIntake;
 
   // One sleep target for the arc, the sentence in the middle and the tray: SLEEP_TARGET_MIN.
   const sleep = sleepMinutes !== null ? sleepVerdict(sleepMinutes) : null;
@@ -343,11 +345,11 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const metrics: DialMetric[] = [
     { key: 'cal', label: 'Calories', tone: 'cal', fraction: !calorieUnavailable && target ? Math.min(1, eaten / target) : null, state: calorieUnavailable ? 'empty' : calorieState(eaten, target), over: !calorieUnavailable && target ? Math.max(0, eaten / target - 1) : 0, notch: calorieUnavailable ? null : expected, scale,
       eyebrow: 'Eaten today', value: calorieUnavailable ? '—' : fmtInt(eaten), unit: calorieUnavailable ? undefined : 'kcal',
-      detail: foodReadStatus ?? (nutritionError ? <em>{status}</em> : calorieUnavailable ? 'No calorie total yet' : partialIntake ? 'Partial calorie total'
+      detail: foodReadStatus ?? (uncountedPhotos ? day?.knownCalorieCount ? `Partial total · ${uncountedPhotos}` : uncountedPhotos : null) ?? (nutritionError ? <em>{status}</em> : calorieUnavailable ? day?.meals.length ? 'Calories unavailable for logged meals' : 'No calorie total yet' : partialIntake ? 'Partial calorie total'
         : target !== null ? `${fmtInt(Math.abs(left!))} ${left! < 0 ? 'over' : 'left'} · ${fmtInt(target)} goal` : <em>{status}</em>),
       chip: calorieUnavailable ? '—' : fmtInt(eaten), chipNote: calorieUnavailable ? undefined : 'kcal eaten',
       spoken: foodReadStatus ? `Calories. ${foodReadStatus}` : calorieUnavailable && !nutritionError ? 'Calories, no total yet' : dialLabel, drill: { label: 'Food log', run: onOpenFood },
-      facts: foodReadStatus ? [{ k: 'Food log', v: foodReadStatus }] : [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${day?.partial ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(!calorieUnavailable && target !== null ? [{ k: left! >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.mealCount ?? 0) }] },
+      facts: foodReadStatus ? [{ k: 'Food log', v: foodReadStatus }] : [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${partialIntake ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(left !== null ? [{ k: left >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.mealCount ?? 0) }] },
     { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', ...[1,2,3,4].map(n => `${goalHours*n/4}h`)],
       eyebrow: activeFastMin === null ? 'Fasting' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
       detail: foodReadStatus ?? (fastStale ? <>Last logged meal {shortDate(lastMealAt!)} · {clock(lastMealAt!)}</> : activeFastMin === null ? 'No meal logged yet' : <>Since your last logged meal · <em>{activeFastMin >= FAST_GOAL ? `${goalHours} h elapsed` : `${durationLabel(FAST_GOAL - activeFastMin)} to ${goalHours} h`}</em></>),
@@ -600,10 +602,10 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       </div>
 
       <div className="nx-today-side">
-        {intake && intake.some(d => d.meals.length) && <article className="nx-panel">
-          <header><div><h3>Intake</h3><p>{intakeScrub ? `${intakeScrub.title} · ${intakeScrub.value}${intakeScrub.unit ? ` ${intakeScrub.unit}` : ''}` : (() => { const logged = intake.filter(d => d.meals.length && d.day !== today); const avg = logged.length ? logged.reduce((s, d) => s + d.calories, 0) / logged.length : null; return avg === null ? 'Last 14 days' : `Average ${fmtInt(avg)} kcal on ${logged.length} logged days`; })()}</p></div>
+        {intake && intake.some(d => d.knownCalorieCount) && <article className="nx-panel">
+          <header><div><h3>Intake</h3><p>{intakeScrub ? `${intakeScrub.title} · ${intakeScrub.value}${intakeScrub.unit ? ` ${intakeScrub.unit}` : ''}` : (() => { const logged = intake.filter(d => d.knownCalorieCount && !d.partial && d.day !== today && nutrition.history && foodDayCoverageReady(nutrition.history, d.day)); const avg = logged.length ? logged.reduce((s, d) => s + d.calories, 0) / logged.length : null; return avg === null ? 'Last 14 days' : `Average ${fmtInt(avg)} kcal on ${logged.length} logged days`; })()}</p></div>
             <button type="button" className="nx-link" onClick={onOpenFood}>Food log<ChevronRight size={14} aria-hidden="true" /></button></header>
-          <BarChart bars={intake.map(d => ({ key: d.day, label: shortDay(d.day), value: d.meals.length ? d.calories : null, title: d.day === today ? 'Today so far' : shortDay(d.day) }))}
+          <BarChart bars={intake.map(d => ({ key: d.day, label: shortDay(d.day), value: d.knownCalorieCount ? d.calories : null, title: (d.day === today ? 'Today so far' : shortDay(d.day)) + (d.partial || !foodDayCoverageReady(nutrition.history!, d.day) ? ' · partial' : '') }))}
             target={target} unit="kcal" axis={[{ index: 0, label: shortDay(days14[0]!) }, { index: 7, label: shortDay(days14[7]!) }, { index: 13, label: 'Today' }]}
             label={`Calories per day for the last 14 days${target ? `, target ${fmtInt(target)}` : ''}`} onScrub={setIntakeScrub} />
         </article>}
