@@ -23,7 +23,7 @@ import { MealEnergyClock } from './MealEnergyClockCard';
 import { useMealEnergyClock } from './useMealEnergyClock';
 import { FastingScheduleSettings } from './FastingScheduleSettings';
 
-type CommonProps = { history?: NutritionHistory | null; settings?: NutritionSettings; loading?: boolean; error?: string; onRetry?: () => void; onOpenMeal: (mealId: string) => void; now?: Date };
+type CommonProps = { history?: NutritionHistory | null; settings?: NutritionSettings; loading?: boolean; refreshing?: boolean; stale?: boolean; error?: string; historyError?: string; onRetry?: () => void; onOpenMeal: (mealId: string) => void; now?: Date };
 export type NutritionWorkspaceProps = CommonProps & { foodLogActive?: boolean; logControls?: ReactNode; reviewQueue?: ReactNode; reviewFirst?: boolean; onBack?: () => void; onOpenCapture?: () => void; onSaveSettings?: (settings: NutritionSettingVersion) => Promise<void>; unmatchedReceiptsCount?: number; onOpenReceipts?: () => void };
 
 function useNutritionClock(fixed?: Date) {
@@ -70,12 +70,16 @@ function LastMeal({ meals, now, onOpenMeal }: { meals: FoodHistoryMeal[]; now: D
 const DIAL_START = 225, DIAL_SWEEP = 270;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOpenMeal, onOpenDay, onSetBurn, mealClock }: {
+function NoirFoodHero({ daySummary, isToday, active, history, loading, refreshing, stale, historyError, onRetry, now, onOpenMeal, onOpenDay, onSetBurn, mealClock }: {
   daySummary: NutritionDay | null;
   isToday: boolean;
   active: boolean;
   history: NutritionHistory | null | undefined;
   loading?: boolean;
+  refreshing?: boolean;
+  stale?: boolean;
+  historyError?: string;
+  onRetry?: () => void;
   now: Date;
   onOpenMeal: CommonProps['onOpenMeal'];
   onOpenDay: () => void;
@@ -124,7 +128,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   const hasIntake = hasKnown;
   const heroNumber = hasIntake ? Math.round(eaten).toLocaleString('en-US') : '—';
   const heroSub = !history
-    ? (loading ? 'Loading food log…' : 'Food log unavailable')
+    ? (loading ? 'Loading food log…' : historyError || 'Food log unavailable')
     : photoNotice ? (hasKnown ? `Partial total · ${photoNotice}` : photoNotice)
     : !covered && !list.length ? 'Food history is incomplete for this day'
     : !list.length ? (isToday ? 'No meals logged yet today' : 'No meals logged on this date')
@@ -163,10 +167,17 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
       </div>
 
       {band && <MealClockDialSummary id={`${id}meal`} band={band} href="#meal-energy-clock"/>}
+      {!history && !loading && onRetry && <div className="cc-food-dial-day">
+        <button type="button" className="cc-text-button" onClick={onRetry}>Try again</button>
+      </div>}
       {history && <div className="cc-food-dial-day">
         <button type="button" className="cc-text-button nx-food-day-drill" onClick={onOpenDay}>View meals <ChevronRight size={15} aria-hidden="true" /></button>
         {isToday && hasKnown && daySummary?.expenditure === null && onSetBurn &&
           <button type="button" className="cc-text-button" onClick={onSetBurn}>Set daily burn</button>}
+        {(refreshing || stale) && <small role="status" data-food-refresh={stale ? 'failed' : 'refreshing'}>
+          {stale ? 'Couldn’t refresh · showing your last saved log' : 'Refreshing…'}
+          {stale && onRetry && <> <button type="button" className="cc-text-button" onClick={onRetry}>Try again</button></>}
+        </small>}
         {energy && energy.balance !== null && <small data-balance={energy.direction}>
           Est. {energy.balance === 0 ? 'even' : `${Math.abs(energy.balance).toLocaleString('en-US')} kcal ${energy.direction}`}{energy.today ? ' so far' : ''}
         </small>}
@@ -263,7 +274,7 @@ function NutritionSettingsForm({ settings, onSave, disclosureRef }: { disclosure
     <form onSubmit={e => { e.preventDefault(); void save(); }}><label>Daily intake target · kcal<input inputMode="decimal" type="number" min="1" max="100000" step="any" value={target} onChange={e => setTarget(e.target.value)} placeholder="Not set"/></label><label>Estimated daily expenditure · kcal<input ref={expenditureField} inputMode="decimal" type="number" min="1" max="100000" step="any" value={expenditure} onChange={e => setExpenditure(e.target.value)} placeholder="Not set"/></label><label>Apply from<input type="date" required min="2000-01-01" max={nutritionDay()} value={effective} onChange={e => setEffective(e.target.value)}/></label><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></form><p role="status">{message}</p><small>Leave a value blank to clear it from the chosen date. Earlier calendar dates keep their saved settings.</small></details>;
 }
 
-export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTINGS, loading, error, onRetry, onOpenMeal, onBack, onOpenCapture, onSaveSettings, now: fixedNow, unmatchedReceiptsCount, onOpenReceipts, logControls, reviewQueue, reviewFirst, foodLogActive = true }: NutritionWorkspaceProps) {
+export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTINGS, loading, refreshing, stale, error, historyError, onRetry, onOpenMeal, onBack, onOpenCapture, onSaveSettings, now: fixedNow, unmatchedReceiptsCount, onOpenReceipts, logControls, reviewQueue, reviewFirst, foodLogActive = true }: NutritionWorkspaceProps) {
   const now = useNutritionClock(fixedNow), today = nutritionDay(now);
   const [browsedDay, setBrowsedDay] = useState<string | null>(null), [scale, setScale] = useState<NutritionScale>('day');
   const anchor = browsedDay ?? today;
@@ -332,7 +343,7 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
   return <section className="cc-nutrition-workspace" aria-label="Food calendar">
     {onBack && <button type="button" className="cc-nutrition-link cc-nutrition-back" onClick={onBack}><ChevronLeft size={17}/> Back to Today</button>}
     {ACCOUNT_SESSIONS ? (
-      <NoirFoodHero daySummary={history ? heroDay : null} isToday={heroIsToday} active={foodLogActive} history={history} loading={loading} now={now} onOpenMeal={onOpenMeal} onOpenDay={() => openMealHistory(heroDay.day)} onSetBurn={onSaveSettings && openBurnSettings} mealClock={mealClock} />
+      <NoirFoodHero daySummary={history ? heroDay : null} isToday={heroIsToday} active={foodLogActive} history={history} loading={loading} refreshing={refreshing} stale={stale} historyError={historyError} onRetry={onRetry} now={now} onOpenMeal={onOpenMeal} onOpenDay={() => openMealHistory(heroDay.day)} onSetBurn={onSaveSettings && openBurnSettings} mealClock={mealClock} />
     ) : (
       <div className="cc-nutrition-heading"><div><span className="cc-nutrition-eyebrow">Your food log</span><h2>Food calendar</h2><p>Meals, timing, and the bigger picture.</p></div>{onOpenCapture && <button type="button" className="cc-nutrition-primary" onClick={onOpenCapture}>Add food photo</button>}</div>
     )}

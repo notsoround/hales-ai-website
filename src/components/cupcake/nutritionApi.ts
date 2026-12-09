@@ -89,7 +89,7 @@ async function readLedgerPage(cursor?: string): Promise<FoodLedgerPage> {
   return data;
 }
 export async function loadNutritionHistory(request = libraryRequest, readLedger = readLedgerPage): Promise<{ history: NutritionHistory; error: string }> {
-  let archive: FoodArchivePage = { meals: [], total: 0, pendingCount: 0, undatedLoggedCount: 0 }, archiveError = '', ledgerError = '';
+  let archive: FoodArchivePage = { meals: [], total: 0, pendingCount: 0, undatedLoggedCount: 0 }, archiveError = '', ledgerError = '', archiveCause: unknown;
   const entries: FoodLedgerEntry[] = [];
   const archiveLoad = async () => {
     const seen = new Set<string>(); let cursor: string | undefined;
@@ -115,32 +115,74 @@ export async function loadNutritionHistory(request = libraryRequest, readLedger 
       if (cursor) seen.add(cursor);
     } while (cursor);
   };
-  await Promise.all([archiveLoad().catch(e => { archiveError = e instanceof Error ? e.message : 'Saved food photos could not load.'; }), (ACCOUNT_SESSIONS ? Promise.resolve() : ledgerLoad()).catch(e => { ledgerError = e instanceof Error ? e.message : 'Older Food ledger could not load.'; })]);
+  await Promise.all([archiveLoad().catch(e => { archiveCause = e; archiveError = e instanceof Error ? e.message : 'Saved food photos could not load.'; }), (ACCOUNT_SESSIONS ? Promise.resolve() : ledgerLoad()).catch(e => { ledgerError = e instanceof Error ? e.message : 'Older Food ledger could not load.'; })]);
   // An account's only meal source failed before returning any entries. Keep this distinct from a successful empty log.
-  if (ACCOUNT_SESSIONS && archiveError && archive.meals.length === 0) throw Error(archiveError);
+  if (ACCOUNT_SESSIONS && archiveError && archive.meals.length === 0) throw archiveCause instanceof Error ? archiveCause : Error(archiveError);
   const error = [archiveError, ledgerError].filter(Boolean).join(' ');
   const history = mergeFoodHistory(archive, entries, !error);
   return { history: ACCOUNT_SESSIONS ? {...history, scope:'owned_local_saved_meals', coverageNote:'Saved meals from your account only. Private Food Sheet history is unavailable for account sign-in.'} : history, error };
 }
 
+/** A dropped connection or a timed-out/aborted request is worth one more try; a server answer, a sign-out or an account change is not. */
+export function isTransientLoadError(error: unknown): boolean {
+  const named = error as { name?: unknown; message?: unknown } | null;
+  const name = typeof named?.name === 'string' ? named.name : '', message = typeof named?.message === 'string' ? named.message : '';
+  if (name === 'AbortError') return !/account changed/i.test(message);
+  if (name === 'TypeError') return true;
+  return error instanceof Error && /failed to fetch|load failed|network ?error|timed out|aborted/i.test(message);
+}
+const FOOD_LOAD_FALLBACK = 'Couldn’t reach Cupcake right now. Try again.';
+/** Plain wording for a failed Food load. Account request errors already carry friendly copy; raw browser errors do not. */
+export function foodLoadErrorText(error: unknown): string {
+  if (isTransientLoadError(error)) return FOOD_LOAD_FALLBACK;
+  const message = error instanceof Error ? error.message.trim() : '';
+  return message && message.length <= 200 ? message : FOOD_LOAD_FALLBACK;
+}
+/** Load Food history, trying once more after a network error or abort. `canRetry` lets the caller refuse when the screen or account has moved on. */
+export async function loadNutritionHistoryRetrying(
+  load: () => Promise<{ history: NutritionHistory; error: string }> = loadNutritionHistory,
+  options: { canRetry?: () => boolean; delayMs?: number } = {},
+): Promise<{ history: NutritionHistory; error: string }> {
+  try { return await load(); }
+  catch (first) {
+    if (!isTransientLoadError(first) || (options.canRetry && !options.canRetry())) throw first;
+    await new Promise<void>(resolve => setTimeout(resolve, options.delayMs ?? 700));
+    if (options.canRetry && !options.canRetry()) throw first;
+    return await load();
+  }
+}
+
 export function useNutritionData() {
-  const [history, setHistory] = useState<NutritionHistory | null>(null), [settings, setSettings] = useState<NutritionSettings>(EMPTY_NUTRITION_SETTINGS), [loading, setLoading] = useState(false), [error, setError] = useState('');
+  const [history, setHistory] = useState<NutritionHistory | null>(null), [settings, setSettings] = useState<NutritionSettings>(EMPTY_NUTRITION_SETTINGS), [busy, setBusy] = useState(false), [error, setError] = useState(''), [historyError, setHistoryError] = useState(''), [stale, setStale] = useState(false);
   usePendingMealEstimates(history);
   const generation = useRef(0);
+  // The last history that loaded for the signed-in account. A reload keeps showing it instead of blanking the dial.
+  const lastGood = useRef<{ account: number; history: NutritionHistory } | null>(null);
   const invalidate = useCallback(() => { generation.current++; }, []);
   const reload = useCallback(async () => {
-    const current = ++generation.current; setLoading(true); setError(''); setHistory(null);
-    const [food, preferences] = await Promise.allSettled([loadNutritionHistory(), libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_get' })]);
+    const current = ++generation.current;
+    const account = ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0;
+    const prior = lastGood.current && lastGood.current.account === account ? lastGood.current.history : null;
+    setBusy(true); setError(''); setHistoryError(''); setStale(false);
+    if (!prior) { lastGood.current = null; setHistory(null); }
+    const sameScreen = () => current === generation.current && (ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0) === account;
+    const [food, preferences] = await Promise.allSettled([loadNutritionHistoryRetrying(loadNutritionHistory, { canRetry: sameScreen }), libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_get' })]);
     if (current !== generation.current) return;
     const errors: string[] = [];
     let nextHistory: NutritionHistory | null = null;
     let nextSettings: NutritionSettings = EMPTY_NUTRITION_SETTINGS;
-    if (food.status === 'fulfilled') { nextHistory = food.value.history; setHistory(nextHistory); if (food.value.error) errors.push(food.value.error); }
-    else errors.push(food.reason instanceof Error ? food.reason.message : 'Food history could not load.');
+    let failedWithKept = false, foodError = '';
+    if (food.status === 'fulfilled') { nextHistory = food.value.history; lastGood.current = { account, history: nextHistory }; setHistory(nextHistory); if (food.value.error) errors.push(food.value.error); }
+    else {
+      foodError = foodLoadErrorText(food.reason); errors.push(foodError);
+      // A failed refresh never turns known numbers into blanks, and never into zeros: keep the last good history, marked stale.
+      if (prior) { nextHistory = prior; failedWithKept = true; }
+      else { lastGood.current = null; setHistory(null); }
+    }
     if (preferences.status === 'fulfilled') { nextSettings = preferences.value.settings; setSettings(nextSettings); }
     else { setSettings(EMPTY_NUTRITION_SETTINGS); errors.push('Nutrition settings could not load. Target and energy comparisons are unavailable.'); }
     publishNutrition(nextHistory, nextSettings, errors.join(' '));
-    setError(errors.join(' ')); setLoading(false);
+    setStale(failedWithKept); setHistoryError(foodError); setError(errors.join(' ')); setBusy(false);
   }, []);
   useEffect(() => { void reload(); return invalidate; }, [reload, invalidate]);
   useDataChanged(['food', 'exercise'], () => { void reload(); });
@@ -149,5 +191,6 @@ export function useNutritionData() {
     setSettings(response.settings);
     publishNutrition(getNutritionSnapshot().history, response.settings, getNutritionSnapshot().error);
   }, []);
-  return { history, settings, loading, error, reload, saveSettings };
+  // `loading` keeps its meaning (nothing to show yet); `refreshing` is a reload over data that is already on screen.
+  return { history, settings, loading: busy && !history, refreshing: busy && !!history, stale, error, historyError, reload, saveSettings };
 }
