@@ -298,12 +298,10 @@ try {
       await page.waitForFunction(() => document.querySelector('.nx-weightline')?.textContent?.includes('194.2'));
       assert.ok(weightCalls > beforeRetry, 'tapping failed weight row retries weight_list');
 
-      // > 24h stale fasting shows '—' and Last logged meal
-      const fastingTab = page.getByRole('tab', { name: /Fasting/ });
-      assert.match(await fastingTab.innerText(), /—/, 'stale >24h fasting chip shows em-dash');
-      await fastingTab.click();
-      assert.equal(await page.locator('.nx-md-centre .nx-big').innerText(), '—');
-      assert.match(await page.locator('.nx-md-detail').innerText(), /Last logged meal/);
+      // Stale fasting stays out of the dial. Its last meal is available on drilldown.
+      assert.equal(await page.getByRole('tab', { name: /Fasting/ }).count(), 0);
+      await page.locator('.nx-md-unavailable > summary').click();
+      await page.getByRole('region', {name: 'Fasting', exact: true}).getByText(/Last logged meal/).first().waitFor();
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
@@ -329,7 +327,7 @@ try {
     try {
       await page.locator('.nx-macros').waitFor();
       await page.getByRole('button', { name: 'Set today’s commitment', exact: true }).click();
-      await page.getByLabel('Custom commitment for today', { exact: true }).fill('Log breakfast');
+      await page.getByLabel('Custom commitment for today', { exact: true }).fill('Log one meal');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.nx-sky-stage')?.getAttribute('data-mood') === 'radiant');
       assert.equal(await page.locator('.nx-commit').getAttribute('data-done'), 'true');

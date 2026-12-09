@@ -13,7 +13,7 @@ import { MealCamera } from './MealCamera';
 import { captureLabel, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queuePreparedReceipt, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
 import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
-import { notifyDataChanged } from './dataChanges';
+import { notifyMealLogged, notifyDataChanged } from './dataChanges';
 import { pendingPhotoQuestion } from './photoClarification';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 import type { FoodMeal } from './DashboardView';
@@ -94,7 +94,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
           && !document.querySelector('dialog[open], [aria-modal="true"]')) setFollowupMeal(saved.meal.id);
       }
     }
-    await reloadDrafts(); notifyDataChanged('food'); onSavedRef.current();
+    await reloadDrafts(); notifyMealLogged(saved.meal.id); onSavedRef.current();
   }, [active, store, reloadDrafts]);
   const check = useCallback(async (original: PhotoIntent) => {
     active(); if (current.current?.request_id !== original.request_id || completed.current.has(original.request_id)) return; setError(''); setMissing(false);

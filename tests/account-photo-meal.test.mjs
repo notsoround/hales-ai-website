@@ -177,13 +177,22 @@ try {
   await followupCases();
   if (!process.argv.includes('--followup-only')) {
   const normal = await open(), page = normal.page;
+  await page.evaluate(() => {
+    window.confirmedMealIds = [];
+    window.addEventListener('cupcake-account-meal-logged', event => window.confirmedMealIds.push(event.detail));
+  });
   await page.getByText('Portions, meal time & how it works', { exact: true }).click();
   await page.getByLabel('Portion or meal note (optional)').fill('Half the rice');
   await mode(page, 'holdGet'); await choose(page);
   await page.waitForFunction(() => window.photoFixture.held === 'get');
   assert.equal(await page.getByRole('heading', { name: 'Meal saved to your food log', exact: true }).count(), 0);
   assert.equal(await page.evaluate(() => window.photoFixture.savedCallbacks), 0);
+  assert.deepEqual(await page.evaluate(() => window.confirmedMealIds), [], 'wait for the saved photo readback');
   await page.evaluate(() => window.photoFixture.release()); await saved(page);
+  await page.waitForFunction(() => window.confirmedMealIds.length === 1);
+  const confirmedId = await page.evaluate(() => window.confirmedMealIds[0]);
+  const savedRead = await page.evaluate(() => window.photoFixture.requests.find(row => row.body.action === 'food_get'));
+  assert.equal(confirmedId, savedRead.body.mealId);
   const first = (await uploads(page))[0].body;
   assert.equal(first.confirm_consumed, true); assert.equal(first.estimate_visible_portion, true); assert.equal(first.note, 'Half the rice');
   assert.equal(first.photo_time_basis, 'file_last_modified'); assert.equal(first.consumed_at, first.photo_taken_at);

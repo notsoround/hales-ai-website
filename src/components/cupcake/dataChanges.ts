@@ -7,6 +7,12 @@ const EVENT = 'cupcake-account-data-changed';
 export function notifyDataChanged(area: DataArea) {
   window.dispatchEvent(new CustomEvent<DataArea>(EVENT, { detail: area }));
 }
+export const MEAL_LOGGED_EVENT = 'cupcake-account-meal-logged';
+/** Only a confirmed new meal can offer a next step while the owner is in Food. */
+export function notifyMealLogged(mealId: string) {
+  window.dispatchEvent(new CustomEvent<string>(MEAL_LOGGED_EVENT, { detail: mealId }));
+  notifyDataChanged('food');
+}
 /** Everything may be stale (the connection came back, or the app was reopened after a while): each listener reloads once. */
 export function notifyAllDataChanged() {
   window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: '*' }));

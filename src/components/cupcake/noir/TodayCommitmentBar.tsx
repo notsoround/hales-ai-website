@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Check, ChevronDown, Cloud, CloudRain, CloudSun, MoonStar, Pause, Play, Sun, X } from 'lucide-react';
 import type { SkyPreference } from '../accountSkyPreference';
 import type { DayPhase, SkyMood, SkyState } from './livingSky';
+import { CommitmentChoices } from './CommitmentChoices';
 import type { TodayCommitment } from './todayCommitment';
 
 function SkyIcon({ phase, mood }: { phase: DayPhase; mood: SkyMood }) {
@@ -41,10 +42,8 @@ export function TodayCommitmentBar({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
 
-  const submitDraft = () => {
-    const clean = draft.trim();
-    if (!clean) return;
-    onCommit(clean);
+  const pick = (text: string) => {
+    onCommit(text);
     setDraft('');
     setOpen(false);
   };
@@ -110,40 +109,7 @@ export function TodayCommitmentBar({
       {open && (
         <div className="nx-commit-tray">
           <p className="nx-commit-prompt">{sky.prompt}</p>
-          <div className="nx-commit-chips" role="group" aria-label="Suggested commitments">
-            {suggestions.map(item => (
-              <button
-                key={item}
-                type="button"
-                className={`nx-commit-chip${commitment?.text === item ? ' is-active' : ''}`}
-                onClick={() => {
-                  onCommit(item);
-                  setOpen(false);
-                }}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-          <form
-            className="nx-commit-form"
-            onSubmit={e => {
-              e.preventDefault();
-              submitDraft();
-            }}
-          >
-            <input
-              type="text"
-              maxLength={80}
-              value={draft}
-              placeholder="Or write one move for today…"
-              aria-label="Custom commitment for today"
-              onChange={e => setDraft(e.target.value)}
-            />
-            <button type="submit" disabled={!draft.trim()}>
-              Save
-            </button>
-          </form>
+          <CommitmentChoices suggestions={suggestions} selected={commitment?.text} draft={draft} setDraft={setDraft} onPick={pick} />
           <div className="nx-commit-foot">
             <button type="button" className="nx-commit-motion" onClick={onToggleSkyPref}>
               {skyPref === 'living' ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}

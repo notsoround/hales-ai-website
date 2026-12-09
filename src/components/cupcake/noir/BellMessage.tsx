@@ -4,21 +4,29 @@ import { personalStorage } from '../personalStorage';
 import type { TodayGuidance } from './todayGuidance';
 import './bell-message.css';
 
+const GOAL_INVITATION = 'Ready to pick a goal for today?';
+
 type MessageProps = {
   message: TodayGuidance;
   assistant: string;
   onAction: () => void;
+  onPickGoal?: () => void;
+  goalText?: string;
   onClose?: () => void;
 };
 
-export function BellMessage({ message, assistant, onAction, onClose }: MessageProps) {
+export function BellMessage({ message, assistant, onAction, onClose, onPickGoal, goalText }: MessageProps) {
   return <section className="nx-bell-message" aria-label={`Message from ${assistant}`}>
     <span className="nx-bell-author"><MessageCircle size={14} aria-hidden="true" />{assistant}</span>
     <h3>{message.title}</h3>
     <p>{message.detail}</p>
-    <button type="button" className="nx-bell-action" onClick={onAction}>
-      {message.actionLabel}<ArrowRight size={14} aria-hidden="true" />
-    </button>
+    {goalText && <p className="nx-bell-current-goal">Today’s goal · {goalText}</p>}
+    <div className="nx-bell-actions">
+      <button type="button" className="nx-bell-action" onClick={onPickGoal ?? onAction}>
+        {onPickGoal ? GOAL_INVITATION : message.actionLabel}<ArrowRight size={14} aria-hidden="true" />
+      </button>
+      {onPickGoal && <button type="button" className="nx-bell-review" onClick={onAction}>{message.actionLabel}</button>}
+    </div>
     {onClose && <button type="button" className="nx-bell-dismiss" aria-label="Dismiss message" onClick={onClose}><X size={16} aria-hidden="true" /></button>}
   </section>;
 }
@@ -38,7 +46,7 @@ function foregroundIsBusy() {
 }
 
 /** Nonmodal preview. The matching action remains available when the bell is opened. */
-export function BellMessagePreview({ message, assistant, onAction, anchor, day, eligible, centerOpen }: MessageProps & {
+export function BellMessagePreview({ message, assistant, onAction, onPickGoal, anchor, day, eligible, centerOpen }: MessageProps & {
   anchor: RefObject<HTMLButtonElement>; day: string; eligible: boolean; centerOpen: boolean;
 }) {
   const id = message.mealId || `${message.state}/${message.actionLabel}`;
@@ -61,14 +69,26 @@ export function BellMessagePreview({ message, assistant, onAction, anchor, day, 
     setPaused(false);
     if (centerOpen) { remember(); return; }
     if (!eligible || offered.current.has(key) || seenMessages(day).includes(id)) return;
+    // Saving a meal can finish while its camera or review sheet is still in front.
+    // Offer the new step when that sheet closes without interrupting the photo flow.
+    let observer: MutationObserver | undefined;
     const offer = () => {
-      if (foregroundIsBusy() || offered.current.has(key) || seenMessages(day).includes(id)) return;
+      if (document.hidden || offered.current.has(key) || seenMessages(day).includes(id)) return;
+      if (foregroundIsBusy()) {
+        if (!observer) {
+          observer = new MutationObserver(offer);
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true,
+            attributeFilter: ['hidden', 'open', 'aria-modal'] });
+        }
+        return;
+      }
+      observer?.disconnect();
       remember();
       setVisible(key);
     };
     const timer = window.setTimeout(offer, 550);
     document.addEventListener('visibilitychange', offer);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', offer); };
+    return () => { clearTimeout(timer); observer?.disconnect(); document.removeEventListener('visibilitychange', offer); };
   }, [eligible, centerOpen, day, id, key, remember]);
 
   const hide = useCallback(() => {
@@ -114,10 +134,10 @@ export function BellMessagePreview({ message, assistant, onAction, anchor, day, 
       document.removeEventListener('visibilitychange', visibility);
     };
   }, [active, hide]);
-  return <><span className="cc-account-nav-sr-only" role="status">{active ? `${assistant}. ${message.title} ${message.detail}` : ''}</span>
+  return <><span className="cc-account-nav-sr-only" role="status">{active ? `${assistant}. ${message.title} ${message.detail}${onPickGoal ? ' ' + GOAL_INVITATION : ''}` : ''}</span>
     {active && <div className="nx-bell-preview" ref={box} onPointerEnter={e => { if (e.pointerType === 'mouse') setPaused(true); }}
     onPointerLeave={() => setPaused(!!box.current?.contains(document.activeElement))}
     onFocus={() => setPaused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPaused(false); }}>
-    <BellMessage message={message} assistant={assistant} onClose={hide} onAction={() => { hide(); onAction(); }} />
+    <BellMessage message={message} assistant={assistant} onClose={hide} onPickGoal={onPickGoal && (() => { hide(); onPickGoal(); })} onAction={() => { hide(); onAction(); }} />
   </div>}</>;
 }

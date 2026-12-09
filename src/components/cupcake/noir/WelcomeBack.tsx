@@ -18,6 +18,7 @@ export type TodayRecapSnapshot = {
   sleepLabel: string;
   moodLabel?: string;
   photoProcessing?: boolean;
+  goalSuggestions?: string[];
 };
 
 export type HeaderRecap = {

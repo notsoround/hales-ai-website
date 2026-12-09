@@ -3,11 +3,14 @@ import { createPortal } from 'react-dom';
 import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
 import { AccountRequestError } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
-import { notifyDataChanged, useDataChanged } from '../dataChanges';
+import { MEAL_LOGGED_EVENT, notifyDataChanged, useDataChanged } from '../dataChanges';
 import { loadNutritionHistory, useNutritionSnapshot } from '../nutritionApi';
-import { useTodayGuidance } from '../todayGuidancePreference';
+import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
 import { useNowMinute } from '../useNowMinute';
 import { SavedMealDialog } from '../SavedMealDialog';
+import { CommitmentChoices } from './CommitmentChoices';
+import { mealGoals } from './livingSky';
+import { readTodayCommitment, useTodayCommitment } from './todayCommitment';
 import { todayGuidance } from './todayGuidance';
 import { BellMessage, BellMessagePreview } from './BellMessage';
 import { useBackClose } from '../nativeFeel';
@@ -358,19 +361,41 @@ function ItemIcon({ kind }: { kind: NotificationActionItem['kind'] }) {
   return <Bell size={16} aria-hidden="true" />;
 }
 
+function BellGoalPicker({ suggestions, onPick }: { suggestions: string[]; onPick: (text: string) => boolean }) {
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
+  return <section className="nx-bell-message nx-bell-goals" aria-label="Pick today’s goal">
+    <h3 ref={title} tabIndex={-1}>Pick a goal for today</h3>
+    <CommitmentChoices suggestions={suggestions} draft={draft} setDraft={setDraft} onPick={text => setError(!onPick(text))} />
+    {error && <p role="alert">Couldn’t save your goal on this device. Try again.</p>}
+  </section>;
+}
+
 export function NotificationsPopover({
   onNavigate,
   onSummary,
-  recap, ownerName = 'there', previewOnToday = false,
+  recap, ownerName = 'there', previewSurface,
 }: {
   onNavigate: (target: NotificationTarget) => void;
   onSummary?: (summary: NotificationsSummarySnapshot) => void;
   recap?: HeaderRecap;
   ownerName?: string;
-  previewOnToday?: boolean;
+  previewSurface?: 'feed' | 'snap';
 }) {
+  const previewOnToday = previewSurface === 'feed';
+  const [justLoggedId, setJustLoggedId] = useState<string | null>(null);
+  useEffect(() => {
+    setJustLoggedId(null);
+    if (previewSurface !== 'snap') return;
+    const onLogged = (event: Event) => setJustLoggedId((event as CustomEvent<string>).detail);
+    window.addEventListener(MEAL_LOGGED_EVENT, onLogged);
+    return () => window.removeEventListener(MEAL_LOGGED_EVENT, onLogged);
+  }, [previewSurface]);
   const reviewEnabled = useLab('missed-call-review');
   const [open, setOpen] = useState(false);
+  const [goalForDay, setGoalForDay] = useState<string | null>(null);
   const [showRecap, setShowRecap] = useState(false);
   const recapId = useId();
   const [loading, setLoading] = useState(false);
@@ -444,6 +469,7 @@ export function NotificationsPopover({
 
   const close = useCallback((byPointer = false) => {
     setOpen(false);
+    setGoalForDay(null);
     if (byPointer) {
       triggerRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
     } else {
@@ -471,6 +497,8 @@ export function NotificationsPopover({
   const day = nutritionDay(new Date(now));
   const nutrition = useNutritionSnapshot();
   const guidanceEnabled = useTodayGuidance();
+  const nextStepEnabled = useNextStepVisible();
+  const { commitment, commit } = useTodayCommitment(day);
   const [reviewMealId, setReviewMealId] = useState<string | null>(null);
   const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string } | null>(null);
   // A direct visit to another tab may precede the first Today read. Fetch only when the owner opens the bell.
@@ -506,6 +534,7 @@ export function NotificationsPopover({
 
   const handleToggle = () => {
     setInboxFood(null);
+    setGoalForDay(null);
     const next = !open;
     setOpen(next);
     if (next) {
@@ -513,6 +542,24 @@ export function NotificationsPopover({
       markSeen(summary);
       void refresh();
     }
+  };
+
+  const currentGoal = commitment?.day === day ? commitment : null;
+  const offerGoal = nextStepEnabled && message.action === 'meal' && !currentGoal && !food.error;
+  const previewAfterSave = previewSurface === 'snap' && offerGoal && justLoggedId === message.mealId;
+  const snapshot = recap?.snapshot;
+  const suggestions = snapshot?.day === day && (snapshot.mealsToday ?? 0) > 0 ? snapshot.goalSuggestions : undefined;
+  const openGoalPicker = () => {
+    if (!open) handleToggle();
+    setGoalForDay(day);
+  };
+  const saveGoal = (text: string) => {
+    if (nutritionDay() !== day) { close(); return false; }
+    // A goal chosen on Today or in another tab wins over an older open prompt.
+    if (!readTodayCommitment(day) && !commit(text)) return false;
+    setGoalForDay(null);
+    panelRef.current?.focus({ preventScroll: true });
+    return true;
   };
 
   const handlePick = (item: NotificationActionItem) => {
@@ -548,15 +595,15 @@ export function NotificationsPopover({
       </button>
 
       {hasMessage && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
-        anchor={triggerRef} eligible={previewOnToday && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
-        centerOpen={open} onAction={actOnMessage} />}
+        anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
+        centerOpen={open} onAction={actOnMessage} onPickGoal={offerGoal ? openGoalPicker : undefined} />}
       {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || inboxFood?.history?.meals || []} onSelect={setReviewMealId}
         returnFocus={triggerRef} onClose={() => setReviewMealId(null)} onUpdated={() => notifyDataChanged('food')} />, appRoot)}
 
       {open && (
         <>
           <div className="nx-notif-scrim" aria-hidden="true" onClick={() => close(true)} />
-          <div ref={panelRef} className="nx-notif-panel" role="dialog" aria-label={recap ? 'Notifications and recap' : 'Notifications'}>
+          <div ref={panelRef} className="nx-notif-panel" tabIndex={-1} role="dialog" aria-label={recap ? 'Notifications and recap' : 'Notifications'}>
             <header className="nx-notif-head">
               <div>
                 <strong>Notifications</strong>
@@ -583,7 +630,10 @@ export function NotificationsPopover({
               </div>
             </header>
 
-            {hasMessage && <BellMessage message={message} assistant={recap.assistantName} onAction={actOnMessage} />}
+            {hasMessage && (goalForDay === day && offerGoal
+              ? <BellGoalPicker suggestions={suggestions ?? Object.values(mealGoals)} onPick={saveGoal} />
+              : <BellMessage message={message} assistant={recap.assistantName} onAction={actOnMessage}
+                  onPickGoal={offerGoal ? openGoalPicker : undefined} goalText={nextStepEnabled && message.action === 'meal' ? currentGoal?.text : undefined} />)}
             {recap && <div className="nx-notif-recap">
               <button type="button" className="nx-notif-recap-toggle" aria-expanded={showRecap} aria-controls={recapId}
                 onClick={() => setShowRecap(value => !value)}>
