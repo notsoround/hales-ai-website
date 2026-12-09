@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useBackClose } from './nativeFeel';
 import AnswerText from './AnswerText';
 import { ArrowLeft, Check, Copy, Download, FileText, Loader2, Send } from 'lucide-react';
-import { analysisPacket, conversationPacket, libraryRequest, openPrint, safeFilename, saveFile, sourceText, type Analysis, type Conversation, type Source } from './library';
+import { analysisPacket, conversationPacket, isCallNote, libraryRequest, openPrint, safeFilename, saveFile, sourceText, type Analysis, type Conversation, type Source } from './library';
 import { ReadAloudButton } from './ReadAloudButton';
 import { isPhoneCall } from './phoneCallHistory';
 
@@ -22,8 +22,9 @@ export function AnalysisCard({ analysis, hideUnavailable = false }: { analysis: 
   return <article className="cc-analysis"><div className="cc-analysis-meta"><span>{analysis.model || 'Saved analysis'}</span>{analysis.createdAt && <time>{new Date(analysis.createdAt).toLocaleString()}</time>}</div>{analysis.message && <h3>{analysis.message}</h3>}<AnswerText text={analysis.reply||''}/><p className="cc-muted cc-small">Saved in your library. Cupcake can find this answer later. It stays an interpretation until you save a decision in your own words.</p><SourceList sources={analysis.sources} /><div className="cc-answer-actions"><ReadAloudButton text={analysis.reply || ''} label="Play answer" /><button className="cc-text-button" onClick={() => void navigator.clipboard.writeText(analysis.reply || '').then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => setError('Copy is unavailable in this browser. Use Download instead.'))}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? 'Copied' : 'Copy answer'}</button><button className="cc-text-button" onClick={() => saveFile(analysisPacket(analysis), `${safeFilename(analysis.message || 'Cupcake analysis')}.md`)}><Download size={15} />Download answer</button>{!quiet&&<button className="cc-text-button" disabled={ACCOUNT_SESSIONS} onClick={()=>{setDecisionOpen(v=>!v);setSaved(false);}}>Save a decision</button>}</div>{ACCOUNT_SESSIONS&&!quiet&&<p className="cc-muted cc-small">Saving decisions is not available for account sign-in yet. Your saved answer, sources and downloads remain available.</p>}{decisionOpen&&!ACCOUNT_SESSIONS&&<div className="cc-decision-form"><label className="cc-label">What have you decided?<textarea rows={3} value={decision} onChange={e=>setDecision(e.target.value)} maxLength={4000} placeholder="In your own words: what to do, what to avoid, or what to remember…"/></label>{lastLine && <button type="button" className="cc-text-button" onClick={() => setDecision(lastLine.slice(0, 4000))}>Use the last line from this answer</button>}<p className="cc-muted cc-small">Your reviewed decision goes into the decision register and becomes searchable across Cupcake. The AI's proposal and original source stay unchanged.</p><button className="cc-primary" disabled={saving||!decision.trim()} onClick={()=>void saveDecision()}>{saving?'Saving…':'Save my decision'}</button></div>}{saved&&<p className="cc-notice" role="status">Your decision is saved in the private library. Review your day lists it with your other decisions.</p>}{error && <p role="alert">{error}</p>}</article>;
 }
 
-export default function ConversationPanel({ record, onClose, onAsk, onRetry, onOrganized, asking, questionError, retrying = false }: {
+export default function ConversationPanel({ record, onClose, onAsk, onRetry, onOpenDocument, onOrganized, asking, questionError, openingDocument = false, retrying = false }: {
   record: Conversation; onClose: () => void; onAsk: (message: string) => Promise<void>; onRetry?: () => void;
+  onOpenDocument?: (id: string) => Promise<void>; openingDocument?: boolean;
   asking: boolean; questionError?: string; retrying?: boolean; onOrganized?: (project:string,tags:string[])=>void;
 }) {
   // A phone call opened from the call list is named in the address (&call=<id>): Back closes it, and closing clears it.
@@ -61,8 +62,24 @@ export default function ConversationPanel({ record, onClose, onAsk, onRetry, onO
   const sourceType = phoneCall && !isRecording ? (record.sourceApp === 'Cupcake phone transcript' ? 'Transcript' : 'Saved record') : isChannelMessage ? 'Captured channel message' : isRecording ? 'Recording' : record.kind === 'note' ? 'Imported note' : 'Imported conversation';
   const latestModel = [...(record.chat || [])].reverse().find(m => m.role !== 'user' && m.model)?.model || record.chatModel;
   async function submit() { const message = question.trim(); if (ACCOUNT_SESSIONS || !message || asking || !ready) return; try { await onAsk(message); setQuestion(''); } catch { /* Keep the draft question for retry. */ } }
+  const backToLibrary = <button className="cc-text-button" onClick={close}><ArrowLeft size={17} />Back to library</button>;
+  if (ACCOUNT_SESSIONS && isCallNote(record)) {
+    const original = Array.isArray(record.sourceIds) && record.sourceIds.length === 1 ? record.sourceIds[0] : null;
+    const canOpenOriginal = typeof original === 'string' && original !== record.id && /^(?:doc|rec)_[a-f0-9]{32}$/.test(original);
+    return <div className="cc-detail" role="dialog" aria-modal="false" aria-label="Call note">
+      {backToLibrary}
+      <h2>Call note</h2>
+      <time className="cc-muted cc-small" dateTime={record.createdAt}>{new Date(record.createdAt).toLocaleString()}</time>
+      <p className="cc-call-note-body">{record.text}</p>
+      {canOpenOriginal && onOpenDocument &&
+        <button className="cc-secondary" disabled={openingDocument} onClick={() => void onOpenDocument(original)}>
+          <FileText size={16} aria-hidden="true" />{openingDocument ? 'Opening call…' : 'Open original call'}
+        </button>}
+      {questionError && <p role="alert" className="cc-error">{questionError}</p>}
+    </div>;
+  }
   return <div className="cc-detail" role="dialog" aria-modal="false" aria-label={phoneCall ? 'Phone call details' : 'Conversation details'}>
-    <button className="cc-text-button" onClick={close}><ArrowLeft size={17} />Back to library</button>
+    {backToLibrary}
     <div className="cc-analysis-meta"><span>{phoneCall ? callLabel : record.sourceApp ? `${record.sourceApp} · ${sourceType}` : sourceType}</span><time>{new Date(record.createdAt).toLocaleString()}</time></div>
     <h2>{record.title}</h2>
     {callOnly ? (record.project || !!record.tags?.length) && <p className="cc-muted cc-small">{[record.project, ...(record.tags || [])].filter(Boolean).join(' · ')}</p> : <div className="cc-heading-row"><span className="cc-muted cc-small">{record.project||'Unfiled'}{record.tags?.length?` · ${record.tags.join(' · ')}`:''}</span>{!ACCOUNT_SESSIONS&&<button className="cc-text-button" onClick={()=>void openOrganization()}>Organize</button>}</div>}

@@ -39,6 +39,22 @@ window.fetch = async (input, init) => {
   if (route === '/api/account/recordings/list' && ACCOUNT_SESSIONS && context === identity.account_id) return ok({ recordings: [] });
   if (route === '/api/account/session') return ok({ identity });
   if (ACCOUNT_SESSIONS ? route !== '/api/account/data' || context !== identity.account_id : route !== '/cupcake-library') throw Error('Incorrect transport or account context.');
+  if (new URLSearchParams(location.search).has('callNotes')) {
+    const originals = ['Cupcake phone transcript', 'Cupcake account voice'].map((sourceApp, i) => ({
+      ...documents[0], id: 'doc_' + String(i + 1).repeat(32), title: 'Original fixture ' + sourceApp, kind: 'conversation', sourceApp,
+    }));
+    const notes = [...originals.map(o => o.id), undefined, 'https://untrusted.invalid'].map((id, i) => {
+      const text = ['Bring the blue folder.', 'Take the train tomorrow.', 'An unlinked note.', 'A note without a usable source.'][i];
+      return { ...documents[0], id: 'doc_' + String(i + 5).repeat(32), sourceApp: 'Cupcake call notes',
+        sourceIds: id ? [id] : [], title: 'Call note · ' + text, text, tags: ['Call note'] };
+    });
+    if (action === 'list' && body.sourceFilter === 'artifacts') return ok({documents: notes, projects: [], browseTotal: notes.length, libraryTotal: notes.length});
+    if (action === 'fetch') {
+      const record = [...notes, ...originals].find(r => r.id === body.id);
+      if (!record) throw Error('Unexpected fixture document ID');
+      return ok({ document: record });
+    }
+  }
   if (action === 'list' && body.sourceFilter === 'artifacts' && new URLSearchParams(location.search).has('artifactPages')) {
     const items = Array.from({ length: 502 }, (_, i) => ({
       ...documents[0], id: 'paged_' + i, title: 'Synthetic paged item ' + i,
