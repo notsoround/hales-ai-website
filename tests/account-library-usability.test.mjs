@@ -109,6 +109,32 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.deepEqual(outside, []); assert.deepEqual(errors, []);
         assert.deepEqual(await page.evaluate(() => window.libraryNavigationFixture.blocked), []);
+        await page.goto(base + 'cupcake/account?callNotes=1');
+        await tab('All Content').click();
+        for (const [text, source] of [
+          ['Bring the blue folder.', 'Cupcake phone transcript'], ['Take the train tomorrow.', 'Cupcake account voice'],
+          ['An unlinked note.', null], ['A note without a usable source.', null],
+        ]) {
+          const started = await page.evaluate(() => performance.timeOrigin);
+          const row = page.locator('.cc-library-item').filter({hasText: text});
+          assert.equal((await row.textContent()).match(/Call note/g)?.length, 1);
+          await row.click();
+          const note = page.getByRole('dialog', {name:'Call note', exact:true});
+          await note.getByText(text, {exact:true}).waitFor();
+          assert.equal(await note.getByText(/complete conversation packet|imported note/i).count(), 0);
+          const open = note.getByRole('button', {name:'Open original call', exact:true});
+          if (source) {
+            await open.click();
+            const original = page.getByRole('dialog').filter({has: page.getByRole('heading', {name: 'Original fixture ' + source, exact: true})});
+            await original.waitFor();
+            assert.equal(await page.evaluate(() => performance.timeOrigin), started);
+            await original.getByRole('button', {name:'Back to library'}).click();
+          } else {
+            assert.equal(await open.count(), 0);
+            await note.getByRole('button', {name:'Back to library'}).click();
+          }
+        }
+        assert.deepEqual(outside, []); assert.deepEqual(errors, []);
         await context.close(); cases++;
         console.log(`PASS ${browserName} account ${width}: truthful capabilities, source/search/exports, independently saved review reads and failure isolation`);
       }

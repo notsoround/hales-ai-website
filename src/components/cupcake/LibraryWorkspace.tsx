@@ -9,7 +9,7 @@ import ConversationPanel, { AnalysisCard } from './ConversationPanel';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
 import LibraryFinder from './LibraryFinder';
 import type { SavedTalk } from './voiceHistory';
-import { libraryRequest, parseConversationImport, uploadLabel, type Analysis, type Conversation, type ImportCandidate, type Project, type Source } from './library';
+import { isCallNote, libraryRequest, parseConversationImport, uploadLabel, type Analysis, type Conversation, type ImportCandidate, type Project, type Source } from './library';
 import './library-layout.css';
 import './noir/assistant/noir-library.css';
 import { ACCOUNT_SESSIONS } from './accountMode';
@@ -269,7 +269,7 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
   async function openDocument(id: string) {
     if (id.startsWith('rec_') && !ACCOUNT_SESSIONS) { onOpenRecording(id.slice(4)); return; }
     setLoading(true); setError(''); setDetailError('');
-    try { const d = await libraryRequest<{ document: Conversation }>({ action: 'fetch', id }); setSelected(d.document); } catch (e) { setError((e as Error).message); } finally { setLoading(false); }
+    try { const d = await libraryRequest<{ document: Conversation }>({ action: 'fetch', id }); setSelected(d.document); } catch (e) { if (selected && isCallNote(selected)) setDetailError((e as Error).message); else setError((e as Error).message); } finally { setLoading(false); }
   }
   async function askLibrary() {
     const message = question.trim(); if (ACCOUNT_SESSIONS || !message || asking) return; setAsking(true); setError(''); const isTriage = view === 'Projects';
@@ -364,7 +364,11 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
       </> : <>
         <div className="cc-heading-row"><h3>{documents !== null && orderedRecords.length ? (shownRecords.length < displayedTotal ? `${shownRecords.length} of ${displayedTotal} items` : `${shownRecords.length} ${shownRecords.length === 1 ? 'item' : 'items'}`) : 'Your source library'}</h3>{documents !== null && <span className="cc-muted cc-small">{counts.browseTotal} {counts.browseTotal === 1 ? 'artifact' : 'artifacts'} · {counts.libraryTotal} {counts.libraryTotal === 1 ? 'source' : 'sources'}</span>}</div>
         {documents === null ? (loading ? <p className="cc-muted">Loading your private library…</p> : libraryFailed ? <div className="cc-card"><p>Library couldn't load</p><button className="cc-secondary" onClick={() => void refresh()}>Retry</button></div> : <p className="cc-muted">Refresh to connect your library.</p>) : orderedRecords.length ? <>
-          {shownRecords.map(r => <button className="cc-library-item" key={r.id} onClick={() => void openDocument(r.id)}><span><span className="cc-kind">{r.sourceApp || r.kind || 'Recording'}{r.project ? ` · ${r.project}` : ''}</span><strong>{r.title}</strong><small>{new Date(r.createdAt).toLocaleString()}{r.tags?.length ? ` · ${r.tags.join(' · ')}` : ''}</small>{r.status === 'uploading' && (r.totalBytes||r.expectedBytes) && <small>{uploadLabel(r.receivedBytes || 0, r.totalBytes||r.expectedBytes||0)}</small>}</span><span className={`cc-status cc-status-${r.status}`}>{statusName(r.status)}<ArrowUpRight size={14} /></span></button>)}
+          {shownRecords.map(r => {
+            const callNote = ACCOUNT_SESSIONS && isCallNote(r);
+            const tags = callNote ? r.tags?.filter(tag => tag !== 'Call note') : r.tags;
+            return <button className="cc-library-item" key={r.id} onClick={() => void openDocument(r.id)}><span><span className="cc-kind">{callNote ? 'Call note' : r.sourceApp || r.kind || 'Recording'}{r.project ? ` · ${r.project}` : ''}</span><strong>{callNote ? r.title.replace(/^Call note · /, '') : r.title}</strong><small>{new Date(r.createdAt).toLocaleString()}{tags?.length ? ` · ${tags.join(' · ')}` : ''}</small>{r.status === 'uploading' && (r.totalBytes||r.expectedBytes) && <small>{uploadLabel(r.receivedBytes || 0, r.totalBytes||r.expectedBytes||0)}</small>}</span><span className={`cc-status cc-status-${r.status}`}>{statusName(r.status)}<ArrowUpRight size={14} /></span></button>;
+          })}
         </> : filter ? <p className="cc-muted">{artifactCursor ? 'No items for this project in the loaded history.' : 'No items for this project.'}</p> : <div className="cc-card"><Layers size={26} /><h3>Start with a conversation that matters.</h3><p className="cc-muted">{ACCOUNT_SESSIONS ? 'Your chats, transcripts, and saved sources appear here automatically.' : 'Record or import audio, or bring a selected conversation from another assistant.'}</p></div>}
         {(hasCachedRows || artifactCursor) && <button className="cc-secondary" disabled={readingOlder} onClick={showMoreArtifacts}>{readingOlder ? 'Loading older items…' : hasCachedRows ? 'Load more' : 'Load older items'}</button>}
       </>}
@@ -393,7 +397,7 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
     {tabs.filter(t => t !== view).map(t => <div key={t} role="tabpanel" id={`${tabId}-panel-${viewKeys[t]}`} aria-labelledby={`${tabId}-tab-${viewKeys[t]}`} hidden />)}
     {openedAnalysis&&<div className="cc-detail" role="dialog" aria-modal="false" aria-label="Saved analysis"><button className="cc-text-button" onClick={()=>setOpenedAnalysis(null)}>Close analysis</button><AnalysisCard analysis={openedAnalysis}/></div>}
     <datalist id="cc-project-names">{contextNames.map(name => <option key={name} value={name} />)}</datalist>
-    {selected && <ConversationPanel key={selected.id} record={selected} onClose={() => setSelected(null)} onAsk={askDocument} asking={detailAsking} questionError={detailError} onOrganized={(project,tags)=>{setSelected(current=>current?{...current,project,tags}:current);void refresh(true);}} />}
+    {selected && <ConversationPanel key={selected.id} record={selected} onClose={() => setSelected(null)} onOpenDocument={openDocument} openingDocument={loading} onAsk={askDocument} asking={detailAsking} questionError={detailError} onOrganized={(project,tags)=>{setSelected(current=>current?{...current,project,tags}:current);void refresh(true);}} />}
     {selected && selectedTranscript && (
       <details className="nx-library-updates-dock">
         <summary>Extract &amp; log updates from transcript</summary>

@@ -49,3 +49,5 @@
   display: inline-flex; align-items: center; gap: .4rem; min-height: 44px;
 }
 .cc-call-review summary { display: list-item; align-content: center; cursor: pointer; }
+
+.cc-call-note-body { white-space: pre-wrap; overflow-wrap: anywhere; }

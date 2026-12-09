@@ -15,7 +15,7 @@ export type SourceProvenance = {
 };
 export type Conversation = {
   id: string; title: string; createdAt: string; updatedAt?: string; status: string; kind?: string; sourceApp?: string;
-  providerEndedReason?: string; excerpt?: string; speakerRole?: string; provenance?: SourceProvenance;
+  sourceIds?: string[]; providerEndedReason?: string; excerpt?: string; speakerRole?: string; provenance?: SourceProvenance;
   evidenceType?: string; sourceKey?: string; sourceVersion?: string; sourceState?: string; isCurrentSourceVersion?: boolean;
   supersedesVersion?: string | null; supersedesDocumentId?: string | null; supersededByDocumentId?: string | null;
   error?: string; durationSeconds?: number; progress?: { completed: number; total: number }; phase?: string;
@@ -24,6 +24,10 @@ export type Conversation = {
   keyPoints?: string[]; commitments?: { text: string; owner?: string; dueDate?: string; evidence?: string }[];
   chat?: Exchange[]; analyses?: Analysis[]; project?: string; tags?: string[]; url?: string;
 };
+export function isCallNote(record: Pick<Conversation, 'kind' | 'sourceApp'>) {
+  return record.kind === 'note' && record.sourceApp === 'Cupcake call notes';
+}
+
 export type Project = { id: string; name: string; description?: string; status?: string; tags?: string[]; sourceUrl?: string; updatedAt?: string };
 export type ImportCandidate = { title: string; text: string; sourceApp: string };
 export const accessHeaders = privateAccessHeaders;
