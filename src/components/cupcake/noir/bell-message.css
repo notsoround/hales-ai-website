@@ -34,6 +34,11 @@
 .nx-bell-message p { margin: 0; font: 400 13px/1.4 var(--nx-text); color: var(--nx-ink-2); overflow-wrap: anywhere; }
 .nx-bell-message button { cursor: pointer; border: 0; background: transparent; }
 .nx-bell-message .nx-bell-action { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 0; font: 600 12px/1.5 var(--nx-text); color: var(--nx-a); }
+.nx-bell-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+.nx-bell-message .nx-bell-review { position: relative; min-height: 32px; padding: 0; color: var(--nx-ink-2); font: 500 12px/1.4 var(--nx-text); text-decoration: underline; text-underline-offset: 3px; }
+.nx-bell-review:focus-visible { outline: 2px solid var(--nx-a); }
+.nx-bell-message .nx-bell-current-goal { margin-top: 6px; color: var(--nx-ink); }
+.nx-bell-goals { display: grid; gap: 10px; }
 .nx-bell-action::after { content: ''; position: absolute; inset: 0; border-radius: 17px; }
 .nx-bell-action:focus-visible::after { outline: 2px solid var(--nx-a); outline-offset: 2px; }
 .nx-bell-dismiss { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--nx-ink-2); border-radius: 15px; }

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { accountData, sessionSnapshot, subscribeSession } from './accountSession';
 import { DescriptionNutrition, type MealReview, type MealTotals } from './DescriptionNutrition';
-import { notifyDataChanged } from './dataChanges';
+import { notifyMealLogged } from './dataChanges';
 import { MealDialog } from './MealDialog';
 import { mealTimeLabel } from './nutritionModel';
 
@@ -48,7 +48,7 @@ function Review({requestId}:{requestId:string}) {
     if (result.draft?.requestId !== requestId || result.draft.status !== 'saved' || !result.mealId ||
         (result.draft.mealId && result.mealId !== result.draft.mealId)) throw Error('Save unconfirmed. Check meal save to try again.');
     setDraft(result.draft);
-    notifyDataChanged('food');
+    notifyMealLogged(result.mealId);
   }
   return <MealDialog open onClose={closeReview} heading="Review meal" closeLabel="Close meal review">
     {failed ? <p role="alert">This meal draft couldn’t be opened in this account. <button type="button" className="cc-text-button" onClick={()=>retry(n=>n+1)}>Try again</button></p>

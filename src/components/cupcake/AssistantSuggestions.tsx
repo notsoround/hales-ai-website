@@ -5,7 +5,7 @@ import { AccountRequestError } from './accountSession';
 import { DescriptionNutrition, type MealReview } from './DescriptionNutrition';
 import { personalStorage } from './personalStorage';
 import { parseMealPlan, samePlan } from './foodPlanModel';
-import { notifyDataChanged } from './dataChanges';
+import { notifyMealLogged, notifyDataChanged } from './dataChanges';
 import { PORTION_LABEL, PURCHASE_LABEL, EDITS, changedArea, describe, groceriesWith, mealPlanWith, requestFor, stableHex, suggestionsFrom, type VoiceClock, type Proposal, type PurchaseStatus, type Suggestion } from './assistantActionsModel';
 import './account-labs.css';
 
@@ -171,7 +171,7 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
     const art = result.illustration?.status;
     const note = art === 'queued' ? ' Your meal illustration is being prepared.' : art === 'failed' || art === 'none' ? ' Meal illustration unavailable.' : '';
     setState('saved'); setMessage(receipt + (generateIllustration ? note : ''));
-    notifyDataChanged('food');
+    notifyMealLogged(result.meal.id);
   };
   const confirm = async () => {
     if (proposal.type==='log_meal' || busy.current || !hex || blocked || !checked) return;

@@ -120,6 +120,9 @@ export function resolveLivingSky(inputs: SkyInputs): SkyState {
   return { phase, mood, tier, label, prompt, orbCue };
 }
 
+// These choices also work when the bell opens before Today’s readings have loaded.
+export const mealGoals = { nextMeal: 'Log next meal cleanly', reset: '10-minute reset' };
+
 export function commitmentSuggestions({
   hour,
   mealsToday,
@@ -143,11 +146,11 @@ export function commitmentSuggestions({
   if (mealsToday === 0) {
     add(hour < 11 ? 'Log breakfast' : hour < 16 ? 'Log lunch' : 'Log dinner');
   } else {
-    add('Log next meal cleanly');
+    add(mealGoals.nextMeal);
   }
   if (stepsToday < 6000) add('Walk 6,000 steps');
   if (!weighedToday) add('Quick weigh-in');
-  add('10-minute reset');
+  add(mealGoals.reset);
   return out.slice(0, 4);
 }
 

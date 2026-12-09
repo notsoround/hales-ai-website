@@ -465,10 +465,10 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
     onRecapSnapshot({
       day: today, lastMealAt, mealsToday: day ? mealsTodayCount : null, loggedCalories: recapCalories,
       weightAt: recapWeightAt, weightWeekChange: wDelta, weightAvailable: weighHistoryKnown,
-      glucoseAt, glucoseAvailable, sleepLabel: recapSleep, moodLabel: sky.label, photoProcessing,
+      glucoseAt, glucoseAvailable, sleepLabel: recapSleep, moodLabel: sky.label, photoProcessing, goalSuggestions: skySuggestions,
     });
   }, [onRecapSnapshot, day, today, signals.loaded, dailySleep.loading, lastMealAt, mealsTodayCount, recapCalories,
-    recapWeightAt, wDelta, weighHistoryKnown, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing]);
+    recapWeightAt, wDelta, weighHistoryKnown, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, skySuggestions]);
   return <section ref={pullArea} className="nx-today" aria-label="Today at a glance">
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />

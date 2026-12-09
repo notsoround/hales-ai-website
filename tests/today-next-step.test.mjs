@@ -34,6 +34,8 @@ const browser = await (process.env.TODAY_BROWSER === 'webkit' ? webkit : chromiu
 const nextStep = page => page.getByRole('region', { name: 'Next right step' });
 const meter = page => page.getByRole('tablist', { name: 'Reading on the dial' });
 const camera = page => page.getByRole('navigation').getByRole('button', { name: 'Camera and food log' });
+const goalPrompt = scope => scope.getByRole('button', { name: 'Ready to pick a goal for today?' });
+const goalPicker = page => page.getByRole('region', { name: 'Pick today’s goal' });
 const score = page => page.getByRole('group', { name: 'Today’s commitment score' });
 const reminder = page => page.getByRole('group', { name: 'Morning weigh-in reminder' });
 async function showAppearance(page) {
@@ -122,6 +124,21 @@ try {
         assert.equal(await preview.count(), 0, 'dismissal survives a reload');
         await page.getByRole('button', { name: /^Notifications and recap/ }).click();
       }
+      if (scheme === 'dark') {
+        await goalPrompt(page).click();
+        const picker = goalPicker(page);
+        await picker.waitFor();
+        assert.equal(await picker.getByRole('heading').evaluate(assertFocus), true);
+        const ownerGoal = 'Walk 6,000 steps';
+        await picker.getByRole('button', { name: ownerGoal, exact: true }).click();
+        await page.locator('.nx-notif-panel').getByText('Today’s goal · ' + ownerGoal, { exact: true }).waitFor();
+        assert.equal(await page.locator('.nx-commit-label').innerText(), ownerGoal);
+        assert.equal(await goalPrompt(page).count(), 0);
+        await page.reload();
+        await meter(page).waitFor();
+        await page.getByRole('button', { name: /^Notifications and recap/ }).click();
+        await page.locator('.nx-notif-panel').getByText('Today’s goal · ' + ownerGoal, { exact: true }).waitFor();
+      }
       await page.getByRole('button', { name: 'Review breakfast' }).click();
       const meal = page.getByRole('dialog', { name: 'Meal details' });
       await meal.getByText('Fiber', { exact: true }).waitFor();
@@ -145,6 +162,12 @@ try {
     await bell.waitFor();
     assert.equal(await page.locator('.nx-bell-preview').count(), 0, 'other pages stay quiet');
     await bell.click();
+    await goalPrompt(page).press('Enter');
+    const picker = goalPicker(page);
+    await picker.getByRole('textbox').fill('Take a lunch break outside');
+    await picker.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.locator('.nx-notif-panel').getByText('Today’s goal · Take a lunch break outside', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'library');
     await page.locator('.nx-notif-panel').getByRole('button', { name: 'Review breakfast' }).click();
     const details = page.getByRole('dialog', { name: 'Meal details' });
     await details.getByText('Fiber', { exact: true }).waitFor();
@@ -160,19 +183,43 @@ try {
     await preview.getByRole('button', { name: 'Log breakfast' }).click();
     const cameraSheet = page.getByRole('dialog', { name: 'Camera', exact: true });
     await cameraSheet.waitFor();
-    await page.keyboard.press('Escape');
-    await cameraSheet.waitFor({ state: 'hidden' });
     await page.evaluate(() => {
       window.a55Fixture.hasMeal = true;
       window.dispatchEvent(new CustomEvent('cupcake-account-data-changed', {detail:'food'}));
     });
-    const review = preview.getByRole('button', { name: 'Review breakfast' });
-    await review.waitFor();
+    await page.waitForTimeout(850);
+    assert.equal(await preview.count(), 0, 'the goal invitation waits until the camera closes');
+    await page.keyboard.press('Escape');
+    await cameraSheet.waitFor({ state: 'hidden' });
+    await goalPrompt(preview).waitFor();
+    await preview.getByRole('button', { name: 'Review breakfast' }).waitFor();
     await page.mouse.move(0, 0);
     await preview.waitFor({ state: 'detached', timeout: 16000 });
     await page.getByRole('button', { name: /^Notifications and recap/ }).click();
     await page.locator('.nx-notif-panel').getByRole('button', { name: 'Review breakfast' }).click();
     await page.getByRole('dialog', { name: 'Meal details' }).waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const { context, page, errors } = await open({ tab: 'snap', query: '&emptyLog' });
+    await page.getByText('No meals logged yet today', { exact: true }).waitFor();
+    const preview = page.locator('.nx-bell-preview');
+    await page.evaluate(async () => {
+      window.a55Fixture.hasMeal = true;
+      const { notifyMealLogged } = await import('/src/components/cupcake/dataChanges.ts');
+      notifyMealLogged('another-meal');
+    });
+    await page.waitForTimeout(850);
+    assert.equal(await preview.count(), 0, 'opening Food or updating another item does not prompt');
+    await page.evaluate(async () => {
+      const { notifyMealLogged } = await import('/src/components/cupcake/dataChanges.ts');
+      notifyMealLogged('meal_' + '7'.repeat(32));
+    });
+    await goalPrompt(preview).click();
+    await goalPicker(page).getByRole('button', {name: '10-minute reset', exact: true}).click();
+    await page.locator('.nx-notif-panel').getByText('Today’s goal · 10-minute reset', {exact: true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'snap');
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -232,6 +279,10 @@ try {
     await page.reload();
     await meter(page).waitFor();
     assert.equal(await nextStep(page).count(), 0);
+    await page.getByRole('button', { name: /^Notifications and recap/ }).click();
+    await page.locator('.nx-notif-panel').getByRole('button', { name: 'Review breakfast' }).waitFor();
+    assert.equal(await goalPrompt(page).count(), 0, 'the next-step preference also controls bell suggestions');
+    await page.keyboard.press('Escape');
     await showAppearance(page);
     assert.equal(await stepSwitch.isChecked(), false);
     assert.equal(await mealSwitch.isChecked(), true);
@@ -308,7 +359,7 @@ try {
     await context.close();
   }
 
-  console.log('PASS bell preview, dismissal, expiry, saved meal and camera actions, Today readings and next step, 320–1280px light/dark layout, private meal details, known/unknown/completed score, 50% measured steps, morning reminder behavior, shared recap, and manual meal access.');
+  console.log('PASS direct bell goal choices, goal persistence and preferences, bell preview, dismissal, expiry, saved meal and camera actions, Today readings and next step, 320–1280px light/dark layout, private meal details, known/unknown/completed score, 50% measured steps, morning reminder behavior, shared recap, and manual meal access.');
 } finally {
   await browser.close();
   await server.close();
