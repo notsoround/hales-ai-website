@@ -10,7 +10,7 @@ import { useNowMinute } from '../useNowMinute';
 import { SavedMealDialog } from '../SavedMealDialog';
 import { CommitmentChoices } from './CommitmentChoices';
 import { mealGoals } from './livingSky';
-import { readTodayCommitment, useTodayCommitment } from './todayCommitment';
+import { useTodayCommitment } from './todayCommitment';
 import { todayGuidance } from './todayGuidance';
 import { BellMessage, BellMessagePreview } from './BellMessage';
 import { useBackClose } from '../nativeFeel';
@@ -361,15 +361,15 @@ function ItemIcon({ kind }: { kind: NotificationActionItem['kind'] }) {
   return <Bell size={16} aria-hidden="true" />;
 }
 
-function BellGoalPicker({ suggestions, onPick }: { suggestions: string[]; onPick: (text: string) => boolean }) {
+function BellGoalPicker({ suggestions, onPick, saving }: {
+  suggestions: string[]; onPick: (text: string) => void; saving: boolean;
+}) {
   const [draft, setDraft] = useState('');
-  const [error, setError] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
   return <section className="nx-bell-message nx-bell-goals" aria-label="Pick today’s goal">
     <h3 ref={title} tabIndex={-1}>Pick a goal for today</h3>
-    <CommitmentChoices suggestions={suggestions} draft={draft} setDraft={setDraft} onPick={text => setError(!onPick(text))} />
-    {error && <p role="alert">Couldn’t save your goal on this device. Try again.</p>}
+    <CommitmentChoices suggestions={suggestions} draft={draft} setDraft={setDraft} disabled={saving} onPick={onPick} />
   </section>;
 }
 
@@ -498,7 +498,9 @@ export function NotificationsPopover({
   const nutrition = useNutritionSnapshot();
   const guidanceEnabled = useTodayGuidance();
   const nextStepEnabled = useNextStepVisible();
-  const { commitment, commit } = useTodayCommitment(day);
+  const dailyGoal = useTodayCommitment(day);
+  const { commitment, commit } = dailyGoal;
+  const openedRevision = useRef<number | null>(null);
   const [reviewMealId, setReviewMealId] = useState<string | null>(null);
   const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string } | null>(null);
   // A direct visit to another tab may precede the first Today read. Fetch only when the owner opens the bell.
@@ -540,26 +542,29 @@ export function NotificationsPopover({
     if (next) {
       setShowRecap(false);
       markSeen(summary);
+      void dailyGoal.refresh();
       void refresh();
     }
   };
 
   const currentGoal = commitment?.day === day ? commitment : null;
-  const offerGoal = nextStepEnabled && message.action === 'meal' && !currentGoal && !food.error;
+  const offerGoal = nextStepEnabled && message.action === 'meal' && !currentGoal && !food.error && dailyGoal.revision !== null;
   const previewAfterSave = previewSurface === 'snap' && offerGoal && justLoggedId === message.mealId;
   const snapshot = recap?.snapshot;
   const suggestions = snapshot?.day === day && (snapshot.mealsToday ?? 0) > 0 ? snapshot.goalSuggestions : undefined;
   const openGoalPicker = () => {
     if (!open) handleToggle();
+    openedRevision.current = dailyGoal.revision;
     setGoalForDay(day);
   };
-  const saveGoal = (text: string) => {
-    if (nutritionDay() !== day) { close(); return false; }
-    // A goal chosen on Today or in another tab wins over an older open prompt.
-    if (!readTodayCommitment(day) && !commit(text)) return false;
-    setGoalForDay(null);
-    panelRef.current?.focus({ preventScroll: true });
-    return true;
+  const saveGoal = async (text: string) => {
+    if (nutritionDay() !== day) { close(); return; }
+    const result = await commit(text, openedRevision.current);
+    openedRevision.current = result.revision;
+    if (result.saved) {
+      setGoalForDay(null);
+      panelRef.current?.focus({ preventScroll: true });
+    }
   };
 
   const handlePick = (item: NotificationActionItem) => {
@@ -631,9 +636,13 @@ export function NotificationsPopover({
             </header>
 
             {hasMessage && (goalForDay === day && offerGoal
-              ? <BellGoalPicker suggestions={suggestions ?? Object.values(mealGoals)} onPick={saveGoal} />
+              ? <BellGoalPicker suggestions={suggestions ?? Object.values(mealGoals)} onPick={saveGoal} saving={dailyGoal.saving} />
               : <BellMessage message={message} assistant={recap.assistantName} onAction={actOnMessage}
                   onPickGoal={offerGoal ? openGoalPicker : undefined} goalText={nextStepEnabled && message.action === 'meal' ? currentGoal?.text : undefined} />)}
+            {hasMessage && nextStepEnabled && message.action === 'meal' && (dailyGoal.message || dailyGoal.saving) &&
+              <p className="nx-bell-meta" role="status">{dailyGoal.saving ? 'Saving goal…' : dailyGoal.message}
+                {dailyGoal.message && !dailyGoal.saving && <button type="button" className="cc-text-button" onClick={() => void dailyGoal.refresh()}>Refresh goal</button>}
+              </p>}
             {recap && <div className="nx-notif-recap">
               <button type="button" className="nx-notif-recap-toggle" aria-expanded={showRecap} aria-controls={recapId}
                 onClick={() => setShowRecap(value => !value)}>

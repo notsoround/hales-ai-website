@@ -258,7 +258,8 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const [skyPref, setSkyPref] = useAccountSky();
   const openWeightHistory = onOpenWeight ?? onOpenHistory;
   const today = nutritionDay(new Date(nowMs));
-  const { commitment, commit, toggleDone, clear } = useTodayCommitment(today);
+  const dailyGoal = useTodayCommitment(today);
+  const { commitment, commit, toggleDone, clear } = dailyGoal;
   const days14 = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)), [today]);
   const intake = useMemo(() => nutrition.history ? nutritionDays(nutrition.history.meals, days14, nutrition.settings) : null, [nutrition.history, nutrition.settings, days14]);
   const day = intake?.[intake.length - 1] || null;
@@ -485,7 +486,8 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       </div>
       <div className="nx-today-plan">
         {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
-        <TodayCommitmentBar
+        <TodayCommitmentBar key={`commitment-${today}`}
+          revision={dailyGoal.revision} saving={dailyGoal.saving} message={dailyGoal.message} onRefresh={dailyGoal.refresh}
           sky={sky}
           commitment={commitment?.day === today ? { ...commitment, done: effectiveDone } : null}
           trackedDone={effectiveDone && !commitment?.done}

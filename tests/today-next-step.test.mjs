@@ -1,6 +1,7 @@
 // Exercise the signed-in Today route using the shared A55 fixture and no real accounts or devices.
 import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
+import { checkDailyGoalDevices } from './daily-goal-devices.mjs';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -57,12 +58,16 @@ async function openRecap(page) {
 }
 function assertFocus(element) { return element === document.activeElement; }
 
-async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false } = {}) {
+async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false, goalServer, goalSeed } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block', colorScheme: scheme });
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     return url.origin === origin || url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
   });
+  if (goalServer) await context.exposeBinding('syntheticGoalServer', (_source, owner, body) => goalServer(owner, body));
+  if (goalSeed) await context.addInitScript(entries => {
+    for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+  }, goalSeed);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -84,6 +89,7 @@ async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', ho
 }
 
 try {
+  await checkDailyGoalDevices(open);
   for (const width of [320, 390, 1280]) {
     for (const scheme of ['dark', 'light']) {
       const { context, page, errors } = await open({ width, scheme, simplified: true });
