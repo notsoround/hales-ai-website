@@ -1,7 +1,7 @@
 import { MaintenanceEstimator } from './MaintenanceEstimator';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ArrowUpRight, Camera, ChevronLeft, ChevronRight, Clock3, Loader2, PenLine, Receipt, Settings2, Utensils } from 'lucide-react';
-import { dayLabel, elapsedLabel, foodDayCoverageReady, lastLoggedMeal, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
+import { dayLabel, elapsedLabel, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, mealTimeLabel, moveNutritionPeriod, nutritionDay, nutritionDays, nutritionPeriod, periodNutrition, EMPTY_NUTRITION_SETTINGS, type FoodHistoryMeal, type NutritionDay, type NutritionHistory, type NutritionScale, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { requestFoodCamera } from './accountMealPhotoHandoff';
 import { AccountFoodReview } from './AccountFoodReview';
@@ -101,8 +101,10 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   const target = daySummary?.target ?? null;
   const energy = daySummary && history ? foodDayEnergy(daySummary, history, now) : null;
   const hasKnown = !!daySummary?.knownCalorieCount;
-  const left = target !== null ? target - eaten : null;
-  const fraction = target && target > 0 && (hasKnown || !daySummary?.meals.length) ? clamp01(eaten / target) : null;
+  const covered = !!history && !!daySummary && foodDayCoverageReady(history, daySummary.day);
+  const photoNotice = daySummary && uncountedPhotoNotice(history, daySummary.day);
+  const left = target !== null && covered && !daySummary?.partial && hasKnown ? target - eaten : null;
+  const fraction = target && target > 0 && hasKnown ? clamp01(eaten / target) : null;
   const over = target && target > 0 && eaten > target ? clamp01((eaten - target) / target) : 0;
   const [hx, hy] = pt(DIAL_START + DIAL_SWEEP * (fraction ?? 0));
 
@@ -119,14 +121,15 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
 
   const last = history ? lastLoggedMeal(isToday ? history.meals : list, now) : null;
   const eyebrow = isToday ? 'Eaten today' : 'Eaten on day';
-  const unconfirmedDay = !history || (!history.complete && !list.length);
-  const hasIntake = !unconfirmedDay && (hasKnown || !list.length);
+  const hasIntake = hasKnown;
   const heroNumber = hasIntake ? Math.round(eaten).toLocaleString('en-US') : '—';
   const heroSub = !history
     ? (loading ? 'Loading food log…' : 'Food log unavailable')
-    : unconfirmedDay ? 'Food history is incomplete for this day'
+    : photoNotice ? (hasKnown ? `Partial total · ${photoNotice}` : photoNotice)
+    : !covered && !list.length ? 'Food history is incomplete for this day'
     : !list.length ? (isToday ? 'No meals logged yet today' : 'No meals logged on this date')
-    : (!history.complete || daySummary?.partial) ? 'Partial calorie total'
+    : !hasKnown ? 'Calories unavailable for logged meals'
+    : (!covered || daySummary?.partial) ? 'Partial calorie total'
     : left !== null && target !== null
       ? `${Math.round(Math.abs(left)).toLocaleString('en-US')} ${left < 0 ? 'over' : 'left'} · ${Math.round(target).toLocaleString('en-US')} goal`
       : `${list.length} ${list.length === 1 ? 'meal' : 'meals'} logged`;
@@ -134,7 +137,7 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, now, onOp
   return <section className="nx-food-hero" aria-label="Food summary">
     <div className="nx-food-hero-ring">
       <DialScene tone="cal" {...backdrop} />
-      <div className="nx-food-dial" data-meal-rings={band?.segments.length || undefined} data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={`${eyebrow}: ${heroNumber} kilocalories. ${heroSub}`} aria-describedby={band ? `${id}meal` : undefined}>
+      <div className="nx-food-dial" data-meal-rings={band?.segments.length || undefined} data-state={hasKnown ? calorieState(eaten, target) : undefined} role="img" aria-label={hasIntake ? `${eyebrow}: ${heroNumber} kilocalories. ${heroSub}` : `Calories unavailable. ${heroSub}`} aria-describedby={band ? `${id}meal` : undefined}>
         <svg viewBox={`0 0 ${size} ${size * 0.84}`} aria-hidden="true">
           <defs>
             <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={size * 0.12} y1={size * 0.82} x2={size * 0.88} y2={size * 0.12}>
@@ -201,6 +204,7 @@ export function NutritionTodayCard({ history, settings = EMPTY_NUTRITION_SETTING
   const now = useNutritionClock(fixedNow), day = nutritionDay(now);
   const summary = history ? nutritionDays(history.meals, [day], settings, now)[0] : null;
   const comparisonReady = !!history && foodDayCoverageReady(history, day);
+  const photoNotice = uncountedPhotoNotice(history, day);
   // One primary number: calories logged today (the same figure as "Eaten" in the energy chart). Balance lives in the chart.
   const targetReady = !!summary && summary.target !== null && summary.meals.length > 0 && comparisonReady && !summary.partial;
   const left = targetReady ? summary!.target! - summary!.calories : null;
@@ -210,9 +214,9 @@ export function NutritionTodayCard({ history, settings = EMPTY_NUTRITION_SETTING
       {error && <p role="alert" className="cc-nutrition-warning">{error} {onRetry && <button type="button" onClick={onRetry}>Try again</button>}</p>}
       {compact ? <>
         {summary.meals.length ? <ul className="nx-today-meals">{summary.meals.map(meal => <li key={meal.id}><button type="button" onClick={() => onOpenMeal(meal.id)}><span><strong>{meal.sameMealAs && 'Another course · '}{meal.description || 'Logged meal'}</strong><small>{mealTimeLabel(meal.consumedAt, false)}</small></span><b>{meal.total?.calories != null ? `${Math.round(meal.total.calories).toLocaleString()} kcal` : '—'}</b></button></li>)}</ul>
-          : <p className="cc-nutrition-note">No meals logged yet today.</p>}
+          : <p className="cc-nutrition-note">{photoNotice ?? 'No meals logged yet today.'}</p>}
       </> : <>
-      <div className="cc-nutrition-today-values"><div><strong>{summary.knownCalorieCount ? Math.round(summary.calories).toLocaleString() : '—'}</strong><span>{summary.partial ? 'known kcal · partial estimate' : 'kcal logged today'}</span><small>{summary.meals.length ? `${summary.mealCount} logged meal${summary.mealCount === 1 ? '' : 's'}` : 'No meals logged today'}</small>
+      <div className="cc-nutrition-today-values"><div><strong>{summary.knownCalorieCount ? Math.round(summary.calories).toLocaleString() : '—'}</strong><span>{summary.knownCalorieCount && (summary.partial || !comparisonReady) ? 'known kcal · partial estimate' : 'kcal logged today'}</span><small>{summary.meals.length ? `${summary.mealCount} logged meal${summary.mealCount === 1 ? '' : 's'}` : 'No meals logged today'}</small>
         {summary.meals.length > 0 && (() => {
           const totals = { protein: { sum: 0, count: 0 }, carbs: { sum: 0, count: 0 }, fat: { sum: 0, count: 0 } };
           summary.meals.forEach(m => {
@@ -229,7 +233,7 @@ export function NutritionTodayCard({ history, settings = EMPTY_NUTRITION_SETTING
           </div>;
         })()}
       </div>
-        <div className="cc-nutrition-today-balance">{targetReady && <ProgressRing value={summary.calories / summary.target!} label={`${Math.round(summary.calories / summary.target! * 100)}% of the daily intake target`}/>}<div><small>Daily intake target</small><b>{targetReady ? (left! >= 0 ? `${Math.round(left!).toLocaleString()} kcal left` : `${Math.round(-left!).toLocaleString()} kcal over`) : 'Not available'}</b><span>{targetReady ? `of ${Math.round(summary.target!).toLocaleString()} kcal target` : summary.target === null ? 'Set a daily intake target in the calendar' : !summary.meals.length ? 'Log a meal to see what’s left today' : 'Some meals still need calories or a time. Review them in the calendar'}</span></div></div></div>
+        <div className="cc-nutrition-today-balance">{targetReady && <ProgressRing value={summary.calories / summary.target!} label={`${Math.round(summary.calories / summary.target! * 100)}% of the daily intake target`}/>}<div><small>Daily intake target</small><b>{targetReady ? (left! >= 0 ? `${Math.round(left!).toLocaleString()} kcal left` : `${Math.round(-left!).toLocaleString()} kcal over`) : 'Not available'}</b><span>{targetReady ? `of ${Math.round(summary.target!).toLocaleString()} kcal target` : summary.target === null ? 'Set a daily intake target in the calendar' : photoNotice ?? (!summary.meals.length ? 'Log a meal to see what’s left today' : 'Some meals still need calories or a time. Review them in the calendar')}</span></div></div></div>
       <LastMeal meals={history.meals} now={now} onOpenMeal={onOpenMeal}/>
       </>}
       {!comparisonReady && <p className="cc-nutrition-note">{!history.complete ? 'Partial history. ' : ''}{history.pendingCount ? `${history.pendingCount} photos not logged. ` : ''}{history.undatedLoggedCount ? `${history.undatedLoggedCount} meals without eaten times. ` : ''}<button type="button" className="cc-nutrition-inline" onClick={onOpenCalendar}>Review coverage</button></p>}
@@ -292,7 +296,7 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     else window.dispatchEvent(new Event('cc-open-food-receipts'));
   };
   const period = nutritionPeriod(anchor, scale), days = nutritionDays(history?.meals || [], period.days, settings, now), summary = periodNutrition(days, today);
-  const comparisonReady = !!history?.complete && !history.pendingCount && !history.undatedLoggedCount;
+  const comparisonReady = !!history && days.filter(d => d.day <= today).every(d => foodDayCoverageReady(history, d.day));
   const periodHeading = useRef<HTMLHeadingElement>(null);
   const drillInto = (day: string, nextScale: 'day' | 'month') => {
     setAnchor(day);

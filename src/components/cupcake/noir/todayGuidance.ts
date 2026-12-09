@@ -1,4 +1,4 @@
-import { loggedMeals, mealDay, NUTRITION_TIME_ZONE, nutritionDay, type NutritionHistory } from '../nutritionModel.ts';
+import { foodDayCoverageReady, uncountedPhotoNotice, loggedMeals, mealDay, NUTRITION_TIME_ZONE, nutritionDay, type NutritionHistory } from '../nutritionModel.ts';
 import { shortMealTitle } from '../presentationText.ts';
 
 export type TodayGuidance = {
@@ -29,7 +29,9 @@ export function todayGuidance({name,now,history,error,processing=false}: {
   }
   if(processing)return {state:'pending',title:'Your photo is being estimated.',detail:'It will appear in today’s totals once the meal is confirmed.',action:'food',actionLabel:'Check meal photo'};
   if(error)return {state:'error',title:'Let’s check your food log.',detail:'Showing saved data. We couldn’t confirm today’s meals.',action:'retry',actionLabel:'Retry food log'};
-  if(!history.complete)return {state:'partial',title:'Your food log is still catching up.',detail:'Some meals may be missing from this view.',action:'food',actionLabel:'Open food log'};
+  const photoNotice = uncountedPhotoNotice(history,today);
+  if(photoNotice)return {state:'pending',title:'Check your meal photo.',detail:photoNotice+'.',action:'food',actionLabel:'Open food log'};
+  if(!foodDayCoverageReady(history,today))return {state:'partial',title:'Your food log is still catching up.',detail:'Some meals may be missing from this view.',action:'food',actionLabel:'Open food log'};
   return {state:'empty',title:`${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`,
     detail:`Ready for ${mealName}? A photo or a quick description will start your food log.`,action:'camera',actionLabel:`Log ${mealName}`};
 }

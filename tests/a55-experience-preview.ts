@@ -38,6 +38,21 @@ host.syntheticReceiptNavigation = (owner, body) => {
   if (body.action === 'steps_list' && params.has('testedSteps')) {
     return { entries: [{ date: today, count: 500, source: 'galaxy_a55', windowBasis: 'calendar_day' }] };
   }
+  const coverage = params.get('calorieCase');
+  if (coverage && body.action === 'food_settings_get') {
+    return { settings: { calorieTarget: 2000, expenditureEstimate: 2200, effectiveFrom: '2026-01-01', versions: [] } };
+  }
+  if (coverage && body.action === 'food_history') {
+    state.reads++;
+    const known = { ...meal, total: { calories: coverage === 'zero' ? 0 : 320 } };
+    const missing = { ...meal, id: 'meal_' + '3'.repeat(32), description: 'Saved meal awaiting nutrition',
+      total: { calories: null }, totalIsPartial: true, nutritionEstimateStatus: 'pending' };
+    const records = coverage === 'missing' ? [missing] : coverage === 'mixed' ? [known, missing]
+      : ['zero', 'known-pending'].includes(coverage) ? [known] : [];
+    const pending = ['photo', 'known-pending'].includes(coverage) ? 1 : 0;
+    return { meals: records, total: records.length, nextCursor: null, pendingCount: pending,
+      pendingByDay: pending ? { [today]: 1 } : {}, undatedLoggedCount: 0 };
+  }
   if (body.action === 'food_history') {
     state.reads++;
     if (state.failFood) throw TypeError('Synthetic food read unavailable');

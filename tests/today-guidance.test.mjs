@@ -19,6 +19,11 @@ test('refresh failures, incomplete reads and pending photos never claim an empty
   assert.equal(build(null,{error:'offline'}).action,'retry');assert.equal(build(null).state,'loading');
   assert.equal(build(history([],{complete:false})).state,'partial');
   assert.equal(build(history([]),{processing:true}).state,'pending');
+  const uncounted = build(history([], {pendingCount: 1, pendingByDay: {'2026-12-05': 1}}));
+  assert.equal(uncounted.state, 'pending');
+  assert.equal(uncounted.action, 'food');
+  assert.match(uncounted.detail, /1 saved photo hasn’t been counted/);
+  assert.equal(build(history([], {pendingCount: 1, pendingByDay: {'2026-12-04': 1}})).action, 'camera');
   const cached=build(history([shake]),{error:'offline'});assert.equal(cached.action,'meal');assert.match(cached.detail,/saved data/);
 });
 test('yesterday, future and unconfirmed records cannot trigger the saved breakfast acknowledgement',()=>{

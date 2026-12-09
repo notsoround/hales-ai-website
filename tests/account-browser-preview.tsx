@@ -1,3 +1,4 @@
+import { dailyGoalReply } from './daily-goal-fixture.mjs';
 /* eslint-disable react-refresh/only-export-components -- Development-only root fixture, not a refresh boundary. */
 import { createRoot } from 'react-dom/client';
 import { StrictMode } from 'react';
@@ -154,6 +155,11 @@ window.fetch=async(input,init)=>{
   if(fixture.delay&&body.action==='fetch'&&body.id==='deferred-test')await new Promise<void>(resolve=>{fixture.release=resolve;});
   const identity=fixture.wrongEcho?(owner===A?B:A):owner;
   const ok=(value:object)=>response(200,{ok:true,...value,identity});
+  if(body.action==='daily_commitment_get' || body.action==='daily_commitment_save') {
+    const remote=(window as unknown as {syntheticGoalServer?:(owner:string,input:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticGoalServer;
+    const result=remote ? await remote(owner.account_id,body) : dailyGoalReply(localStorage,owner.account_id,body);
+    return response(result.status,{...result.value,identity});
+  }
   if(body.action==='account_self_export') {
     const remote=(window as unknown as {syntheticExportServer?:(owner:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticExportServer;
     if(!remote)throw Error('No synthetic export server');

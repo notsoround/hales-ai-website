@@ -1,6 +1,7 @@
-export function CommitmentChoices({ suggestions, selected, draft, setDraft, onPick }: {
+export function CommitmentChoices({ suggestions, selected, draft, setDraft, onPick, disabled = false }: {
   suggestions: string[];
   selected?: string;
+  disabled?: boolean;
   draft: string;
   setDraft: (value: string) => void;
   onPick: (text: string) => void;
@@ -12,6 +13,7 @@ export function CommitmentChoices({ suggestions, selected, draft, setDraft, onPi
           key={item}
           type="button"
           className={`nx-commit-chip${selected === item ? ' is-active' : ''}`}
+          disabled={disabled}
           onClick={() => onPick(item)}
         >
           {item}
@@ -33,7 +35,7 @@ export function CommitmentChoices({ suggestions, selected, draft, setDraft, onPi
         aria-label="Custom commitment for today"
         onChange={e => setDraft(e.target.value)}
       />
-      <button type="submit" disabled={!draft.trim()}>
+      <button type="submit" disabled={disabled || !draft.trim()}>
         Save
       </button>
     </form>

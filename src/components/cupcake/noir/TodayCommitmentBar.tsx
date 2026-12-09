@@ -4,7 +4,7 @@ import { Check, ChevronDown, Cloud, CloudRain, CloudSun, MoonStar, Pause, Play, 
 import type { SkyPreference } from '../accountSkyPreference';
 import type { DayPhase, SkyMood, SkyState } from './livingSky';
 import { CommitmentChoices } from './CommitmentChoices';
-import type { TodayCommitment } from './todayCommitment';
+import type { GoalResult, TodayCommitment } from './todayCommitment';
 
 function SkyIcon({ phase, mood }: { phase: DayPhase; mood: SkyMood }) {
   if (mood === 'rain') return <CloudRain size={15} aria-hidden="true" />;
@@ -16,7 +16,7 @@ function SkyIcon({ phase, mood }: { phase: DayPhase; mood: SkyMood }) {
 
 export function TodayCommitmentBar({
   sky,
-  commitment,
+  commitment, revision, saving, message, onRefresh,
   trackedDone = false,
   suggestions,
   skyPref,
@@ -29,24 +29,34 @@ export function TodayCommitmentBar({
 }: {
   sky: SkyState;
   commitment: TodayCommitment | null;
+  revision: number | null;
+  saving: boolean;
+  message: string;
+  onRefresh: () => void;
   trackedDone?: boolean;
   suggestions: string[];
   skyPref: SkyPreference;
   actionLabel?: string;
   onAction?: React.MouseEventHandler<HTMLButtonElement>;
   onToggleSkyPref: () => void;
-  onCommit: (text: string) => void;
+  onCommit: (text: string, expected: number | null) => Promise<GoalResult>;
   onToggleDone: () => void;
-  onClear: () => void;
+  onClear: (expected: number | null) => Promise<GoalResult>;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
 
-  const pick = (text: string) => {
-    onCommit(text);
-    setDraft('');
-    setOpen(false);
+  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  const toggle = () => {
+    if (!open) { setOpenedAt(revision); onRefresh(); }
+    setOpen(!open);
   };
+  const finish = async (promise: Promise<GoalResult>) => {
+    const result = await promise;
+    setOpenedAt(result.revision);
+    if (result.saved) { setDraft(''); setOpen(false); }
+  };
+  const disabled = saving || revision === null;
 
   return (
     <div className="nx-commit" data-done={commitment?.done ? 'true' : undefined}>
@@ -56,14 +66,15 @@ export function TodayCommitmentBar({
             type="button"
             className="nx-commit-main"
             aria-expanded={open}
-            aria-label="Set today’s commitment"
-            onClick={() => setOpen(o => !o)}
+            aria-label={revision === null ? 'Checking today’s commitment' : 'Set today’s commitment'}
+            disabled={revision === null}
+            onClick={toggle}
           >
             <span className="nx-commit-lead">
               <span className="nx-commit-sky-ico">
                 <SkyIcon phase={sky.phase} mood={sky.mood} />
               </span>
-              <span className="nx-commit-label is-muted">Set one commitment</span>
+              <span className="nx-commit-label is-muted">{revision === null ? (message ? 'Goal unavailable' : 'Checking your goal…') : 'Set one commitment'}</span>
             </span>
             <span className="nx-commit-pill">{sky.label}</span>
             <ChevronDown size={15} className="nx-commit-chev" aria-hidden="true" />
@@ -75,7 +86,7 @@ export function TodayCommitmentBar({
               className="nx-commit-check"
               aria-pressed={commitment.done}
               aria-label={trackedDone ? `"${commitment.text}" completed from your records` : commitment.done ? `Mark "${commitment.text}" not done` : `Mark "${commitment.text}" done`}
-              disabled={trackedDone}
+              disabled={trackedDone || disabled}
               onClick={onToggleDone}
             >
               <span className="nx-commit-box" aria-hidden="true">
@@ -98,7 +109,7 @@ export function TodayCommitmentBar({
               className="nx-commit-edit"
               aria-expanded={open}
               aria-label="Edit today’s commitment"
-              onClick={() => setOpen(o => !o)}
+              onClick={toggle}
             >
               <ChevronDown size={15} aria-hidden="true" />
             </button>
@@ -106,10 +117,13 @@ export function TodayCommitmentBar({
         )}
       </div>
 
+      {(message || saving) && <div className="nx-commit-foot" role="status">{saving ? 'Saving goal…' : message}
+        {message && !saving && <button type="button" className="cc-text-button" onClick={onRefresh}>Refresh goal</button>}
+      </div>}
       {open && (
         <div className="nx-commit-tray">
           <p className="nx-commit-prompt">{sky.prompt}</p>
-          <CommitmentChoices suggestions={suggestions} selected={commitment?.text} draft={draft} setDraft={setDraft} onPick={pick} />
+          <CommitmentChoices suggestions={suggestions} selected={commitment?.text} draft={draft} setDraft={setDraft} disabled={disabled} onPick={text => void finish(onCommit(text, openedAt ?? revision))} />
           <div className="nx-commit-foot">
             <button type="button" className="nx-commit-motion" onClick={onToggleSkyPref}>
               {skyPref === 'living' ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
@@ -119,10 +133,8 @@ export function TodayCommitmentBar({
               <button
                 type="button"
                 className="nx-commit-clear"
-                onClick={() => {
-                  onClear();
-                  setOpen(false);
-                }}
+                disabled={disabled}
+                onClick={() => void finish(onClear(openedAt ?? revision))}
               >
                 <X size={13} aria-hidden="true" />
                 <span>Clear commitment</span>
