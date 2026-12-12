@@ -1,9 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Library, Menu, MessageCircle, Settings } from 'lucide-react';
+import { BookOpen, CalendarCheck, History, Library, Menu, MessageCircle, PhoneIncoming, Settings, Wallet } from 'lucide-react';
 import './account-menu.css';
 
-export function AccountMenu({ onChat, onHistory, onLibrary, onSettings }: {
-  onChat: () => void; onHistory: () => void; onLibrary: () => void; onSettings: () => void;
+type Destination = 'food' | 'planning' | 'calls' | 'spending' | 'context';
+
+function openDestination(destination: Destination) {
+  const url = new URL(location.href);
+  const isFood = destination === 'food';
+  url.hash = '';
+  for (const key of ['call', 'callFilter', 'view', 'document', 'analysis', 'receipt', 'transaction', 'receiptTab',
+    'meal', 'mealDraft', 'thread', 'recording', 'shortcut']) url.searchParams.delete(key);
+  url.searchParams.set('tab', isFood ? 'snap' : 'library');
+  if (destination === 'spending') {
+    url.searchParams.set('view', 'receipts');
+    url.searchParams.set('receiptTab', 'bank');
+  } else if (!isFood) url.searchParams.set('view', destination);
+  const state = { scroll: 0, foodSection: 'log', fromCupcakeMenu: true };
+  if (url.href !== location.href || history.state?.foodSection === 'plan' || history.state?.foodSection === 'groceries') {
+    history.replaceState({ ...history.state, scroll: window.scrollY }, '');
+    history.pushState(state, '', url);
+  } else history.replaceState(state, '', url);
+  window.dispatchEvent(new PopStateEvent('popstate', { state }));
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+export function AccountMenu({ onChat, onHistory, onSettings }: {
+  onChat: () => void; onHistory: () => void; onSettings: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -32,14 +54,20 @@ export function AccountMenu({ onChat, onHistory, onLibrary, onSettings }: {
     action();
   }
   return <div ref={root} className="cc-account-menu">
-    <button id="cupcake-menu-button" type="button" aria-expanded={open} aria-controls="cupcake-menu"
+    <button ref={trigger} id="cupcake-menu-button" type="button" aria-expanded={open} aria-controls="cupcake-menu"
       aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(value => !value)}>
       <Menu size={21} aria-hidden="true"/><span>Menu</span>
     </button>
     <section hidden={!open} id="cupcake-menu" aria-label="Cupcake menu">
       <button type="button" onClick={() => choose(onChat)}><MessageCircle size={19}/>Text chat</button>
       <button type="button" onClick={() => choose(onHistory)}><History size={19}/>Voice history</button>
-      <button type="button" onClick={() => choose(onLibrary)}><Library size={19}/>Library</button>
+      <button type="button" onClick={() => choose(() => openDestination('calls'))}><PhoneIncoming size={19}/>Phone calls</button>
+      <hr/>
+      <button type="button" onClick={() => choose(() => openDestination('food'))}><BookOpen size={19}/>Food log</button>
+      <button type="button" onClick={() => choose(() => openDestination('spending'))}><Wallet size={19}/>Spending &amp; receipts</button>
+      <button type="button" onClick={() => choose(() => openDestination('planning'))}><CalendarCheck size={19}/>Saved reviews</button>
+      <hr/>
+      <button type="button" onClick={() => choose(() => openDestination('context'))}><Library size={19}/>Library</button>
       <button type="button" onClick={() => choose(onSettings)}><Settings size={19}/>Settings</button>
     </section>
   </div>;

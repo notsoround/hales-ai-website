@@ -1,0 +1,151 @@
+.nx-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 6px;
+}
+.nx-day-heading .nx-today-head { min-width: 0; overflow-wrap: anywhere; }
+.cc-app[data-entry=account] .nx-day-heading .nx-today-head h2.nx-say { min-height: 0; }
+.cc-app .nx-edit-layout, .cc-app .nx-layout-options button {
+  display: inline-flex;
+  gap: 7px;
+  justify-content: center;
+  align-items: center;
+  padding: 0 14px;
+  min-height: 44px;
+  border-radius: 24px;
+  color: var(--nx-ink);
+  background: color-mix(in srgb, var(--cc-bg) 88%, transparent);
+  border: 1px solid var(--cc-border);
+  font: 550 13px/1.3 var(--nx-text);
+  cursor: pointer;
+}
+.cc-app[data-entry=account] .nx-day-heading .nx-edit-layout { background: var(--cc-bg); }
+.nx-edit-layout svg, .nx-layout-options svg { color: var(--nx-a); flex-shrink: 0; }
+.cc-app[data-entry=account] .cc-signal-sheet:has(.nx-layout-options) {
+  max-width: 460px;
+  background: var(--cc-bg);
+  color: var(--cc-text);
+}
+.nx-layout-options .cc-detail-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.nx-layout-options h2 { margin: 0; font: 450 22px/1.2 var(--nx-display); }
+.nx-layout-options p { margin: 10px 0 16px; color: var(--nx-ink-2); font: 400 13px/1.5 var(--nx-text); }
+.nx-layout-options p:last-child { margin-bottom: 0; }
+.nx-layout-options label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  min-height: 54px;
+  gap: 12px;
+  border-top: 1px solid var(--cc-border);
+  font: 500 15px/1.3 var(--nx-text);
+}
+.nx-layout-options label input {
+  appearance: none;
+  display: grid;
+  flex-shrink: 0;
+  margin: 0 0 0 auto;
+  cursor: pointer;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  box-sizing: border-box;
+  border: 1px solid var(--cc-border);
+  border-radius: 15px;
+  background: var(--cc-surface);
+}
+.nx-layout-options input::after {
+  content: '';
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  background: var(--cc-text);
+}
+.nx-layout-options input:checked { background: var(--nx-a); }
+.nx-layout-options input:checked::after { background: var(--cc-bg); transform: translateX(18px); }
+@media (prefers-reduced-motion: no-preference) {
+  .nx-layout-options input::after { transition: transform 140ms ease-out; }
+}
+.nx-edit-layout:focus-visible, .nx-layout-options :focus-visible, .nx-nutrition button:focus-visible {
+  outline: 2px solid var(--nx-a);
+  outline-offset: 2px;
+}
+.nx-today-plan .nx-nutrition {
+  min-width: 0;
+  border-radius: 18px;
+  border: 1px solid var(--cc-border);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--nx-a) 7%, transparent), transparent 75%), var(--nx-surface);
+}
+.nx-nutrition button {
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  border: 0;
+  color: var(--nx-ink);
+  background: transparent;
+  border-radius: 16px;
+  cursor: pointer;
+}
+.nx-nutrition button:hover, .nx-edit-layout:hover { background-color: var(--cc-accent-wash); }
+.nx-nutrition .nx-last-meal { display: flex; align-items: center; gap: 12px; }
+.nx-last-meal img, .nx-meal-symbol { width: 44px; height: 44px; border-radius: 13px; flex: none; object-fit: cover; }
+.nx-meal-symbol { display: grid; place-items: center; color: var(--nx-a); background: var(--cc-accent-wash); }
+.nx-meal-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.nx-meal-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 550 16px/1.3 var(--nx-text);
+}
+.nx-nutrition .nx-last-meal > svg, .nx-macro-heading svg { color: var(--nx-ink-2); flex: none; }
+.nx-nutrition .nx-last-meal + .nx-day-totals { border-top: 1px solid var(--cc-border); border-top-left-radius: 0; border-top-right-radius: 0; }
+.nx-meal-copy small, .nx-macro-heading { font: 500 12px/1.4 var(--nx-text); color: var(--nx-ink-2); }
+.nx-macro-heading { display: flex; align-items: center; justify-content: space-between; }
+.cc-app[data-entry=account] .nx-nutrition .nx-macros {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 0;
+  margin: 9px 0 0;
+}
+.cc-app[data-entry=account] .nx-nutrition .nx-nutrient {
+  display: grid;
+  gap: 4px;
+  font: 500 12px/1.25 var(--nx-text);
+  color: var(--nx-ink-2);
+  margin: 0;
+  letter-spacing: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.nx-nutrient + .nx-nutrient { border-inline-start: 1px solid var(--cc-border); }
+.cc-app[data-entry=account] .nx-nutrition .nx-nutrient b { font-size: 24px; font-weight: 400; color: var(--nx-ink); }
+@media(max-width: 600px) {
+  .nx-nutrition button { padding: 11px 13px; }
+  .nx-last-meal img, .nx-meal-symbol { width: 38px; height: 38px; }
+  .nx-meal-copy strong { font-size: 14px; }
+  .cc-app[data-entry=account] .nx-nutrition .nx-nutrient b { font-size: 21px; }
+  .cc-app .nx-edit-layout { font-size: 12px; padding-inline: 12px; }
+}
+
+.cc-app[data-entry=account] .nx-nutrition .nx-nutrient b small { text-transform: none; }
+.cc-app[data-entry=account] .nx-today-plan .nx-next-step { padding: 10px 12px; }
+.cc-app[data-entry=account] .nx-next-step .nx-today-action-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--nx-a);
+  background: var(--cc-accent-wash);
+}
+.cc-app[data-entry=account] .nx-today-plan .nx-commit { margin-top: 0; }
+.cc-app[data-entry=account] .nx-next-step-copy p { line-height: 1.35; }
+@media(min-width: 1024px) {
+  .cc-app[data-entry=account] .nx-today-plan { gap: 16px; }
+  .cc-app[data-entry=account] .nx-today-plan .nx-next-step { padding: 16px; gap: 14px; }
+  .cc-app[data-entry=account] .nx-next-step-copy p { font-size: 17px; }
+  .cc-app[data-entry=account] .nx-today-plan .nx-commit-row { min-height: 58px; }
+  .nx-nutrition button { padding: 18px 20px; }
+}

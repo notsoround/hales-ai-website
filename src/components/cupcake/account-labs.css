@@ -1,10 +1,137 @@
 /* Labs switch (Settings) and the talk-to-build-a-plan panel. Account app only. */
-.cc-app[data-entry=account] .cc-labs{display:grid;gap:14px}
-.cc-app[data-entry=account] .cc-labs p{margin:0;line-height:1.5}
-.cc-app[data-entry=account] .cc-labs-item{display:grid;gap:6px}
-.cc-app[data-entry=account] .cc-labs-toggle{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer;font-weight:600}
-.cc-app[data-entry=account] .cc-labs-toggle input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--cc-pink,#ae78ff)}
-.cc-app[data-entry=account] .cc-labs-toggle input:focus-visible{outline:2px solid var(--cc-pink,#ae78ff);outline-offset:3px}
+.cc-app[data-entry=account] .cc-labs {
+  display: grid;
+  gap: 16px;
+}
+.cc-app[data-entry=account] .cc-labs p {
+  margin: 0;
+  line-height: 1.45;
+}
+.cc-app[data-entry=account] .cc-labs-group h3 {
+  margin: 0 0 6px;
+  padding-inline: 2px;
+  color: var(--nx-ink-2, var(--cc-text-2));
+  font-size: 13px;
+  font-weight: 650;
+}
+.cc-app[data-entry=account] .cc-labs-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--nx-hair, var(--cc-border));
+  border-radius: 12px;
+}
+.cc-app[data-entry=account] .cc-labs-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  padding-inline-start: 10px;
+}
+.cc-app[data-entry=account] .cc-labs-item + .cc-labs-item {
+  border-top: 1px solid var(--nx-hair, var(--cc-border));
+}
+.cc-app[data-entry=account] .cc-labs-item[data-enabled=true] {
+  background: color-mix(in srgb, var(--cc-pink) 9%, transparent);
+}
+.cc-app[data-entry=account] .cc-labs-item:first-child {
+  border-radius: 11px 11px 0 0;
+}
+.cc-app[data-entry=account] .cc-labs-item:last-child {
+  border-radius: 0 0 11px 11px;
+}
+.cc-app[data-entry=account] .cc-labs-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+  color: var(--nx-ink, var(--cc-text));
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.cc-app[data-entry=account] .cc-labs-control {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+}
+.cc-app[data-entry=account] .cc-labs-control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.cc-app[data-entry=account] .cc-labs-track {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 21px;
+  border: 1px solid var(--nx-ink-3, var(--cc-text-2));
+  border-radius: 999px;
+  background: var(--nx-surface-2, var(--cc-surface));
+  color: var(--nx-ink-3, var(--cc-text-2));
+  pointer-events: none;
+}
+.cc-app[data-entry=account] .cc-labs-track::after {
+  position: absolute;
+  inset-inline-start: 3px;
+  inset-block-start: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+.cc-app[data-entry=account] .cc-labs-control input:checked + .cc-labs-track {
+  border-color: var(--cc-pink);
+  background: var(--cc-pink);
+  color: var(--nx-bg, var(--cc-bg));
+}
+.cc-app[data-entry=account] .cc-labs-control input:checked + .cc-labs-track::after {
+  inset-inline: auto 3px;
+}
+.cc-app[data-entry=account] .cc-labs-details {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nx-ink-2, var(--cc-text-2));
+  cursor: pointer;
+}
+.cc-app[data-entry=account] .cc-labs-details[aria-expanded=true] svg {
+  transform: rotate(180deg);
+}
+.cc-app[data-entry=account] :is(.cc-labs-control input:focus-visible + .cc-labs-track, .cc-labs-details:focus-visible) {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: 2px;
+}
+.cc-app[data-entry=account] .cc-labs p.cc-labs-note {
+  grid-column: 1 / -1;
+  padding: 0 10px 9px 0;
+}
+@media (forced-colors: active) {
+  .cc-app[data-entry=account] .cc-labs-control input {
+    position: static;
+    width: 22px;
+    height: 22px;
+    opacity: 1;
+  }
+  .cc-app[data-entry=account] .cc-labs-track {
+    display: none;
+  }
+  .cc-app[data-entry=account] .cc-labs-control input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 .cc-app[data-entry=account] .cc-labs-badge{display:inline-block;margin-left:6px;padding:1px 8px;border:1px solid currentColor;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle;opacity:.8}
 .cc-app[data-entry=account] .cc-plan-builder{display:grid;gap:12px;min-width:0;margin-top:8px;padding-top:16px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
 .cc-app[data-entry=account] .cc-plan-builder h4{margin:0;font-size:16px}

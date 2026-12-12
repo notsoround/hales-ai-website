@@ -7,7 +7,7 @@ import './account-cgm.css';
 
 const time = (value: string | null) => value === null ? 'Unknown' : new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const freshnessLabel = { current: 'Recent saved reading · not a live stream', stale: 'Stale reading · not live', future: 'Source time is ahead · timing unverified', unknown: 'Reading time unknown · freshness unverified' };
-const unavailableLabel = (data: CGMStatus) => data.reason === 'no_saved_reading' ? 'No saved CGM reading' : data.reason === 'not_connected' || data.reason === 'credential_unavailable' ? 'CGM source is not connected' : 'Saved CGM source is unavailable';
+const unavailableLabel = (data: CGMStatus) => data.reason === 'no_saved_reading' ? 'No saved CGM reading' : data.reason === 'not_connected' ? 'CGM source is not connected' : 'Saved CGM source is unavailable';
 function CGMCard() {
   const [client] = useState(() => new CGMStatusClient());
   const [data, setData] = useState<CGMStatus | null>(null), [busy, setBusy] = useState(true), [error, setError] = useState(''), [elapsed, setElapsed] = useState(0);
@@ -20,7 +20,7 @@ function CGMCard() {
       const result = await client.read(controller.signal);
       if (alive.current && !controller.signal.aborted) { receivedAt.current = performance.now(); shown.current = result.reason !== 'unsupported_account'; setData(result); }
     } catch (cause) {
-      if (alive.current && !controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError('The sensor can’t be reached right now. Your manual readings still count.');
+      if (alive.current && !controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError('Couldn’t check the saved Libre reading. Your manual readings still count.');
     } finally { if (pending.current === controller) { pending.current = null; if (alive.current) setBusy(false); } }
   }, [client]);
   useEffect(() => {

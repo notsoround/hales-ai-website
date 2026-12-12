@@ -90,6 +90,64 @@ async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', ho
 
 try {
   await checkDailyGoalDevices(open);
+  {
+    const { page, context, errors } = await open({width: 320, guidance: false, query: '&mixedMacros'});
+    page.setDefaultTimeout(9000);
+    const layout = page.getByRole('dialog', { name: 'Customize Today' });
+    const customize = page.getByRole('button', { name: 'Customize Today' });
+    const mealCard = page.locator('.nx-last-meal');
+    await mealCard.waitFor();
+    assert.equal(await page.locator('.nx-md').getAttribute('data-tone'), 'cal');
+    assert.deepEqual(await page.locator('.nx-nutrient b').allTextContents(), ['23 g', '—', '0 g']);
+    assert.match(await page.locator('.nx-macro-heading').innerText(), /Partial/i);
+    await mealCard.click();
+    await page.getByRole('dialog', {name: 'Meal details'}).waitFor();
+    await page.keyboard.press('Escape');
+    await customize.click();
+    assert.equal(await layout.getByRole('switch').count(), 6);
+    for (const name of ['Latest meal & macros','Steps & weight','Spending','Trend charts']) {
+      await layout.getByRole('switch', {name}).click();
+    }
+    await layout.getByRole('button', {name: 'Done'}).click();
+    await page.reload();
+    await meter(page).waitFor();
+    assert.equal(await page.locator('.nx-nutrition,.nx-steps-mini,.nx-spend,.nx-charts').count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('cupcake-account-v1:acc_synthetic_a:cupcake-today-meals')), 'off');
+    assert.equal(await page.evaluate(() => localStorage.getItem('cupcake-today-meals')), null);
+    await customize.click();
+    await layout.getByRole('switch', { name: 'Latest meal & macros' }).click();
+    await page.keyboard.press('Escape');
+    await page.locator('.nx-day-totals').click();
+    await page.getByRole('group', { name: 'Calendar scale' }).waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const {page, context, errors} = await open({query: '&twoCourses', guidance: false});
+    const course = page.locator('.nx-last-meal');
+    await course.getByText('Lime sorbet').waitFor({timeout: 9000});
+    assert.match(await course.textContent(), /Latest course · 90 kcal/);
+    assert.deepEqual(await page.locator('.nx-nutrient b').allTextContents(), ['23 g', '89 g', '17 g']);
+    assert.match(await page.locator('.nx-macro-heading').innerText(), /Partial/i);
+    await page.locator('.nx-md').getByText('1 meal logged', {exact:true}).waitFor({timeout: 5000});
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  for (const [style, text, done] of [
+    ['gentle', 'If it feels good', 'Nice work. That moment was yours.'],
+    ['practical', 'Pick a two-minute route', 'Step complete for today.'],
+    ['direct', 'Pick a walk or a stretch', 'Hell yes. You followed through.'],
+  ]) {
+    const {page, context, errors} = await open({query: '&coach=' + style, guidance: false});
+    page.setDefaultTimeout(9000);
+    const step = nextStep(page);
+    await step.getByRole('button', { name: 'Try it' }).click();
+    await step.getByText(text, {exact: false}).waitFor();
+    await step.getByRole('button', {name: 'Mark done'}).click();
+    await step.getByText(done, {exact: true}).waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
   for (const width of [320, 390, 1280]) {
     for (const scheme of ['dark', 'light']) {
       const { context, page, errors } = await open({ width, scheme, simplified: true });
@@ -307,6 +365,9 @@ try {
     const progress = score(page).getByRole('progressbar', { name: 'Step commitment progress' });
     assert.equal(await progress.getAttribute('value'), '500');
     assert.equal(await progress.getAttribute('max'), '1000');
+    const ratio = await page.locator('.nx-steps-mini-arc').evaluate(arc =>
+      1 - Number(arc.getAttribute('stroke-dashoffset')) / Number(arc.getAttribute('stroke-dasharray')));
+    assert.equal(ratio, 0.5, 'steps ring follows today’s chosen step target');
     assert.equal(await reminder(page).count(), 0, 'morning reminder requires opt-in');
 
     const settings = await showAppearance(page);

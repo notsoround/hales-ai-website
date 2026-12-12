@@ -1,5 +1,5 @@
 import { AccountIntake } from '../../../../components/cupcake/AccountIntake';
-import { useAccountIntake } from '../../../../components/cupcake/useAccountIntake';
+import { useAccountIntake, type CoachingStyle } from '../../../../components/cupcake/useAccountIntake';
 import { AccountTimeWorkspace } from '../../../../components/cupcake/AccountTimeWorkspace';
 import { useAccountCamera } from '../../../../components/cupcake/accountCameraContext';
 import { AccountMenu } from '../../../../components/cupcake/AccountMenu';
@@ -300,9 +300,11 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [compactCall, setCompactCall] = useState(false);
   const [sleepDrill, setSleepDrill] = useState(false);
   const [compactHost, setCompactHost] = useState<HTMLDivElement | null>(null);
+  const [receiptHost, setReceiptHost] = useState<HTMLDivElement | null>(null);
   const callTrigger = useRef<HTMLButtonElement | null>(null);
   const callPosition = useRef<{url:string; top:number} | null>(null);
   const restoreCallPosition = useRef(false);
+  const restoreCallFocus = useRef(false);
   const callHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (compactCall) {
@@ -316,16 +318,19 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const historyView = tab === 'voice-history';
   const displayMode = historyView ? 'voice' : assistantMode;
   const assistantOpen = isAssistantTab(tab);
+  const focusCallOrigin = useCallback(() => {
+    const source = callTrigger.current;
+    const trigger = source?.isConnected && !source.disabled && source.getClientRects().length ? source :
+      document.querySelector<HTMLButtonElement>('.cc-account-nav [data-nav="talk"]');
+    if (!trigger?.isConnected || trigger.disabled || !trigger.getClientRects().length) return false;
+    trigger.focus({preventScroll:true});
+    return document.activeElement === trigger;
+  }, []);
   const closeCompact = useCallback(() => {
     restoreCallPosition.current = true;
-    setCompactCall(false); setVoiceStartIntent(null);
-    const source = callTrigger.current;
-    const trigger = source?.isConnected && source.getClientRects().length ? source :
-      document.querySelector<HTMLButtonElement>('.cc-account-nav [data-nav="talk"]');
     const focus = document.activeElement;
-    if (trigger?.isConnected && trigger.getClientRects().length && (focus === document.body || focus?.closest('#cupcake-live-call'))) {
-      trigger.focus({preventScroll:true});
-    }
+    restoreCallFocus.current = focus === document.body || !!focus?.closest('#cupcake-live-call');
+    setCompactCall(false); setVoiceStartIntent(null);
   }, []);
   useBackClose(compactCall, closeCompact);
   const screen = assistantOpen ? returnTab.current : tab;
@@ -361,6 +366,13 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [mediaBusy, setMediaBusy] = useState(false);
   const callBusy = activity.voiceState !== 'idle';
   const talkDisabled = !callBusy && (mediaBusy || quoteState.state === 'checking');
+  useLayoutEffect(() => {
+    if (compactCall || !restoreCallFocus.current) return;
+    const focus = document.activeElement;
+    if (focus && focus !== document.body && !focus.closest('#cupcake-live-call')) {
+      restoreCallFocus.current = false;
+    } else if (quoteState.state !== 'checking' && !talkDisabled && focusCallOrigin()) restoreCallFocus.current = false;
+  }, [compactCall, quoteState.state, talkDisabled, focusCallOrigin]);
   const voiceNotice = quoteState.state === 'ready'
     ? `Voice · ${'$' + (Math.ceil(quoteState.quote.reservedMicros / 10_000) / 100).toFixed(2)} max hold · ${quoteState.quote.allowanceLimited ? '' : `${quoteState.quote.maxSeconds}s · `}mic & saved context to Vapi`
     : quoteState.state === 'checking' ? 'Checking voice availability…' : 'Live voice unavailable · Tap Talk for details';
@@ -381,6 +393,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     if (!saveDeviceChoice(choice)) setPersistenceNotice('This browser couldn’t save your phone setup choice. It applies until this page closes.');
   };
   const setTab = useCallback((next: TabKey) => {
+    restoreCallFocus.current = false;
     setVoiceStartIntent(null);
     setCompactCall(false);
     if (next !== 'feed') setWeighRequest(0);
@@ -449,6 +462,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       ? document.querySelector<HTMLButtonElement>('.nx-notif-btn') : event.currentTarget;
     callPosition.current = {url:location.href, top:window.scrollY};
     restoreCallPosition.current = false;
+    restoreCallFocus.current = false;
     setCompactCall(true);
     if (callBusy || mediaBusy || quoteState.state !== 'ready') return;
     setInterviewMode(false);
@@ -518,6 +532,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       const path = location.pathname.replace(/\/+$/, '') || '/';
       if (path !== CUPCAKE_ENTRY) return;
       const next = tabFromSearch(location.search);
+      restoreCallFocus.current = false;
       setVoiceStartIntent(null);
       setCompactCall(false);
       if (next !== 'talk') setInterviewMode(false);
@@ -561,7 +576,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         <AssistantPortrait persona={appearance.persona} name={assistantName} small/>
         <span className="cc-header-home-copy"><strong id="cupcake-home-identity" className="cc-account-identity"><AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name || accountIdentity.email}/></strong><small><Home size={13} aria-hidden="true"/>Today</small></span>
       </button>
-    ) : <><AssistantPortrait persona={appearance.persona} name={assistantName} small/><div><strong className="cc-account-identity">{accountIdentity?<AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name||accountIdentity.email}/>:assistantName}</strong><small>Your private companion</small>{!ACCOUNT_SESSIONS&&<span className="cc-version" title="App version">Original · v{CUPCAKE_VERSION}</span>}</div></>}{ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover ownerName={(accountIdentity?.name || accountIdentity?.email || 'there').split(/[\s@]/)[0]} previewSurface={!quickAction && !compactCall && !setupOpen && !callBusy && (tab==='feed' || tab==='snap') ? tab : undefined} recap={{assistantName, snapshot:recap, onCamera:button=>{if(launchCamera)launchCamera(button);else setTab('snap');}, onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu onChat={() => openAssistantMode('text')} onLibrary={() => setTab('library')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
+    ) : <><AssistantPortrait persona={appearance.persona} name={assistantName} small/><div><strong className="cc-account-identity">{accountIdentity?<AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name||accountIdentity.email}/>:assistantName}</strong><small>Your private companion</small>{!ACCOUNT_SESSIONS&&<span className="cc-version" title="App version">Original · v{CUPCAKE_VERSION}</span>}</div></>}{ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover ownerName={(accountIdentity?.name || accountIdentity?.email || 'there').split(/[\s@]/)[0]} previewSurface={!quickAction && !compactCall && !setupOpen && !callBusy && (tab==='feed' || tab==='snap') ? tab : undefined} recap={{assistantName, snapshot:recap, onCamera:button=>{if(launchCamera)launchCamera(button);else setTab('snap');}, onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu onChat={() => openAssistantMode('text')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
       {accountIdentity && (intake.profile || intake.loadError) && <SettingsGroup title="Personal setup">
         {intake.profile ? <button className="cc-secondary" onClick={() => {setReviewInterview(undefined); setSetupOpen(true); setSettingsCloseReq(n => n + 1);}}>{intake.profile.status === 'complete' ? 'Review my preferences' : intake.profile.status === 'draft' ? 'Continue setup' : 'Personalize Cupcake'}</button> :
           <button className="cc-secondary" onClick={intake.reload}>Retry loading preferences</button>}
@@ -584,13 +599,13 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         onInterview={() => {setSetupOpen(false); setInterviewMode(true); setTab('talk');}}
         onClose={() => setSetupOpen(false)} onSaved={profile => {intake.setProfile(profile); setSetupOpen(false); setSetupNotice(profile.status === 'complete' ? 'Your preferences are saved.' : 'Your setup draft is saved.');}}/>}
       {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&quickAction&&<QuickReset key={quickAction} mode={quickAction} onBack={()=>setQuickAction(null)} onMode={setQuickAction}/>}
-      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
+      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome coachingStyle={intake.profile?.status === 'complete' ? intake.profile.answers.coachingStyle : null} onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
         accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onTalk={openTalkFromTap} talkDisabled={talkDisabled} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}/></SectionBoundary>}
       {access==='ready' && ACCOUNT_SESSIONS && screen==='clock' && <SectionBoundary label="Clock"><AccountTimeWorkspace onOpenFood={()=>setTab('snap')} onOpenSleep={()=>{setTab('fitness');setSleepDrill(true);}}/></SectionBoundary>}
       {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace openSleep={sleepDrill} onOpenWeight={openWeightHistory}/></SectionBoundary>}
       {access==='ready'&&!ACCOUNT_SESSIONS&&screen==='reports'&&accountIdentity&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>setTab('feed')}/></SectionBoundary>}
       {access==='ready'&&<AssistantShell compactCallOpen={compactCall} onHome={ACCOUNT_SESSIONS ? goHome : undefined} historyView={historyView} open={assistantOpen} library={tab==='library'||historyView} mode={displayMode} onMode={openAssistantMode} talkDisabled={talkDisabled} onOpen={()=>{if(callBusy)setCompactCall(true);else openAssistantMode(activity.kind==='voice'?'voice':activity.kind==='record'?'record':assistantMode);}} onMinimize={()=>setTab(returnTab.current)} onLibrary={()=>setTab('library')} busy={mediaBusy} activity={activity} persona={appearance.persona} name={assistantName}>
-        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} startIntent={voiceStartIntent} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
+        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{element:receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} startIntent={voiceStartIntent} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
           onExitInterview={() => {setTab('feed'); setReviewInterview(undefined); setSetupOpen(true);}}
           onReviewIntake={intake.profile ? session => {setTab('feed'); setReviewInterview(session); setSetupOpen(true);} : undefined}
           assistantName={assistantName} active={compactCall||historyView||tab==='library'||(assistantOpen&&displayMode!=='text')} keepMediaOnHide showAllowance contextVersion={talkContextVersion} mode={historyView?'talk':tab==='library'?'library':displayMode==='voice'?'talk':'record'} onBusy={setMediaBusy} onActivity={setActivity}/></div>
@@ -612,7 +627,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         aria-controls={key === 'chat' ? 'cupcake-assistant' : undefined} aria-expanded={key === 'chat' ? assistantOpen : undefined}
         onClick={() => { haptic(); if (key === 'chat') { if (assistantOpen) setTab(returnTab.current); else openAssistantMode(assistantMode); } else setTab(key); }}>
         <Icon size={22} aria-hidden="true"/><span className="cc-nav-label">{label}</span>
-      </button>)}</div></nav>}
+      </button>)}</div></nav>}{ACCOUNT_SESSIONS && accountIdentity && <div ref={setReceiptHost}/>}
   </div>;
 };
 
@@ -649,7 +664,7 @@ function todaySpend(items:FeedItem[]|null,feed:{total:number|null;source:string;
   const summed=purchases.length?purchases.reduce((s,it)=>s+(it.amount as number),0):null;
   return {amount:feed?.total??summed,count:purchases.length,lastTime:last?.time||null,lastTitle:last?.title||null,source:feed?.source||'',checkedAt:feed?.checkedAt??null,loading:items===null&&!failed,failed,onRefresh:refresh,onOpen:open};
 }
-function TodayHome({onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,onTalk,talkDisabled,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{onRecapSnapshot:(snapshot:TodayRecapSnapshot)=>void;weighRequest:number;onWeighRequestHandled:()=>void;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;talkDisabled:boolean;onTalk:React.MouseEventHandler<HTMLButtonElement>;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
+function TodayHome({coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,onTalk,talkDisabled,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{coachingStyle:CoachingStyle|null;onRecapSnapshot:(snapshot:TodayRecapSnapshot)=>void;weighRequest:number;onWeighRequestHandled:()=>void;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;talkDisabled:boolean;onTalk:React.MouseEventHandler<HTMLButtonElement>;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
   const [items,setItems]=useState<FeedItem[]|null>(null);
   const [err,setErr]=useState(false);
   const [coverage,setCoverage]=useState('');
@@ -697,7 +712,7 @@ function TodayHome({onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,on
   const lastMeal=ACCOUNT_SESSIONS&&nutrition.history?lastLoggedMeal(nutrition.history.meals):null;
   const nextUp=ACCOUNT_SESSIONS&&nutrition.history&&mealWindow&&(!lastMeal||Date.now()-Date.parse(lastMeal.consumedAt||'')>3*36e5)?mealWindow:null;
   return <>
-    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
+    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard coachingStyle={coachingStyle} onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
       more={simpleToday?{open:foldOpen,toggle:()=>setFoldOpen(open=>!open)}:undefined}
       onCamera={openMealCamera} onTalk={onTalk} talkDisabled={talkDisabled} onRecord={()=>setTab('record')} onExercise={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}
       onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}

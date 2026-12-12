@@ -43,7 +43,7 @@ export function useDialMealBackdrop(history: NutritionHistory | null, day: strin
   }
   const thumbnails = useMealThumbnails([...selected], enabled && !!history, day);
   const photos = useMemo(() => thumbnails.size ? [...new Set(thumbnails.values())] : NO_PHOTOS, [thumbnails]);
-  return { photos, illustration, customArt: saved?.state };
+  return { photos, thumbnails, illustration, customArt: saved?.state };
 }
 
 /** Return only this session's JPEG previews, keyed by the meals they actually belong to. */

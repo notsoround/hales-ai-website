@@ -39,6 +39,7 @@ window.fetch = async (input, init) => {
     const at = new Date(chicagoHourOnDay(nutritionDay(new Date()), 18)).toISOString();
     if (body.action === 'glucose_manual_list') result = { status: 200, value: { ok: true, entries: [{ id: 'synthetic-manual-' + captured, observedAt: at, glucoseMgDl: 117, method: 'fingerstick' }] } };
     else if (['steps_list', 'ringconn_night_list', 'exercise_list'].includes(String(body.action))) result = { status: 200, value: { ok: true, entries: [] } };
+    else if (body.action === 'daily_recap') result = { status: 200, value: { ok: true, recap: { date: body.date, timezone: 'America/Chicago', sleep: null } } };
     else if (body.action === 'glucose_add') result = { status: 200, value: { ok: true, entry: { ...body, id: 'synthetic-manual-new-' + captured } } };
     else { fixture.blocked.push(String(body.action)); throw Error('Only explicit synthetic manual glucose write is allowed.'); }
   }

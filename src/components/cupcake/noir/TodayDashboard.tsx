@@ -18,7 +18,7 @@ import { Sparkline } from '../design/Visuals';
 import { useNowMinute } from '../useNowMinute';
 import {
   dismissWeighReminder, readWeighReminderDismissal, useMorningWeighReminder,
-  useTodayGuidance, useNextStepVisible, useTodayScore,
+  useTodayGuidance, useNextStepVisible, useTodayScore, useTodaySection,
 } from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
@@ -34,6 +34,9 @@ import { DialScene } from './DialScene';
 import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
+import { TodayLayout } from './TodayLayout';
+import { TodayNutrition } from './TodayNutrition';
+import type { CoachingStyle } from '../useAccountIntake';
 import { TodayNextStep } from './TodayNextStep';
 import { commitmentActionKind, commitmentSuggestions, resolveLivingSky } from './livingSky';
 import { commitmentProgress, shouldShowWeighReminder } from './todayProgress';
@@ -62,7 +65,7 @@ const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', curr
 /** "14:05" from the feed becomes "2:05p". Anything else is shown as given. */
 const feedClock = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t); if (!m) return t; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h < 12 ? 'a' : 'p'}`; };
 
-type Nutrition = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; error?: string; reload?: () => void };
+type Nutrition = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; stale?: boolean; historyError?: string; error?: string; reload?: () => void };
 type SignalErrors = { weight: boolean; steps: boolean; glucose: boolean; nights: boolean };
 type SignalsState = { weightPage: WeightPage | null; body: BodyWeightSummary | null; loaded: boolean; glucose: GlucoseReading[] | null; nights: RingconnNight[] | null; steps: StepsDay | null; errors: SignalErrors };
 type Signals = SignalsState & { retrySignals: () => void; retrySteps: () => void };
@@ -219,8 +222,8 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
-  spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
+export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+  spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: CoachingStyle | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
   onRecapSnapshot?: (snapshot: TodayRecapSnapshot) => void;
@@ -231,6 +234,10 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const showGuidance=useTodayGuidance();
   const nextStepVisible = useNextStepVisible();
   const showScore = useTodayScore();
+  const showMeals = useTodaySection('meals');
+  const showActivity = useTodaySection('activity');
+  const showSpending = useTodaySection('spending');
+  const showTrends = useTodaySection('trends');
   const morningWeigh = useMorningWeighReminder();
   const reviewCalls = useLab('missed-call-review');
   const stepsButton = useRef<HTMLButtonElement>(null);
@@ -263,11 +270,8 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const days14 = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)), [today]);
   const intake = useMemo(() => nutrition.history ? nutritionDays(nutrition.history.meals, days14, nutrition.settings) : null, [nutrition.history, nutrition.settings, days14]);
   const day = intake?.[intake.length - 1] || null;
-  const macros = useMemo(() => {
-    const sum = (k: 'protein_g' | 'carbs_g' | 'fat_g') => day?.meals.reduce((s, m) => s + (typeof m.total?.[k] === 'number' ? m.total[k]! : 0), 0) ?? 0;
-    return { protein: sum('protein_g'), carbs: sum('carbs_g'), fat: sum('fat_g') };
-  }, [day]);
-  const completeIntake = !!nutrition.history && foodDayCoverageReady(nutrition.history, today) && !!day?.knownCalorieCount && !day.partial;
+  const foodError = nutrition.stale || (nutrition.historyError ?? nutrition.error);
+  const completeIntake = !foodError && !!nutrition.history && foodDayCoverageReady(nutrition.history, today) && !!day?.knownCalorieCount && !day.partial;
   const uncountedPhotos = uncountedPhotoNotice(nutrition.history, today);
   const target = day?.target ?? null, eaten = day?.calories ?? 0, left = target !== null && completeIntake ? target - eaten : null;
   const pace = target && day ? eaten / target - Math.min(1, Math.max(0, (day.elapsedFraction - 0.25) / 0.65)) : null;
@@ -294,7 +298,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const inRange = glucose.length ? Math.round(glucose.filter(g => g.valueMgDl >= 70 && g.valueMgDl <= 140).length / glucose.length * 100) : null;
 
   const foodReadStatus = nutrition.history ? null : nutrition.error ? 'Couldn’t load food log' : 'Loading food log…';
-  const nutritionError = Boolean(nutrition.error && (!day || !day.meals.length));
+  const nutritionError = Boolean(foodError && (!day || !day.meals.length));
   const dialLabel = nutritionError
     ? 'Calories could not load today'
     : target !== null
@@ -310,8 +314,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
 
   const latestMeal = useMemo(() => latestConsumedMeal(nutrition.history?.meals, nowMs), [nutrition.history?.meals, nowMs]);
   const lastMealAt = latestMeal?.at ?? null;
-  const [metric, setMetric] = useState<DialMetric['tone']>('cal');
-  const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
+  const [chosenMetric, setMetric] = useState<DialMetric['tone']>('cal');
   const openFoodSection = (id: 'meal-energy-clock' | 'fasting-schedule') => {
     onOpenFood();
     const url = new URL(location.href);
@@ -322,7 +325,6 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
     url.hash = id;
     window.history.replaceState(window.history.state, '', url);
   };
-  const backdrop = useDialMealBackdrop(nutrition.history, today, metric === 'cal');
   const pullArea = useRef<HTMLElement>(null);
   const [intakeScrub, setIntakeScrub] = useState<ChartScrub | null>(null);
   const [glucoseScrub, setGlucoseScrub] = useState<ChartScrub | null>(null);
@@ -348,7 +350,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       detail: foodReadStatus ?? (uncountedPhotos ? day?.knownCalorieCount ? `Partial total · ${uncountedPhotos}` : uncountedPhotos : null) ?? (nutritionError ? <em>{status}</em> : calorieUnavailable ? day?.meals.length ? 'Calories unavailable for logged meals' : 'No calorie total yet' : partialIntake ? 'Partial calorie total'
         : target !== null ? `${fmtInt(Math.abs(left!))} ${left! < 0 ? 'over' : 'left'} · ${fmtInt(target)} goal` : <em>{status}</em>),
       chip: calorieUnavailable ? '—' : fmtInt(eaten), chipNote: calorieUnavailable ? undefined : 'kcal eaten',
-      spoken: foodReadStatus ? `Calories. ${foodReadStatus}` : calorieUnavailable && !nutritionError ? 'Calories, no total yet' : dialLabel, drill: { label: 'Food log', run: onOpenFood },
+      spoken: foodReadStatus ? `Calories. ${foodReadStatus}` : calorieUnavailable && !nutritionError ? 'Calories, no total yet' : !calorieUnavailable && partialIntake ? `${dialLabel}, partial total` : dialLabel, drill: { label: 'Food log', run: onOpenFood },
       facts: foodReadStatus ? [{ k: 'Food log', v: foodReadStatus }] : [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${partialIntake ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(left !== null ? [{ k: left >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.mealCount ?? 0) }] },
     { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', ...[1,2,3,4].map(n => `${goalHours*n/4}h`)],
       eyebrow: activeFastMin === null ? 'Fasting' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
@@ -371,6 +373,13 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       spoken: sleepMinutes !== null ? `Slept ${durationLabel(sleepMinutes)} last night, ${sleepSource}` : `Sleep. ${sleepMissing}`, drill: { label: 'Sleep in Fitness', run: onOpenFitness ?? onOpenHistory },
       facts: sleepMinutes !== null ? [{ k: 'Asleep', v: durationLabel(sleepMinutes) }, ...(sleepSource.startsWith('RingConn') && avgSleep !== null ? [{ k: 'RingConn average', v: durationLabel(avgSleep) }] : []), { k: 'Against 8 h target', v: sleep!.reached ? 'Reached' : `${sleep!.short} short` }, { k: 'Source', v: sleepSource }] : [{ k: 'Last night', v: sleepMissing }] },
   ];
+  // A faster sleep response must not replace the selected dial while food loads.
+  const available = metrics.filter(item => item.state !== 'empty');
+  const metric = (available.find(item => item.key === chosenMetric) ?? available[0])?.key ?? chosenMetric;
+  const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
+  const backdrop = useDialMealBackdrop(nutrition.history, today, metric === 'cal');
+  // A completed photo can be newer than the last clock tick.
+  const meal = day ? lastLoggedMeal(day.meals) : null;
   const weightError = signals.errors.weight && !headlineW;
   const weightSub = weightError
     ? "Couldn't load — Retry"
@@ -386,8 +395,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
   const stepsShown = stepsToday ?? stepsDay;
   const stepsError = signals.errors.steps && !stepsShown;
   const stepsStale = Boolean(stepsShown && nowMs - Date.parse(`${stepsShown.date}T23:59:59Z`) > 36 * 3600000);
-  const stepGoalMet = Boolean(stepsToday && stepsToday.count >= DAILY_STEP_GOAL);
-  const stepFraction = stepsShown ? Math.min(1, stepsShown.count / DAILY_STEP_GOAL) : 0;
+
   const stepRingR = 13;
   const stepRingC = 2 * Math.PI * stepRingR;
   const stepProvenance = stepsError
@@ -397,7 +405,6 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
         ? `${stepsSourceSummary(stepsShown)} · Last synced ${shortDay(stepsShown.date)} · Open Fitness`
         : `${stepsSourceSummary(stepsShown)} · ${stepsUpdatedLabel(stepsShown, nowMs)}`
       : 'Open Fitness to see synced steps';
-  const stepSub = stepGoalMet ? `Goal reached · ${stepProvenance}` : stepProvenance;
   const localHour = new Date(nowMs).getHours();
   const mealsTodayCount = day?.mealCount ?? 0;
   const stepsTodayCount = stepsToday?.count ?? 0;
@@ -414,6 +421,10 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
     steps: stepsToday?.windowBasis === 'calendar_day' ? stepsToday.count : null,
     weighed: weighedToday,
   });
+  const stepTarget = progress?.steps?.target ?? DAILY_STEP_GOAL;
+  const stepGoalMet = Boolean(stepsToday && stepsToday.count >= stepTarget);
+  const stepFraction = stepsShown ? Math.min(1, stepsShown.count / stepTarget) : 0;
+  const stepSub = stepGoalMet ? `Goal reached · ${stepProvenance}` : stepProvenance;
   const effectiveDone = progress?.points === 1;
   const actionKind = commitment && !effectiveDone ? commitmentActionKind(commitment.text) : null;
   const commitAction = actionKind === 'camera'
@@ -476,8 +487,8 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
-    <header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header>
-    {nutrition.error && <p className="nx-food-retry" role="status">{nutrition.history ? 'Showing saved food data.' : 'Food data is unavailable.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? 'Checking…' : 'Retry food log'}</button>}</p>}
+    <div className="nx-day-heading"><header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header><TodayLayout /></div>
+    {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? 'Checking…' : 'Retry food log'}</button>}</p>}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30}
       onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} onSaved={() => setWeighSavedDay(today)} />
     <div className="nx-today-top nx-today-primary">
@@ -487,7 +498,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
         <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
       </div>
       <div className="nx-today-plan">
-        {nextStepVisible && <TodayNextStep key={today} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
+        {nextStepVisible && <TodayNextStep key={today} coachingStyle={coachingStyle} sassy={sassy} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
         <TodayCommitmentBar key={`commitment-${today}`}
           revision={dailyGoal.revision} saving={dailyGoal.saving} message={dailyGoal.message} onRefresh={dailyGoal.refresh}
           sky={sky}
@@ -515,13 +526,18 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
           <button type="button" onClick={() => setWeighOpen(true)}>Log weight</button>
           <button type="button" onClick={skipWeigh} aria-label="Dismiss weigh-in reminder for today"><X size={16} aria-hidden="true" /></button>
         </div>}
+        {showMeals && day && day.meals.length > 0 &&
+          <TodayNutrition day={day} latest={meal ?? undefined}
+            preview={meal ? backdrop.thumbnails.get(meal.id) : undefined}
+            incomplete={!completeIntake}
+            onMeal={setClockMealId} onFood={onOpenFood} />}
       </div>
     </div>
     {more && <button type="button" className="cc-secondary nx-today-more" aria-expanded={more.open} aria-controls="today-dashboard-details today-extra-details" onClick={more.toggle}>More on Today <ChevronRight size={16} aria-hidden="true"/></button>}
     <div className="nx-today-details" id="today-dashboard-details" hidden={more ? !more.open : undefined}>
     <div className="nx-today-top">
       <div className="nx-today-dial">
-        {onOpenFitness && (
+        {showActivity && onOpenFitness && (
           <button
             type="button"
             className="nx-steps-mini"
@@ -572,7 +588,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
           </a>
         )}
         <TodayScreenTime refreshDay={nutritionDay(new Date(nowMs))} />
-        {spend && <TodaySpending date={today} onOpenBank={spend.onOpen}><div className="nx-spend" role="group" aria-label="Spent today">
+        {showSpending && spend && <TodaySpending date={today} onOpenBank={spend.onOpen}><div className="nx-spend" role="group" aria-label="Spent today">
           <button type="button" className="nx-spend-main" onClick={spend.onOpen} aria-label={`Spent today ${spend.amount !== null ? money(spend.amount) : 'not reported'}. ${spend.source ? spendSourceLabel(spend.source) : ''} Open bank purchases`}>
             <small>Spent today</small>
             <b>{spend.loading && spend.amount === null ? '—' : spend.amount !== null ? money(spend.amount) : '—'}</b>
@@ -583,17 +599,11 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
             {spend.checkedAt && !spend.loading ? <span>Checked {clock(spend.checkedAt)}</span> : null}<RotateCw size={15} aria-hidden="true" className={spend.loading ? 'is-spinning' : undefined} />
           </button>
         </div></TodaySpending>}
-        <button type="button" className="nx-spend nx-weightline" onClick={weightError ? signals.retrySignals : () => setWeighOpen(true)} aria-label={weightError ? "Weight · Couldn't load — Retry" : headlineW ? `Weight ${headlineW.valueLb.toFixed(1)} pounds, ${weightSub}. Log weigh-in or open history` : 'Weight, no weigh-in. Log weigh-in or open history'}>
+        {showActivity && <button type="button" className="nx-spend nx-weightline" onClick={weightError ? signals.retrySignals : () => setWeighOpen(true)} aria-label={weightError ? "Weight · Couldn't load — Retry" : headlineW ? `Weight ${headlineW.valueLb.toFixed(1)} pounds, ${weightSub}. Log weigh-in or open history` : 'Weight, no weigh-in. Log weigh-in or open history'}>
           <span className="nx-spend-main"><small>Weight</small><b>{headlineW ? headlineW.valueLb.toFixed(1) : '—'}{headlineW ? <i> lb</i> : null}</b>
             <span>{weightSub}</span></span>
           {weightError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
-        </button>
-        {day && day.meals.length > 0 && (
-          <div className="nx-macros" aria-label="Macros today">
-            {([['Protein', macros.protein, 150], ['Carbs', macros.carbs, 220], ['Fat', macros.fat, 70]] as const).map(([label, value, goal]) =>
-              <div key={label}><b>{Math.round(value)}<small>g</small></b><span>{label}</span><i><u style={{ width: `${Math.min(100, value / goal * 100)}%` }} /></i></div>)}
-          </div>
-        )}
+        </button>}
         <div className="nx-minor" role="group" aria-label="More ways to log">
           <button type="button" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onExercise(); }}><Dumbbell size={14} aria-hidden="true" />Exercise</button>
           <button type="button" onClick={onRecord}><Radio size={14} aria-hidden="true" />Record</button>
@@ -602,7 +612,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       </div>
 
       <div className="nx-today-side">
-        {intake && intake.some(d => d.knownCalorieCount) && <article className="nx-panel">
+        {showTrends && intake && intake.some(d => d.knownCalorieCount) && <article className="nx-panel">
           <header><div><h3>Intake</h3><p>{intakeScrub ? `${intakeScrub.title} · ${intakeScrub.value}${intakeScrub.unit ? ` ${intakeScrub.unit}` : ''}` : (() => { const logged = intake.filter(d => d.knownCalorieCount && !d.partial && d.day !== today && nutrition.history && foodDayCoverageReady(nutrition.history, d.day)); const avg = logged.length ? logged.reduce((s, d) => s + d.calories, 0) / logged.length : null; return avg === null ? 'Last 14 days' : `Average ${fmtInt(avg)} kcal on ${logged.length} logged days`; })()}</p></div>
             <button type="button" className="nx-link" onClick={onOpenFood}>Food log<ChevronRight size={14} aria-hidden="true" /></button></header>
           <BarChart bars={intake.map(d => ({ key: d.day, label: shortDay(d.day), value: d.knownCalorieCount ? d.calories : null, title: (d.day === today ? 'Today so far' : shortDay(d.day)) + (d.partial || !foodDayCoverageReady(nutrition.history!, d.day) ? ' · partial' : '') }))}
@@ -612,7 +622,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
       </div>
     </div>
 
-    <div className="nx-charts">
+    {showTrends && <div className="nx-charts">
       {glucose.length > 1 && <article className="nx-panel">
         <header><div><h3>Glucose</h3><p>{glucoseScrub?.title ?? (inRange !== null ? `${inRange}% of readings in range · 14 days` : '14 days')}</p></div><span className="nx-kpi">{glucoseScrub?.value ?? latestG!.valueMgDl}<small>mg/dL</small></span></header>
         <TrendChart points={glucose.map(g => ({ t: g.at, v: g.valueMgDl, label: `${shortDate(g.at)} · ${clock(g.at)}` }))} band={[70, 140]} scatter unit="mg/dL" formatValue={v => String(Math.round(v))}
@@ -627,7 +637,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, nutrition, m
           formatTime={t => shortDate(t)} axisTimes={[0, 1, 2].map(i => { const t = Date.parse(w90[0]!.measuredAt) + (nowMs - Date.parse(w90[0]!.measuredAt)) * i / 2; return { t, label: i === 2 ? 'Today' : shortDate(t) }; })}
           label={`Weight over ${Math.round((nowMs - Date.parse(w90[0]!.measuredAt)) / 864e5)} days, latest ${latestScaleW.weightLb.toFixed(1)} pounds`} onScrub={setWeightScrub} />
       </article>}
-    </div>
+    </div>}
     </div>
   </section>;
 }

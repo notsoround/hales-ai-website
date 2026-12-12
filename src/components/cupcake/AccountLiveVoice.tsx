@@ -12,6 +12,7 @@ import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputD
 import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
 import { sceneMessage } from './voiceCameraFrame';
 import CompactVoiceOrb, { type VoiceOrbPhase } from './CompactVoiceOrb';
+import CompactVoiceReceipt, { type CompactVoiceReceiptHost } from './CompactVoiceReceipt';
 import VoiceInputCheck from './VoiceInputCheck';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
 import VoiceSaveCards from './VoiceSaveCards';
@@ -57,9 +58,9 @@ const duration = (seconds: number) => {
 };
 const dateLabel = (value: unknown) => { const time = deadline(value); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Saved conversation'; };
 
-export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
+export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, compactReceiptHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
   hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
-  startIntent?: VoiceStartIntent | null; compact?: boolean; compactHost?: HTMLElement | null; historyOnly?: boolean;
+  startIntent?: VoiceStartIntent | null; compact?: boolean; compactHost?: HTMLElement | null; compactReceiptHost?: CompactVoiceReceiptHost; historyOnly?: boolean;
   onQuoteChange?: (update: LiveVoiceQuoteState) => void; onCallEnded?: () => void;
   assistantName: string; active: boolean; keepMediaOnHide: boolean; disabled: boolean;
   onStateChange: (state: MediaState) => void; onStopReady: (stop: (() => void) | null) => void;
@@ -76,8 +77,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const allowanceRead = useRef<AbortController | null>(null);
   const [session, setSession] = useState<VoiceSession | null>(null), [recovery, setRecovery] = useState<VoiceRecovery | null>(null);
   const [rows, setRows] = useState<VoiceSession[]>([]), [opened, setOpened] = useState<VoiceSession | null>(null);
-  const [savedFocus, setSavedFocus] = useState<{ sessionId: string; trigger: HTMLButtonElement } | null>(null);
+  const [savedFocus, setSavedFocus] = useState<{ sessionId: string; trigger?: HTMLButtonElement } | null>(null);
+  const [compactEndedId, setCompactEndedId] = useState<string | null>(null);
   const savedCard = useRef<HTMLElement>(null);
+  const conversationSelection = useRef(0);
   const savedHeading = useRef<HTMLHeadingElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const savedHeadingId = useId();
@@ -92,9 +95,11 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   entry.current = { active, compact, disabled, testing, intakeInterview, historyOnly, startIntent };
   const alive = useRef(false), generation = useRef(0), client = useRef<AccountVoiceClient | null>(null);
   const currentSession = useRef<VoiceSession | null>(null), currentRecovery = useRef<VoiceRecovery | null>(null);
+  const recoveryCleanup = useRef<string | null>(null);
   const state = useRef<MediaState>('idle'), acquisition = useRef<AbortController | null>(null), microphone = useRef<MediaStream | null>(null);
   const preparingOneTap = useRef<{ intent: VoiceStartIntent; cancel: () => void } | null>(null);
   const joinedCall = useRef<string | null>(null);
+  const joinedInCompact = useRef(false);
   const transport = useRef<DailyCall | null>(null), players = useRef(new Map<string, RemoteAudio>());
   const speakingHold = useRef(0);
   const lastSharedCameraSession = useRef<string | null>(null);
@@ -166,13 +171,35 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     return null;
   }, []);
 
+  const clearTerminalRecovery = useCallback((owner: AccountVoiceClient, sessionId: string) => {
+    try {
+      owner.clearRecovery(sessionId);
+      recoveryCleanup.current = null;
+      return true;
+    } catch {
+      recoveryCleanup.current = sessionId;
+      setError('This browser couldn’t clear the previous voice request. Check its status before starting another call.');
+      return false;
+    }
+  }, []);
+
   const remember = useCallback((value: VoiceSession, owner: AccountVoiceClient) => {
     if (!alive.current || client.current !== owner) return;
-    const firstTerminal = terminal(value) && !terminal(currentSession.current);
+    // A status check sent before hang-up can return after the terminal response.
+    if (currentSession.current?.sessionId === value.sessionId && terminal(currentSession.current)) return;
     currentSession.current = value; setSession(value); setMissing(false);
     if (terminal(value)) {
-      stopLocal(); changeState('idle'); owner.clearRecovery(value.sessionId); currentRecovery.current = null; setRecovery(null); stopRequested.current = false;
-      if (value.state === 'ended') { setRows(previous => [value, ...previous.filter(row => row.sessionId !== value.sessionId)].slice(0, 25)); setOpened(value); }
+      const joined = value.sessionId === joinedCall.current;
+      const compactEnd = value.state === 'ended' && joined && (entry.current.compact || joinedInCompact.current);
+      stopLocal(); changeState('idle'); currentRecovery.current = null; setRecovery(null); stopRequested.current = false;
+      // Local cleanup cannot change a verified end. The same-session guard also
+      // protects any newer recovery that another tab saved in this browser.
+      clearTerminalRecovery(owner, value.sessionId);
+      if (value.state === 'ended') {
+        setRows(previous => [value, ...previous.filter(row => row.sessionId !== value.sessionId)].slice(0, 25));
+        if (compactEnd) setCompactEndedId(value.sessionId);
+        else setOpened(value);
+      }
       setProvisional([]);
       const heard = noAudioReason(remoteEnd.current) || value.reason === 'voice_no_customer_audio'; remoteEnd.current = '';
       if (value.state === 'failed') {
@@ -187,10 +214,14 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
           : stopCause.current === 'user' ? 'You ended the conversation.' : 'Conversation ended.';
         setNotice(endingText);
       }
-      if (firstTerminal && (value.allowanceLimited || usesAllowance.current)) void reloadAllowance(owner);
+      if (value.allowanceLimited || usesAllowance.current) {
+        callbacks.current.onQuoteChange?.({ state: 'checking' });
+        void reloadAllowance(owner);
+      }
       if (heard && !fresh.current) setError('The voice service could not hear your microphone, so it hung up. Check that this browser may use the microphone before starting again.');
-      if (value.sessionId === joinedCall.current) {
+      if (joined) {
         joinedCall.current = null;
+        joinedInCompact.current = false;
         if (value.state === 'ended' && entry.current.compact) callbacks.current.onCallEnded?.();
       }
     } else if (value.state === 'ending' || stopRequested.current) {
@@ -198,13 +229,19 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     } else if (value.state === 'uncertain' || value.state === 'failed') {
       stopLocal(); changeState('idle'); setNotice('Microphone off. This saved request needs a status check before another conversation can start.');
     }
-  }, [changeState, reloadAllowance, stopLocal]);
+  }, [changeState, clearTerminalRecovery, reloadAllowance, stopLocal]);
 
   const finish = useCallback(async (owner: AccountVoiceClient, value: VoiceSession) => {
     if (ending.current) return;
     ending.current = true;
-    try { remember(await owner.end(value.sessionId), owner); }
-    catch { if (alive.current && client.current === owner) { setNotice(fresh.current ? 'Closing your last conversation, then starting a new one…' : stopCause.current === 'limit' ? LIMIT_CLOSING : 'Microphone off. Still closing the conversation; this retries automatically.'); changeState('ending'); } }
+    const isStillClosing = () => alive.current && client.current === owner
+      && currentSession.current?.sessionId === value.sessionId && !terminal(currentSession.current);
+    try {
+      const ended = await owner.end(value.sessionId);
+      if (ended.sessionId !== value.sessionId) throw Error('The conversation status could not be verified.');
+      if (isStillClosing()) remember(ended, owner);
+    }
+    catch { if (isStillClosing()) { setNotice(fresh.current ? 'Closing your last conversation, then starting a new one…' : stopCause.current === 'limit' ? LIMIT_CLOSING : 'Microphone off. Still closing the conversation; this retries automatically.'); changeState('ending'); } }
     finally { ending.current = false; }
   }, [changeState, remember]);
 
@@ -226,13 +263,17 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     // Ended conversations have their own history and post-call evidence reads.
     if (!owner || reading.current || connecting.current || (!saved && (!value || terminal(value)))) return;
     reading.current = true; setChecking(true); if (resetPolls) setPolls(0);
+    const stillCurrent = () => alive.current && client.current === owner && (value
+      ? currentSession.current?.sessionId === value.sessionId && !terminal(currentSession.current)
+      : currentRecovery.current?.requestId === saved?.requestId);
     try {
       const next = value ? await owner.status(value.sessionId) : await owner.recover(saved!.requestId);
-      if (!alive.current || client.current !== owner) return;
+      if (!stillCurrent()) return;
+      if (value && next.sessionId !== value.sessionId) throw Error('The conversation status could not be verified.');
       setError(''); remember(next, owner);
       if (stopRequested.current && !terminal(next)) void finish(owner, next);
     } catch (cause) {
-      if (!alive.current || client.current !== owner) return;
+      if (!stillCurrent()) return;
       setMissing((cause as { code?: string })?.code === 'voice_session_not_found'); setError(voiceError(cause));
     } finally { reading.current = false; if (alive.current && client.current === owner) setChecking(false); }
   }, [finish, remember]);
@@ -260,7 +301,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       } else { changeState('idle'); setNotice('Microphone off. No new voice request will start automatically.'); }
     };
     const pageshow = () => { void checkCurrent(); };
-    const unsubscribe = subscribeSession(() => { joinedCall.current = null; cancelOneTapQuote.current?.(); allowanceRead.current?.abort(); stopRequested.current = true; stopCause.current = null; remoteEnd.current = ''; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); changeState('idle'); setSession(null); setRows([]); setOpened(null); setSavedFocus(null); setProvisional([]); setConfig(null); setRecovery(null); setCheckingAllowance(false); setIncludeSetup(false); setNotice('Microphone off until you start.'); currentSession.current = null; currentRecovery.current = null; });
+    const unsubscribe = subscribeSession(() => { joinedCall.current = null; joinedInCompact.current = false; setCompactEndedId(null); cancelOneTapQuote.current?.(); allowanceRead.current?.abort(); stopRequested.current = true; stopCause.current = null; remoteEnd.current = ''; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); changeState('idle'); setSession(null); setRows([]); setOpened(null); setSavedFocus(null); setProvisional([]); setConfig(null); setRecovery(null); setCheckingAllowance(false); setIncludeSetup(false); setNotice('Microphone off until you start.'); currentSession.current = null; currentRecovery.current = null; recoveryCleanup.current = null; });
     window.addEventListener('pagehide', pagehide);
     window.addEventListener('pageshow', pageshow);
     return () => { alive.current = false; joinedCall.current = null; allowanceRead.current?.abort(); unsubscribe(); window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); stopRequested.current = true; stopLocal(); const value = currentSession.current; if (value && !terminal(value)) owner.endOnPageHide(value.sessionId); owner.dispose(); if (client.current === owner) client.current = null; callbacks.current.onStopReady(null); callbacks.current.onStateChange('idle'); callbacks.current.onTestingChange?.(false); };
@@ -280,6 +321,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   }, [checkingAllowance, config, publishQuote]);
   useEffect(() => { if (!active && !keepMediaOnHide && (state.current === 'live' || state.current === 'connecting')) requestStop(); }, [active, keepMediaOnHide, requestStop]);
   useEffect(() => { if (!active) { setTesting(false); setSavedFocus(null); callbacks.current.onTestingChange?.(false); } }, [active]);
+  useEffect(() => { if (compact) setCompactEndedId(null); }, [compact]);
   useEffect(() => {
     if (!session || terminal(session) || (session.state === 'failed' && !freshWaiting) || checking || connecting.current || (!active && mediaState === 'idle')) return;
     if (freshWaiting && Date.now() > freshUntil.current) {
@@ -338,6 +380,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (!mounted || !claimVoiceStartIntent(startIntent)) return;
       if (!stillCurrent() || state.current !== 'idle' || currentRecovery.current || connecting.current || reading.current) return;
       try {
+        if (recoveryCleanup.current && !clearTerminalRecovery(owner, recoveryCleanup.current)) return;
         if (owner.readRecovery()) return;
         const controller = new AbortController();
         const finishQuote = () => {
@@ -378,7 +421,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       cancelQuote?.();
       if (preparingOneTap.current?.intent === startIntent) preparingOneTap.current.cancel();
     };
-  }, [active, startIntent, canShowLiveControls, reloadAllowance]);
+  }, [active, startIntent, canShowLiveControls, clearTerminalRecovery, reloadAllowance]);
 
   async function connect(intent: 'start' | 'resume', oneTap?: OneTapStart) {
     const owner = client.current;
@@ -387,10 +430,12 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     if (intent === 'start' && ((!oneTap && checkingAllowance) || quote.startError || (intakeInterview && !quote.intakeAvailable))) return;
     if (intent === 'start' && currentRecovery.current && !missing) return;
     if (intent === 'resume' && (!currentRecovery.current || !currentSession.current || terminal(currentSession.current))) return;
+    if (intent === 'start' && recoveryCleanup.current && !clearTerminalRecovery(owner, recoveryCleanup.current)) return;
     if (oneTap) {
       try { if (!oneTap.stillCurrent() || owner.readRecovery()) return; }
       catch (cause) { setError(voiceError(cause)); return; }
     }
+    setCompactEndedId(null);
     connecting.current = true; stopRequested.current = false; stopCause.current = null; setError(''); setNotice('Waiting for microphone permission and startup…'); setPolls(0); changeState('connecting');
     const token = ++generation.current, controller = new AbortController(); acquisition.current = controller;
     let dispatched = false;
@@ -441,7 +486,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (value.state !== 'live' || !value.webCallUrl) { stopLocal(); changeState(value.state === 'ending' ? 'ending' : 'idle'); setNotice('Microphone off. The saved request has not confirmed a joinable conversation. Check its status.'); return; }
       if (!track || track.readyState !== 'live') throw Error('The microphone stopped before the call connected. Microphone off; tap Start conversation to try again.');
       const current = () => alive.current && client.current === owner && token === generation.current && transport.current === call;
-      transcriptIds.current.clear(); setProvisional([]); setOpened(null); remoteEnd.current = '';
+      transcriptIds.current.clear(); setProvisional([]); remoteEnd.current = '';
+      if (!entry.current.compact) setOpened(null);
       call.on('track-started', event => {
         if (!current() || event?.track.kind !== 'audio' || event.participant?.local) return;
         const element = new Audio(); element.autoplay = true; element.srcObject = new MediaStream([event.track]);
@@ -504,6 +550,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (!current() || stopRequested.current) return;
       joinedDeadline.current = value.allowanceLimited ? 0 : Date.now() + value.maxSeconds * 1000;
       joinedCall.current = value.sessionId;
+      joinedInCompact.current = entry.current.compact;
       setMuted(false); changeState('live'); setNotice('Microphone live.');
       try {
         void call.startRemoteParticipantsAudioLevelObserver(REMOTE_AUDIO_INTERVAL_MS).catch(() => {});
@@ -527,12 +574,14 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     setOpened(previous => previous?.sessionId === value.sessionId ? value : previous);
   }, []);
 
-  function showConversation(value: VoiceSession, trigger: HTMLButtonElement) {
+  function showConversation(value: VoiceSession, trigger?: HTMLButtonElement) {
+    conversationSelection.current++;
     setOpened(value);
     setSavedFocus({ sessionId: value.sessionId, trigger });
   }
 
   function closeConversation() {
+    conversationSelection.current++;
     const trigger = savedFocus?.sessionId === opened?.sessionId ? savedFocus?.trigger : null;
     const destination = trigger?.isConnected && trigger.getClientRects().length ? trigger : historyHeading.current;
     setOpened(null);
@@ -550,13 +599,14 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
 
   async function open(row: VoiceSession, trigger?: HTMLButtonElement) {
     const owner = client.current; if (!owner || checking) return;
+    const selection = conversationSelection.current;
     setChecking(true); setError('');
     try {
       const value = await owner.status(row.sessionId);
       if (!alive.current || client.current !== owner) return;
       if (value.sessionId !== row.sessionId || value.state !== 'ended') throw Error('The saved conversation could not be verified. Refresh history and try again.');
       updateSavedConversation(value);
-      if (trigger) showConversation(value, trigger);
+      if (trigger && selection === conversationSelection.current) showConversation(value, trigger);
     }
     catch (cause) { if (alive.current && client.current === owner) setError(voiceError(cause)); }
     finally { if (alive.current && client.current === owner) setChecking(false); }
@@ -572,8 +622,11 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const wrappingUp = mediaState === 'live' && remaining !== null && remaining <= WRAP_UP_SECONDS;
   const result = opened?.state === 'ended' ? opened.result : null;
   const openedDate = opened?.createdAt || result?.startedAt;
-  const evidenceSession = opened?.postCall?.state === 'awaiting_evidence' ? opened.sessionId : undefined;
-  const evidenceExpiresAt = evidenceSession ? deadline(opened?.expiresAt) : 0;
+  const receiptSession = !compact && compactEndedId && session?.sessionId === compactEndedId && session.state === 'ended' ? session : null;
+  const receiptPending = receiptSession?.postCall?.state === 'awaiting_evidence';
+  const awaitingEvidence = receiptPending ? receiptSession : opened?.postCall?.state === 'awaiting_evidence' ? opened : null;
+  const evidenceSession = awaitingEvidence?.sessionId;
+  const evidenceExpiresAt = awaitingEvidence ? deadline(awaitingEvidence.expiresAt) : 0;
   const settledSession = opened?.sessionId === session?.sessionId ? opened : session;
   const awaitingDetails = settledSession?.postCall?.state === 'awaiting_evidence';
   const savedSpeech = hasSpeech(settledSession);
@@ -587,6 +640,28 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       ? resultMessages.filter(m => m.message.trim()).map(m => `${m.role === 'user' ? 'You' : assistantName}: ${m.message.trim()}`).join('\n')
       : (result.transcript || '').trim())
     : '';
+  const expireReceipt = useCallback((id: string) => setCompactEndedId(current => current === id ? null : current), []);
+  const receiptSpeech = hasSpeech(receiptSession);
+  const receiptCanOpen = receiptSpeech || receiptPending || !!(receiptSession?.postCall && !receiptSession.postCall.state);
+  const receiptMessage = receiptSession?.reason === 'voice_no_customer_audio' ? 'No microphone audio received.'
+    : receiptSpeech ? 'Conversation saved.' : receiptPending ? 'Transcript still processing.'
+    : receiptCanOpen ? 'Post-call details available.' : 'No speech transcript was returned.';
+  const receipt = compactReceiptHost?.element ? createPortal(<CompactVoiceReceipt
+    sessionId={receiptSession?.sessionId}
+    message={receiptSession ? receiptMessage : undefined}
+    action={receiptCanOpen ? receiptPending && !receiptSpeech ? 'View conversation status' : 'View this conversation' : undefined}
+    onExpire={expireReceipt}
+    onDismiss={() => {
+      compactReceiptHost.restoreFocus();
+      setCompactEndedId(null);
+    }}
+    onOpen={() => {
+      if (!receiptSession || !client.current) return;
+      try { client.current.assert(); } catch { return; }
+      showConversation(receiptSession);
+      setCompactEndedId(null);
+      compactReceiptHost.openHistory();
+    }}/>, compactReceiptHost.element) : null;
   useEffect(() => {
     if (!opened || opened.purpose || opened.includedSetup || opened.sessionId !== session?.sessionId || opened.postCall?.state || !client.current) return;
     const review = opened.postCall?.review;
@@ -601,7 +676,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   }, [opened, result, session?.sessionId]);
   useEffect(() => {
     const owner = client.current;
-    if (!active || !owner || !evidenceSession) return;
+    if ((!active && !receiptPending) || !owner || !evidenceSession) return;
     const until = evidenceExpiresAt + POST_CALL_EVIDENCE_GRACE_MS;
     if (Date.now() + POST_CALL_CHECK_MS > until) return;
     let ended = false;
@@ -610,16 +685,16 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       try {
         const value = await owner.status(evidenceSession);
         if (ended || !alive.current || client.current !== owner) return;
-        if (value.sessionId === evidenceSession && value.state === 'ended' && value.postCall?.state !== 'awaiting_evidence') {
+        if (value.sessionId === evidenceSession && value.state === 'ended') {
           updateSavedConversation(value);
-          return;
+          if (value.postCall?.state !== 'awaiting_evidence') return;
         }
       } catch { /* Keep the known pending state and let the owner check again. */ }
       if (!ended && Date.now() + POST_CALL_CHECK_MS <= until) timer = window.setTimeout(check, POST_CALL_CHECK_MS);
     };
     timer = window.setTimeout(check, POST_CALL_CHECK_MS);
     return () => { ended = true; clearTimeout(timer); };
-  }, [active, evidenceSession, evidenceExpiresAt, updateSavedConversation]);
+  }, [active, receiptPending, evidenceSession, evidenceExpiresAt, updateSavedConversation]);
   const canReport = useLab('reply-reports') && active;
   const voiceCards = useLab('voice-save-cards');
   const missedCallReview = <VoiceMissedCallReview signal={callReviewIntent} settled={settledSession?.postCall?.review ? { sessionId: settledSession.sessionId, review: settledSession.postCall.review } : undefined} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
@@ -738,7 +813,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         error={audioBlocked ? 'Allow sound in your browser to hear the call.' : error} recovery={recovery} details={details} />
       {missedCallReview}
     </section>;
-    return compactHost ? createPortal(orb, compactHost) : null;
+    return <>{compactHost && createPortal(orb, compactHost)}{receipt}</>;
   }
   const content = <section className="cc-account-voice" aria-label={historyOnly ? 'Account voice history' : 'Account live voice'}>
     {!historyOnly && <>
@@ -820,5 +895,5 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     </section>
     {historyOnly && missedCallReview}
   </section>;
-  return content;
+  return <>{content}{receipt}</>;
 }
