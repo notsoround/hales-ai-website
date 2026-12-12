@@ -54,6 +54,19 @@ try {
     }
     if (scenario !== 'zero') assert.doesNotMatch(await dial.innerText(), /[\d,]+ (left|over) ·|Left today|Over today/, scenario);
     if (scenario === 'missing') assert.equal(await page.getByRole('heading', { name: 'Intake', exact: true }).count(), 0);
+    if (scenario === 'zero') {
+      await page.evaluate(() => {
+        window.a55Fixture.failFood = true;
+        window.dispatchEvent(new CustomEvent('cupcake-account-data-changed', {detail:'food'}));
+      });
+      await page.locator('.nx-food-retry').getByText('Retry food log').waitFor();
+      await dial.locator('.nx-md-detail').filter({hasText:'Partial calorie total'}).waitFor();
+      assert.doesNotMatch(await dial.innerText(), /[\d,]+ left/);
+      assert.match(await dial.locator('.nx-md-face').getAttribute('aria-label'), /partial total/i);
+      await page.evaluate(() => { window.a55Fixture.failFood = false; });
+      await page.getByRole('button', {name: 'Retry food log'}).click();
+      await dial.locator('.nx-md-detail').filter({hasText:todayDetail}).waitFor();
+    }
     await open('snap');
     const hero = page.getByRole('region', { name: 'Food summary', exact: true });
     await hero.locator('.nx-food-hero-sub').filter({ hasText: foodDetail }).waitFor();

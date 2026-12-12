@@ -37,6 +37,7 @@ const voiceRegion = page => page.getByRole('region', { name: 'Account live voice
 const start = page => voiceRegion(page).getByRole('button', { name: /^Start (another )?conversation$/ });
 const end = page => voiceRegion(page).getByRole('button', { name: 'End conversation', exact: true });
 const overlay = page => page.getByRole('region', {name:'Live conversation', exact:true});
+const callUpdate = page => page.getByRole('region', {name:'Call update', exact:true});
 const today = page => navigation(page).getByRole('button', { name: 'Today', exact: true });
 const ticks = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const metrics = page => page.evaluate(() => ({
@@ -77,6 +78,8 @@ async function fixture(width, height) {
   let holdQuotes = false;
   const quoteReplies = [];
   let config = defaultQuote;
+  let endResult = 'empty';
+  let evidenceReady = false;
   await context.exposeFunction('syntheticVoiceServer', async (owner, route, body) => {
     const result = (status, value) => ({ status, value: { ok: status < 400, ...value } });
     requests.push({ owner, route, body });
@@ -124,6 +127,19 @@ async function fixture(width, height) {
             providerCallId: callId, billing: 'provider-reported', billingReport: {},
             startedAt: new Date(row.session.createdAt * 1000).toISOString(), endedAt: new Date().toISOString(),
             transcript: null, messages: [] } };
+        if (endResult === 'saved') {
+          row.session.result.messages = [{role:'user', message:`Exact conversation ${rows.indexOf(row) + 1}.`}];
+          row.session.postCall = {version:1, followUpNotes:['Fictional follow-up for this conversation.']};
+        } else if (endResult === 'noAudio') {
+          row.session.reason = 'voice_no_customer_audio';
+          row.session.result.messages = [{role:'assistant', message:'An assistant greeting without microphone audio.'}];
+        } else if (endResult === 'pending') {
+          row.session.postCall = {version:1, state:'awaiting_evidence', followUpNotes:[]};
+        }
+      }
+      if (route === 'voice/status' && evidenceReady && row.session.postCall?.state === 'awaiting_evidence') {
+        row.session.result.messages = [{role:'user', message:'Exact delayed conversation.'}];
+        row.session.postCall = {version:1, followUpNotes:[]};
       }
       if (route === 'voice/recover' && row.session.state === 'live') return result(200, row.session);
       const { webCallUrl: _room, callId: _call, ...status } = row.session;
@@ -139,6 +155,8 @@ async function fixture(width, height) {
   page.on('pageerror', error => errors.push(error.message));
   return { page, context, phone, width, starts, holdNextStart: () => { hold = true; },
     release: () => { held?.(); },
+    endAs: value => { endResult = value; },
+    releaseEvidence: () => { evidenceReady = true; },
     setQuote: value => { config = { ...defaultQuote, ...value }; },
     pauseQuotes: () => { holdQuotes = true; },
     releaseQuotes: () => { holdQuotes = false; for (const reply of quoteReplies.splice(0)) reply(); },
@@ -304,6 +322,198 @@ async function fastStart(view) {
   assert.equal(view.starts().length,2);
 }
 
+async function savedCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.clock.install();
+  const origin = page.url();
+  const receipt = callUpdate(page);
+  view.endAs('saved');
+  for (const ordinal of [1, 2]) {
+    await tap(view,talk(page));
+    await active(view,ordinal);
+    await tap(view,end(page));
+    await overlay(page).waitFor({state:'hidden'});
+    await receipt.getByText('Conversation saved.', {exact:true}).waitFor();
+    assert.equal(page.url(),origin,'hang-up preserves the source page');
+  }
+  const open = receipt.getByRole('button',{name:'View this conversation',exact:true});
+  await wasTouchable(view,open);
+  assert.equal(await receipt.evaluate(node => getComputedStyle(node).animationName),'none');
+  if (!view.phone) {
+    await page.waitForFunction(() => document.activeElement?.matches('.cc-account-nav [data-nav="talk"]'));
+  }
+  if (view.phone || engine.name() === 'webkit') await open.focus();
+  else {
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await open.evaluate(button => document.activeElement === button),true);
+  }
+  await page.clock.fastForward(16000);
+  assert.equal(await open.isVisible(),true,'focused update stays available');
+  await open.press('Enter');
+  assert.equal(new URL(page.url()).searchParams.get('tab'),'voice-history');
+  const saved = page.getByRole('article',{name:'Saved conversation',exact:true});
+  await saved.locator('.cc-voice-line').filter({hasText:'Exact conversation 2.'}).waitFor();
+  await saved.getByText('Fictional follow-up for this conversation.',{exact:true}).waitFor();
+  assert.equal(await saved.locator('.cc-voice-line').filter({hasText:'Exact conversation 1.'}).count(),0);
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Saved conversation');
+  await saved.getByRole('button',{name:'Close conversation',exact:true}).click();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Saved voice conversations');
+  await noCapture(view,2,2);
+  assert.equal(await receipt.count(),0);
+  await page.goBack();
+  assert.equal(page.url(),origin);
+}
+
+async function callUpdateOnHistory(view) {
+  const {page} = view;
+  await visit(view,'tab=voice-history');
+  const origin = page.url();
+  const receipt = callUpdate(page);
+  const saved = page.getByRole('article',{name:'Saved conversation',exact:true});
+  view.endAs('saved');
+  for (const ordinal of [1, 2]) {
+    await tap(view,talk(page));
+    await active(view,ordinal);
+    await tap(view,end(page));
+    await overlay(page).waitFor({state:'hidden'});
+    await receipt.getByRole('button',{name:'View this conversation',exact:true}).waitFor();
+    assert.equal(page.url(),origin);
+    if (ordinal === 2) await saved.locator('.cc-voice-line').filter({hasText:'Exact conversation 1.'}).waitFor();
+    await tap(view,receipt.getByRole('button',{name:'View this conversation',exact:true}));
+    await saved.locator('.cc-voice-line').filter({hasText:`Exact conversation ${ordinal}.`}).waitFor();
+  }
+  await noCapture(view,2,2);
+}
+
+async function pendingCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  const origin = page.url();
+  view.endAs('pending');
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+  const receipt = callUpdate(page);
+  await receipt.getByText('Transcript still processing.',{exact:true}).waitFor();
+  assert.equal(page.url(),origin);
+  assert.equal(await receipt.getByText('Conversation saved.',{exact:true}).count(),0);
+  await tap(view,receipt.getByRole('button',{name:'View conversation status',exact:true}));
+  const saved = page.getByRole('article',{name:'Saved conversation',exact:true});
+  await saved.getByText(/waiting for the voice service/i).waitFor();
+  assert.equal(await saved.getByText(/provider-fetched speech-to-text estimate/i).count(),0);
+  view.releaseEvidence();
+  await saved.getByRole('button',{name:'Check post-call status',exact:true}).click();
+  await saved.locator('.cc-voice-line').filter({hasText:'Exact delayed conversation.'}).waitFor();
+  await noCapture(view,1,1);
+}
+
+async function delayedCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  await page.clock.install();
+  view.endAs('pending');
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  const receipt = callUpdate(page);
+  await receipt.getByRole('button',{name:'View conversation status',exact:true}).focus();
+  view.releaseEvidence();
+  await page.clock.fastForward(5500);
+  const open = receipt.getByRole('button',{name:'View this conversation',exact:true});
+  await open.waitFor();
+  assert.equal(await open.evaluate(button => document.activeElement === button),true);
+  await open.press('Enter');
+  await page.locator('.cc-voice-line').filter({hasText:'Exact delayed conversation.'}).waitFor();
+  await noCapture(view,1,1);
+}
+
+async function emptyCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  await page.clock.install();
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+  const receipt = callUpdate(page);
+  await receipt.getByText('No speech transcript was returned.',{exact:true}).waitFor();
+  assert.equal(await receipt.getByRole('button',{name:/View.*conversation/}).count(),0);
+  await receipt.getByRole('button',{name:'Dismiss call update',exact:true}).press('Escape');
+  assert.equal(await receipt.count(),0);
+  assert.equal(await talk(page).evaluate(button => document.activeElement === button),true);
+  await tap(view,talk(page));
+  await active(view,2);
+  await tap(view,end(page));
+  await receipt.waitFor();
+  await page.mouse.move(0,0);
+  await page.clock.fastForward(16000);
+  await receipt.waitFor({state:'hidden'});
+  await noCapture(view,2,2);
+}
+
+async function noMicrophoneCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  const origin = page.url();
+  view.endAs('noAudio');
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+  const receipt = callUpdate(page);
+  await receipt.getByText('No microphone audio received.',{exact:true}).waitFor();
+  assert.equal(await receipt.getByText('Conversation saved.',{exact:true}).count(),0);
+  assert.equal(page.url(),origin);
+  await tap(view,receipt.getByRole('button',{name:'View this conversation',exact:true}));
+  await page.locator('.cc-voice-line').filter({hasText:'An assistant greeting without microphone audio.'}).waitFor();
+  await noCapture(view,1,1);
+}
+
+async function recoveryCleanupCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  const origin = page.url();
+  const key = 'cupcake-account-v1:acc_synthetic_a:live-voice-v1';
+  const newer = {requestId:randomUUID(), sessionId:randomUUID()};
+  view.endAs('saved');
+  await tap(view,talk(page));
+  await active(view,1);
+  await page.evaluate(key => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (name) {
+      if (name === key) throw new DOMException('Synthetic storage denial.', 'SecurityError');
+      return remove.call(this,name);
+    };
+    window.restoreVoiceTestStorage = () => { Storage.prototype.removeItem = remove; };
+  },key);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+  const receipt = callUpdate(page);
+  await receipt.getByText('Conversation saved.',{exact:true}).waitFor();
+  assert.equal(page.url(),origin);
+  await tap(view,receipt.getByRole('button',{name:'View this conversation',exact:true}));
+  await page.locator('.cc-voice-line').filter({hasText:'Exact conversation 1.'}).waitFor();
+  await page.goBack();
+  await page.evaluate(({key,newer}) => {
+    window.restoreVoiceTestStorage();
+    localStorage.setItem(key,JSON.stringify(newer));
+  },{key,newer});
+  await tap(view,talk(page));
+  await overlay(page).getByText(/couldn’t clear the previous voice request/).waitFor();
+  assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)),key),newer);
+  await noCapture(view,1,1);
+  await tap(view,overlay(page).getByRole('button',{name:'Minimize call'}));
+  await page.evaluate(key => localStorage.removeItem(key),key);
+  await tap(view,talk(page));
+  await active(view,2);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+}
+
 async function changedQuote(view) {
   const {page}=view;
   await visit(view,'tab=feed');
@@ -328,11 +538,8 @@ async function cancelQuote(view) {
   await cancel.waitFor({state:'hidden'}); await noCapture(view);
 }
 
-async function switchAccount(view) {
+async function signInAsSecondOwner(view) {
   const {page}=view;
-  await visit(view,'tab=feed');
-  await tap(view,talk(page)); await active(view,1);
-  await tap(view,page.getByRole('button',{name:'Minimize call'}));
   await menu(page,'Settings');
   await tap(view,page.getByRole('button',{name:'Sign out of Cupcake',exact:true}));
   await tap(view,page.getByRole('alertdialog',{name:'Sign out?',exact:true}).getByRole('button',{name:'Sign out',exact:true}));
@@ -341,8 +548,32 @@ async function switchAccount(view) {
   await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');
   await tap(view,page.getByRole('button',{name:'Sign in',exact:true}));
   await today(page).waitFor();
+}
+
+async function switchAccount(view) {
+  const {page}=view;
+  await visit(view,'tab=feed');
+  await tap(view,talk(page)); await active(view,1);
+  await tap(view,page.getByRole('button',{name:'Minimize call'}));
+  await signInAsSecondOwner(view);
   await noCapture(view,1,1);
   assert.ok(view.starts().every(row=>row.owner===accountId('a')));
+}
+
+async function switchAccountWithCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  view.endAs('pending');
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  await callUpdate(page).getByRole('button',{name:'View conversation status',exact:true}).waitFor();
+  await signInAsSecondOwner(view);
+  view.releaseEvidence();
+  await menu(page,'Voice history');
+  await page.getByText('No saved voice conversations loaded.',{exact:true}).waitFor();
+  assert.equal(await callUpdate(page).count(),0);
+  await noCapture(view,1,1);
 }
 
 async function otherModes(view) {
@@ -452,6 +683,15 @@ try {
   await check('fitness-detail', 390, 560, fitnessDetail);
   await check('fast-start', 390, 760, fastStart);
   await check('fast-start', 1280, 820, fastStart);
+  await check('saved-call-update', 320, 560, savedCallUpdate);
+  await check('saved-call-update', 1280, 820, savedCallUpdate);
+  await check('call-update-on-history', 390, 760, callUpdateOnHistory);
+  await check('pending-call-update', 390, 760, pendingCallUpdate);
+  await check('delayed-call-update', 390, 760, delayedCallUpdate);
+  await check('empty-call-update', 1280, 820, emptyCallUpdate);
+  await check('no-microphone-call-update', 390, 760, noMicrophoneCallUpdate);
+  await check('recovery-cleanup-call-update', 390, 760, recoveryCleanupCallUpdate);
+  await check('call-update-account-switch', 390, 760, switchAccountWithCallUpdate);
   await check('live-camera', 390, 760, liveCamera);
   await check('changed-quote', 390, 760, changedQuote);
   await check('cancel-quote', 390, 760, cancelQuote);

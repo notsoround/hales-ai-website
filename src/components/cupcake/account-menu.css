@@ -26,3 +26,17 @@
 @media(min-width:1024px) { .cc-app[data-entry=account] > .cc-call-overlay:not([hidden]) { bottom:18px; right:18px; } }
 .cc-assistant-home { display:grid; place-items:center; min-width:44px; min-height:44px; border:0; padding:0; background:none; color:inherit; border-radius:50%; cursor:pointer; }
 .cc-assistant-home:focus-visible { outline:2px solid var(--cc-pink); }
+
+.cc-account-menu > #cupcake-menu:not([hidden]) {
+  min-width: min(238px, calc(100vw - 24px));
+  max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 7px;
+  border-radius: 20px;
+  box-shadow: 0 15px 45px #0003;
+}
+.cc-account-menu #cupcake-menu button { color: var(--cc-text); font-size: 15px; font-weight: 500; gap: 13px; }
+.cc-account-menu #cupcake-menu svg { color: var(--cc-pink); stroke-width: 1.7; }
+.cc-account-menu #cupcake-menu hr { height: 1px; margin: 5px 12px; border: 0; background: var(--cc-border); }

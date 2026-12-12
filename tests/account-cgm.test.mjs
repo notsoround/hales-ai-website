@@ -81,6 +81,8 @@ try {
       if (scenario === 'future') assert.match(text, /Source time is ahead · timing unverified/);
       if (scenario === 'unknown') assert.match(text, /Reading time unknown · freshness unverified/);
       if (scenario === 'disconnected') { assert.match(text, /Stale reading · not live/); assert.match(text, /123.5/); }
+      if (scenario === 'not_connected') assert.match(text, /CGM source is not connected/);
+      if (scenario === 'credential_unavailable') assert.match(text, /Saved CGM source is unavailable/);
       if (['credential_unavailable', 'source_offline', 'invalid_source_response', 'not_connected', 'no_saved_reading'].includes(scenario)) assert.equal(await region(p).locator('.cc-cgm-value').count(), 0);
     }
     await safe(test); await test.context.close();
@@ -94,6 +96,7 @@ try {
   }, cgm('stale')); assert.equal(invalidCases.length, 15); assert.ok(invalidCases.every(Boolean));
   malformed = d => { d.latest.unit = 'mmol/L'; }; await region(p).getByRole('button', { name: 'Check saved CGM source' }).click(); await region(p).getByRole('alert').waitFor(); assert.equal(await region(p).locator('.cc-cgm-value').count(), 0);
   malformed = null; mode = 'network'; await region(p).getByRole('button', { name: 'Check saved CGM source' }).click(); await region(p).getByRole('alert').waitFor();
+  assert.equal(await region(p).getByRole('alert').innerText(), 'Couldn’t check the saved Libre reading. Your manual readings still count.');
   mode = 'recent'; await region(p).getByRole('button', { name: 'Check saved CGM source' }).click(); await region(p).getByText('Recent saved reading · not a live stream', { exact: true }).waitFor(); await safe(test); await test.context.close();
   evidence.semantics.push('15 malformed source/unit/value/time/flags cases fail closed; malformed and network reads clear old value and allow explicit retry.');
   reset('hold'); test = await open(browser); p = test.page; await p.waitForFunction(() => window.cgmFixture.requests.some(r => r.route === 'health/cgm/latest')); assert.ok(held); mode = 'stale';

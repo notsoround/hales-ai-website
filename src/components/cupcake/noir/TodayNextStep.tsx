@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Footprints, Sparkles } from 'lucide-react';
 import { personalStorage } from '../personalStorage';
+import type { CoachingStyle } from '../useAccountIntake';
 
 const steps = {
   pause: {
@@ -30,7 +31,30 @@ function readStatus(day: string): Status {
   return 'ready';
 }
 
-export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet }: {
+const coaching: Record<CoachingStyle, Record<Step | 'done', string>> = {
+  gentle: {
+    pause: 'Give yourself a minute. Let your shoulders relax and take a few easy breaths.',
+    move: 'If it feels good, stretch a little or take an easy walk. Two minutes is plenty.',
+    reflect: 'What’s one small thing you’re glad you did today? Give yourself credit for it.',
+    done: 'Nice work. That moment was yours.',
+  },
+  direct: {
+    pause: 'Phone down. Shoulders loose. Take one minute to breathe.',
+    move: 'Pick a walk or a stretch. Give it two minutes.',
+    reflect: 'Name one thing you followed through on today. Count it.',
+    done: 'That’s one small win. Take it.',
+  },
+  practical: {
+    pause: 'Set a one-minute timer. Look away from the screen and breathe comfortably.',
+    move: 'Pick a two-minute route or stretch in place. Mark it done when you finish.',
+    reflect: 'Pick one thing you finished today and one detail that helped you do it.',
+    done: 'Step complete for today.',
+  },
+};
+
+export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet, coachingStyle, sassy }: {
+  coachingStyle?: CoachingStyle | null;
+  sassy?: boolean;
   day: string;
   hour: number;
   sleptMinutes: number | null;
@@ -42,6 +66,10 @@ export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet }: {
   const [selected, setSelected] = useState<Step | null>(null);
   const [open, setOpen] = useState(false);
 
+  const copy = coachingStyle ? coaching[coachingStyle] : null;
+  const doneMessage = coachingStyle === 'direct' && sassy
+    ? 'Hell yes. You followed through.'
+    : copy?.done ?? 'Nice work. You made a little time for yourself.';
   const shortNight = sleptMinutes !== null && sleptMinutes < 360;
   const evening = hour >= 19 || hour < 5;
   const suggested: Step = shortNight ? 'pause' : evening || stepGoalMet ? 'reflect' : 'move';
@@ -76,7 +104,7 @@ export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet }: {
         <div className="nx-next-step-copy">
           <h3 id={`${panelId}-title`}>Next right step</h3>
           <p aria-live="polite">
-            {status === 'done' ? 'Nice work. You made a little time for yourself.' : status === 'skipped' ? 'Skipped for today.' : steps[step].title}
+            {status === 'done' ? doneMessage : status === 'skipped' ? 'Skipped for today.' : steps[step].title}
           </p>
         </div>
         <button
@@ -92,7 +120,7 @@ export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet }: {
         </button>
       </div>
       <div id={panelId} className="nx-next-step-panel" hidden={!open}>
-        <p>{step === 'pause' && shortNight && 'Your sleep log suggests a short night. '}{steps[step].detail}</p>
+        <p>{step === 'pause' && shortNight && 'Your sleep log suggests a short night. '}{copy?.[step] ?? steps[step].detail}</p>
         <div className="nx-next-step-options">
           <button type="button" onClick={() => update('done')}>Mark done</button>
           <button type="button" onClick={() => setSelected(alternate[step])}>Try another</button>

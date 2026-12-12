@@ -45,3 +45,12 @@ export function dismissWeighReminder(day: string) {
   try { personalStorage('localStorage').setItem(WEIGH_SEEN_KEY, day); }
   catch { /* The dashboard can still dismiss the reminder until it reloads. */ }
 }
+
+// These display choices never grant access to a source or change a Lab.
+export type TodaySection = 'meals' | 'activity' | 'spending' | 'trends';
+export function useTodaySection(section: TodaySection) {
+  return useSyncExternalStore(subscribe, () => readTodayGuidance('cupcake-today-' + section), () => true);
+}
+export function writeTodaySection(section: TodaySection, visible: boolean) {
+  return writeTodayGuidance(visible, 'cupcake-today-' + section);
+}

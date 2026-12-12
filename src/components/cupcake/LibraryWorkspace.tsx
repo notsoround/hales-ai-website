@@ -226,7 +226,15 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
   }, [active]);
   useEffect(() => {
     if (!active) return;
-    const restore = () => { const next = initialView(); setView(next); setFocusedView(next); };
+    const restore = () => {
+      if (history.state?.fromCupcakeMenu) {
+        setSelected(null);
+        setOpenedAnalysis(null);
+      }
+      const next = initialView();
+      setView(next);
+      setFocusedView(next);
+    };
     if (new URLSearchParams(location.search).get('tab') === 'library') restore();
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);

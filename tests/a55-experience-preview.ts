@@ -44,6 +44,7 @@ host.syntheticReceiptNavigation = (owner, body) => {
   }
   if (coverage && body.action === 'food_history') {
     state.reads++;
+    if (state.failFood) throw TypeError('Synthetic refresh failed');
     const known = { ...meal, total: { calories: coverage === 'zero' ? 0 : 320 } };
     const missing = { ...meal, id: 'meal_' + '3'.repeat(32), description: 'Saved meal awaiting nutrition',
       total: { calories: null }, totalIsPartial: true, nutritionEstimateStatus: 'pending' };
@@ -52,6 +53,19 @@ host.syntheticReceiptNavigation = (owner, body) => {
     const pending = ['photo', 'known-pending'].includes(coverage) ? 1 : 0;
     return { meals: records, total: records.length, nextCursor: null, pendingCount: pending,
       pendingByDay: pending ? { [today]: 1 } : {}, undatedLoggedCount: 0 };
+  }
+  if (body.action === 'intake_get' && params.has('coach')) {
+    return { intake: { schemaVersion: 1, revision: 1, status: 'complete',
+      answers: { goal: null, dietaryPreferences: [], foodsToAvoid: [], coachingStyle: params.get('coach') } } };
+  }
+  if (body.action === 'food_history' && params.has('twoCourses')) {
+    const course = { ...meal, id: 'meal_' + '5'.repeat(32), sameMealAs: meal.id, mealGroupId: meal.id,
+      description: 'Lime sorbet', consumedAt: today + 'T08:20:00-06:00', total: { calories: 90, carbs_g: 22 } };
+    return { meals: [meal, course], total: 2, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0 };
+  }
+  if (body.action === 'food_history' && params.has('mixedMacros')) {
+    return { meals: [{ ...meal, total: { calories: 540, protein_g: 23, fat_g: 0 } }],
+      total: 1, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0 };
   }
   if (body.action === 'food_history') {
     state.reads++;

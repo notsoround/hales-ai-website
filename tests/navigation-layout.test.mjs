@@ -242,8 +242,10 @@ try {
               // to exercise its selected nav state without acquiring a camera in this test.
               await button(page, 'Today').click();
               const today = page.getByRole('region', {name: 'Today at a glance', exact: true});
-              await today.getByRole('button', {name: 'Details', exact: true}).click();
-              await today.getByRole('region', {name: 'Calories details', exact: true}).getByRole('button', {name: 'Open food log', exact: true}).click();
+              // An empty account keeps its drills under Unavailable readings.
+              const missing = today.locator('.nx-md-unavailable');
+              await missing.locator('summary').click();
+              await missing.getByRole('region', {name: 'Calories', exact: true}).getByRole('button', {name: 'Open food log', exact: true}).click();
             } else await button(page, label).click();
             if (account && label === 'Clock') {
               assert.equal(new URL(page.url()).searchParams.get('tab'), 'clock');
