@@ -101,6 +101,7 @@ try {
     assert.equal(await activity.getByText(/Bank holds|Card alerts/).count(),0,'Legacy response has no source breakdown');
     await d.getByRole('button',{name:'Previous day'}).click();
     await activity.getByText('3 card alerts awaiting currency confirmation.').waitFor();
+    await d.locator('.cc-spend-total').filter({hasText:/^Pending$/}).waitFor();
     assert.equal(await amountAt('Pending in verified USD'),'$0.00');
     await d.getByLabel('Spending through date').fill('2026-11-12');
     await d.getByText('Cash entries',{exact:false}).filter({has:page.locator('small')}).last().click();

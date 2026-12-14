@@ -5,7 +5,7 @@ import { useDataChanged } from '../dataChanges';
 import { useLab } from '../labsFlags';
 import { addDays, validDay } from '../nutritionModel';
 import { SignalSheet } from '../SignalSheet';
-import { bankCheckLabel, dateLabel, pendingActivity, spendMoney, type Period } from '../spendingSummary';
+import { bankCheckLabel, dateLabel, pendingActivity, spendMoney, waitingOnAlerts, type Period } from '../spendingSummary';
 import { useSpendingSummary } from '../useSpendingSummary';
 import { CashEntries } from './CashEntries';
 import { CashReceiptReview } from './CashReceiptReview';
@@ -30,12 +30,15 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
   const same = period === 'day' && date === today;
   const historical = useSpendingSummary(open && !same ? date : null, period, revision);
   const {summary, failed} = same ? day : historical;
+  const awaiting = !food && waitingOnAlerts(summary);
   const amount = food ? summary?.foodNetCents : summary?.netCents;
   const covered = summary?.coverage;
   const pending = summary && pendingActivity(summary);
   const todayPending = day.summary && pendingActivity(day.summary).preview;
   const bankCheck = bankCheckLabel(covered?.bankCheckedAt);
-  const label = day.failed ? 'Couldn’t load spending' : !day.summary ? 'Checking…' : day.summary.netCents === null ? 'No total available'
+  const waiting = waitingOnAlerts(day.summary);
+  const todayValue = waiting ? 'Pending' : spendMoney(day.summary?.netCents);
+  const label = waiting ? 'Waiting for bank details' : day.failed ? 'Couldn’t load spending' : !day.summary ? 'Checking…' : day.summary.netCents === null ? 'No total available'
     : day.summary.coverage.status === 'complete' ? 'Net spending' : 'Recorded subtotal';
   const showDetails = () => { setDate(today); setPeriod('day'); setFood(false); setOpen(true); };
   const move = (delta: number) => setDate(current => {
@@ -45,8 +48,8 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
   return <>
     <div className="nx-spend" role="group" aria-label="Spent today">
       <button type="button" className="nx-spend-main" onClick={showDetails} aria-haspopup="dialog"
-        aria-label={[`Spent today ${spendMoney(day.summary?.netCents)}`, label, todayPending, 'Open spending breakdown'].filter(Boolean).join('. ')}>
-        <small>Spent today</small><b>{spendMoney(day.summary?.netCents)}</b><span>{label}</span>
+        aria-label={[`Spent today ${todayValue}`, label, todayPending, 'Open spending breakdown'].filter(Boolean).join('. ')}>
+        <small>Spent today</small><b>{todayValue}</b><span>{label}</span>
         <ChevronRight size={16} className="nx-spend-chevron" aria-hidden="true"/>
         {todayPending && <span className="cc-spend-pending-preview">{todayPending}</span>}
       </button>
@@ -70,8 +73,8 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
         <div role="status">
           {failed ? <p>Couldn’t load spending. <button type="button" className="cc-text-button" onClick={refresh}>Retry</button></p> : !summary ? <p>Checking spending…</p> : <>
             <p className="cc-spend-range">{period === 'week' ? dateLabel(summary.start) + ' – ' : ''}{dateLabel(summary.end)} · Chicago</p>
-            <strong className="cc-spend-total">{spendMoney(amount)}</strong>
-            <p>{amount === null ? 'No total available' : (food ? 'Food ' : '') + (covered?.status === 'complete' ? 'net spending' : 'recorded subtotal')}</p>
+            <strong className="cc-spend-total">{awaiting ? 'Pending' : spendMoney(amount)}</strong>
+            <p>{awaiting ? 'Waiting for bank details' : amount === null ? 'No total available' : (food ? 'Food ' : '') + (covered?.status === 'complete' ? 'net spending' : 'recorded subtotal')}</p>
           </>}
         </div>
         {summary && <>

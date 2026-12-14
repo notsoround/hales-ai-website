@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
-import { AccountRequestError } from '../accountSession';
+import { AccountRequestError, sessionSnapshot } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
 import { MEAL_LOGGED_EVENT, notifyDataChanged, useDataChanged } from '../dataChanges';
 import { loadNutritionHistory, useNutritionSnapshot } from '../nutritionApi';
@@ -399,6 +399,8 @@ export function NotificationsPopover({
   const [showRecap, setShowRecap] = useState(false);
   const recapId = useId();
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const latestRequest = useRef<symbol>();
   const [summary, setSummary] = useState<NotificationsSummarySnapshot | null>(null);
   const [seenFingerprint, setSeenFingerprint] = useState<string>(() => readSeenFingerprint());
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -422,29 +424,40 @@ export function NotificationsPopover({
       window.clearTimeout(initialTimerRef.current);
       initialTimerRef.current = undefined;
     }
+    // Opening the bell, a data change and a manual refresh can overlap.
+    // A superseded request must never update the badge or mark a newer account's items seen.
+    const request = Symbol();
+    latestRequest.current = request;
+    const generation = sessionSnapshot().generation;
+    const current = () => mountedRef.current && request === latestRequest.current
+      && generation === sessionSnapshot().generation;
     setLoading(true);
     try {
-      const raw = await libraryRequest<ServerSummaryResponse>({ action: 'notifications_summary' });
-      if (!mountedRef.current) return;
-      const parsed = parseServerSummary(raw || {}, reviewEnabled);
-      setSummary(parsed);
-      if (openRef.current) markSeen(parsed);
-      onSummaryRef.current?.(parsed);
-    } catch (error) {
-      if (!mountedRef.current) return;
-      if (isActionUnsupportedError(error)) {
-        try {
-          const fallback = await deriveClientFallback();
-          if (!mountedRef.current) return;
-          setSummary(fallback);
-          if (openRef.current) markSeen(fallback);
-          onSummaryRef.current?.(fallback);
-        } catch {
-          // Stay quiet when offline or unauthenticated.
+      let next: NotificationsSummarySnapshot;
+      try {
+        const raw = await libraryRequest<ServerSummaryResponse>({ action: 'notifications_summary' });
+        if (!current()) return;
+        next = parseServerSummary(raw, reviewEnabled);
+        if (!next.items.length && (!Array.isArray(raw.items) || next.unreadCount > 0 ||
+            raw.items.some(item => !item || !asString(item.title)))) {
+          throw new Error('Incomplete notification summary');
         }
+      } catch (error) {
+        if (!current()) return;
+        if (!isActionUnsupportedError(error)) throw error;
+        next = await deriveClientFallback();
+        if (!current()) return;
+        // The fallback only covers some sources, even when they all respond.
+        if (!next.items.length) throw new Error('No verified notification summary');
       }
+      setSummary(next);
+      setFailed(false);
+      if (openRef.current) markSeen(next);
+      onSummaryRef.current?.(next);
+    } catch {
+      if (current()) setFailed(true);
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [markSeen, reviewEnabled]);
 
@@ -456,6 +469,7 @@ export function NotificationsPopover({
     }, INITIAL_FETCH_DELAY_MS);
     return () => {
       mountedRef.current = false;
+      latestRequest.current = undefined;
       if (initialTimerRef.current !== undefined) {
         window.clearTimeout(initialTimerRef.current);
         initialTimerRef.current = undefined;
@@ -615,7 +629,7 @@ export function NotificationsPopover({
                 {items.length > 0 && <small>{items.length} needing attention</small>}
               </div>
               <div className="nx-notif-head-actions">
-                <button
+                {!failed && <button
                   type="button"
                   className="nx-notif-icon-btn"
                   aria-label="Refresh notifications"
@@ -623,7 +637,7 @@ export function NotificationsPopover({
                   onClick={() => void refresh()}
                 >
                   <RefreshCw size={15} aria-hidden="true" className={loading ? 'is-spinning' : undefined} />
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="nx-notif-icon-btn"
@@ -653,11 +667,17 @@ export function NotificationsPopover({
               </div>
             </div>}
 
-            {loading && !summary ? (
-              <p className="nx-notif-empty" role="status">Checking your updates…</p>
-            ) : !items.length ? (
-              <p className="nx-notif-empty">You’re all caught up. Nothing needs attention right now.</p>
-            ) : (
+            {failed ? (
+              <p className="nx-notif-empty" role="status">
+                {loading ? 'Checking your updates…' : items.length ? 'Showing earlier updates.' : 'Couldn’t check for updates.'}{' '}
+                <button type="button" className="cc-text-button" aria-label="Refresh notifications"
+                  disabled={loading} onClick={() => void refresh()}>Retry</button>
+              </p>
+            ) : !items.length && (
+              <p className="nx-notif-empty" role="status">{loading || !summary
+                ? 'Checking your updates…' : 'You’re all caught up. Nothing needs attention right now.'}</p>
+            )}
+            {items.length > 0 && (
               <ul className="nx-notif-list">
                 {items.map(item => (
                   <li key={item.id}>

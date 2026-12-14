@@ -282,7 +282,7 @@ try {
   await context.addInitScript(() => {
     localStorage.setItem('synthetic-account-server', 'acc_synthetic_a');
     window.__tier7 = {
-      notifMode: 'summary',
+      notifMode: location.search.includes('bellOffline') ? '503' : 'summary',
       notifItems: [
         { id: 'r1', kind: 'unmatched_receipts', count: 29, title: '29 unmatched receipts', detail: 'Review →', targetTab: 'receipts' },
         { id: 'c1', kind: 'missed_calls', count: 2, title: 'Missed 2 calls', detail: 'Catch up by voice →', targetTab: 'talk' },
@@ -310,6 +310,8 @@ try {
         if (body.action === 'notifications_summary') {
           window.__tier7.notifCalls.push(performance.now() - window.__tier7.mountTime);
           const mode = window.__tier7.notifMode;
+          if (mode === 'empty') return Response.json({ ok: true, identity, items: [], unreadCount: 0 });
+          if (mode === 'malformed') return Response.json({ ok: true, identity });
           if (mode === '503') return Response.json({ ok: false, error: 'service_overloaded' }, { status: 503 });
           if (mode === '429-cupcake') return Response.json({ ok: false, error: 'rate_limited' }, { status: 429 });
           if (mode === 'unknown_action') return Response.json({ ok: false, error: 'unknown_action' }, { status: 400 });
@@ -325,6 +327,9 @@ try {
         }
         if (body.action === 'receipt_list') {
           window.__tier7.receiptFallbackCalls++;
+          if (window.__tier7.holdReceipt) {
+            await new Promise(resolve => { window.__tier7.releaseReceipt = resolve; });
+          }
           return Response.json({ ok: true, identity, receipts: [{ id: 'rec_1', status: 'unmatched' }] }, { status: 200 });
         }
       }
@@ -413,6 +418,9 @@ try {
   await page.locator('.nx-notif-btn').click();
   await page.getByRole('button', { name: 'Refresh notifications' }).click();
   await page.waitForTimeout(150);
+  await page.getByText('Showing earlier updates.', { exact: false }).first().waitFor();
+  await page.getByText('29 unmatched receipts', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Refresh notifications' }).count(), 1);
   assert.equal(await page.evaluate(() => window.__tier7.receiptFallbackCalls), 0, '503 must NEVER trigger deriveClientFallback');
 
   await page.evaluate(() => { window.__tier7.notifMode = '429-cupcake'; });
@@ -491,6 +499,37 @@ try {
   await page.locator('.cc-settings-group > summary').filter({ hasText: /^Appearance$/ }).click();
   await page.getByText('Saved to your account.', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Assistant name', { exact: true }).isDisabled(), false, 'opening Settings unlocks Appearance via cc-settings-opened');
+  checks++;
+
+  // 2h. Missing, offline and late fallback reads must never masquerade as a verified all-clear.
+  await page.goto(base + '/cupcake/account?bellOffline');
+  await page.locator('.nx-notif-btn').click();
+  const bell = page.locator('.nx-notif-panel');
+  const retry = bell.getByRole('button', { name: 'Refresh notifications' });
+  const unavailable = bell.getByText(/Couldn’t check for updates/);
+  await unavailable.waitFor();
+  assert.equal(await bell.getByText(/all caught up/).count(), 0);
+  assert.equal(await retry.innerText(), 'Retry');
+  await page.evaluate(() => { window.__tier7.notifMode = 'malformed'; });
+  await retry.click();
+  await unavailable.waitFor();
+  assert.equal(await bell.getByText(/all caught up/).count(), 0);
+
+  await page.evaluate(() => { window.__tier7.notifMode = 'unknown_action'; window.__tier7.holdReceipt = true; });
+  await retry.click();
+  await page.waitForFunction(() => !!window.__tier7.releaseReceipt);
+  await page.evaluate(() => {
+    window.__tier7.notifMode = 'empty';
+    window.dispatchEvent(new CustomEvent('cupcake-account-data-changed', { detail: 'purchase' }));
+  });
+  await bell.getByText(/all caught up/).waitFor();
+  await page.evaluate(() => window.__tier7.releaseReceipt());
+  await page.waitForTimeout(200);
+  assert.equal(await bell.getByText(/all caught up/).count(), 1, 'late fallback cannot replace newer empty result');
+  await page.evaluate(() => { window.__tier7.notifMode = 'summary'; });
+  await retry.click();
+  await bell.getByText('29 unmatched receipts', { exact: true }).waitFor();
+  assert.equal(await unavailable.count(), 0);
   checks++;
 
   assert.deepEqual(errors, [], 'no uncaught page errors');

@@ -13,7 +13,7 @@ import { durationLabel } from './noir/dialReadings';
 import { useNutritionData } from './nutritionApi';
 import { addDays, dayLabel, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay, type FoodHistoryMeal } from './nutritionModel';
 import { SavedMealDialog } from './SavedMealDialog';
-import { bankCheckLabel, pendingActivity, spendMoney } from './spendingSummary';
+import { bankCheckLabel, pendingActivity, spendMoney, waitingOnAlerts } from './spendingSummary';
 import { recordedSleepMinutes, sleepSourceLabel, useDailySleep, type DailySleep } from './useDailySleep';
 import { useFastingSchedule } from './useFastingSchedule';
 import { useMealEnergyClock } from './useMealEnergyClock';
@@ -61,6 +61,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
   const spend = spending.summary;
   const knownSpend = typeof spend?.netCents === 'number';
   const pending = spend ? pendingActivity(spend).preview : '';
+  const waiting = waitingOnAlerts(spend);
   const bankChecked = bankCheckLabel(spend?.coverage.bankCheckedAt);
   const openMeal = (id: string, trigger: HTMLElement) => {
     mealTrigger.current = trigger;
@@ -119,9 +120,14 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
         </div>
       </details>}
       <AccountScreenTime refreshDay={today} compact onCoverage={setScreenTimeCoverage} />
-      {knownSpend && spend && <details className="cc-time-reading-panel cc-card">
-        <summary><Coins size={18} aria-hidden="true" /><span>Spent today<small>{spend.coverage.status === 'complete' ? 'Net spending' : 'Recorded subtotal'}</small></span>
-          <strong>{spendMoney(spend.netCents)}</strong><ChevronDown size={16} aria-hidden="true" /></summary>
+      {knownSpend && spend && <details className="cc-time-reading-panel cc-card" onToggle={event => {
+        const target = event.currentTarget;
+        if (target.open && target.getBoundingClientRect().bottom > globalThis.innerHeight - 124)
+          target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }}>
+        <summary><Coins size={18} aria-hidden="true" /><span>Spent today<small>{waiting ? 'Waiting for bank details' : spend.coverage.status === 'complete' ? 'Net spending' : 'Recorded subtotal'}</small>
+          {pending && <small>{pending}</small>}</span>
+          <strong>{waiting ? 'Pending' : spendMoney(spend.netCents)}</strong><ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="cc-time-reading-body">
           <dl>{([['Posted charges', spend.postedCents], ['Cash', spend.cashCents], ['Refunds', spend.refundCents]] as const)
             .filter(([, cents]) => cents !== null)

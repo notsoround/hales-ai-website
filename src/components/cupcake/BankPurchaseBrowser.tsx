@@ -6,12 +6,13 @@ import { purchaseLinkClick, receiptWorkspaceUrl, type ReceiptRoute } from './rec
 import { purchaseMoney, dateText, type Purchase } from './bankPurchaseModel';
 import { SavedReceiptPicker } from './SavedReceiptPicker';
 import { linkedTo, lookAlikes, LOOK_ALIKE_NOTE, receiptAmountFact, receiptDateFact } from './receiptFacts';
+import { CardActivity, type AlertHistory } from './CardActivity';
 import { FactText } from './ReceiptFact';
 
 type PossibleReceipt = { receiptId: string; manualOnly?: boolean; merchant: string | null; date: string | null; total: number | null; currency: string | null; exactAmount: boolean; exactCurrency: boolean };
 type PurchaseDetail = { purchase: Purchase; receiptCandidates: PossibleReceipt[]; candidatesComplete?: boolean };
 type LinkedReceipt = { id: string; merchant: string | null; date: string | null; currency: string | null; total: number | null; grandTotal?: number | null; expectedTotal?: number | null; matchedTransactionId: string | null };
-type PurchasePage = { purchases: Purchase[]; hasMore: boolean; nextCursor?: string | null };
+type PurchasePage = { cardActivity?: AlertHistory; purchases: Purchase[]; hasMore: boolean; nextCursor?: string | null };
 
 export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, onBack }: { transaction?: string; cashReceiptIds?: ReadonlySet<string>; onNavigate: (route: ReceiptRoute) => void; onBack: () => void }) {
   const [detail, setDetail] = useState<PurchaseDetail | null>(null), [list, setList] = useState<Purchase[] | null>(null);
@@ -20,7 +21,19 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
   const [reconciling, setReconciling] = useState(false), [finding, setFinding] = useState(false);
   const [receipt, setReceipt] = useState<LinkedReceipt | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  useDataChanged(['purchase'], () => { setCursor(null); setRetry(value => value + 1); });
+  const listHeader = useRef<HTMLDivElement>(null);
+  const [activity, setActivity] = useState<AlertHistory>();
+  const refresh = () => { setCursor(null); setRetry(value => value + 1); };
+  useDataChanged(['purchase'], refresh);
+  // Refresh the visible first page only. Never collapse a paged list or disrupt receipt matching.
+  useEffect(() => {
+    if (transaction || cursor || loading || error) return;
+    const timer = window.setInterval(() => {
+      const rect = listHeader.current?.getBoundingClientRect();
+      if (document.visibilityState === 'visible' && rect && rect.bottom > 0 && rect.top < window.innerHeight) refresh();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [transaction, cursor, loading, error]);
   useEffect(() => {
     const abort = new AbortController(); setError(''); setLoading(true); setDetail(null);
     const load = async () => {
@@ -33,6 +46,7 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
         if (!Array.isArray(data.purchases)) throw Error('The saved purchases could not be loaded.');
         if (data.hasMore && (!data.nextCursor || data.nextCursor === cursor)) throw Error('The purchase list could not load its next page.');
         if (!abort.signal.aborted) {
+          if (!cursor) setActivity(data.cardActivity);
           setList(previous => cursor ? [...new Map([...(previous || []), ...data.purchases].map(p => [p.transactionId, p])).values()] : data.purchases);
           setNextCursor(data.hasMore ? data.nextCursor! : null);
         }
@@ -59,8 +73,11 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
   const purchase = detail?.purchase;
   return <section className="cc-card cc-bank-purchases" aria-label={transaction ? 'Bank purchase' : 'Bank purchases'}>
     {transaction && <button type="button" className="cc-text-button cc-receipt-back" onClick={() => { if (reconciling) { setReconciling(false); setFinding(false); } else onBack(); }}><ArrowLeft size={15} aria-hidden="true" />{reconciling ? 'Back to purchase' : 'Back'}</button>}
-    <h3 ref={heading} tabIndex={-1}>{transaction ? 'Bank purchase' : 'Saved bank purchases'}</h3>
-    {loading && <p role="status">Loading saved {transaction ? 'purchase' : 'purchases'}…</p>}
+    {transaction ? <h3 ref={heading} tabIndex={-1}>Bank purchase</h3> :
+      <div ref={listHeader} className="cc-bank-activity">
+        <CardActivity activity={error ? undefined : activity} revision={retry} loading={loading} refresh={refresh} />
+      </div>}
+    {loading && (transaction || !list || cursor) && <p role="status">Loading saved {transaction ? 'purchase' : 'purchases'}…</p>}
     {error && <p role="alert">{error} <button type="button" className="cc-text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
     {!transaction && !error && list && <>
       {list.length === 0 && !loading && <p>No saved bank purchases yet.</p>}
