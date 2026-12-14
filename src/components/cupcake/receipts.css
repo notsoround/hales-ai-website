@@ -243,3 +243,21 @@
 }
 .cc-receipts details[open] > summary::before { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { .cc-receipts details > summary::before { transition: none; } }
+
+/* Receipt of a phone notification and a bank update are separate facts. */
+.cc-bank-activity { display: grid; min-width: 0; gap: 12px; }
+.cc-bank-activity .cc-bank-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-bank-activity .cc-bank-heading h3 { margin: 0; font-size: 1.02rem; }
+.cc-bank-activity small { display: block; margin-top: 3px; color: var(--cc-text-2); font-size: .78rem; }
+.cc-bank-activity .cc-bank-heading button { display: grid; flex: none; place-content: center; width: 44px; min-height: 44px; padding: 0; }
+.cc-bank-activity .cc-card-alerts { border-radius: 14px; background: color-mix(in srgb, var(--cc-pink) 8%, transparent); }
+.cc-card-alerts summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; list-style: none; padding: 12px; cursor: pointer; }
+.cc-card-alerts summary::-webkit-details-marker { display: none; }
+.cc-card-alerts summary strong { font-size: .94rem; font-weight: 550; }
+.cc-card-alerts summary > svg:first-child { color: var(--cc-pink); }
+.cc-card-alerts[open] summary > svg:last-child { transform: rotate(180deg); }
+.cc-card-alerts > div { padding: 0 12px 12px; font-size: .84rem; }
+.cc-card-alerts ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.cc-card-alerts li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--cc-border); padding: 7px 0; overflow-wrap: anywhere; }
+.cc-card-alerts time { font-variant-numeric: tabular-nums; }
+.cc-bank-activity .cc-card-alerts p { font-size: .8rem; color: var(--cc-text-2); margin: 0; }

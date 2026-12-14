@@ -51,6 +51,13 @@ export function pendingActivity(summary: Summary) {
   return {lines,note,preview};
 }
 
+// A zero subtotal can hide activity whose currency is still unknown.
+export function waitingOnAlerts(value: Summary | null) {
+  return !!value && value.coverage.status === 'partial' && value.netCents === 0 &&
+    !value.postedCents && !value.cashCents && !value.refundCents &&
+    ((value.unverifiedPendingAlertCount || 0) > 0 || (value.alertPendingCount || 0) > 0);
+}
+
 export function checkedSummary(value: Summary | undefined, period: Period, date: string) {
   if (!value || value.currency !== 'USD' || value.period !== period || value.end !== date ||
       !validDay(value.start) || value.start > date || (period === 'day' && value.start !== date) || !['complete','partial','unavailable'].includes(value.coverage?.status)) throw Error('Spending summary unavailable');

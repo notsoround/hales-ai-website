@@ -25,9 +25,19 @@ function respond(owner: string, body: Record<string, unknown>): object | undefin
     const unread = {...original, id:'receipt_'+'f'.repeat(32), merchant:'Unread fixture', status:'saved_unread'};
     return {receipts:[...list,cash,unread]};
   }
+  if (body.action === 'spending_summary') {
+    return {summary:{period:'day', currency:'USD', start:body.date, end:body.date,
+      netCents:0, foodNetCents:0, postedCents:0, refundCents:0, cashCents:0, pendingCents:0,
+      alertPendingCount:0, alertPendingCents:0, bankPendingCount:0, bankPendingCents:0,
+      receiptBackedAlertPendingCents:0,receiptBackedAlertPendingCount:0, unverifiedPendingAlertCount:2,
+      coverage:{status:'partial',bankComplete:true,bankCheckedAt:'2026-11-11T14:00:00Z'}}};
+  }
   if (body.action === 'bank_purchase_list') {
     const term = String(body.query || '').trim().toLowerCase();
-    return {purchases:purchases().filter(p=>[p.merchant,p.amount,p.transactionId,p.date].some(value=>String(value).toLowerCase().includes(term))),hasMore:false,nextCursor:null};
+    const latest = sessionStorage.getItem('simulateAlertRefresh') ? [{receivedAt:new Date().toISOString(),merchant:'Blue Sky Cafe'}] : [];
+    return {cardActivity:{alerts:[...latest,{receivedAt:new Date(Date.now()-120000).toISOString(),merchant:null},
+      {receivedAt:new Date(Date.now()-180000).toISOString(),merchant:'Silver Cafe'}],more:false},
+      purchases:purchases().filter(p=>[p.merchant,p.amount,p.transactionId,p.date].some(value=>String(value).toLowerCase().includes(term))),hasMore:false,nextCursor:null};
   }
   if (body.action === 'receipt_manual_match') {
     const row=purchases().find(p=>p.transactionId===body.transactionId);
