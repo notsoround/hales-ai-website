@@ -18,9 +18,9 @@ const places = { meal: 'Food log', receipt: 'Receipts', other: 'Photos on this d
 const looks = { meal: 'a meal', receipt: 'a receipt', other: 'something else' };
 const fixes = { meal: 'It’s a meal', receipt: 'It’s a receipt', other: 'Just keep it' };
 
-export function CapturePreview({ file, intent, replaceReceipt, paused, initialKind, onRetake, onChoose }: {
+export function CapturePreview({ file, intent, replaceReceipt, paused, initialKind, initialSnack, onRetake, onChoose }: {
   file: File; intent: CaptureIntent; replaceReceipt: boolean; paused: boolean; initialKind: CaptureKind | null;
-  onRetake: (kind: CaptureKind | null) => void; onChoose: (kind: CaptureKind) => void;
+  initialSnack?: boolean; onRetake: (kind: CaptureKind | null, snack?: boolean) => void; onChoose: (kind: CaptureKind, snack?: boolean) => void;
 }) {
   const [scope] = useState(captureStorageScope), [url, setUrl] = useState('');
   // From the Food button nothing is preselected: a photo the check could not place (or a check that
@@ -33,6 +33,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   const retakeButton = useRef<HTMLButtonElement>(null);
   const detect = useRef<AbortController | null>(null);
   // With the Labs switch on, a confident guess from the Food button files itself after a short countdown.
+  const [snack, setSnack] = useState(!!initialSnack);
   const autoFile = useLab('camera-autofile') && intent === 'auto';
   const [guess, setGuess] = useState<CaptureKind | null>(intent === 'meal' && !paused ? 'meal' : null), [left, setLeft] = useState(AUTO_FILE_SECONDS);
   useEffect(() => {
@@ -80,13 +81,16 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   const retakeAction = <button ref={retakeButton} type="button" className="cc-secondary cc-capture-retake" disabled={saving}
     onPointerDown={event => { if (event.button === 0 && event.isPrimary) pauseForRetake(); }}
     onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') pauseForRetake(); }}
-    onClick={() => { if (!busy.current) { pauseForRetake(); onRetake(guess ?? kind); } }}>Retake</button>;
-  async function finish(target: CaptureKind | null = kind) {
+    onClick={() => { if (!busy.current) { pauseForRetake(); onRetake(guess ?? kind, snack); } }}>Retake</button>;
+  async function finish(target: CaptureKind | null = kind, asSnack = false) {
     if (busy.current || !target) return;
     busy.current = true; setSaving(true); setError(''); detect.current?.abort();
     try {
       if (target === 'other') await keepReviewPhoto(file, scope);
-      if (mounted.current) onChoose(target);
+      if (mounted.current) {
+        if (asSnack) onChoose('meal', true);
+        else onChoose(target);
+      }
     } catch (cause) {
       busy.current = false;
       if (mounted.current) {
@@ -104,18 +108,23 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
     {intent === 'auto' && <div className="cc-capture-fix" role="group" aria-label="Wrong guess? File it somewhere else">
       {choices.filter(value => value !== guess).map(value => <button key={value} type="button" className="cc-secondary" disabled={saving} onClick={() => { stopAuto(); setKind(value); void finish(value); }}>{fixes[value]}</button>)}
     </div>}
+    {guess === 'meal' && <button type="button" className="cc-secondary cc-file-snack" disabled={saving}
+      onPointerDown={pauseForRetake} onClick={() => { stopAuto(); void finish('meal', true); }}>Log as a snack</button>}
     <div className="cc-capture-actions">{retakeAction}<button type="button" className="cc-text-button" disabled={saving} onClick={() => { stopAuto(); setKind(guess); }}>Let me choose</button>
     <button type="button" className="cc-primary" disabled={saving} onClick={() => void finish(guess)}>{guess === 'meal' ? 'Continue now' : 'Save now'}</button></div>
   </div>;
   return <div className="cc-capture-preview">
     <img src={url || undefined} alt="New photo"/>
     {replaceReceipt ? <strong>New receipt photo</strong> : <fieldset disabled={saving}><legend>Where does this photo belong?</legend>
-      {choices.map(value => <label key={value}><input type="radio" name="capture-kind" checked={kind === value}
-        onChange={() => { stopAuto(); detect.current?.abort(); setChecking(false); setKind(value); }}/>{titles[value]}</label>)}
+      {choices.map(value => <label key={value}><input type="radio" name="capture-kind" checked={!snack && kind === value}
+        onChange={() => { stopAuto(); detect.current?.abort(); setChecking(false); setSnack(false); setKind(value); }}/>{titles[value]}</label>)}
+      <label><input type="radio" name="capture-kind" checked={snack} onChange={() => {
+        stopAuto(); detect.current?.abort(); setChecking(false); setKind('meal'); setSnack(true);
+      }}/>Snack</label>
     </fieldset>}
-    <p role="status">{retakePaused && checking ? 'Checking paused. You can choose where to save.' : checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : kind ? copy[kind] : paused ? 'Choose where to save your original photo.' : 'Couldn’t tell what this is. Choose Meal, Receipt or Other.'}</p>
+    <p role="status">{retakePaused && checking ? 'Checking paused. You can choose where to save.' : checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : snack ? 'A separate snack in your food log.' : kind ? copy[kind] : paused ? 'Choose where to save your original photo.' : 'Couldn’t tell what this is. Choose Meal, Snack, Receipt or Other.'}</p>
     {error && <p role="alert">{error}</p>}
     <div className="cc-capture-actions">{retakeAction}
-    <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind)}>{replaceReceipt ? 'Use new receipt photo' : kind ? actions[kind] : 'Choose where it goes'}</button></div>
+    <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind, snack)}>{replaceReceipt ? 'Use new receipt photo' : snack ? 'Log snack' : kind ? actions[kind] : 'Choose where it goes'}</button></div>
   </div>;
 }

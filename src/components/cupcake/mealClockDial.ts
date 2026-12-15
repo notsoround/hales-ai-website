@@ -16,7 +16,7 @@ export function mealDialColor(id: string): string {
 export function mealClockEntry({ meal, kcal, remainingKcal }: MealClockRow) {
   const name = meal.description || 'Logged meal';
   return {
-    id: meal.id, name: meal.sameMealAs ? `Another course · ${name}` : name,
+    id: meal.id, name: meal.mealKind === 'snack' ? `Snack · ${name}` : meal.sameMealAs ? `Another course · ${name}` : name,
     consumedAt: meal.consumedAt, estimating: meal.nutritionEstimateStatus === 'pending',
     kcal, remaining: remainingKcal,
     fraction: kcal !== null && kcal > 0 && remainingKcal !== null ? Math.min(1, Math.max(0, remainingKcal / kcal)) : null,

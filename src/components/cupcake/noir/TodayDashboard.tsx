@@ -228,9 +228,9 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
 }
 
 function TodayClockScore({ score, onOpen }: { score:ReturnType<typeof clockScore>; onOpen:()=>void }) {
-  const { points, provisional, fasting } = score;
+  const { points, provisional, fasting, foodLogOnly } = score;
   if (points === null) return null;
-  const label = fasting?.only ? 'Fasting progress' : provisional ? 'Provisional Clock score' : 'Clock score';
+  const label = foodLogOnly ? 'Food log only, ' + foodLogOnly : fasting?.only ? 'Fasting progress' : provisional ? 'Provisional Clock score' : 'Clock score';
   return <button type="button" className="nx-today-score" onClick={onOpen}
     aria-label={label + ', ' + points + ' out of 100. Open Clock'}>
     <span>
@@ -240,7 +240,8 @@ function TodayClockScore({ score, onOpen }: { score:ReturnType<typeof clockScore
       </svg>
       {points}
     </span>
-    <b>Score<small>{fasting?.only ? 'Fasting' : provisional ? 'So far' : 'Clock'}</small></b>
+    {foodLogOnly ? <b>Food log<small>{foodLogOnly}</small></b> :
+      <b>Score<small>{fasting?.only ? 'Fasting' : provisional ? 'So far' : 'Clock'}</small></b>}
     <ChevronRight size={14} aria-hidden="true"/>
   </button>;
 }
@@ -382,7 +383,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
     void dailyGoal.refresh();
     if (schedule.enabled) schedule.reload();
   };
-  const scoreSync = useWidgetScore(widget, freshScore ? {day:today,points:freshScore.points,provisional:freshScore.provisional} : null,refreshScore);
+  const scoreSync = useWidgetScore(widget, freshScore ? {day:today,points:freshScore.points,provisional:freshScore.provisional || !!freshScore.foodLogOnly} : null,refreshScore);
   const fastStale = fastMin !== null && fastMin > 24 * 60;
   const activeFastMin = fastStale ? null : fastMin;
   const freshG = latestG && latestG.at <= nowMs && nowMs - latestG.at < GLUCOSE_FRESH_MS ? latestG : null;

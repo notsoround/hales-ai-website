@@ -23,7 +23,7 @@ export function reviewRows(text: string, parts: QuickPart[], context: QuickLogCo
     const { day, time } = quickLogWhen(phrase, first.day ? { ...context, day: first.day } : context, now);
     const approx = !time && kind === 'meal' ? pastMealTime(phrase, day, now) : '';
     return {
-      kind, text: phrase, checked: true, day, time: time || approx, approximate: !!approx,
+      kind, text: phrase, snack: kind === 'meal' && /\bsnack(?:ed|ing)?\b/i.test(phrase), checked: true, day, time: time || approx, approximate: !!approx,
       stepCount: stepTotal(phrase),
       // Keep row identities distinct even if a category changes during review.
       requestId: index === 0 ? requestId : crypto.randomUUID(),

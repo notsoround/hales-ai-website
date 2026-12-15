@@ -165,11 +165,30 @@ async function check(page, base, options) {
       return rect.left >= 0 && rect.right <= innerWidth && control.scrollWidth <= control.clientWidth + 1;
     })), true, 'Feedback controls should fit without horizontal scrolling or clipping');
 
+  const snacks = settings.getByRole('switch', { name: 'Snack check-ins', exact: true });
+  assert.equal(await snacks.isChecked(), true);
+  // Exercise the actual modal and check that each tap schedules exactly one cue.
+  const popup = page.locator('dialog.cc-snack-check[open]');
+  for (const [index, label] of ['Nudge', 'Heads-up', 'Siren'].entries()) {
+    const before = await page.evaluate(() => window.feedbackEvents);
+    await preview(page, button(`Preview snack check-in ${index + 1} · ${label}`), true, options.haptics);
+    await popup.waitFor();
+    assert.equal(await popup.getAttribute('data-level'), String(index + 1));
+    assert.equal((await page.evaluate(() => window.feedbackEvents)).tones - before.tones, index + 2);
+    await popup.getByText('Close preview').tap();
+    await popup.waitFor({state: 'hidden'});
+  }
+  await snacks.tap();
+  assert.equal(await settings.getByRole('group', {name:'Snack check-in previews'}).count(), 0);
+
   await page.reload();
   await page.locator('.cc-account-identity').filter({ hasText: 'Synthetic A' }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.feedbackEvents), { tones: 0, pulses: 0, ticks: 0 }, 'Reload must stay quiet');
   if (options.haptics) await checkCues(page);
   await openAppearance(page);
+  assert.equal(await snacks.isChecked(), false);
+  await snacks.press('Space');
+  assert.equal(await snacks.isChecked(), true);
   assert.equal(await button('Playful').getAttribute('aria-pressed'), 'true');
   assert.equal(await touch.isChecked(), options.haptics);
   assert.equal(await touch.isEnabled(), options.haptics);

@@ -32,8 +32,28 @@ test('Yesterday’s dinner starts a provisional score. A future breakfast cannot
   assert.equal(after.fasting.only,false);
   assert.equal(after.fasting.intervals[0].minutes,720);
   assert.equal(after.provisional,false);
+  assert.equal(after.foodLogOnly,'1/1 day');
+  assert.equal(after.fasting.points,0);
   assert.equal(after.parts[0].earned,1);
   assert.equal(after.points,100);
+});
+
+test('Food logging counts a day once, regardless of snack quantity or sugar',()=>{
+  const snack={...meal('snack',day+'T09:00:00-06:00'),total:{calories:130,sugar_g:18}};
+  for (const foods of [[snack],[breakfast,snack],[breakfast,snack,{...snack,id:'another'}]]) {
+    const result=score(food(foods),date('13'));
+    assert.equal(result.points,100);
+    assert.equal(result.foodLogOnly,'1/1 day');
+    assert.equal(score(food(foods),date('13'),undefined,[day],1,1).foodLogOnly,null);
+  }
+  const dates=['2026-12-14',day,'2026-12-16'];
+  const later=Date.parse('2026-12-17T10:00:00-06:00');
+  const oneDay=score(food([breakfast,snack]),later,undefined,dates);
+  assert.equal(oneDay.foodLogOnly,'1/3 days');
+  assert.equal(oneDay.points,33);
+  const bonus=score(food([dinner,breakfast,snack]),later,undefined,dates);
+  assert.ok(bonus.fasting.points>0);
+  assert.equal(bonus.foodLogOnly,null);
 });
 
 test('A saved shorter reference applies. Timing alone never scores a perfect day or rewards longer gaps',()=>{

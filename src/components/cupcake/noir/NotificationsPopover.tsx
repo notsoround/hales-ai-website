@@ -8,6 +8,8 @@ import { MEAL_LOGGED_EVENT, notifyDataChanged, nutritionRevision, useDataChanged
 import { loadNutritionHistory, useNutritionSnapshot } from '../nutritionApi';
 import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
 import { useNowMinute } from '../useNowMinute';
+import { useSnackCheck } from '../useSnackCheck';
+import { SnackCheck } from '../SnackCheck';
 import { SavedMealDialog } from '../SavedMealDialog';
 import { CommitmentChoices } from './CommitmentChoices';
 import { mealGoals } from './livingSky';
@@ -518,6 +520,7 @@ export function NotificationsPopover({
   }, [open, close]);
 
   const nutrition = useNutritionSnapshot();
+  const snack = useSnackCheck(nutrition.history);
   const inboxScope = [sessionSnapshot().generation, nutritionDay(), nutritionRevision()].join(':');
   const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string; scope: string } | null>(null);
   const fallback = inboxFood?.scope === inboxScope ? inboxFood : null;
@@ -628,7 +631,13 @@ export function NotificationsPopover({
         {unread > 0 && <span className="nx-notif-badge" aria-hidden="true">{badge}</span>}
       </button>
 
-      {hasMessage && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
+      {snack.notice && appRoot && createPortal(<SnackCheck notice={snack.notice} name={ownerName}
+        close={snack.dismiss} review={() => {
+          if (!snack.notice || snack.notice.preview) return;
+          setReviewMealId(snack.notice.id);
+          snack.dismiss();
+        }}/>, appRoot)}
+      {hasMessage && !snack.notice && (!snack.suppressed || message.mealId !== snack.suppressed) && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
         anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
         centerOpen={open} onAction={actOnMessage} onPickGoal={offerGoal ? openGoalPicker : undefined} />}
       {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || fallback?.history?.meals || []} onSelect={setReviewMealId}

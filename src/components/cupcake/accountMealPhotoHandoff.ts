@@ -4,9 +4,9 @@ import { assertStorageScope, captureStorageScope } from './personalStorage';
 export type CaptureKind = 'meal' | 'receipt' | 'other';
 export type CaptureIntent = 'auto' | 'meal' | 'receipt';
 type Scope = ReturnType<typeof captureStorageScope>;
-const labels = new WeakMap<File, { kind: CaptureKind; reviewId?: string }>();
-export function labelCapture(file: File, kind: CaptureKind, reviewId?: string) {
-  labels.set(file, { kind, reviewId });
+const labels = new WeakMap<File, { kind: CaptureKind; reviewId?: string; snack?: boolean }>();
+export function labelCapture(file: File, kind: CaptureKind, reviewId?: string, snack = false) {
+  labels.set(file, { kind, reviewId, ...(snack && kind === 'meal' ? { snack: true } : {}) });
 }
 export const captureLabel = (file: File) => labels.get(file);
 export const MEAL_PHOTO_QUEUED = 'cc-account-meal-photo-queued';

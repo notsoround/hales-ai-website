@@ -175,5 +175,9 @@ export function clockScore(report:ClockReport, meals:MealDay[]|null, targetMinut
   const unmeasured=goals.length-measured.length;
   const provisional = !meals || !report.spending || report.spending.coverage?.status!=='complete'
     || !report.history.coverage.goals || unmeasured>0 || !!fasting?.live;
-  return {points, rating, goals, parts, weight, available, unmeasured, fasting, timingLimit:milestone, provisional};
+  // A completed overnight interval adds zero when logging already earned 100.
+  // A real timing bonus or any other scored factor makes this a combined score.
+  const foodLogOnly = logged > 0 && parts.length === 1 && !fasting?.points
+    ? logged + '/' + days.length + (days.length === 1 ? ' day' : ' days') : null;
+  return {points, rating, goals, parts, weight, available, unmeasured, fasting, timingLimit:milestone, provisional, foodLogOnly};
 }

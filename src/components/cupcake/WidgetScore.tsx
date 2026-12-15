@@ -40,6 +40,7 @@ export function WidgetScore({launch,score,report,meals,sync,openClock,refresh,lo
   const suggestions=score && report ? steps(report,score,meals) : [];
   const ready=points!=null;
   const status = !score ? (loading ? 'Checking Today…' : 'Score unavailable')
+    : score.foodLogOnly ? 'Food log · '+score.foodLogOnly
     : score.fasting?.only ? 'Meal timing only'
     : score.provisional && points===100 ? 'On track' : score.rating;
   return <SignalSheet open onClose={dismiss} label="Today’s score">
@@ -57,7 +58,8 @@ export function WidgetScore({launch,score,report,meals,sync,openClock,refresh,lo
           {points??'–'}
         </span>
         <div><strong>{status}</strong>
-          {ready && <small>{score?.provisional ? 'Provisional · ' : ''}Out of 100</small>}
+          {score?.foodLogOnly ? <small>Logging only · One meal or snack counts for today.</small>
+            : ready && <small>{score?.provisional ? 'Provisional · ' : ''}Out of 100</small>}
           {!score && !loading && <button type="button" className="cc-text-button" onClick={refresh}>Try again</button>}
         </div>
       </div>

@@ -34,10 +34,10 @@ window.fetch = async (input, init) => {
   if (body.action === 'food_manual_log') {
     const key = String(body.dedupeKey), previous = saved[scope].get(key);
     // Like the backend, compare normalized content, never JSON object key order.
-    const request = JSON.stringify({ description: body.description, consumedAt: body.consumedAt, confirmConsumed: body.confirmConsumed, source: body.source, total: Object.fromEntries(Object.entries(body.total as object).sort(([a], [b]) => a.localeCompare(b))) });
+    const request = JSON.stringify({ mealKind: body.mealKind, description: body.description, consumedAt: body.consumedAt, confirmConsumed: body.confirmConsumed, source: body.source, total: Object.fromEntries(Object.entries(body.total as object).sort(([a], [b]) => a.localeCompare(b))) });
     if (fixture.mode === 'conflict') { fixture.mode = 'normal'; return response({ meal: { id: 'meal_conflicting' }, matchesRequest: false }); }
     const total = Object.fromEntries(['calories', 'protein_g', 'carbs_g', 'fat_g', 'sugar_g', 'fiber_g'].map(key => [key, (body.total as Record<string, number>)[key] ?? null]));
-    const meal: FoodMeal = previous?.meal || { id: 'meal_' + key.replaceAll('-', ''), status: 'ready', description: String(body.description), consumedAt: String(body.consumedAt), createdAt: new Date().toISOString(), sheetLoggedAt: new Date().toISOString(), manualLoggedAt: new Date().toISOString(), countedInTotals: true, logState: 'logged', source: 'manual-entry', imageStored: false, total, totalIsPartial: Object.values(total).some(value => value === null) };
+    const meal: FoodMeal = previous?.meal || { id: 'meal_' + key.replaceAll('-', ''), status: 'ready', ...(body.mealKind === 'snack' ? { mealKind: 'snack' as const } : {}), description: String(body.description), consumedAt: String(body.consumedAt), createdAt: new Date().toISOString(), sheetLoggedAt: new Date().toISOString(), manualLoggedAt: new Date().toISOString(), countedInTotals: true, logState: 'logged', source: 'manual-entry', imageStored: false, total, totalIsPartial: Object.values(total).some(value => value === null) };
     if (!previous) saved[scope].set(key, { request, meal });
     if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw TypeError('Synthetic response lost after committed write'); }
     if (fixture.mode === 'holdWrite') { fixture.mode = 'normal'; await new Promise<void>(resolve => { fixture.release = resolve; }); }
