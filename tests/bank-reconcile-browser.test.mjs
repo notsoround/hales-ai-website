@@ -128,6 +128,13 @@ try {
       await button('Show more receipts').click();
       assert.equal(await options.count(),14);
       assert.equal(await bank.getByRole('link',{name:/Old Pier/}).count(),0);
+      await button('Show 1 archived').click();
+      await bank.getByRole('link',{name:/Archived.*Old Pier/}).waitFor();
+      assert.equal(await options.count(),1);
+      assert.equal(await input.inputValue(),'');
+      await button('Hide archived').click();
+      await pick.waitFor();
+      assert.equal(await bank.getByRole('link',{name:/Old Pier/}).count(),0);
       await input.fill('old pier');
       await bank.getByRole('link',{name:/Archived.*Old Pier/}).waitFor();
       await input.fill('');
@@ -170,6 +177,50 @@ try {
       await shot('suggestion');
       await visibleBeforeScrolling(suggestion);
       assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms),[]);
+
+      // A cleared queue can have plenty of archived receipts and no active choices.
+      await page.goto(start + '&transaction=synthetic-a-1041');
+      await button('Reconcile').click();
+      await page.evaluate(() => {
+        const respond = window.syntheticReceiptNavigation;
+        window.receiptWrites = [];
+        window.syntheticReceiptNavigation = (owner,body) => {
+          if (/^receipt_(?!list$|get$|match_candidates$)/.test(body.action)) window.receiptWrites.push(body.action);
+          const data = respond(owner,body);
+          if (body.action !== 'receipt_list' || !data) return data;
+          const [fresh, matched, cash, unread] = data.receipts;
+          const archived = { reviewArchivedAt:'2026-09-01T00:00:00Z' };
+          return {receipts:[
+            ...Array.from({length:23},(_,i)=>({...matched, id:'receipt_'+String(i).padStart(32,'0'),
+              matchedTransactionId:'synthetic-linked-'+i})),
+            ...Array.from({length:9},(_,i)=>({...fresh, ...archived, id:'receipt_'+String(i+23).padStart(32,'0'),
+              merchant:i===8 ? 'Juniper' : 'Pier '+i})),
+            {...cash,...archived}, {...unread,...archived},
+          ]};
+        };
+      });
+      await search.click();
+      const showArchive=button('Show 9 archived'), hideArchive=button('Hide archived');
+      await showArchive.waitFor();
+      assert.equal(await options.count(),0);
+      await showArchive.click();
+      await hideArchive.waitFor();
+      assert.equal(await input.inputValue(),'');
+      assert.equal(await options.count(),9);
+      assert.equal(await options.filter({hasText:/Archived.*(?:Pier|Juniper)/}).count(),9);
+      assert.equal(await options.filter({hasText:/Harbor Bakery|Cash only fixture|Unread fixture/}).count(),0);
+      await shot('browse-archived');
+      await hideArchive.click();
+      await showArchive.waitFor();
+      assert.equal(await options.count(),0);
+      await input.fill('juniper');
+      await bank.getByRole('link',{name:/Archived.*Juniper/}).waitFor();
+      assert.equal(await options.count(),1);
+      assert.equal(await showArchive.isVisible() || await hideArchive.isVisible(),false);
+      await input.fill('');
+      await showArchive.waitFor();
+      assert.equal(await options.count(),0);
+      assert.deepEqual(await page.evaluate(() => [window.receiptWrites,window.receiptNavFixture.confirms]),[[],[]]);
       assert.deepEqual(errors,[]);
       assert.deepEqual(external,[]);
       console.log('PASS',engine.name(),width,scheme,{dockY,searchY,addY});
