@@ -76,13 +76,22 @@ function replayTimeline(history: NutritionHistory, date: string, at: number) {
   return chain;
 }
 
+// A partial serving can still have an observed time and a numeric subtotal.
+// Never place an undated item in a guessed hour or plot missing calories as zero.
+export function canReplayIntake(day:ClockMealDay) {
+  return day.meals.length > 0 && day.meals.every(m => {
+    const kcal=m.total?.calories, at=eatenAt(m);
+    return at !== null && nutritionDay(new Date(at)) === day.date && typeof kcal==='number' && Number.isFinite(kcal) && kcal>=0;
+  });
+}
+
 // Use only the burn estimate effective on the historical date. Today's body measurements,
 // steps and workouts cannot reconstruct a previous day. Include earlier meals for carry-over.
 export function replayMealEnergy(history: NutritionHistory, day: ClockMealDay, at: number, settings?: NutritionSettings) {
-  if (!day.complete || nutritionDay(new Date(at)) !== day.date || day.meals.some(m => eatenAt(m) === null)) return null;
+  if (!canReplayIntake(day) || nutritionDay(new Date(at)) !== day.date) return null;
   const calories = day.meals.reduce((sum, m) => eatenAt(m)! <= at ? sum + m.total!.calories! : sum, 0);
   let remaining: number | null = null;
-  const meals = settings && settingsForDay(settings, day.date)?.expenditureEstimate ? replayTimeline(history, day.date, at) : null;
+  const meals = day.complete && settings && settingsForDay(settings, day.date)?.expenditureEstimate ? replayTimeline(history, day.date, at) : null;
   if (settings && meals) {
     const clock = buildMealEnergyClock({ meals, settings, now: at });
     if (!clock.partial && clock.recentMealCount) remaining = clock.remainingKcal;

@@ -72,7 +72,7 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
       for (const date of ['2026-11-23','2026-11-24','2026-11-29','2026-12-02','2026-12-03','2026-12-04']) {
         meals.push({...recent, id:'meal_'+date.replaceAll('-','').repeat(4),
           description:'Synthetic oats '+date, consumedAt:date+'T15:30:00Z', accountLoggedAt:date+'T16:00:00Z',
-          total:{calories:430,protein_g:18}});
+          totalIsPartial:date==='2026-11-29', total:{calories:430,protein_g:18}});
       }
     }
     const packages = { 'com.google.android.youtube': 28, 'com.instagram.android': 14 };
@@ -368,6 +368,11 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       const selected = past.getByRole('button',{name:/Nov 29/});
       await selected.tap();
       await read('2026-11-29','2026-11-29',80);
+      await replay.waitFor();
+      assert.match(await replay.getAttribute('aria-valuetext'),/430 known kcal logged/);
+      await past.getByText('Partial log · remaining energy unavailable',{exact:true}).waitFor();
+      assert.equal(await past.getByText(/saved daily burn estimate/).count(),0);
+      await shot('partial-replay');
       await page.locator('.cc-period-title button').filter({hasText:/Nov 23/}).tap();
       await read('2026-11-23','2026-11-29',69);
       await preset(/^Last month/);

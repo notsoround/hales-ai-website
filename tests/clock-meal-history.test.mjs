@@ -109,3 +109,16 @@ test('a leap-year custom range contains each date, unsupported ranges return no 
     assert.deepEqual(clockMealDays(food([]),first,last),[]);
   }
 });
+
+test('timed partial estimates replay known intake without inventing remaining energy',()=>{
+  const history=food([{...log('a','2026-12-02T19:50:00-06:00',730),totalIsPartial:true},
+    log('b','2026-12-02T23:07:00-06:00',35)]);
+  const [record]=clockMealDays(history,day,day);
+  const settings={effectiveFrom:'2026-01-01',expenditureEstimate:2400,calorieTarget:1800};
+  const at=Date.parse('2026-12-02T23:59:00-06:00');
+  assert.equal(record.complete,false);
+  assert.deepEqual(replayMealEnergy(history,record,at,settings),{calories:765,remaining:null});
+  assert.deepEqual(replayMealEnergy(history,record,at-3600000,settings),{calories:730,remaining:null});
+  history.meals[1].total.calories=null;
+  assert.equal(replayMealEnergy(history,record,at,settings),null);
+});

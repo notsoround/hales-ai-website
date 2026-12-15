@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { ChevronRight, Moon, Utensils } from 'lucide-react';
-import { clockMealDays, eatenAt, replayMealEnergy, type ClockMealDay } from './clockMealHistory.ts';
+import { canReplayIntake, clockMealDays, eatenAt, replayMealEnergy, type ClockMealDay } from './clockMealHistory.ts';
 import { clockKcal, mealDialColor } from './mealClockDial';
 import { durationLabel } from './noir/dialReadings';
 import {
@@ -70,10 +70,12 @@ function Replay({ day, history, settings }: Pick<HistoryProps, 'history'|'settin
   const snapshot = useMemo(() => replayMealEnergy(history, day, at, settings), [history, day, at, settings]);
   if (!snapshot) return null;
   const time = mealTimeLabel(new Date(at).toISOString(), false);
-  const logged = clockKcal(snapshot.calories) + ' kcal logged';
+  const logged = clockKcal(snapshot.calories) + (day.complete ? ' kcal logged' : ' known kcal logged');
   return <>
+    <div className="cc-past-axis" aria-hidden="true"><span>Hourly intake</span><span>Slide to replay</span></div>
     <Bars values={values} selected={selected} label="Replay hourly meal energy" text={time + ' · ' + logged} onChange={setPicked}/>
     <div className="cc-past-axis"><span>Replay · {time}</span><span>{logged}</span></div>
+    {!day.complete && <small className="cc-past-burn">Partial log · remaining energy unavailable</small>}
     {snapshot.remaining !== null && <small className="cc-past-burn">
       ~{clockKcal(snapshot.remaining)} kcal left in the 16 h view · saved daily burn estimate
     </small>}
@@ -105,7 +107,7 @@ export function ClockMealHistory({ start, end, history, settings, onOpenMeal, on
         {single ? ' overnight gap' : ' avg gap · ' + gaps.length + (gaps.length === 1 ? ' night' : ' nights')}</span>}
     </div>
     {single ? <>
-      {start < nutritionDay() && days[0].complete && meals.every(m => eatenAt(m) !== null) &&
+      {start < nutritionDay() && canReplayIntake(days[0]) &&
         <Replay day={days[0]} history={history} settings={settings}/>}
       {meals.map(meal => {
         const energy = meal.total?.calories;
