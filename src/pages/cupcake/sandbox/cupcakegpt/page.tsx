@@ -37,6 +37,7 @@ import {SavedThinkingSection} from '../../../../components/cupcake/LibraryWorksp
 // Talks to n8n webhooks on automate.hales.ai (CORS-enabled).
 
 import CompactVoiceOrb from '../../../../components/cupcake/CompactVoiceOrb';
+import { takeWidgetScoreLaunch, type ScoreShortcut } from '../../../../components/cupcake/widgetScoreSync';
 import { accountShortcut } from '../../../../components/cupcake/widgetProof';
 import { NoteShortcut } from '../../../../components/cupcake/WidgetEntry';
 import { QuickLogCapture } from '../../../../components/cupcake/QuickLogCapture';
@@ -285,9 +286,13 @@ function foodReviewFirst() {
   } catch { return false; }
 }
 
+// Consume the widget fragment before the sign-in screen or any account requests.
+let scoreLaunch = ACCOUNT_SESSIONS ? takeWidgetScoreLaunch() : null;
+
 const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdentity}) => {
   useCupcakeViewport();
-  const [shortcut, setShortcut] = useState(() => ACCOUNT_SESSIONS && accountIdentity ? accountShortcut(new URL(location.href)) : null);
+  const [shortcut, setShortcut] = useState(() => ACCOUNT_SESSIONS && accountIdentity ? scoreLaunch ?? accountShortcut(new URL(location.href)) : null);
+  useEffect(() => { scoreLaunch = null; }, []);
   const dismissShortcut = useCallback(() => setShortcut(null), []);
   const talkPreview = shortcut?.kind === 'talk';
   const [tab, setTabState] = useState<TabKey>(() => shortcut ? 'feed' : tabFromSearch(location.search));
@@ -634,7 +639,10 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         onInterview={() => {setSetupOpen(false); setInterviewMode(true); setTab('talk');}}
         onClose={() => setSetupOpen(false)} onSaved={profile => {intake.setProfile(profile); setSetupOpen(false); setSetupNotice(profile.status === 'complete' ? 'Your preferences are saved.' : 'Your setup draft is saved.');}}/>}
       {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&quickAction&&<QuickReset key={quickAction} mode={quickAction} onBack={()=>setQuickAction(null)} onMode={setQuickAction}/>}
-      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}} coachingStyle={intake.profile?.status === 'complete' ? intake.profile.answers.coachingStyle : null} onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
+      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome
+        scoreShortcut={shortcut?.kind==='score' && tab==='feed' && !setupOpen && !compactCall
+          ? {device:shortcut.device, dismiss:dismissShortcut} : undefined}
+        onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}} coachingStyle={intake.profile?.status === 'complete' ? intake.profile.answers.coachingStyle : null} onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
         accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onTalk={openTalkFromTap} talkDisabled={talkDisabled} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}/></SectionBoundary>}
       {access==='ready' && ACCOUNT_SESSIONS && screen==='clock' && <SectionBoundary label="Clock"><AccountTimeWorkspace onOpenFood={()=>setTab('snap')} onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}}/></SectionBoundary>}
       {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace sleepDate={sleepDrill} onOpenWeight={openWeightHistory}/></SectionBoundary>}
@@ -715,7 +723,7 @@ function todaySpend(items:FeedItem[]|null,feed:{total:number|null;source:string;
   const summed=purchases.length?purchases.reduce((s,it)=>s+(it.amount as number),0):null;
   return {amount:feed?.total??summed,count:purchases.length,lastTime:last?.time||null,lastTitle:last?.title||null,source:feed?.source||'',checkedAt:feed?.checkedAt??null,loading:items===null&&!failed,failed,onRefresh:refresh,onOpen:open};
 }
-function TodayHome({onOpenSleep,coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,onTalk,talkDisabled,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{onOpenSleep:(date:string)=>void;coachingStyle:CoachingStyle|null;onRecapSnapshot:(snapshot:TodayRecapSnapshot)=>void;weighRequest:number;onWeighRequestHandled:()=>void;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;talkDisabled:boolean;onTalk:React.MouseEventHandler<HTMLButtonElement>;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
+function TodayHome({scoreShortcut,onOpenSleep,coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,onTalk,talkDisabled,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{scoreShortcut?:ScoreShortcut;onOpenSleep:(date:string)=>void;coachingStyle:CoachingStyle|null;onRecapSnapshot:(snapshot:TodayRecapSnapshot)=>void;weighRequest:number;onWeighRequestHandled:()=>void;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;talkDisabled:boolean;onTalk:React.MouseEventHandler<HTMLButtonElement>;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
   const [items,setItems]=useState<FeedItem[]|null>(null);
   const [err,setErr]=useState(false);
   const [coverage,setCoverage]=useState('');
@@ -768,7 +776,7 @@ function TodayHome({onOpenSleep,coachingStyle,onRecapSnapshot,weighRequest,onWei
   const lastMeal=ACCOUNT_SESSIONS&&nutrition.history?lastLoggedMeal(nutrition.history.meals):null;
   const nextUp=ACCOUNT_SESSIONS&&nutrition.history&&mealWindow&&(!lastMeal||Date.now()-Date.parse(lastMeal.consumedAt||'')>3*36e5)?mealWindow:null;
   return <>
-    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard coachingStyle={coachingStyle} onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
+    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard scoreShortcut={scoreShortcut} coachingStyle={coachingStyle} onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
       more={simpleToday?{open:foldOpen,toggle:toggleDetails}:undefined}
       onCamera={openMealCamera} onTalk={onTalk} talkDisabled={talkDisabled} onRecord={()=>setTab('record')} onExercise={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}
       onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenClock={()=>setTab('clock')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenSleep={onOpenSleep} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}
