@@ -12,7 +12,7 @@ import { MealEnergyClock } from './MealEnergyClockCard';
 import { AccountScreenTime, type ScreenTimeCoverage } from './noir/TodayScreenTime';
 import { durationLabel } from './noir/dialReadings';
 import { useNutritionData } from './nutritionApi';
-import { addDays, dayLabel, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay, type FoodHistoryMeal } from './nutritionModel';
+import { addDays, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay, type FoodHistoryMeal } from './nutritionModel';
 import { SavedMealDialog } from './SavedMealDialog';
 import { bankCheckLabel, pendingActivity, spendMoney, waitingOnAlerts } from './spendingSummary';
 import { recordedSleepMinutes, sleepDuration, sleepSourceLabel, useDailySleep, type DailySleep } from './useDailySleep';
@@ -20,6 +20,11 @@ import { useFastingSchedule } from './useFastingSchedule';
 import { useMealEnergyClock } from './useMealEnergyClock';
 import { useSpendingSummary } from './useSpendingSummary';
 import './account-time-workspace.css';
+import { ClockMealHistory } from './ClockMealHistory.tsx';
+import { ClockPeriodBar } from './ClockPeriodBar';
+import { clockRangeValid, singleDay, type ClockPeriod } from './clockPeriod';
+import { ClockReadings, ClockReview } from './ClockReview';
+import { useClockReport } from './useClockReport';
 
 const EARLIEST_SLEEP_DATE = '1970-01-01';
 
@@ -34,15 +39,74 @@ export function AccountTimeWorkspace(props: TimeWorkspaceProps) {
   return session.identity ? <AccountTimeReading key={session.generation} {...props} /> : null;
 }
 
-function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => openLibraryReceipts({ bank: true }) }: TimeWorkspaceProps) {
+type CalendarState = { selected:ClockPeriod|null; returnTo?:ClockPeriod|null; generation:number };
+function AccountTimeReading(props:TimeWorkspaceProps) {
   const [now, setNow] = useState(Date.now);
   const [mealId, setMealId] = useState<string | null>(null);
+  const mealTrigger = useRef<HTMLElement | null>(null);
+  const anchor = useRef<HTMLElement>(null);
+  const nutrition=useNutritionData();
+  const { history, settings, loading, error, reload, stale }=nutrition;
+  const today=nutritionDay(new Date(now));
+  const generation=sessionSnapshot().generation;
+  const [calendar,setCalendar]=useState<CalendarState>(()=>{
+    const saved:CalendarState|undefined=globalThis.history.state?.clockPeriod;
+    return saved?.generation===generation && (!saved.selected || clockRangeValid(saved.selected,today))
+      && (!saved.returnTo || clockRangeValid(saved.returnTo,today)) ? saved : {generation,selected:null};
+  });
+  const period=calendar.selected ?? singleDay(today);
+  const periodKey=period.start+'/'+period.end;
+  const live=period.start===today && period.end===today;
+  const {report,retry}=useClockReport(period);
+  const choose=(next:ClockPeriod,returnTo?:ClockPeriod)=>{
+    if (!clockRangeValid(next,today)) return;
+    const state={generation, selected:next.kind==='day' && next.start===today ? null : next, returnTo};
+    globalThis.history.replaceState({...globalThis.history.state,clockPeriod:state},'');
+    setMealId(null);
+    setCalendar(state);
+    if(returnTo) {
+      anchor.current?.scrollIntoView({block:'start',behavior:'instant'});
+      anchor.current?.querySelector<HTMLButtonElement>('.cc-period-nav button[aria-expanded]')?.focus({preventScroll:true});
+    }
+  };
+  const chooseDay=(day:string)=>choose(singleDay(day),period);
+  const openMeal = (id: string, trigger: HTMLElement) => {
+    mealTrigger.current = trigger;
+    setMealId(id);
+  };
+
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    const timer = globalThis.setInterval(update, 15_000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      globalThis.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+
+  return <section className="cc-time-workspace" ref={anchor} aria-labelledby="cc-time-title">
+    <ClockPeriodBar period={period} today={today} onPick={choose} returnTo={calendar.returnTo}/>
+    <ClockReview key={'score-'+periodKey} report={report} retry={retry} history={stale?null:history}/>
+    {live ? <LiveClock {...props} now={now} nutrition={nutrition} openMeal={openMeal}/> : <>
+      {history && <ClockMealHistory key={'meals-'+periodKey} history={history} settings={settings} start={period.start} end={period.end}
+        onPickDay={chooseDay} onOpenMeal={openMeal}/>}
+      {!history && loading && <p role="status">Checking your meal log…</p>}
+      {error && <p className="cc-period-notice">{error} <button type="button" onClick={()=>void reload()}>Retry meal log</button></p>}
+      {report && <ClockReadings key={'metrics-'+periodKey} report={report} onSleep={props.onOpenSleep} onPickDay={chooseDay}/>}
+    </>}
+    {mealId && <SavedMealDialog mealId={mealId} meals={history?.meals ?? []} onSelect={setMealId}
+      onClose={() => setMealId(null)} returnFocus={mealTrigger} />}
+  </section>;
+}
+
+function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipts({bank:true}),now,nutrition,openMeal}:
+  TimeWorkspaceProps & {now:number;nutrition:ReturnType<typeof useNutritionData>;openMeal:(id:string,trigger:HTMLElement)=>void}) {
+  const {history,settings,loading,error,reload}=nutrition;
   const [sleepHistoryOpen, setSleepHistoryOpen] = useState(false);
   const [screenTimeCoverage, setScreenTimeCoverage] = useState<ScreenTimeCoverage>('checking');
   const [spendRevision, setSpendRevision] = useState(0);
-  const mealTrigger = useRef<HTMLElement | null>(null);
   const sleepHistory = useRef<HTMLElement>(null);
-  const { history, settings, loading, error, reload } = useNutritionData();
   const { clock, activity } = useMealEnergyClock(history, settings, now, true, true);
   const today = nutritionDay(new Date(now));
   const lastMeal = history && lastLoggedMeal(history.meals, new Date(now));
@@ -70,26 +134,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
     sleepHistory.current?.focus({ preventScroll: true });
     sleepHistory.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
   };
-  const openMeal = (id: string, trigger: HTMLElement) => {
-    mealTrigger.current = trigger;
-    setMealId(id);
-  };
-
-  useEffect(() => {
-    const update = () => setNow(Date.now());
-    const timer = globalThis.setInterval(update, 15_000);
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      globalThis.clearInterval(timer);
-      document.removeEventListener('visibilitychange', update);
-    };
-  }, []);
-
-  return <section className="cc-time-workspace" aria-labelledby="cc-time-title">
-    <header className="cc-time-header">
-      <h1 id="cc-time-title">Clock</h1>
-      <time dateTime={today}>{dayLabel(today, { weekday: 'short', month: 'short', day: 'numeric' })} · Central</time>
-    </header>
+  return <>
     {lastMeal && elapsedMinutes !== null && <section className="cc-time-hero cc-card" aria-labelledby="cc-time-meal-heading">
       <h2 id="cc-time-meal-heading"><Utensils size={17} aria-hidden="true" /> Meal energy</h2>
       <MealDial clock={clock} meal={lastMeal} elapsed={elapsedMinutes} now={now} />
@@ -165,9 +210,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
         </section>}
       </div>
     </details>
-    {mealId && <SavedMealDialog mealId={mealId} meals={history?.meals ?? []} onSelect={setMealId}
-      onClose={() => setMealId(null)} returnFocus={mealTrigger} />}
-  </section>;
+  </>;
 }
 
 function MealDial({ clock, meal, elapsed, now }: { clock: ClockEstimate | null; meal: FoodHistoryMeal; elapsed: number; now: number }) {
