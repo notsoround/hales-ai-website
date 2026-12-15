@@ -6,7 +6,7 @@ import { dayLabel, type NutritionHistory } from './nutritionModel';
 import { sleepSourceLabel } from './useDailySleep';
 import { spendMoney, bankCheckLabel } from './spendingSummary';
 import { clockScoreMeals } from './clockScoreMeals';
-import { clockNet, clockScore, type ClockReport, type ClockCharge, type ClockSpending } from './clockPeriod';
+import { clockNet, clockScore, hasSpendGuide, type ClockReport, type ClockCharge, type ClockSpending } from './clockPeriod';
 import { openQuickLog } from './quickLog';
 import { accountData } from './accountSession';
 import { clockChargeLabel } from './clockLog';
@@ -60,7 +60,7 @@ function ChargeList({bank}:{bank:ClockSpending}) {
 
 const date = (d:string)=>dayLabel(d,{month:'short',day:'numeric'});
 const creditLabel = (n:number)=>n.toLocaleString('en-US',{maximumFractionDigits:2});
-export function ClockReview({report,history,retry,now,targetMinutes}:{now:number;targetMinutes?:number;report:ClockReport|null|undefined;history:NutritionHistory|null;retry:()=>void}) {
+export function ClockReview({report,history,retry,now,targetMinutes,onOpenSpending}:{onOpenSpending?:()=>void;now:number;targetMinutes?:number;report:ClockReport|null|undefined;history:NutritionHistory|null;retry:()=>void}) {
   const meals=useMemo(()=>report ? clockScoreMeals(history,report.start,report.end,now) : null,[history,report,now]);
   const [expanded,setExpanded]=useState<'score'|'charges'|null>(null);
   if (!report) return <div className="cc-period-notice" role="status">
@@ -72,29 +72,30 @@ export function ClockReview({report,history,retry,now,targetMinutes}:{now:number
   const timing=fasting && (fasting.intervals.length===1
     ? durationLabel(fasting.intervals[0].minutes)+(fasting.live?' since last meal':' between meals')
     : fasting.intervals.length+' overnight gaps');
+  const headline = points===null ? 'No score yet' : fasting?.only ? 'Early score' :
+    onlyMeals ? 'Meal log coverage' : partial && points===100 ? 'On track' : rating;
+  const subtitle = points===null ? 'Log a meal or set a goal' : fasting?.only ? 'Meal timing only' :
+    parts.length===1 ? parts[0].label : 'See what counted';
   const toggle = (panel:'charges'|'score')=>setExpanded(expanded===panel?null:panel);
   const projected = available!=null && points!=null && available>points ? 'Up to '+available+' pts' : '';
   return <section aria-label="Clock score" className="cc-card cc-review">
-    <div className="cc-log-row">
     <button type="button" className="cc-review-primary" aria-expanded={expanded==='score'} onClick={()=>toggle('score')}>
       <span className="cc-period-ring">
         <svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26"/><circle cx="30" cy="30" r="26" pathLength="100" strokeDasharray={(points??0)+' 100'}/></svg>
         <strong>{points??'–'}</strong>
       </span>
-      <span><small>{partial?'Provisional score':'Clock score'}{points!==null && ' · out of 100'}</small>
-        <b>{points===null?'No score yet':onlyMeals?'Meal log coverage':partial&&points===100?'On track':rating}</b>
-        <small>{points===null?'Log a meal or set a goal':timing ?? (parts.length===1 ? parts[0].label : 'See what counted')}</small>
+      <span><small>Clock score{points!==null && (partial?' · Provisional':' · out of 100')}</small>
+        <b>{headline}</b>
+        <small>{subtitle}</small>
       </span>
       <ChevronDown size={17}/>
     </button>
-    <button type="button" className="cc-log-mic" aria-label="Quick log for this period" title="Quick log"
-      onClick={e=>openQuickLog(e.currentTarget,{start:report.start,end:report.end})}><Mic size={20}/></button>
-    </div>
     {expanded==='score' && <div className="cc-review-detail">
       {parts.map(p=><div key={p.label} className="cc-score-factor">
         <span>{p.label} · {creditLabel(p.earned)}/{p.total}</span><b>{creditLabel(p.weight*p.earned/p.total*100/weight)} pts</b>
         <progress max={p.total} value={p.earned} aria-label={p.label}/>
       </div>)}
+      {timing && <p>{timing}</p>}
       {fasting && (fasting.only || fasting.points>0) && <div className="cc-score-factor">
         <span>{fasting.only ? 'Time since last meal' : 'Meal timing bonus'}</span>
         <b>{fasting.only ? '' : '+'}{creditLabel(fasting.points)} pts</b>
@@ -116,7 +117,7 @@ export function ClockReview({report,history,retry,now,targetMinutes}:{now:number
           <b>{g.credit===null?'Unmeasured':Math.floor(g.credit*100)+'%'}</b></div>)}
       </details>}
     </div>}
-    {bank && <SpendGuide bank={bank}/>}
+    {bank && hasSpendGuide(bank) && <SpendGuide bank={bank} onOpenSpending={onOpenSpending}/>}
     {bank && r && r.eligible>0 && <>
       <button className="cc-review-action" type="button" aria-expanded={expanded==='charges'} onClick={()=>toggle('charges')}>
         <span>{r.open?'Review '+r.open+' charge'+(r.open!==1?'s':''):r.matched+' of '+r.eligible+' matched'}</span>
@@ -171,7 +172,7 @@ export function ClockReadings({report,onSleep,onPickDay}:{report:ClockReport;onS
       value={steps.length?sum(steps.map(d=>d.steps)).toLocaleString():duration(sum(days.map(d=>d.exerciseMinutes)))}
       entries={moving.map(d=>({date:d.date,label:d.steps!==null?d.steps.toLocaleString()+' steps':duration(d.exerciseMinutes!),
         detail:[d.stepSource==='owner-reported'?'Reported by you':'', d.exerciseMinutes!==null?'Exercise · '+duration(d.exerciseMinutes):''].filter(Boolean).join(' · ')}))} onDay={days.length>1?onPickDay:undefined}/>
-    {spending && spending.coverage.status!=='unavailable' && <details className="cc-time-reading-panel cc-card">
+    {spending && !hasSpendGuide(spending) && spending.coverage.status!=='unavailable' && <details className="cc-time-reading-panel cc-card">
       <summary><Wallet size={18}/><span>Spending<small>{spending.coverage.status==='complete'?'Net spending':'Recorded subtotal'}</small></span>
         <strong>{spendMoney(clockNet(spending))}</strong><ChevronDown size={16}/></summary>
       <div className="cc-time-reading-body">

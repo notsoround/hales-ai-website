@@ -31,3 +31,9 @@
   .cc-quick-capture-state > span { animation: cc-capture-light 1.2s ease-in-out infinite alternate; }
   @keyframes cc-capture-light { to { box-shadow: 0 0 0 5px var(--cc-accent-wash); } }
 }
+
+.cc-note-widget p { font-size: .9rem; line-height: 1.45; margin: 0; color: var(--cc-text-2); }
+.cc-note-widget input { box-sizing: border-box; width: 100%; min-height: 48px; text-align: center;
+  font: inherit; font-size: 1.1rem; letter-spacing: .14em; background: var(--cc-surface-2); color: var(--cc-text);
+  border: 1px solid var(--cc-border); border-radius: 14px; }
+.cc-quick-capture .cc-note-unlink { margin-top: 10px; font-size: .8rem; color: var(--cc-text-2); }

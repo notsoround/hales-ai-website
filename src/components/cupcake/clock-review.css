@@ -75,16 +75,16 @@
   font-variant-numeric: tabular-nums;
 }
 .cc-time-workspace .cc-review-primary { width: 100%; gap: 13px; padding-block: 12px; }
-.cc-review-primary > span:nth-child(2) { display: grid; gap: 2px; flex: 1; }
-.cc-review-primary > span b { font-size: 1.07rem; letter-spacing: -.02em; }
+.cc-review-primary > span:nth-child(2) { display: grid; gap: 4px; flex: 1; }
+.cc-review-primary > span b { font-size: clamp(1rem,4.7vw,1.23rem); letter-spacing: -.02em; }
 .cc-review-primary small, .cc-period-line small, .cc-review-action small {
   display: block; color: var(--cc-text-2); font-size: .78rem; line-height: 1.35;
 }
-.cc-period-ring { position: relative; width: 61px; height: 61px; flex: none; display: grid; place-items: center; }
+.cc-period-ring { position: relative; width: clamp(68px,19vw,78px); aspect-ratio: 1; flex: none; display: grid; place-items: center; }
 .cc-period-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .cc-period-ring circle { fill: none; stroke: var(--cc-border); stroke-width: 4; }
 .cc-period-ring circle + circle { stroke: var(--period-accent); stroke-linecap: round; }
-.cc-period-ring strong { font-size: 1.15rem; font-weight: 560; letter-spacing: -.045em; }
+.cc-period-ring strong { font-size: clamp(1.4rem,6.4vw,1.65rem); font-weight: 600; letter-spacing: -.045em; }
 .cc-time-workspace .cc-review .cc-review-action {
   width: 100%; border-top: 1px solid var(--cc-border); border-radius: 0;
   color: var(--period-accent); font-weight: 600; font-size: .9rem;
@@ -184,8 +184,7 @@
   min-height: 46px;
 }
 @media (max-width: 380px) {
-  .cc-time-workspace .cc-review .cc-log-row .cc-review-primary { gap: 6px; }
-  .cc-log-row .cc-review-primary>svg { display: none; }
+  .cc-time-workspace .cc-review .cc-review-primary { gap: 8px; }
 }
 
 .cc-week-pay {

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } from 'lucide-react';
+import { ArrowUp, Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } from 'lucide-react';
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { cue } from './feedback';
 import { nutritionDay, validDay } from './nutritionModel';
 import type { QuickLogContext } from './quickLog';
 import {
-  pastMealTime, stepTotal, validStepReading, type StepReading,
+  pastMealTime, spokenQuickLogTime, stepTotal, validStepReading, type StepReading,
+  quickLogQuestion, quickLogReply, type QuickLogQuestion,
   quickLogKind, quickLogProblem, quickLogRequest, quickLogWhen, saveQuickLog,
   type QuickLogKind, type QuickLogReceipt, type QuickLogRequest, type QuickLogWhen,
 } from './quickLogActions';
@@ -22,6 +23,25 @@ export type QuickLogReviewProps = {
   onBusy?: (value: boolean) => void;
   onSaved?: () => void;
 };
+
+function FollowUp({ question, answer }: { question: QuickLogQuestion; answer: (value: string) => void }) {
+  const [reply, setReply] = useState('');
+  const { field, prompt, choices } = question;
+  return <div className="cc-qlr-question" role="group" aria-label={prompt}>
+    <p role="status">{prompt}</p>
+    {choices.length > 0 && <div className="cc-qlr-choices">
+      {choices.map(({ label, value }) => <button key={value} type="button" onClick={() => answer(value)}>{label}</button>)}
+    </div>}
+    {field === 'detail' && <form onSubmit={event => {
+      event.preventDefault();
+      if (reply.trim()) answer(reply);
+    }}>
+      <input aria-label="Your answer" placeholder="Or type a reply" value={reply} autoComplete="off"
+        onChange={event => setReply(event.target.value)}/>
+      <button type="submit" disabled={!reply.trim()} aria-label="Add answer"><ArrowUp size={19} aria-hidden="true"/></button>
+    </form>}
+  </div>;
+}
 
 const kinds = {
   meal: { label: 'Food', icon: Utensils, save: 'Log food', hint: 'Nutrition estimates use your AI allowance.' },
@@ -60,7 +80,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const kind = selected ?? quickLogKind(text);
   const suggested = quickLogWhen(text, context, stamp.now);
   const day = when.day ?? suggested.day;
-  const explicit = when.time ?? (day === suggested.day ? suggested.time : '');
+  const explicit = when.time ?? (day === suggested.day ? suggested.time : spokenQuickLogTime(text));
   const approximate = kind === 'meal' && !explicit && when.time === undefined ? pastMealTime(text, day, stamp.now) : '';
   const time = explicit || approximate;
   const steps = kind === 'steps';
@@ -68,9 +88,11 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const stepCount = editedCount?.text === text ? editedCount.count : stepTotal(text);
   const draft = { text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedRevision: entry?.revision };
   const problem = quickLogProblem(draft, Date.now());
+  const question = quickLogQuestion(draft, context, stamp.now);
+  const blocked = !!question || !!problem;
   const details = kinds[kind];
   async function save() {
-    if (lock.current || receipt || (!retry && problem)) return;
+    if (lock.current || receipt || (!retry && blocked)) return;
     const request = retry ?? quickLogRequest(draft, Date.now());
     lock.current = true;
     setBusy(true);
@@ -105,7 +127,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
     <button type="button" className="cc-primary cc-qlr-save" onClick={onClose}>Done</button>
   </div>;
   return <div className="cc-qlr">
-    <textarea aria-label="Quick log text" placeholder="I just did 10 push-ups…" rows={3} value={text}
+    <textarea aria-label="Quick log text" placeholder="I just did 10 push-ups…" rows={question ? 2 : 3} value={text}
       disabled={busy || !!retry} onChange={event => onTextChange(event.target.value)}/>
     <div role="group" aria-label="Save as" className="cc-qlr-kinds">
       {(Object.keys(kinds) as QuickLogKind[]).map(key => {
@@ -114,11 +136,17 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
           onClick={() => setSelected(key)}><Icon size={18} aria-hidden="true"/>{label}</button>;
       })}
     </div>
+    {!!question && !busy && !retry && <FollowUp key={question.field + '/' + text} question={question}
+      answer={value => {
+        if (question.field === 'day') setWhen({ day: value });
+        else if (question.field === 'time') setWhen({ ...when, time: value });
+        else if (question.field === 'detail') onTextChange(quickLogReply(text, value));
+      }}/>}
     <div className="cc-qlr-when">
       <label>Date · Chicago<input type="date" value={day} max={nutritionDay()} disabled={busy || !!retry}
         onChange={event => setWhen({ day: event.target.value })}/></label>
       {steps && <label>Daily total<input type="text" inputMode="numeric" autoComplete="off" placeholder="Steps" value={stepCount}
-        disabled={busy || !!retry} onChange={event => override({ text, count: event.target.value.replace(/,/g, '') })}/></label>}
+        disabled={busy || !!retry} onChange={event => override({ text, count: event.target.value.replace(/^(\d{1,3}),(\d{3})$/, '$1$2') })}/></label>}
       {(kind === 'meal' || kind === 'exercise') && <label>{approximate ? 'Approx. time' : 'Time'}<input type="time" value={time} disabled={busy || !!retry}
         onChange={event => setWhen({ ...when, time: event.target.value })}/></label>}
     </div>
@@ -129,8 +157,8 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
       <button type="button" className="cc-secondary" onClick={() => { refresh(); setRetry(undefined); }}>Check latest total</button>
     </> : <>
       {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
-        : <p role="status">{text.trim() && problem ? problem : steps ? '' : details.hint}</p>}
-      <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && !!problem)} onClick={() => void save()}>
+        : !question && <p role="status">{text.trim() && problem ? problem : steps ? '' : details.hint}</p>}
+      <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && blocked)} onClick={() => void save()}>
         {busy ? 'Saving…' : retry ? 'Retry same entry' : details.save}
       </button>
     </>}

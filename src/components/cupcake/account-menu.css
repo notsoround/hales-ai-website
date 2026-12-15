@@ -43,3 +43,28 @@
 
 .cc-account-menu #cupcake-menu small { margin-inline-start:auto; font-size:12px; color:var(--cc-text-2); }
 .cc-account-menu #cupcake-menu button:disabled { opacity:.55; cursor:not-allowed; }
+
+/* Keep the three persistent actions together, with the same 44 px touch target. */
+.cc-app[data-entry=account] .cc-top > .cc-header-note {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--cc-border);
+  border-radius: 50%;
+  color: var(--nx-ink-2);
+  background: var(--nx-surface);
+  cursor: pointer;
+}
+.cc-app[data-entry=account] .cc-top > .cc-header-note + .nx-notif { flex: none; margin-inline-start: 0; }
+.cc-header-note .cc-header-wave { stroke: var(--cc-pink); }
+.cc-header-note:disabled { opacity: .5; cursor: not-allowed; }
+.cc-header-note:focus-visible { outline: 2px solid var(--cc-pink); outline-offset: 2px; }
+.cc-header-note:enabled:is(:hover, :active) svg { color: var(--cc-pink); }
+@media(max-width: 359px) {
+  .cc-app[data-entry=account] .cc-top:has(> .cc-header-note) { gap: 6px; padding-inline: 10px; }
+  :root .cc-app[data-entry=account] .cc-top:has(> .cc-header-note) > .cc-header-home { padding-inline: 2px; gap: 6px; }
+}

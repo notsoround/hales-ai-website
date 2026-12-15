@@ -179,13 +179,13 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
   return page;
 }
 
-async function assertReadOnly(page) {
+async function assertReadOnly(page, hasGuide=false) {
   const stats = await page.evaluate(() => window.clockFixture);
   assert.deepEqual(stats.unexpected, [], 'Clock must use only bound account reads');
   assert.equal(stats.mediaRequests, 0);
   assert(stats.reads.some(row => row.action === 'food_settings_get'));
   assert(stats.reads.some(row => row.action === 'phone_daily_list' && row.kind === 'usage'));
-  assert(stats.reads.some(row => row.action === 'spending_summary' && row.period === 'day'));
+  assert.equal(stats.reads.some(row => row.action === 'spending_summary' && row.period === 'day'), !hasGuide);
 }
 
 
@@ -196,19 +196,28 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       const page = await clockPage(browser, width, { configuredPlan: true });
       await page.locator('.cc-time-header time[datetime="2026-12-05"]').waitFor();
       const hero = page.getByRole('region', { name: 'Meal energy', exact: true });
+      const energy = hero.locator(':scope > details > summary');
+      const fasting = page.locator('.cc-time-reading-panel > summary').filter({hasText:/^Fasting/});
+      await energy.getByText('~505 kcal left',{exact:true}).waitFor();
+      await energy.getByText('Synthetic lentil bowl',{exact:true}).waitFor();
+      assert.equal(await hero.locator('details[open]').count(),0);
+      assert.equal(await hero.locator('.cc-time-dial').count(),0);
+      assert.ok((await energy.boundingBox()).height<=56,'Compact energy matches other readings');
+      await fasting.getByText('45 m',{exact:true}).waitFor();
+      assert.equal(await page.getByText('45 m',{exact:true}).count(),1,'Only Fasting shows elapsed time');
+      await energy.click();
       const dial = hero.locator('[data-meter="depletion"]');
       await dial.getByText('~505', { exact: true }).waitFor();
       await dial.getByText('estimated kcal remaining', { exact: true }).waitFor();
       const ring = dial.locator('.cc-clock-band-fill');
       const originalFill = Number((await ring.getAttribute('stroke-dasharray')).split(' ')[0]);
-      await hero.getByText('32.4 g protein logged', { exact: true }).waitFor();
+      await hero.locator('.cc-time-meal-summary').filter({hasText:'32.4 g protein logged'}).waitFor();
       const last = hero.getByRole('button', { name: /Synthetic lentil bowl/ });
       await last.getByText('7:15 PM CST', { exact: true }).waitFor();
       assert.equal(await hero.getByText('Pending synthetic snack').count(), 0);
 
       const meal = hero.locator('.cc-meal-clock > details');
-      assert.equal(await meal.evaluate(details => details.open), false);
-      await meal.locator(':scope > summary').click();
+      assert.equal(await meal.evaluate(details => details.open), true, 'One tap reveals the meal buttons');
       const mealRow = meal.locator('.cc-clock-item').filter({ hasText: 'Synthetic lentil bowl' });
       await mealRow.getByText('Est. 505 kcal left', {exact:true}).waitFor();
       await mealRow.getByText('7:15 PM CST', {exact:true}).waitFor();
@@ -218,7 +227,9 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       await meal.getByText('How the clock works').click();
       await meal.getByText(/Your daily expenditure estimate already includes activity/).waitFor();
       await page.clock.runFor(60_000);
-      await hero.getByText('46 m since latest meal entry', { exact: true }).waitFor();
+      await fasting.getByText('46 m',{exact:true}).waitFor();
+      assert.doesNotMatch(await hero.innerText(),/46 m since latest meal entry/);
+      assert.notEqual(await energy.locator('strong').innerText(),'~505 kcal left');
       assert(Number((await ring.getAttribute('stroke-dasharray')).split(' ')[0]) < originalFill, 'The actual meal ring depletes as time passes');
       assert((await rowFill()) < originalFill, 'The matching bar depletes too');
 
@@ -297,23 +308,27 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       await assertReadOnly(empty);
 
       const boundary = await clockPage(browser, width, { boundary: true });
+      await boundary.locator('.cc-time-hero > details > summary').click();
       await boundary.locator('[data-meter="depletion"] .cc-clock-band-fill').waitFor();
       await boundary.clock.runFor(30_000);
       await boundary.getByText('Outside the 16-hour view', { exact: true }).first().waitFor();
       assert.equal(await boundary.locator('.cc-time-dial .cc-clock-band-fill').count(), 0);
-      await boundary.locator('[data-meter="elapsed"]').getByText('16 h 0 m', { exact: true }).waitFor();
+      await boundary.locator('.cc-time-reading-panel > summary').filter({hasText:/^Fasting/}).getByText('16 h 0 m', { exact: true }).waitFor();
+      await boundary.locator('.cc-time-hero > details > summary').getByText('Outside view').waitFor();
       assert.equal(await boundary.locator('.cc-time-target-reached').count(), 0, 'Elapsed time alone never invents a fasting target');
       await boundary.getByRole('button', { name: /Synthetic lentil bowl/ }).waitFor();
       await assertReadOnly(boundary);
 
       await page.clock.setSystemTime(new Date('2026-12-06T09:00:00Z'));
       await page.clock.runFor(15_000);
-      await hero.locator('[data-meter="elapsed"]').getByText('Estimated balance cleared', { exact: true }).waitFor();
+      // A fresh Chicago day snapshot may remount the live disclosure.
+      await energy.getByText('0 kcal left',{exact:true}).waitFor();
+      if (!await energy.evaluate(el=>el.parentElement.open)) await energy.click();
+      await dial.getByText('Estimated balance cleared', { exact: true }).waitFor();
       assert.equal(await hero.getByText('Outside the 16-hour view', { exact: true }).count(), 0);
-      await hero.getByText('32.4 g protein logged', { exact: true }).waitFor();
+      await hero.locator('.cc-time-meal-summary').filter({hasText:'32.4 g protein logged'}).waitFor();
       await last.getByText('7:15 PM CST', { exact: true }).waitFor();
-      // The Chicago date changed. A fresh day-scoped snapshot can remount this disclosure.
-      if (!await meal.evaluate(details => details.open)) await meal.locator(':scope > summary').click();
+      assert.equal(await meal.evaluate(details=>details.open),true);
       await meal.getByText('Estimated balance at zero', { exact: true }).waitFor();
     } finally {
       await browser.close();
@@ -353,7 +368,13 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       }
       await read('2026-12-05','2026-12-05',80);
       assert(await next.isDisabled());
+      const liveEnergy=page.locator('.cc-time-hero > details > summary');
+      await liveEnergy.getByText('~505 kcal left',{exact:true}).waitFor();
       await shot('today');
+      await liveEnergy.tap();
+      await page.locator('.cc-time-dial .cc-clock-band-fill').waitFor();
+      await shot('meal-energy');
+      await liveEnergy.tap();
       await preset(/^Yesterday/);
       await read('2026-12-04','2026-12-04',80);
       const past = page.getByRole('region',{name:'Meal energy',exact:true});
@@ -471,10 +492,12 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       assert.equal(await screen.getByText(/Synthetic video/).count(),3);
       await reading(/^Sleep/).locator('summary').tap();
       assert.equal(await reading(/^Sleep/).locator('.cc-period-line').count(),3);
-      const spend = reading(/^Spending/);
-      await spend.locator('summary').tap();
-      await spend.locator('summary').getByText('$46.78',{exact:true}).waitFor();
-      await spend.getByText('$5.67 pending · excluded',{exact:true}).waitFor();
+      assert.equal(await reading(/^Spending/).count(),0,'No duplicate bank row');
+      await paySummary.tap();
+      await pay.getByText('Posted charges',{exact:true}).waitFor();
+      await pay.getByText('$5.67 pending · excluded',{exact:true}).waitFor();
+      await pay.getByRole('button',{name:'Receipts and bank history'}).waitFor();
+      await paySummary.tap();
       await score.getByRole('button',{name:/Review 1 charge.*100 pts/}).tap();
       await score.getByText('Dec 4 · Likely food',{exact:true}).waitFor();
       assert.equal(await score.getByText('Synthetic market',{exact:true}).count(),0);
@@ -496,14 +519,14 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await read('2026-12-02','2026-12-04',81);
       const review = score.getByRole('button',{name:/Review 1 charge/});
       if ((await review.getAttribute('aria-expanded')) !== 'true') await review.tap();
-      await score.getByRole('button',{name:'Quick log for this period'}).waitFor();
+      assert.equal(await score.locator('button.cc-log-mic:not(.cc-period-charges *)').count(),0,'General recorder lives in the header');
       await score.getByRole('button',{name:'Explain Synthetic diner $34.78 on Dec 4'}).waitFor();
       await score.getByRole('button',{name:/^Synthetic diner/}).tap();
       const route = new URL(page.url()).searchParams;
       assert.equal(route.get('view'),'receipts');
       assert.equal(route.get('transaction'),'synthetic-open-2026-12-04');
       assert.equal(route.has('receipt'),false);
-      await assertReadOnly(page);
+      await assertReadOnly(page,true);
       assert.deepEqual(page.clockExternal,[],'no external networking');
       assert.deepEqual(page.clockErrors,[],'no console errors, duplicate keys or browser exceptions');
     } finally {

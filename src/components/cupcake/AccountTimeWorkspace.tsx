@@ -5,9 +5,9 @@ import { sessionSnapshot, subscribeSession } from './accountSession';
 import { useDataChanged } from './dataChanges';
 import { fastingWindow, type FastingSchedule } from './fastingScheduleModel';
 import { openLibraryReceipts } from './library';
-import { MealClockDialBand } from './MealClockDialBand';
-import { mealClockBand } from './mealClockDial';
-import { clockDuration, MEAL_CLOCK_WINDOW_MS, outsideMealClockView, type MealEnergyClock as ClockEstimate } from './mealEnergyClock';
+import { ClockMeter, MealClockDialBand } from './MealClockDialBand';
+import { clockKcal, mealClockBand } from './mealClockDial';
+import { clockDuration, outsideMealClockView, type MealEnergyClock as ClockEstimate } from './mealEnergyClock';
 import { MealEnergyClock } from './MealEnergyClockCard';
 import { AccountScreenTime, type ScreenTimeCoverage } from './noir/TodayScreenTime';
 import { durationLabel } from './noir/dialReadings';
@@ -22,7 +22,7 @@ import { useSpendingSummary } from './useSpendingSummary';
 import './account-time-workspace.css';
 import { ClockMealHistory } from './ClockMealHistory.tsx';
 import { ClockPeriodBar } from './ClockPeriodBar';
-import { clockRangeValid, singleDay, type ClockPeriod } from './clockPeriod';
+import { clockRangeValid, hasSpendGuide, singleDay, type ClockPeriod } from './clockPeriod';
 import { ClockReadings, ClockReview } from './ClockReview';
 import { useClockReport } from './useClockReport';
 
@@ -88,8 +88,8 @@ function AccountTimeReading(props:TimeWorkspaceProps) {
 
   return <section className="cc-time-workspace" data-quick-log-start={period.start} data-quick-log-end={period.end} ref={anchor} aria-labelledby="cc-time-title">
     <ClockPeriodBar period={period} today={today} onPick={choose} returnTo={calendar.returnTo}/>
-    <ClockReview now={now} targetMinutes={plan ? plan.hours * 60 : undefined} key={'score-'+periodKey} report={report} retry={retry} history={stale?null:history}/>
-    {live ? <LiveClock {...props} plan={plan} now={now} nutrition={nutrition} openMeal={openMeal}/> : <>
+    <ClockReview onOpenSpending={props.onOpenSpending} now={now} targetMinutes={plan ? plan.hours * 60 : undefined} key={'score-'+periodKey} report={report} retry={retry} history={stale?null:history}/>
+    {live ? <LiveClock {...props} fallbackSpend={report!==undefined && !hasSpendGuide(report?.spending)} plan={plan} now={now} nutrition={nutrition} openMeal={openMeal}/> : <>
       {history && <ClockMealHistory key={'meals-'+periodKey} history={history} settings={settings} start={period.start} end={period.end}
         onPickDay={chooseDay} onOpenMeal={openMeal}/>}
       {!history && loading && <p role="status">Checking your meal log…</p>}
@@ -101,8 +101,8 @@ function AccountTimeReading(props:TimeWorkspaceProps) {
   </section>;
 }
 
-function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipts({bank:true}),now,plan,nutrition,openMeal}:
-  TimeWorkspaceProps & {now:number;plan:FastingSchedule|null;nutrition:ReturnType<typeof useNutritionData>;openMeal:(id:string,trigger:HTMLElement)=>void}) {
+function LiveClock({fallbackSpend,onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipts({bank:true}),now,plan,nutrition,openMeal}:
+  TimeWorkspaceProps & {fallbackSpend:boolean;now:number;plan:FastingSchedule|null;nutrition:ReturnType<typeof useNutritionData>;openMeal:(id:string,trigger:HTMLElement)=>void}) {
   const {history,settings,loading,error,reload}=nutrition;
   const [sleepHistoryOpen, setSleepHistoryOpen] = useState(false);
   const [screenTimeCoverage, setScreenTimeCoverage] = useState<ScreenTimeCoverage>('checking');
@@ -120,7 +120,7 @@ function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipt
   const targetReached = fastingTarget !== undefined && elapsedMinutes !== null && elapsedMinutes >= fastingTarget * 60;
   const sleep = useDailySleep(today);
   const sleepMinutes = sleepDuration(sleep.sleep);
-  const spending = useSpendingSummary(today, 'day', spendRevision);
+  const spending = useSpendingSummary(fallbackSpend ? today : null, 'day', spendRevision);
   const refreshSpending = () => setSpendRevision(n => n + 1);
   useDataChanged(['purchase'], refreshSpending);
   const spend = spending.summary;
@@ -135,18 +135,12 @@ function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipt
     sleepHistory.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
   };
   return <>
-    {lastMeal && elapsedMinutes !== null && <section className="cc-time-hero cc-card" aria-labelledby="cc-time-meal-heading">
-      <h2 id="cc-time-meal-heading"><Utensils size={17} aria-hidden="true" /> Meal energy</h2>
-      <MealDial clock={clock} meal={lastMeal} elapsed={elapsedMinutes} now={now} />
-      <button className="cc-time-latest" type="button" onClick={event => openMeal(lastMeal.id, event.currentTarget)}>
-        <span><small>{partialHistory ? 'Latest timed entry' : 'Last logged meal'}</small><strong>{lastMeal.description || 'Logged meal'}</strong></span>
-        <time dateTime={lastMealTime ?? undefined}>{mealTimeLabel(lastMealTime, false)}</time>
-        <ChevronRight size={17} aria-hidden="true" />
-      </button>
-      {clock && <MealEnergyClock clock={clock} activity={activity} now={now} compact
-        historyComplete={!!history?.complete} timeMissing={missingTimes} onOpenMeal={openMeal} onOpenHistory={onOpenFood} />}
-    </section>}
     <div className="cc-time-readings">
+      {lastMeal && elapsedMinutes !== null && <LiveMealEnergy clock={clock} meal={lastMeal} now={now}
+        partialHistory={partialHistory} openMeal={openMeal}>
+        {clock && <MealEnergyClock clock={clock} activity={activity} now={now} compact initiallyExpanded
+          historyComplete={!!history?.complete} timeMissing={missingTimes} onOpenMeal={openMeal} onOpenHistory={onOpenFood} />}
+      </LiveMealEnergy>}
       {(elapsedMinutes !== null || window) && <details className="cc-time-reading-panel cc-card">
         <summary><Timer size={18} aria-hidden="true" /><span>Fasting
           {targetReached ? <small className="cc-time-target-reached"><Check size={13} aria-hidden="true" />Target reached<span className="cc-time-sr-only"> · {fastingTarget}-hour saved target based on your food log</span></small> :
@@ -199,7 +193,7 @@ function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipt
         <p>{screenTimeCoverage === 'recorded' ? 'Screen time covers the Android apps in your saved reports.' :
           screenTimeCoverage === 'no_report' ? 'No tracked app time is available in the last 7 days.' :
           screenTimeCoverage === 'unavailable' ? 'Couldn’t load screen-time reports.' : 'Checking screen-time reports…'}</p>
-        {!knownSpend && <p>{spending.failed ? 'Couldn’t load spending.' : spend ? 'No spending total is available for today.' : 'Checking spending…'}
+        {fallbackSpend && !knownSpend && <p>{spending.failed ? 'Couldn’t load spending.' : spend ? 'No spending total is available for today.' : 'Checking spending…'}
           {spending.failed && <> <button type="button" onClick={refreshSpending}>Retry spending</button></>}</p>}
         <div className="cc-time-links">
           <button className="cc-secondary" type="button" onClick={onOpenFood}>Food log</button>
@@ -213,35 +207,51 @@ function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipt
   </>;
 }
 
-function MealDial({ clock, meal, elapsed, now }: { clock: ClockEstimate | null; meal: FoodHistoryMeal; elapsed: number; now: number }) {
+function LiveMealEnergy({ clock, meal, now, partialHistory, openMeal, children }: {
+  clock: ClockEstimate | null; meal: FoodHistoryMeal; now: number; partialHistory: boolean;
+  openMeal: (id: string, trigger: HTMLElement) => void; children: React.ReactNode;
+}) {
+  // Keep the estimate live while closed. Load the meal photos and detail controls only on request.
+  const [open, setOpen] = useState(false);
   const band = clock && mealClockBand(clock);
-  const active = !!band?.segments.length;
   const expired = outsideMealClockView(meal, now);
   const balance = band?.remaining;
-  const measured = active && typeof balance === 'number';
-  const elapsedFraction = Math.min(1, elapsed * 60_000 / MEAL_CLOCK_WINDOW_MS);
+  const measured = !expired && typeof balance === 'number' && (balance > 0 || !band?.partial);
+  const amount = measured ? (balance >= 1 ? '~' : '') + clockKcal(balance) : null;
   const protein = meal.total?.protein_g;
-  return <>
-    <div className="cc-time-dial" data-meter={measured ? 'depletion' : 'elapsed'}>
-      <svg viewBox="0 0 256 220" aria-hidden="true">
-        <path className="cc-time-arc-track" d="M 51.6 204.4 A 108 108 0 1 1 204.4 204.4" />
-        {active && band ? <MealClockDialBand band={band} size={256} radius={98} /> :
-          <path className="cc-time-arc-fill" d="M 51.6 204.4 A 108 108 0 1 1 204.4 204.4" pathLength={1}
-            strokeDasharray={`${elapsedFraction} 1`}/>}
-      </svg>
-      <div className="cc-time-dial-reading">
-        <strong>{measured ? (balance > 0 && balance < 1 ? '<1' : '~' + Math.round(balance).toLocaleString()) : durationLabel(elapsed)}</strong>
-        <span>{measured ? band?.partial ? 'known kcal remaining' : 'estimated kcal remaining' : 'since latest meal entry'}</span>
-        {measured && band?.finish && <small>{band.finish.clipped ? 'View clears in ' : 'Estimated time left '}<b>{clockDuration(band.finish.inMs)}</b></small>}
-        {expired && <small>Outside the 16-hour view</small>}
-        {!expired && !measured && !!clock?.recentMealCount && <small>{balance === 0 ? 'Estimated balance cleared' : 'Energy estimate unavailable'}</small>}
-      </div>
-    </div>
-    <p className="cc-time-meal-summary">
-      {measured ? <span>{durationLabel(elapsed)} since latest meal entry</span> : <span>Elapsed time from the saved food log</span>}
-      {typeof protein === 'number' && Number.isFinite(protein) && protein >= 0 && <span>{Math.round(protein * 10) / 10} g protein logged</span>}
-    </p>
-  </>;
+  const description = meal.description || 'Logged meal';
+  const status = expired ? 'Outside the 16-hour view' : !clock ? 'Checking meal energy…' : 'Energy estimate unavailable';
+  return <section className="cc-time-hero" aria-label="Meal energy">
+    <details className="cc-time-reading-panel cc-card" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>
+        {measured && band ? <ClockMeter fraction={band.fraction}/> : <Utensils size={18} aria-hidden="true"/>}
+        <span>Meal energy<small>{band?.partial && !expired ? 'Partial · ' : ''}{description}</small></span>
+        <strong>{amount !== null ? amount + ' kcal left' : expired ? 'Outside view' : clock ? '—' : '…'}</strong>
+        <ChevronDown size={16} aria-hidden="true"/>
+      </summary>
+      {open && <>
+        {measured && band ? <div className="cc-time-dial" data-meter="depletion">
+          <svg viewBox="0 0 256 220" aria-hidden="true">
+            <path className="cc-time-arc-track" d="M 51.6 204.4 A 108 108 0 1 1 204.4 204.4" />
+            <MealClockDialBand band={band} size={256} radius={98} />
+          </svg>
+          <div className="cc-time-dial-reading">
+            <strong>{amount}</strong>
+            <span>{balance === 0 ? 'Estimated balance cleared' : band.partial ? 'known kcal remaining' : 'estimated kcal remaining'}</span>
+            {band.finish && <small>{band.finish.clipped ? 'View clears in ' : 'Estimated time left '}<b>{clockDuration(band.finish.inMs)}</b></small>}
+          </div>
+        </div> : <p className="cc-time-energy-status">{status}</p>}
+        {typeof protein === 'number' && Number.isFinite(protein) && protein >= 0 &&
+          <p className="cc-time-meal-summary">{Math.round(protein * 10) / 10} g protein logged</p>}
+        <button className="cc-time-latest" type="button" onClick={event => openMeal(meal.id, event.currentTarget)}>
+          <span><small>{partialHistory ? 'Latest timed entry' : 'Last logged meal'}</small><strong>{description}</strong></span>
+          <time dateTime={meal.consumedAt ?? undefined}>{mealTimeLabel(meal.consumedAt, false)}</time>
+          <ChevronRight size={17} aria-hidden="true" />
+        </button>
+        {children}
+      </>}
+    </details>
+  </section>;
 }
 
 function SleepReading({ sleep }: { sleep: DailySleep }) {

@@ -8,7 +8,7 @@ export type QuickLogContext = {
   day?: string;
 };
 
-type Mode = 'record' | 'hold' | 'type';
+type Mode = 'note' | 'record' | 'hold' | 'type';
 type FinishHold = (cancelled: boolean) => void;
 type Opener = (trigger: HTMLElement, context: QuickLogContext, mode: Mode) => FinishHold | undefined;
 

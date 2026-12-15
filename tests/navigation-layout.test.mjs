@@ -64,7 +64,7 @@ async function measure(page, width, count, account) {
   const layout = await page.evaluate(() => {
     const rect = element => {const r = element.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height};};
     const navigation = document.querySelector('.cc-nav');
-    const headerControls = ['.cc-header-home', '.nx-notif-btn', 'button[aria-label="Open menu"]'].map(selector => document.querySelector(selector));
+    const headerControls = ['.cc-header-home', '.cc-header-note', '.nx-notif-btn', 'button[aria-label="Open menu"]'].map(selector => document.querySelector(selector));
     const homeLabel = document.querySelector('.cc-header-home-copy small');
     const cameraIcon = navigation.querySelector('[data-nav=snap] .cc-account-nav-icon');
     const talkIcon = navigation.querySelector('[data-nav=talk] .cc-account-nav-icon');
@@ -84,7 +84,7 @@ async function measure(page, width, count, account) {
   if (account) {
     assert.deepEqual(layout.buttons.map(item => item.name), accountLabels);
     assert.ok(layout.cameraIcon.width > layout.talkIcon.width, 'Camera is the visually primary action');
-    assert.equal(layout.headerControls.length, 3, 'chat, notifications and menu are available');
+    assert.equal(layout.headerControls.length, 4, 'Home, Quick note, notifications and menu are available');
     for (const [index, target] of layout.headerControls.entries()) {
       assert.ok(target.width >= 44 && target.height >= 44, 'header controls keep a 44 px minimum target');
       assert.ok(target.left >= 0 && target.right <= width, 'header controls stay within the viewport');

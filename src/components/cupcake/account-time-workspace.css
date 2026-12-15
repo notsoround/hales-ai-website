@@ -24,22 +24,17 @@
   font-size: .82rem;
   color: var(--cc-text-2);
 }
-.cc-time-workspace .cc-time-hero.cc-card {
-  min-width: 0;
-  padding: 14px;
+.cc-time-hero { min-width: 0; }
+.cc-time-hero:has(> details[open]) { grid-column: 1 / -1; }
+.cc-time-hero > details > summary small {
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--cc-pink) 14%, transparent), transparent 67%), var(--cc-surface);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cc-time-hero h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: .95rem;
+.cc-time-hero > details[open] {
+  background: radial-gradient(ellipse at 50% 180px, color-mix(in srgb, var(--cc-pink) 14%, transparent), transparent 240px), var(--cc-surface);
 }
-.cc-time-hero h2 svg {
-  color: var(--cc-pink);
-}
+.cc-time-energy-status { margin: 0 0 12px; text-align: center; font-size: .82rem; color: var(--cc-text-2); }
 .cc-time-dial {
   position: relative;
   width: min(100%, 324px);
@@ -51,18 +46,11 @@
   width: 100%;
   height: auto;
 }
-.cc-time-arc-track,
-.cc-time-arc-fill {
+.cc-time-arc-track {
   fill: none;
   stroke-width: 3;
   stroke-linecap: round;
-}
-.cc-time-arc-track {
   stroke: color-mix(in srgb, var(--cc-text) 15%, transparent);
-}
-.cc-time-arc-fill {
-  stroke: var(--cc-pink);
-  transition: stroke-dasharray .35s ease-out;
 }
 .cc-time-dial .cc-clock-band-fill {
   transition: stroke-dasharray .35s ease-out;
@@ -96,7 +84,7 @@
   justify-content: center;
   flex-wrap: wrap;
   gap: 4px 12px;
-  margin: -10px 0 12px;
+  margin: 0 0 12px;
   font-size: .75rem;
   color: var(--cc-text-2);
 }
@@ -307,7 +295,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cc-time-arc-fill,
   .cc-time-dial .cc-clock-band-fill {
     transition: none;
   }
