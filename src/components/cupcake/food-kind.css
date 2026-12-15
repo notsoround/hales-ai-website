@@ -1,0 +1,16 @@
+.cc-food-kind, .cc-photo-new-kind {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+}
+.cc-food-kind { border-radius: 16px; background: var(--cc-surface-2); padding: 3px; }
+.cc-app .cc-food-kind button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: transparent; color: var(--cc-text-2); min-height: 44px;
+  border: 1px solid transparent; border-radius: 13px; font: inherit; font-size: .91rem;
+}
+.cc-app .cc-food-kind button[aria-pressed=true] {
+  color: var(--cc-pink); border-color: color-mix(in srgb, currentColor 45%, transparent);
+  background: var(--cc-accent-wash); font-weight: 650;
+}
+.cc-photo-new-kind button { min-height: 48px; line-height: 1.25; justify-content: center; }
+.cc-capture-preview .cc-file-snack { min-height: 44px; font-size: .925rem; align-self: center; }
+.cc-capture-preview fieldset label { flex: 1 1 36%; }

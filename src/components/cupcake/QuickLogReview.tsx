@@ -11,6 +11,7 @@ import {
   quickLogKind, quickLogProblem, quickLogRequest, quickLogWhen, saveQuickLog,
   type QuickLogKind, type QuickLogReceipt, type QuickLogRequest, type QuickLogWhen,
 } from './quickLogActions';
+import { FoodKind } from './FoodKind';
 import { MixedQuickReview } from './MixedQuickReview';
 import { splitQuickLog } from './quickLogSplit';
 import { useStepReading } from './useQuickSteps';
@@ -57,6 +58,7 @@ const kinds = {
 
 export function QuickLogReview({ startedAt, text, context, requestId, onTextChange, onBusy, onClose, onSaved, onMulti }: QuickLogReviewProps) {
   const [stamp] = useState(() => ({ now: startedAt ?? Date.now(), generation: sessionSnapshot().generation }));
+  const [isSnack, setSnack] = useState<boolean>();
   const [selected, setSelected] = useState<QuickLogKind>();
   const [when, setWhen] = useState<Partial<QuickLogWhen>>({});
   const [editedCount, override] = useState<{ text: string; count: string }>();
@@ -81,7 +83,8 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const steps = kind === 'steps';
   const { entry, refresh } = useStepReading(!multi && steps && validDay(day) && day <= nutritionDay() ? day : '');
   const stepCount = editedCount?.text === text ? editedCount.count : stepTotal(text);
-  const draft = { text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedRevision: entry?.revision };
+  const snack = isSnack ?? /\bsnack(?:ed|ing)?\b/i.test(text);
+  const draft = { snack, text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedRevision: entry?.revision };
   const problem = quickLogProblem(draft, Date.now());
   const question = quickLogQuestion(draft, context, stamp.now);
   const blocked = !!question || !!problem;
@@ -136,6 +139,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
           onClick={() => setSelected(key)}><Icon size={18} aria-hidden="true"/>{label}</button>;
       })}
     </div>
+    {kind === 'meal' && <FoodKind snack={snack} change={setSnack} disabled={busy || !!retry}/>}
     {!!question && !busy && !retry && <FollowUp key={question.field + '/' + text} question={question}
       answer={value => {
         if (question.field === 'day') setWhen({ day: value });
@@ -159,7 +163,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
       {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
         : !question && <p role="status">{text.trim() && problem ? problem : steps ? '' : details.hint}</p>}
       <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && blocked)} onClick={() => void save()}>
-        {busy ? 'Saving…' : retry ? 'Retry same entry' : details.save}
+        {busy ? 'Saving…' : retry ? 'Retry same entry' : kind === 'meal' && snack ? 'Log snack' : details.save}
       </button>
     </>}
   </div>;

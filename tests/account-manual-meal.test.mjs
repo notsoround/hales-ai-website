@@ -20,14 +20,17 @@ async function open() {
   return { page, context, errors };
 }
 const dialog = page => page.getByRole('dialog', { name: 'Log a meal manually', exact: true });
-async function draft(page, description, nutrients = {}) {
+async function draft(page, description, nutrients = {}, snack = false) {
   await page.getByRole('button', { name: 'Manual entry', exact: true }).click();
   const form = dialog(page);
   await form.getByLabel('What did you eat?').fill(description);
   assert.equal(await form.getByRole('button', { name: 'Save meal', exact: true }).isDisabled(), true);
   await form.getByRole('button', { name: 'Ate just now', exact: true }).click();
   for (const [label, value] of Object.entries(nutrients)) await form.getByLabel(label, { exact: true }).fill(String(value));
-  await form.getByRole('checkbox', { name: 'I ate this meal at the time shown above.' }).check();
+  const kind = form.getByRole('group', { name: 'Food type' });
+  assert.equal(await kind.getByRole('button', { name: 'Meal', exact: true }).getAttribute('aria-pressed'), 'true');
+  if (snack) await kind.getByRole('button', { name: 'Snack', exact: true }).click();
+  await form.getByRole('checkbox', { name: 'I ate this ' + (snack ? 'snack' : 'meal') + ' at the time shown above.' }).check();
   assert.equal(await form.evaluate(element => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().width <= innerWidth), true);
   assert.ok(await form.getByLabel('What did you eat?').evaluate(element => parseFloat(getComputedStyle(element).fontSize)) >= 16);
   return form;
@@ -44,6 +47,7 @@ try {
   assert.equal(await page.locator('.cc-nutrition-timeline-item').count(), 0);
   await page.evaluate(() => window.manualFixture.release()); await saved(page);
   const first = (await requests(page))[0].body;
+  assert.equal('mealKind' in first, false);
   assert.deepEqual(first.total, { calories: 300 }); assert.equal(first.source, 'manual-entry'); assert.equal(first.confirmConsumed, true);
   assert.match(first.dedupeKey, /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/);
   assert.match(first.consumedAt, /Z$/);
@@ -73,6 +77,36 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(partial.errors, []); await partial.context.close();
   console.log('PASS: partial/full/explicit-zero payloads, confirmed readback before receipt/history, unknown nutrition, no photo request, mobile/desktop dialog and keyboard close');
+
+  const snack = await open(), sp = snack.page;
+  const snackForm = await draft(sp, 'Synthetic yogurt', { 'Calories (kcal)': 80 }, true);
+  const snackChip = snackForm.getByRole('group', { name: 'Food type' }).getByRole('button', { name: 'Snack', exact: true });
+  assert.equal(await snackChip.getAttribute('aria-pressed'), 'true');
+  await mode(sp, 'lost');
+  await snackForm.getByRole('button', { name: 'Save snack', exact: true }).click();
+  await snackForm.getByRole('alert').waitFor();
+  const snackRequest = (await requests(sp))[0];
+  assert.equal(snackRequest.body.mealKind, 'snack');
+  assert.equal(snackRequest.body.description, 'Synthetic yogurt');
+  assert.deepEqual(snackRequest.body.total, { calories: 80 });
+  await sp.keyboard.press('Escape');
+  await sp.getByRole('button', { name: 'Leave Food preview' }).click();
+  await sp.getByRole('button', { name: 'Return to Food preview' }).click();
+  await sp.getByRole('button', { name: /^Resume (meal|snack) save$/ }).click();
+  assert.equal(await snackChip.getAttribute('aria-pressed'), 'true');
+  assert.ok(await snackChip.isDisabled());
+  await snackForm.getByRole('button', { name: /^Retry same (meal|snack)$/ }).click();
+  await snackForm.getByRole('heading', { name: 'Snack saved to your food log' }).waitFor();
+  assert.deepEqual(await requests(sp), [snackRequest, snackRequest]);
+  await sp.keyboard.press('Escape');
+  const snackRow = sp.locator('.cc-nutrition-timeline-item button').filter({ hasText: 'Snack · Synthetic yogurt' });
+  await snackRow.waitFor();
+  assert.equal(await sp.locator('.cc-nutrition-timeline-item').count(), 1);
+  await snackRow.click();
+  await sp.getByRole('dialog', { name: 'Meal details' }).getByText(/Snack · Eaten/).waitFor();
+  assert.deepEqual(snack.errors, []);
+  await snack.context.close();
+  console.log('PASS: manual Snack survives a lost response and an immutable retry as one labeled history row.');
 
   const transient = await open();
   const transientForm = await draft(transient.page, 'Synthetic transient readback');

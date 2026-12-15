@@ -66,16 +66,15 @@ export function ClockReview({report,history,retry,now,targetMinutes,onOpenSpendi
   if (!report) return <div className="cc-period-notice" role="status">
     {report===null?<>Can’t load this period. <button type="button" onClick={retry}>Try again</button></>:'Checking this period…'}
   </div>;
-  const {parts,points,goals,rating,weight,available,fasting,timingLimit,provisional:partial}=clockScore(report,meals,targetMinutes);
+  const {parts,points,goals,rating,weight,available,fasting,timingLimit,foodLogOnly,provisional:partial}=clockScore(report,meals,targetMinutes);
   const bank=report.spending, r=bank?.reconciliation;
-  const onlyMeals=parts.length===1 && parts[0].label==='Days with a meal log';
   const timing=fasting && (fasting.intervals.length===1
     ? durationLabel(fasting.intervals[0].minutes)+(fasting.live?' since last meal':' between meals')
     : fasting.intervals.length+' overnight gaps');
   const headline = points===null ? 'No score yet' : fasting?.only ? 'Early score' :
-    onlyMeals ? 'Meal log coverage' : partial && points===100 ? 'On track' : rating;
+    foodLogOnly ? 'Food log · '+foodLogOnly : partial && points===100 ? 'On track' : rating;
   const subtitle = points===null ? 'Log a meal or set a goal' : fasting?.only ? 'Meal timing only' :
-    parts.length===1 ? parts[0].label : 'See what counted';
+    foodLogOnly ? 'One meal or snack counts for the day.' : parts.length===1 ? parts[0].label : 'See what counted';
   const toggle = (panel:'charges'|'score')=>setExpanded(expanded===panel?null:panel);
   const projected = available!=null && points!=null && available>points ? 'Up to '+available+' pts' : '';
   return <section aria-label="Clock score" className="cc-card cc-review">
@@ -91,6 +90,7 @@ export function ClockReview({report,history,retry,now,targetMinutes,onOpenSpendi
       <ChevronDown size={17}/>
     </button>
     {expanded==='score' && <div className="cc-review-detail">
+      {foodLogOnly && <p>Only logging counts here. Extra snacks, calories and sugar don’t change these points.</p>}
       {parts.map(p=><div key={p.label} className="cc-score-factor">
         <span>{p.label} · {creditLabel(p.earned)}/{p.total}</span><b>{creditLabel(p.weight*p.earned/p.total*100/weight)} pts</b>
         <progress max={p.total} value={p.earned} aria-label={p.label}/>
@@ -106,7 +106,7 @@ export function ClockReview({report,history,retry,now,targetMinutes,onOpenSpendi
         <p>Daily goals count for 40%, matched charges 40% and meal logging 20%. Available categories share the score. Step goals get partial credit.</p>
         <p>One overnight gap per day can add up to 10% of the remaining points. Timing credit stops at {timingLimit/60} h.
           {' '}Missing times and gaps of a day or more don’t count.</p>
-        <p>Each day with a meal counts once. Eating less earns no extra points. Pending purchases and days without a goal are left out.</p>
+        <p>Each day with a meal or snack counts once. Eating less earns no extra points. Pending purchases and days without a goal are left out.</p>
       </details>
       {!meals && <p>Meal history is incomplete. Logging points are on hold.</p>}
       {!report.history.coverage.goals && <p>Some goal records couldn’t be read.</p>}

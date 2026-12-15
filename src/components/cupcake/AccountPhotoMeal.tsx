@@ -68,7 +68,11 @@ function PhotoChoiceSheet({ choice, busy, error, onChoose, onDismiss, onDiscard 
         onClick={() => onChoose({ ...photo, same_meal_as: course.id })}>Add as another course</button>}
       {meals?.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
         onClick={() => onChoose({ ...photo, attach_to_meal_id: meal.id })}>Attach to {shortMealTitle(meal.description)} · {mealTimeLabel(meal.consumedAt, false)}</button>)}
-      <button type="button" className="cc-secondary" disabled={busy} onClick={() => onChoose(photo)}>Log as a new meal</button>
+      <div className="cc-photo-new-kind">
+        <button type="button" className="cc-secondary" disabled={busy} onClick={() => onChoose(photo)}>Log as a new meal</button>
+        <button type="button" className="cc-secondary" disabled={busy}
+          onClick={() => onChoose({ ...photo, meal_kind: 'snack' })}>Log as a snack</button>
+      </div>
     </div>
     <div className="cc-photo-choice-footer">
       <button type="button" className="cc-text-button" disabled={busy} onClick={onDismiss}>Keep draft</button>
@@ -131,7 +135,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     const saved = await accountData<{ meal: FoodMeal }>({ action: 'food_get', mealId: row.meal_id }); active();
     if (foreground && current.current?.request_id !== original.request_id) return;
     if (saved.meal?.id !== row.meal_id || saved.meal.source !== 'account-photo-estimate' || saved.meal.logDestination !== 'account-local' || !saved.meal.accountLoggedAt || saved.meal.logState !== 'logged' || saved.meal.countedInTotals !== true || Date.parse(saved.meal.consumedAt || '') !== Date.parse(original.consumed_at)) throw Error('The meal is not yet confirmed in your food log. Check the same request again.');
-    if (saved.meal.sameMealAs !== original.same_meal_as || (original.same_meal_as && !saved.meal.mealGroupId)) {
+    if (saved.meal.mealKind !== original.meal_kind || saved.meal.sameMealAs !== original.same_meal_as || (original.same_meal_as && !saved.meal.mealGroupId)) {
       throw Error('The saved course does not match your choice. Check the same request again.');
     }
     await store.remove(original.request_id); active();
@@ -229,18 +233,18 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
-  const checkNearby = async (photo: PhotoIntent, allowAutomaticUpload: boolean) => {
+  const checkNearby = async (photo: PhotoIntent, allowAutomaticUpload: boolean, snack = false) => {
     let meals: FoodHistoryMeal[] | null = null;
     let course: AccountMealCourse | null = null;
     try {
       const history = await accountData<{meals: FoodHistoryMeal[]; sameMealCandidate?: AccountMealCourse}>({action:'food_history',limit:80});
       if (Array.isArray(history.meals)) meals = nearbyMealsWithoutPhoto(history.meals, Date.parse(photo.consumed_at));
-      course = eligibleMealCourse(history.sameMealCandidate, photo.consumed_at);
+      course = snack ? null : eligibleMealCourse(history.sameMealCandidate, photo.consumed_at);
     } catch { /* The owner can still decide to log a new meal after a failed lookup. */ }
     active();
     if (!meals || meals.length || course || !allowAutomaticUpload) { setChoice({photo, meals, course}); return; }
     sending.current = false;
-    await upload(photo);
+    await upload(snack ? { ...photo, meal_kind: 'snack' } : photo);
   };
   const reviewChoice = async (photo: PhotoIntent) => {
     if (sending.current) return;
@@ -276,7 +280,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
         return;
       }
       offerQuestionFor.current = staged.photo.request_id;
-      await checkNearby(staged.photo, true);
+      await checkNearby(staged.photo, true, !!captureLabel(file)?.snack);
     } catch (cause) { if (alive.current) setError(errorText(cause)); }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
@@ -351,7 +355,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
       {filedReceipt?.requestId===intent.request_id ? <div role="status">Filed as a receipt. No meal counted.{' '}
         <a href={receiptWorkspaceUrl({receipt:filedReceipt.receiptId})}>Open receipt</a></div> : receipt ? <div className="cc-account-photo-receipt">
-          <div role="status"><h4 ref={receiptHeading} tabIndex={-1}>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : intent.same_meal_as ? 'Course added to the same meal' : 'Meal saved to your food log'}</h4>
+          <div role="status"><h4 ref={receiptHeading} tabIndex={-1}>{intent.attach_to_meal_id ? 'Photo attached to your logged meal' : intent.same_meal_as ? 'Course added to the same meal' : receipt.mealKind === 'snack' ? 'Snack saved to your food log' : 'Meal saved to your food log'}</h4>
             <strong>{receipt.description}</strong><p>{receipt.total?.calories == null ? 'Calories unknown' : `${receipt.total.calories} kcal (estimate)`}</p>
             {receipt.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}
             {followupNotice && <p>{followupNotice}</p>}

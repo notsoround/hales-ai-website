@@ -203,9 +203,99 @@ async function followupCases() {
     console.log('PASS: a photo completing while another assistant screen covers Food stays quiet until explicitly reopened');
   }
 }
+async function snackCases() {
+  for (const route of ['countdown', 'radio', 'previous', 'attachment', 'retry', 'missingTag']) {
+    const { page, context, errors } = await open('?layout&count=0');
+    await page.setViewportSize({width:320,height:700});
+    await page.evaluate(() => {
+      window.confirmedMealIds = [];
+      window.addEventListener('cupcake-account-meal-logged', event => window.confirmedMealIds.push(event.detail));
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: () => Promise.reject(new DOMException('Synthetic camera denial', 'NotAllowedError')),
+      });
+    });
+    await mode(page, route === 'attachment' ? 'existing' : 'course');
+    const receipt = page.getByRole('heading', {name:'Snack saved to your food log', exact:true});
+    if (route === 'countdown' || route === 'radio') {
+      await page.getByRole('button', {name:'Take meal photo', exact:true}).click();
+      const camera = page.getByRole('dialog', {name:'Meal camera'});
+      await choose(page, camera.getByLabel('Take meal photo file'));
+      const review = page.getByRole('dialog', {name:'Review capture'});
+      if (route === 'countdown') {
+        await review.getByRole('button',{name:'Log as a snack',exact:true}).click();
+      } else {
+        await review.getByRole('button',{name:'Let me choose'}).click();
+        await review.getByRole('radio',{name:'Snack',exact:true}).check();
+        assert.equal(await review.getByRole('radio',{name:'Meal',exact:true}).isChecked(),false);
+        await review.getByRole('button',{name:'Retake',exact:true}).click();
+        await camera.getByRole('button',{name:'Back to original photo'}).click();
+        assert.equal(await review.getByRole('radio',{name:'Snack',exact:true}).isChecked(),true);
+        assert.equal((await uploads(page)).length,0);
+        assert.ok(await review.evaluate(d => d.scrollWidth <= d.clientWidth));
+        await review.getByRole('button',{name:'Log snack',exact:true}).click();
+      }
+      await review.waitFor({state:'detached'});
+    } else {
+      await choose(page);
+      const sheet = page.getByRole('dialog', {name:route === 'attachment' ? /already logged/ : /Part of the same meal/});
+      await sheet.waitFor();
+      assert.ok(await sheet.evaluate(d => d.scrollWidth <= d.clientWidth));
+      assert.equal((await uploads(page)).length,0);
+      const [original] = await page.evaluate(() => window.photoFixture.choices());
+      if (route === 'retry') await mode(page, 'beforeUpload');
+      if (route === 'missingTag') await mode(page, 'missingSnackTag');
+      await sheet.getByRole('button',{name:'Log as a snack',exact:true}).click();
+      await sheet.waitFor({state:'detached'});
+      await page.waitForFunction(() => window.photoFixture.requests.some(r => r.route.endsWith('/food/photo/analyze')));
+      assert.deepEqual((await uploads(page)).map(r => r.body),[{...original,meal_kind:'snack'}]);
+      if (route === 'retry' || route === 'missingTag') {
+        await page.getByRole('alert').waitFor();
+        assert.equal(await receipt.count(),0);
+        assert.deepEqual(await page.evaluate(() => window.confirmedMealIds),[]);
+        assert.equal(await page.evaluate(() => window.photoFixture.savedCallbacks),0);
+        assert.deepEqual(await page.evaluate(() => window.photoFixture.drafts()),[{...original,meal_kind:'snack'}]);
+        if (route === 'retry') {
+          await page.reload();
+          await page.evaluate(() => {
+            window.confirmedMealIds = [];
+            window.addEventListener('cupcake-account-meal-logged', event => window.confirmedMealIds.push(event.detail));
+          });
+          await resume(page);
+          await page.getByRole('button',{name:'Retry same upload'}).click();
+          await page.waitForFunction(() => window.photoFixture.requests.some(r => r.route.endsWith('/food/photo/analyze')));
+          assert.deepEqual((await uploads(page)).map(r => r.body),[{...original,meal_kind:'snack'}]);
+        } else {
+          await mode(page,'normal');
+          await page.getByRole('button',{name:'Check saved photo'}).click();
+        }
+      }
+    }
+    await receipt.waitFor();
+    await page.waitForFunction(() => window.photoFixture.savedCallbacks === 1);
+    const requests = await uploads(page);
+    assert.equal(requests.length,1);
+    const {body} = requests[0];
+    assert.equal(body.meal_kind,'snack');
+    assert.equal(body.same_meal_as,undefined);
+    assert.equal(body.attach_to_meal_id,undefined);
+    assert.equal(await page.evaluate(() => window.photoFixture.persistedBeforeUpload),true);
+    const meals = await page.evaluate(() => window.photoFixture.meals());
+    assert.equal(meals.length,1);
+    assert.equal(meals[0].mealKind,'snack');
+    assert.equal(meals[0].countedInTotals,true);
+    assert.deepEqual(await page.evaluate(() => window.confirmedMealIds),[meals[0].id]);
+    assert.deepEqual(await page.evaluate(() => window.photoFixture.drafts()),[]);
+    await page.getByRole('button',{name:'View saved meal'}).click();
+    await page.getByText(/^Snack · Eaten /).waitFor();
+    assert.deepEqual(errors,[]);
+    await context.close();
+    console.log('PASS synthetic snack photo',route);
+  }
+}
 try {
-  await followupCases();
-  if (!process.argv.includes('--followup-only')) {
+  if (!process.argv.includes('--snack-only')) await followupCases();
+  if (!process.argv.includes('--followup-only')) await snackCases();
+  if (!process.argv.includes('--followup-only') && !process.argv.includes('--snack-only')) {
   const normal = await open(), page = normal.page;
   await page.evaluate(() => {
     window.confirmedMealIds = [];
@@ -285,11 +375,13 @@ try {
       await p.getByRole('button',{name:'Log as a new meal'}).click();
       await saved(p);
       assert.equal((await uploads(p))[0].body.attach_to_meal_id,undefined);
+      assert.equal((await uploads(p))[0].body.meal_kind,undefined);
     } else {
       await p.getByRole('button',{name:/Attach to Two slices/}).click();
       await p.getByRole('heading',{name:'Photo attached to your logged meal'}).waitFor();
       assert.equal((await uploads(p)).length,1);
       assert.equal((await uploads(p))[0].body.attach_to_meal_id,'meal_'+'1'.repeat(32));
+      assert.equal((await uploads(p))[0].body.meal_kind,undefined);
       assert.equal(await p.evaluate(()=>window.photoFixture.savedCallbacks),1);
       assert.equal((await p.evaluate(()=>window.photoFixture.drafts())).length,0);
     }

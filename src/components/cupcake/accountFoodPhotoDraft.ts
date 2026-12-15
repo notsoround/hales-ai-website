@@ -1,6 +1,6 @@
 import { assertStorageScope, captureStorageScope, type StorageScope } from './personalStorage';
 
-export type PhotoIntent = { request_id: string; image: string; consumed_at: string; photo_taken_at: string | null; photo_time_basis: 'file_last_modified' | 'user_entered' | 'unknown'; confirm_consumed: true; estimate_visible_portion: true; note?: string; attach_to_meal_id?: string; same_meal_as?: string };
+export type PhotoIntent = { request_id: string; image: string; consumed_at: string; photo_taken_at: string | null; photo_time_basis: 'file_last_modified' | 'user_entered' | 'unknown'; confirm_consumed: true; estimate_visible_portion: true; note?: string; attach_to_meal_id?: string; same_meal_as?: string; meal_kind?: 'snack' };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const mealId = /^meal_[a-f0-9]{32}$/;
 export function validPhotoIntent(value: unknown): value is PhotoIntent {
@@ -9,6 +9,7 @@ export function validPhotoIntent(value: unknown): value is PhotoIntent {
     && typeof row.consumed_at === 'string' && Number.isFinite(Date.parse(row.consumed_at)) && /(Z|[+-]\d\d:\d\d)$/.test(row.consumed_at)
     && (row.attach_to_meal_id === undefined || mealId.test(row.attach_to_meal_id))
     && (row.same_meal_as === undefined || row.attach_to_meal_id === undefined && mealId.test(row.same_meal_as))
+    && (row.meal_kind === undefined || row.meal_kind === 'snack' && row.same_meal_as === undefined && row.attach_to_meal_id === undefined)
     && row.confirm_consumed === true && row.estimate_visible_portion === true && (row.note === undefined || typeof row.note === 'string' && row.note.length <= 1000)
     && (row.photo_time_basis === 'unknown' ? row.photo_taken_at === null : ['file_last_modified', 'user_entered'].includes(row.photo_time_basis) && typeof row.photo_taken_at === 'string' && Number.isFinite(Date.parse(row.photo_taken_at)));
 }
@@ -56,7 +57,7 @@ export function photoDraftStore() {
     // Preserve the prepared bytes before looking for nearby meals. The wrapped row is
     // deliberately not a valid upload until the owner or the normal no-match path files it.
     stage: (photo: PhotoIntent) => transaction<{ photo: PhotoIntent; submitted: boolean }>('readwrite', (store, done) => {
-      if (!validPhotoIntent(photo) || photo.attach_to_meal_id || photo.same_meal_as) throw Error('Invalid meal capture.');
+      if (!validPhotoIntent(photo) || photo.meal_kind || photo.attach_to_meal_id || photo.same_meal_as) throw Error('Invalid meal capture.');
       const uploaded = store.get(photo.request_id);
       const waiting = store.get(choiceKey(photo.request_id));
       waiting.onsuccess = () => {
@@ -88,6 +89,7 @@ export function photoDraftStore() {
           return; // Identical retry uses the existing immutable intent.
         }
         const capture = { ...intent };
+        delete capture.meal_kind;
         delete capture.attach_to_meal_id;
         delete capture.same_meal_as;
         if (!isPendingChoice(waiting.result) || JSON.stringify(capture) !== JSON.stringify(waiting.result.choice)) {

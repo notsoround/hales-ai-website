@@ -37,7 +37,7 @@ export function FoodDayTimeline({ day, historyMeals, now, clockEnabled, timeline
         <button className="cc-food-day-row" type="button" onClick={() => onOpenMeal(meal.id)}>
           <i aria-hidden="true" style={{ backgroundColor: mealDialColor(mealGroupKey(meal)) }}/>
           <time dateTime={Number.isFinite(timestamp) ? meal.consumedAt! : undefined}>{Number.isFinite(timestamp) ? shortTime.format(timestamp) : 'No time'}</time>
-          <span className="cc-food-day-title">{meal.sameMealAs && 'Another course · '}{mealTitle(meal.description)}</span>
+          <span className="cc-food-day-title">{meal.mealKind === 'snack' ? 'Snack · ' : meal.sameMealAs && 'Another course · '}{mealTitle(meal.description)}</span>
           <span className="cc-food-day-kcal">{hasCalories ? <>{meal.totalIsPartial && <abbr title="Partial estimate">~</abbr>}{Math.round(kcal).toLocaleString()} <small>kcal</small></> : <><span aria-hidden="true">—</span><span className="cc-food-sr">Calories unknown</span></>}</span>
           <ChevronRight size={15} aria-hidden="true"/>
         </button>

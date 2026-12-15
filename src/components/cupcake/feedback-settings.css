@@ -58,6 +58,24 @@
   cursor: pointer;
 }
 .cc-app .cc-feedback-previews button svg { color: var(--cc-pink); }
+.cc-app .cc-feedback-settings .cc-snack-switch {
+  margin: 12px 0 0;
+  border-top: 1px solid var(--cc-border);
+}
+.cc-app .cc-feedback-settings .cc-snack-hint {
+  margin: -2px 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--cc-text-2);
+}
+.cc-app .cc-feedback-previews.cc-snack-previews { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.cc-app .cc-snack-previews button { min-height: 48px; }
+.cc-app .cc-snack-previews span { display: flex; align-items: end; height: 12px; gap: 3px; color: var(--cc-pink); }
+.cc-app .cc-snack-previews i { width: 4px; height: 6px; border-radius: 3px; background: currentColor; }
+.cc-app .cc-snack-previews i:nth-child(2) { height: 9px; }
+.cc-app .cc-snack-previews i:nth-child(3) { height: 12px; }
+.cc-app .cc-snack-previews button:nth-child(2) span { color: color-mix(in srgb, #ffb842 85%, var(--cc-text)); }
+.cc-app .cc-snack-previews button:nth-child(3) span { color: color-mix(in srgb, #ff647e 85%, var(--cc-text)); }
 .cc-app .cc-feedback-previews button:enabled:is(:hover, :active) {
   background: color-mix(in srgb, var(--cc-pink) 12%, transparent);
   border-color: var(--cc-pink);

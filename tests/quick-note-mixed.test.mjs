@@ -105,7 +105,13 @@ try {
       if (new Headers(init.headers).get('X-Cupcake-Account-Context') !== identity.account_id) throw Error('Missing account guard');
       const ok = data => Response.json({ok:true, identity, ...data});
       if (body.action === 'clock_steps_get') return ok({day:body.day, source:'device', steps:1200, deviceSteps:1200, revision:4});
-      if(body.action==='food_get')return ok({meal:window.savedFood});
+      if(body.action==='food_get'){
+        if(window.dropLabel) {
+          window.dropLabel=false;
+          return ok({meal:{...window.savedFood,mealKind:undefined}});
+        }
+        return ok({meal:window.savedFood});
+      }
       if(body.action==='food_manual_log'){
         window.writes.push(body);
         window.savedFood={...body,id:'sample_meal',manualLoggedAt:body.consumedAt,countedInTotals:true,logState:'logged'};
@@ -135,7 +141,13 @@ try {
     await sheet.locator('.cc-qlr').first().waitFor();
   }
   const dismiss=async name=>{await button(name).click();await sheet.waitFor({state:'hidden'});};
+  const foodType = sheet.getByRole('group',{name:'Food type'});
+  const mealChoice = foodType.getByRole('button',{name:'Meal',exact:true});
+  const snackChoice = foodType.getByRole('button',{name:'Snack',exact:true});
   await open(phrase);
+  assert.equal(await mealChoice.getAttribute('aria-pressed'),'true');
+  await snackChoice.click();
+  assert.equal(await snackChoice.getAttribute('aria-pressed'),'true');
   assert.equal(await sheet.locator('input:checked').count(),2);
   assert.deepEqual(await page.evaluate(()=>window.writes),[]);
   assert.equal(await button('Add more').count(),0);
@@ -146,20 +158,25 @@ try {
   }
   await sheet.getByLabel('Include Food').uncheck();
   await button('Save exercise').waitFor();
+  assert.equal(await foodType.count(),0);
   await sheet.getByLabel('Include Food').check();
+  assert.equal(await snackChoice.getAttribute('aria-pressed'),'true');
   await button('Edit Exercise').click();
   await sheet.getByLabel('Exercise description').fill('I did 16 more squats');
   await button('Finish editing Exercise').click();
   await button('Save both').click();
   await button('Retry 1 entry').waitFor();
   assert.equal(await button('Keep together').count(),0);
-  await sheet.getByText('Saved to Food',{exact:true}).waitFor();
+  await sheet.getByText('Snack saved to Food',{exact:true}).waitFor();
+  assert.equal(await foodType.count(),0);
   assert.equal(await sheet.getByRole('checkbox').count(),0);
   await button('Retry 1 entry').click();
   await sheet.getByText('2 entries saved').waitFor();
   const requests=await page.evaluate(()=>window.writes);
   assert.deepEqual(requests.map(r=>r.action),['food_manual_log','exercise_log','exercise_log']);
   assert.equal(requests[0].description,'I ate oatmeal');
+  assert.equal(requests[0].mealKind,'snack');
+  assert.equal('mealKind' in requests[1],false);
   assert.deepEqual(requests[1],requests[2]);
   assert.equal(requests[1].items[0].reps,16);
   assert.equal(requests[1].description.includes('oatmeal'),false);
@@ -194,8 +211,34 @@ try {
   await sheet.getByText(/Steps unconfirmed/).waitFor();
   assert.deepEqual(await page.evaluate(()=>window.writes.slice(-2).map(r=>r.action)),['exercise_log','clock_steps_save']);
   await dismiss('Close review');
+
+  // A missing tag on read-back cannot confirm the snack, even if the write was accepted.
+  await open('I ate two crackers');
+  assert.equal(await mealChoice.getAttribute('aria-pressed'),'true');
+  await snackChoice.click();
+  await page.evaluate(()=>{ window.dropLabel=true; });
+  await button('Log snack').click();
+  await button('Retry same entry').waitFor();
+  assert.equal(await sheet.getByText('Snack saved to Food',{exact:true}).count(),0);
+  assert.ok(await mealChoice.isDisabled());
+  await button('Retry same entry').click();
+  await sheet.getByText('Snack saved to Food',{exact:true}).waitFor();
+  const saves=await page.evaluate(()=>window.writes.filter(w=>w.description==='I ate two crackers'));
+  assert.equal(saves.length,2);
+  assert.deepEqual(saves[1],saves[0]);
+  assert.equal(saves[0].mealKind,'snack');
+  assert.notEqual(saves[0].dedupeKey,requests[0].dedupeKey);
+  await dismiss('Done');
+
+  await open('I ate yogurt as a snack');
+  assert.equal(await snackChoice.getAttribute('aria-pressed'),'true');
+  await mealChoice.click();
+  await button('Log food').click();
+  await sheet.getByText('Saved to Food',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>'mealKind' in window.writes.at(-1)),false);
+  await dismiss('Done');
   assert.deepEqual(errors,[]);
-  console.log('Passed split dictation and typed review, selections, edit, partial failure, exact retry, cancellation, recovery, existing meal, duplicate prevention, time and layout checks.');
+  console.log('Passed single and mixed Snack selection, tagged retry, split dictation and typed review, selections, edit, partial failure, exact retry, cancellation, recovery, existing meal, duplicate prevention, time and layout checks.');
 } finally {
   await browser?.close();
   await server.close();

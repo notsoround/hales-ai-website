@@ -113,7 +113,7 @@ export function ClockMealHistory({ start, end, history, settings, onOpenMeal, on
         const energy = meal.total?.calories;
         const knownEnergy = typeof energy === 'number' && Number.isFinite(energy) && energy >= 0;
         return <button type="button" key={meal.id} className="cc-past-row" onClick={event => onOpenMeal(meal.id, event.currentTarget)}>
-          <span><strong>{meal.sameMealAs && 'Another course · '}{meal.description || 'Logged meal'}</strong>
+          <span><strong>{meal.mealKind === 'snack' ? 'Snack · ' : meal.sameMealAs && 'Another course · '}{meal.description || 'Logged meal'}</strong>
             <small><i style={{ background: mealDialColor(meal.id) }} />{eatenAt(meal) === null ? 'Time unknown' : mealTimeLabel(meal.consumedAt, false)}</small></span>
           <b>{knownEnergy ? clockKcal(energy) + ' kcal' : meal.nutritionEstimateStatus === 'pending' ? 'Estimating' : 'No estimate'}</b>
           <ChevronRight size={16} aria-hidden="true" />

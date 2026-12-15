@@ -30,6 +30,7 @@ try {
       const owner='acc_synthetic_a', today='2026-11-12';
       localStorage.setItem('synthetic-account-server',owner);
       localStorage.setItem('cupcake-account-scheme-v1','dark');
+      const foodOnly = sessionStorage.getItem('fixture-food-only') === '1';
       window.payCase='estimate';
       window.todayReads=0;
       window.widgetWrites=[];
@@ -39,13 +40,19 @@ try {
           window.widgetWrites.push(b);
           return {};
         }
-        if (b.action==='food_history') return {meals:[],total:0,pendingCount:0,undatedLoggedCount:0};
+        if (b.action==='food_history') {
+          const meals=foodOnly ? ['Fruit','Snack'].map((description,i)=>({
+            id:'logged-'+i,description,source:'manual-entry',consumedAt:'2026-11-12T1'+(3+i)+':00:00Z',
+            sheetLoggedAt:'2026-11-12T15:00:00Z',countedInTotals:true,logState:'logged',total:{calories:150,sugar_g:15},
+          })) : [];
+          return {meals,total:meals.length,pendingCount:0,undatedLoggedCount:0};
+        }
         if (b.action !== 'clock_period' && b.action !== 'spending_summary') return;
         const empty=window.payCase==='pending', over=window.payCase==='over';
         const day=empty?null:2050, week=over?84000:window.payCase==='refund'?-1500:15610;
         const bank={start:today,end:today,period:'custom',currency:'USD',pendingCents:empty?700:0,
           postedCents:day??0,cashCents:0,refundCents:0,netCents:day??0,foodNetCents:0,
-          coverage:{status:'partial',bankComplete:false,unverifiedCurrencyCount:0,excludedNonUsdCount:0,unresolvedCount:0,unclassifiedCount:0},
+          coverage:{status:foodOnly?'complete':'partial',bankComplete:foodOnly,unverifiedCurrencyCount:0,excludedNonUsdCount:0,unresolvedCount:0,unclassifiedCount:0},
           counts:{posted:empty?0:1,cash:0,pending:empty?1:0,refund:0},reconciliation:{eligible:0,matched:0,open:0,items:[]}};
         if (b.action==='spending_summary') return {summary:{...bank,period:'day'}};
         window.todayReads++;
@@ -56,7 +63,7 @@ try {
           spendCents:day,budgetCents:10000,spentPercent:day===null?null:day/100,remainingCents:day===null?null:10000-day};
         const comparison=window.payCase==='missing'?{}:{weeklyPay,periodBudget};
         return {start:today,end:today,timeZone:'America/Chicago',spending:{...bank,...comparison},history:{coverage:{goals:true},
-          days:[{date:today,apps:[],steps:10,exerciseMinutes:null,screenMinutes:null,asleepMinutes:null,sessionMinutes:null,goalDone:true,goalText:'Check in'}]}};
+          days:[{date:today,apps:[],steps:10,exerciseMinutes:null,screenMinutes:null,asleepMinutes:null,sessionMinutes:null,goalDone:foodOnly?null:true,goalText:foodOnly?null:'Check in'}]}};
       };
     });
 
@@ -103,6 +110,14 @@ try {
     await page.waitForFunction(()=>window.widgetWrites.length>=1);
     assert.equal((await writes())[0].action,'widget_score_publish');
     if (process.env.SHOTS) await page.screenshot({path:join(process.env.SHOTS,'summary-'+width+'.png')});
+    await page.evaluate(()=>sessionStorage.setItem('fixture-food-only','1'));
+    await view('');
+    await box.getByText('Food log · 1/1 day',{exact:true}).waitFor();
+    await box.getByText(/Logging only/).waitFor();
+    assert.equal(await page.locator('.nx-today-score small').innerText(),'1/1 day');
+    await page.waitForFunction(()=>window.widgetWrites.length>=1);
+    assert.deepEqual((await writes())[0],{action:'widget_score_publish',device:hash,day:'2026-11-12',points:100,provisional:true});
+    if (process.env.SHOTS) await page.screenshot({path:join(process.env.SHOTS,'food-log-'+width+'.png')});
     await box.getByText('Widget settings',{exact:true}).click();
     await press('Unlink widget');
     await page.waitForFunction(()=>window.widgetWrites.some(item=>item.action==='widget_score_unlink'));
@@ -112,6 +127,14 @@ try {
     await press('Open Clock');
     await page.locator('.cc-time-workspace').waitFor();
     assert.equal(await box.count(),0);
+    const review=page.getByRole('region',{name:'Clock score',exact:true});
+    await review.getByText('Food log · 1/1 day',{exact:true}).waitFor();
+    await review.getByText('One meal or snack counts for the day.',{exact:true}).waitFor();
+    assert.equal(await review.locator('.cc-period-ring strong').innerText(),'100');
+    assert.ok(await review.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    await review.locator('.cc-review-primary').click();
+    await review.getByText(/Only logging counts here/).waitFor();
+    if (process.env.SHOTS) await page.screenshot({path:join(process.env.SHOTS,'food-clock-'+width+'.png')});
     assert.equal(await page.evaluate(()=>window.accountFixture.micRequests),0);
     console.log('PASS widget score handoff, opt-in, exact parity, bounded payload, unlink and Clock at',width);
     await page.close();

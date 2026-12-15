@@ -3,7 +3,7 @@ export type NutritionScale = 'day' | 'week' | 'month' | 'year';
 export type FoodHistoryMeal = {
   nutritionEstimateStatus?: 'pending'|'applied'|'unavailable';
   id: string; description: string; consumedAt?: string | null; date?: string; source?: 'food_sheet' | 'manual-entry' | 'account-photo-estimate'; createdAt?: string; photoTakenAt?: string;
-  mealGroupId?: string; sameMealAs?: string;
+  mealKind?: 'snack'; mealGroupId?: string; sameMealAs?: string;
   sheetLoggedAt?: string | null; accountLoggedAt?: string; logDestination?: string; logState?: string; countedInTotals?: boolean;
   total?: { calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; sugar_g?: number | null; fiber_g?: number | null };
   totalIsPartial?: boolean; calorieRange?: { low: number; high: number } | null; imageStored?: boolean; illustrationRequested?: boolean;

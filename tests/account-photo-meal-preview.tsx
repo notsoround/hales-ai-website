@@ -114,6 +114,7 @@ window.fetch = async (input, init) => {
       entry.meal.adjustment = { editable: true, blockedReason: null, revision: 'synthetic-1', note:'', summary:'', adjusted:false };
     }
     if (intent.same_meal_as) Object.assign(entry.meal, { mealGroupId: intent.same_meal_as, sameMealAs: intent.same_meal_as });
+    if (!previous && intent.meal_kind === 'snack') entry.meal.mealKind = 'snack';
     saved[scope].set(intent.request_id, entry); persist();
     if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw Error('Synthetic response lost after request committed'); }
     if (fixture.mode === 'holdUpload') await hold('upload');
@@ -184,6 +185,10 @@ window.fetch = async (input, init) => {
   }
   if (body.action === 'food_get') {
     if (fixture.mode === 'holdGet') await hold('get');
+    if (fixture.mode === 'missingSnackTag') {
+      const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.meal;
+      return response({ meal: meal && { ...meal, mealKind: undefined } });
+    }
     if (fixture.answerMode === 'holdAnswerReadback'
       && fixture.requests.some(row => row.body.action === 'food_photo_clarification_set')) {
       fixture.answerMode = 'normal';

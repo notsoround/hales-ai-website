@@ -6,6 +6,7 @@ import { dayLabel, nutritionDay, validDay } from './nutritionModel';
 import { cue } from './feedback';
 import { quickLogProblem, quickLogQuestion, quickLogRequest, quickLogWhen, stepTotal, type QuickLogKind } from './quickLogActions';
 import { destinations, reviewRows, saveQuickEntries, type BatchEntry, type QuickPart, type ReviewRow } from './quickLogBatch';
+import { FoodKind } from './FoodKind';
 import { useStepReading } from './useQuickSteps';
 import type { QuickLogReviewProps } from './QuickLogReview';
 import './mixed-quick-review.css';
@@ -129,6 +130,7 @@ export function MixedQuickReview({ text, requestId, now, generation, context, pa
               onChange={e => update(i, { time: e.target.value, approximate: false })}/></label>}
           </div>
         </> : <p className="cc-multi-copy">{row.text || 'Choose a category and add details'}</p>}
+        {row.kind === 'meal' && row.checked && !plan && <FoodKind snack={!!row.snack} change={snack => update(i, { snack })}/>}
         {row.kind === 'steps' && row.checked && !plan && <>
           <label>Daily total<input inputMode="numeric" autoComplete="off" value={row.stepCount}
             onChange={e => update(i, { stepCount: e.target.value.replace(/^(\d{1,3}),(\d{3})$/, '$1$2') })}/></label>

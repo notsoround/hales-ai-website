@@ -4,7 +4,7 @@ import type { QuickLogContext } from './quickLog';
 
 export type QuickLogKind = 'meal' | 'exercise' | 'steps' | 'nap' | 'note';
 export type QuickLogWhen = { day: string; time: string };
-export type QuickLogDraft = QuickLogWhen & { stepCount?: string; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
+export type QuickLogDraft = QuickLogWhen & { snack?: boolean; stepCount?: string; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
 const compact = (value: string) => value.trim().replace(/\s+/g, ' ');
 const normalized = (value: string) => compact(value).toLowerCase().replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-');
 const trailingRequest = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap|steps))?(?: for me)?[.?!]*$/;
@@ -23,7 +23,7 @@ export function quickLogKind(text: string): QuickLogKind {
   const nap = /\b(?:nap(?:s|ped)?|dozed off)\b/.test(value);
   const meal = /\b(?:ate|eaten|drank|consumed|snacked|whey|protein (?:shake|bar|powder)|(?:log|record) (?:my )?food)\b/.test(value)
     || /\b(?:breakfast|lunch|dinner|supper|meal|snack)\b/.test(value.replace(/\b(?:after|before|until|since) (?:my )?(?:breakfast|lunch|dinner|supper|meal|snack)\b/g, ''))
-    || /\b(?:had|finished|log)\b.{0,55}\b(?:bananas?|apples?|fruit|almonds?|nuts|cookies?|yogurt|eggs?|toasts?|oatmeal|coffee|smoothie|milk|pizza|tacos?|chicken|soup|salad|sandwich|bread|rice|beef|fish)\b/.test(value);
+    || /\b(?:had|finished|log)\b.{0,55}\b(?:bananas?|apples?|fruit|almonds?|nuts|cand(?:y|ies)|chocolates?|peppermint bark|cookies?|yogurt|eggs?|toasts?|oatmeal|coffee|smoothie|milk|pizza|tacos?|chicken|soup|salad|sandwich|bread|rice|beef|fish)\b/.test(value);
   // A walked step total is one daily observation, never a second workout.
   if (/\b(?:steps|step (?:total|count))\b/.test(value)) {
     if (meal || nap || /\b(?:push[ -]?ups?|squats?|reps?|sets?|goal|goals|target|more|additional|remaining|left|extra|another|per day)\b/.test(value)
@@ -312,6 +312,7 @@ export function quickLogRequest(draft: QuickLogDraft, now: number) {
     steps: Number(draft.stepCount ?? stepTotal(text)), expectedRevision: draft.expectedRevision!,
   };
   if (kind === 'meal') return {
+    ...(draft.snack ? {mealKind: 'snack' as const} : {}),
     action: 'food_manual_log' as const, confirmConsumed: true, dedupeKey: requestId, description,
     consumedAt: new Date(chicagoWallTime(day, time)).toISOString(), source: 'manual-entry', total: {},
     note: (draft.approximate ? 'Approximate meal time · ' : '') + 'Confirmed in Quick log · ' + requestId, autoApplyEstimate: true, descriptionEstimateId: requestId,
@@ -356,15 +357,15 @@ export async function saveQuickLog(request: QuickLogRequest, send: Send): Promis
     const result = await send<{ matchesRequest: boolean; meal?: { id: string } }>(request);
     if (!result.meal?.id || result.matchesRequest !== true) throw Error('Unconfirmed food log entry');
     const { meal } = await send<{ meal?: {
-      id: string; source: string; description: string; consumedAt: string; manualLoggedAt?: string;
+      id: string; mealKind?: 'snack'; source: string; description: string; consumedAt: string; manualLoggedAt?: string;
       logState: string; countedInTotals: boolean; nutritionEstimateStatus?: string;
     } }>({ action: 'food_get', mealId: result.meal.id });
-    if (!meal || meal.id !== result.meal.id || meal.source !== request.source || meal.description !== request.description
+    if (!meal || meal.id !== result.meal.id || meal.mealKind !== request.mealKind || meal.source !== request.source || meal.description !== request.description
       || Date.parse(meal.consumedAt) !== Date.parse(request.consumedAt) || !meal.manualLoggedAt
       || meal.logState !== 'logged' || meal.countedInTotals !== true) throw Error('Meal not confirmed in food history');
     const detail = meal.nutritionEstimateStatus === 'pending' ? 'Estimating nutrition now.'
       : meal.nutritionEstimateStatus === 'applied' ? 'Nutrition estimate applied.' : 'No nutrition estimate yet.';
-    return { area: 'food', id: meal.id, title: 'Saved to Food', detail };
+    return { area: 'food', id: meal.id, title: request.mealKind ? 'Snack saved to Food' : 'Saved to Food', detail };
   }
   if (request.action === 'exercise_log') {
     const { entry } = await send<{ entry?: {
