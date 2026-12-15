@@ -53,10 +53,45 @@ export type WeeklyPay = {
   remainingPercent:number|null; selectedSpendPercent:number|null; sampleWeeks:number;
   basis:'payroll'|'recentMedian'|'unavailable';
 };
-export type ClockSpending = Omit<Summary,'period'> & { period:'custom'; weeklyPay?:WeeklyPay|null; counts:{pending:number;cash:number;posted:number;refund:number};
+export type PeriodBudget = {
+  start:string; end:string; days:number; coveredDays:number; estimated:boolean; partial:boolean;
+  spendCents:number|null; budgetCents:number|null; remainingCents:number|null; spentPercent:number|null;
+};
+export type ClockSpending = Omit<Summary,'period'> & { period:'custom'; weeklyPay?:WeeklyPay|null; periodBudget?:PeriodBudget|null; counts:{pending:number;cash:number;posted:number;refund:number};
   reconciliation:{eligible:number;open:number;matched:number;suspected:number;items:ClockCharge[]} };
 export type ClockReport = {start:string;end:string;timeZone:string;
   history:{days:ClockDay[];coverage:Record<string,boolean>};spending:ClockSpending|null};
+
+// Optional pay comparisons must agree with the selected report. A bad comparison
+// only hides that meter, leaving the score and verified charge history intact.
+function ratioMatches(percent:number|null, cents:number|null, total:number|null) {
+  return cents===null || total===null || total<=0 ? percent===null :
+    percent!==null && Number.isFinite(percent) && Math.abs(100*cents/total-percent)<=.051;
+}
+function validComparison(data:WeeklyPay|PeriodBudget, budget:number|null) {
+  const {spendCents:spend,remainingCents:left,spentPercent:percent}=data;
+  return typeof data.partial==='boolean' && (budget===null || Number.isSafeInteger(budget) && budget>0) &&
+    (spend===null || Number.isSafeInteger(spend)) && ratioMatches(percent,spend,budget) &&
+    (spend===null || budget===null ? left===null : Number.isSafeInteger(left) && left===budget-spend);
+}
+export function clockNet(bank:ClockSpending) {
+  const {posted,refund,cash}=bank.counts;
+  return bank.coverage.status==='complete' || posted>0 || refund>0 || cash>0 ? bank.netCents : null;
+}
+function validWeek(w:WeeklyPay,bank:ClockSpending) {
+  const {start,end}=nutritionPeriod(bank.start,'week');
+  return w.start===start && validDay(w.end) && bank.end<=w.end && w.end<=end && w.weekToDate===(w.end<end) &&
+    (w.basis==='payroll' || w.basis==='recentMedian' && w.sampleWeeks>=3 && w.weekToDate) &&
+    w.payCents!==null && validComparison(w,w.payCents) && ratioMatches(w.remainingPercent,w.remainingCents,w.payCents) &&
+    ratioMatches(w.selectedSpendPercent,clockNet(bank),w.spendCents);
+}
+function validBudget(b:PeriodBudget,bank:ClockSpending) {
+  return b.start===bank.start && b.end===bank.end && b.days===lengthOf(bank) &&
+    Number.isInteger(b.coveredDays) && b.coveredDays>=0 && b.coveredDays<=b.days &&
+    (b.budgetCents===null || b.coveredDays===b.days) && typeof b.estimated==='boolean' &&
+    (b.partial || bank.coverage.status==='complete') &&
+    b.spendCents===clockNet(bank) && validComparison(b,b.budgetCents);
+}
 
 // Reject a stale period, duplicate day, missing page or inconsistent link count before assigning points.
 export function checkedPeriod(report:ClockReport, p:ClockPeriod) {
@@ -74,6 +109,12 @@ export function checkedPeriod(report:ClockReport, p:ClockPeriod) {
         r.matched !== r.items.filter(x=>x.matched).length || new Set(r.items.map(x=>x.transactionId)).size !== r.eligible ||
         r.items.some(x=>!validDay(x.day) || x.day<p.start || x.day>p.end || !x.transactionId || typeof x.matched!=='boolean' ||
           !Number.isSafeInteger(x.amountCents) || x.amountCents<=0)) throw Error('Incomplete charge detail');
+    const {weeklyPay,periodBudget}=bank;
+    const week=weeklyPay && !validWeek(weeklyPay,bank) ? null : weeklyPay;
+    const budget=periodBudget && !validBudget(periodBudget,bank) ? null : periodBudget;
+    if (week!==weeklyPay || budget!==periodBudget) {
+      return {...report,spending:{...bank,weeklyPay:week,periodBudget:budget}};
+    }
   }
   return report;
 }

@@ -61,3 +61,43 @@ test('Do not reuse a stale response, count duplicate charges or accept an incomp
   one.spending.reconciliation={eligible:2,open:2,matched:0,items:[item,item]};
   assert.throws(()=>checkedPeriod(one,singleDay(today)));
 });
+
+test('Clock and Today accept only pay comparisons belonging to the displayed dates and net spending',()=>{
+  const period=singleDay(today);
+  const base={start:today,end:today,days:1,coveredDays:1,estimated:true,partial:false,
+    spendCents:5000,budgetCents:10000,remainingCents:5000,spentPercent:50};
+  const week={start:'2026-12-14',end:today,sampleWeeks:4,basis:'recentMedian',weekToDate:true,
+    partial:false,spendCents:20000,payCents:70000,remainingCents:50000,spentPercent:28.6,
+    remainingPercent:71.4,selectedSpendPercent:25,pendingCents:0};
+  function read({budget={},pay={},bank={}}={}) {
+    const result=checkedPeriod({...period,timeZone:'America/Chicago',history:{days:[d],coverage:{}},
+      spending:{...period,coverage:{status:'complete'},period:'custom',counts:{posted:1,cash:0,refund:0},
+        currency:'USD',netCents:5000,weeklyPay:{...week,...pay},periodBudget:{...base,...budget},
+        reconciliation:{eligible:0,open:0,matched:0,items:[]},...bank}},period);
+    assert.equal(result.history.days.length,1);
+    return result.spending;
+  }
+  assert.deepEqual(read().periodBudget,base);
+  assert.deepEqual(read().weeklyPay,week);
+  for (const budget of [{start:'2026-12-14'},{days:2},{coveredDays:0},{spendCents:4500},{budgetCents:0},
+    {remainingCents:-5000},{spentPercent:Infinity},{spentPercent:51}]) {
+    const result=read({budget});
+    assert.equal(result.periodBudget,null);
+    assert.deepEqual(result.weeklyPay,week);
+  }
+  for (const pay of [{start:'2026-12-13'},{end:'2026-12-14'},{weekToDate:false},{sampleWeeks:2},
+    {remainingCents:0},{payCents:0},{spentPercent:0},{selectedSpendPercent:100}]) {
+    const result=read({pay});
+    assert.equal(result.weeklyPay,null);
+    assert.deepEqual(result.periodBudget,base);
+  }
+  const partial={netCents:0,counts:{pending:1,cash:0,posted:0,refund:0},coverage:{status:'partial'}};
+  const unknown={partial:true,spendCents:null,spentPercent:null,remainingCents:null};
+  const result=read({budget:unknown,bank:partial,pay:{selectedSpendPercent:null}});
+  assert.equal(result.periodBudget.spendCents,null);
+  assert.equal(result.periodBudget.budgetCents,10000);
+  assert.equal(result.weeklyPay.selectedSpendPercent,null);
+  assert.equal(read({bank:partial,budget:{...unknown,spendCents:0,spentPercent:0,remainingCents:10000}}).periodBudget,null);
+  assert.equal(read({bank:{netCents:-5000},budget:{spendCents:-5000,spentPercent:-50,remainingCents:15000},
+    pay:{selectedSpendPercent:-25}}).periodBudget.spentPercent,-50);
+});

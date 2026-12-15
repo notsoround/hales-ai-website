@@ -44,11 +44,11 @@ import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
 import { useFastingSchedule } from '../useFastingSchedule';
-import { clockScore, singleDay } from '../clockPeriod';
+import { clockScore, singleDay, type ClockReport } from '../clockPeriod';
 import { clockScoreMeals } from '../clockScoreMeals';
 import { useClockReport } from '../useClockReport';
 import { fastingWindow } from '../fastingScheduleModel';
-import { TodaySpending } from './TodaySpending';
+import { TodaySpending, TodaySpendButton } from './TodaySpending';
 import { TodayScreenTime } from './TodayScreenTime';
 import './noir-elevate.css';
 import './noir-recap.css';
@@ -225,12 +225,10 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-function TodayClockScore({ today, now, history, targetMinutes, onOpen }: {
-  today: string; now: number; history: NutritionHistory | null; targetMinutes: number; onOpen: () => void;
+function TodayClockScore({ report, today, now, history, targetMinutes, onOpen }: {
+  report: ClockReport; today: string; now: number; history: NutritionHistory | null; targetMinutes: number; onOpen: () => void;
 }) {
-  const { report } = useClockReport(singleDay(today));
   const meals = useMemo(() => clockScoreMeals(history, today, today, now), [history, today, now]);
-  if (!report) return null;
   const { points, provisional, fasting } = clockScore(report, meals, targetMinutes);
   if (points === null) return null;
   const label = fasting?.only ? 'Fasting progress' : provisional ? 'Provisional Clock score' : 'Clock score';
@@ -357,6 +355,11 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
   const [glucoseScrub, setGlucoseScrub] = useState<ChartScrub | null>(null);
   const [weightScrub, setWeightScrub] = useState<ChartScrub | null>(null);
   const schedule = useFastingSchedule();
+  // Score and pay share the same signed-in Clock snapshot, even with one tile hidden.
+  const needsClock = (showScore && onOpenClock) || (showSpending && spend);
+  const clockScope = needsClock && (dailyGoal.revision !== null || dailyGoal.message)
+    ? schedule.generation + '/' + dailyGoal.revision : null;
+  const { report, retry: retryClock } = useClockReport(singleDay(today), clockScope);
   const planned = useMemo(() => schedule.plan ? fastingWindow(schedule.plan,nowMs) : null, [schedule.plan,nowMs]);
   const fastMin = lastMealAt !== null ? Math.max(0, (nowMs - lastMealAt) / 60000) : null;
   const goalHours = schedule.plan?.hours ?? FAST_GOAL_MIN / 60, FAST_GOAL = goalHours * 60;
@@ -523,8 +526,8 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} />}
     <div className="nx-day-heading">
       <header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header>
-      {showScore && onOpenClock && (dailyGoal.revision !== null || dailyGoal.message) &&
-        <TodayClockScore key={schedule.generation + '/' + today + '/' + dailyGoal.revision}
+      {showScore && onOpenClock && report &&
+        <TodayClockScore report={report}
           today={today} now={nowMs} history={foodError ? null : nutrition.history}
           targetMinutes={FAST_GOAL} onOpen={onOpenClock}/>}
       <TodayLayout />
@@ -623,14 +626,13 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
             <span>{weightSub}</span></span>
           {weightError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
         </button>}
-        {showSpending && spend && <TodaySpending date={today} onOpenBank={spend.onOpen}><div className="nx-spend" role="group" aria-label="Spent today">
-          <button type="button" className="nx-spend-main" onClick={spend.onOpen} aria-label={`Spent today ${spend.amount !== null ? money(spend.amount) : 'not reported'}. ${spend.source ? spendSourceLabel(spend.source) : ''} Open bank purchases`}>
-            <small>Spent today</small>
-            <b>{spend.loading && spend.amount === null ? '—' : spend.amount !== null ? money(spend.amount) : '—'}</b>
-            <span>{spend.failed ? 'Could not check. Try refresh.' : spend.loading ? 'Checking…' : spend.lastTime ? <>{spend.lastTitle ? `${spend.lastTitle} · ` : 'Last '}{feedClock(spend.lastTime)}{spend.count > 1 ? ` · ${spend.count} purchases` : ''}</> : spend.amount !== null ? 'Day total so far' : 'Nothing reported today'}</span>
-            <ChevronRight size={16} aria-hidden="true" className="nx-spend-chevron" />
-          </button>
-          <button type="button" className="nx-spend-refresh" onClick={spend.onRefresh} disabled={spend.loading} aria-label={`Refresh spending${spend.checkedAt ? `, checked ${clock(spend.checkedAt)}` : ''}`}>
+        {showSpending && spend && <TodaySpending date={today} onOpenBank={spend.onOpen} spending={report?.spending} retryClock={retryClock}>
+          <div className="nx-spend" role="group" aria-label="Spent today">
+          <TodaySpendButton spending={report?.spending} onOpen={spend.onOpen}
+            value={spend.amount !== null ? money(spend.amount) : '—'}
+            label={spend.source ? spendSourceLabel(spend.source) : ''}
+            detail={spend.failed ? 'Could not check. Try refresh.' : spend.loading ? 'Checking…' : spend.lastTime ? <>{spend.lastTitle ? `${spend.lastTitle} · ` : 'Last '}{feedClock(spend.lastTime)}{spend.count > 1 ? ` · ${spend.count} purchases` : ''}</> : spend.amount !== null ? 'Day total so far' : 'Nothing reported today'}/>
+          <button type="button" className="nx-spend-refresh" onClick={() => { spend.onRefresh(); retryClock(); }} disabled={spend.loading} aria-label={`Refresh spending${spend.checkedAt ? `, checked ${clock(spend.checkedAt)}` : ''}`}>
             {spend.checkedAt && !spend.loading ? <span>Checked {clock(spend.checkedAt)}</span> : null}<RotateCw size={15} aria-hidden="true" className={spend.loading ? 'is-spinning' : undefined} />
           </button>
         </div></TodaySpending>}

@@ -6,11 +6,11 @@ import { dayLabel, type NutritionHistory } from './nutritionModel';
 import { sleepSourceLabel } from './useDailySleep';
 import { spendMoney, bankCheckLabel } from './spendingSummary';
 import { clockScoreMeals } from './clockScoreMeals';
-import { clockScore, type ClockReport, type ClockCharge, type ClockSpending } from './clockPeriod';
+import { clockNet, clockScore, type ClockReport, type ClockCharge, type ClockSpending } from './clockPeriod';
 import { openQuickLog } from './quickLog';
 import { accountData } from './accountSession';
 import { clockChargeLabel } from './clockLog';
-import { WeeklyPayLine, StepReports } from './ClockAccountReadings';
+import { SpendGuide, StepReports } from './ClockAccountReadings';
 import './clock-review.css';
 
 type ReviewEvent = {decision:string;at:string;reason:string;matched:boolean;before:boolean};
@@ -116,7 +116,7 @@ export function ClockReview({report,history,retry,now,targetMinutes}:{now:number
           <b>{g.credit===null?'Unmeasured':Math.floor(g.credit*100)+'%'}</b></div>)}
       </details>}
     </div>}
-    {bank?.weeklyPay && <WeeklyPayLine data={bank.weeklyPay} start={report.start} end={report.end}/>}
+    {bank && <SpendGuide bank={bank}/>}
     {bank && r && r.eligible>0 && <>
       <button className="cc-review-action" type="button" aria-expanded={expanded==='charges'} onClick={()=>toggle('charges')}>
         <span>{r.open?'Review '+r.open+' charge'+(r.open!==1?'s':''):r.matched+' of '+r.eligible+' matched'}</span>
@@ -173,7 +173,7 @@ export function ClockReadings({report,onSleep,onPickDay}:{report:ClockReport;onS
         detail:[d.stepSource==='owner-reported'?'Reported by you':'', d.exerciseMinutes!==null?'Exercise · '+duration(d.exerciseMinutes):''].filter(Boolean).join(' · ')}))} onDay={days.length>1?onPickDay:undefined}/>
     {spending && spending.coverage.status!=='unavailable' && <details className="cc-time-reading-panel cc-card">
       <summary><Wallet size={18}/><span>Spending<small>{spending.coverage.status==='complete'?'Net spending':'Recorded subtotal'}</small></span>
-        <strong>{spendMoney(spending.netCents)}</strong><ChevronDown size={16}/></summary>
+        <strong>{spendMoney(clockNet(spending))}</strong><ChevronDown size={16}/></summary>
       <div className="cc-time-reading-body">
         <dl><div><dt>Posted</dt><dd>{spendMoney(spending.postedCents)}</dd></div>
           <div><dt>Cash</dt><dd>{spendMoney(spending.cashCents)}</dd></div><div><dt>Refunds</dt><dd>{spendMoney(spending.refundCents)}</dd></div></dl>

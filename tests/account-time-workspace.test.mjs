@@ -105,6 +105,9 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
             exerciseMinutes:missing?null:15, goalDone:missing?null:true, goalText:missing?null:'Walk around the block', weighed:null});
         }
         const review=ranges && start==='2026-12-04' && end===start;
+        const week=ranges && start==='2026-11-23' && days.length===7;
+        const daysInScope=days.length;
+        const budget=daysInScope===30 ? null : review ? 14286 : daysInScope===3 ? 3000 : 10000*daysInScope;
         if (review) Object.assign(days[0],{steps:6001,stepSource:'owner-reported',deviceSteps:4000,stepRevision:1,goalText:'Walk 6,000 steps',goalDone:false});
         const items = [
           {transactionId:'synthetic-linked-'+start,day:start,merchant:'Synthetic market',amountCents:1200,
@@ -119,7 +122,11 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
         return {start,end,timeZone:'America/Chicago',
           history:{days,coverage:{goals:true,sleep:true,screen:true,steps:true,exercise:true,weight:true}},
           spending:missing?null:{period:'custom',start,end,currency:'USD',netCents:4678,postedCents:4678,cashCents:0,
-            weeklyPay:review?{start:'2026-11-30',end:'2026-12-05',weekToDate:true,spendCents:120000,payCents:100000,spentPercent:120,
+            periodBudget:ranges?{start,end,days:daysInScope,coveredDays:budget?daysInScope:22,
+              spendCents:4678,budgetCents:budget,remainingCents:budget?budget-4678:null,
+              spentPercent:budget?Math.round(4678*1000/budget)/10:null,partial:true,estimated:daysInScope===3}:null,
+            weeklyPay:week?{start,end,weekToDate:false,spendCents:4678,payCents:70000,spentPercent:6.7,
+              remainingCents:65322,remainingPercent:93.3,partial:true,pendingCents:567,basis:'payroll',sampleWeeks:1,selectedSpendPercent:100}:review?{start:'2026-11-30',end:'2026-12-05',weekToDate:true,spendCents:120000,payCents:100000,spentPercent:120,
               remainingCents:-20000,remainingPercent:-20,partial:true,pendingCents:567,basis:'payroll',sampleWeeks:1,selectedSpendPercent:3.9}:null,
             refundCents:0,pendingCents:567,counts:{pending:1,cash:0,posted:2,refund:0},
             coverage:{status:'complete',bankComplete:true},
@@ -358,8 +365,14 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await shot('yesterday');
       const pay=score.locator('.cc-week-pay');
       await pay.getByText('120% spent · Partial').waitFor();
+      const paySummary=pay.locator('summary');
+      await paySummary.getByText('32.7%',{exact:true}).waitFor();
+      assert.match(await paySummary.innerText(), /Daily spend/);
+      assert.match(await paySummary.innerText(), /\$46\.78 of \$142\.86 guide/);
+      assert.deepEqual(await paySummary.locator('.cc-pay-bar i').evaluateAll(ns=>ns.map(n=>n.style.width)),['32.7%','100%']);
+      await paySummary.tap();
+      await pay.getByText('$96.08',{exact:true}).waitFor();
       await pay.getByText('−20%',{exact:false}).waitFor();
-      await pay.locator('summary').tap();
       await pay.getByText('$200.00',{exact:true}).waitFor();
       await pay.getByText(/3.9% of this week/).waitFor();
       await shot('weekly-pay');
@@ -392,6 +405,9 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await read('2026-11-23','2026-11-29',69);
       await past.getByText('3 of 7 days logged',{exact:true}).waitFor();
       await past.getByText('1,290',{exact:true}).waitFor();
+      assert.match(await paySummary.innerText(), /Weekly spend/);
+      assert.match(await paySummary.innerText(), /\$46\.78 of \$700\.00 pay/);
+      assert.equal(await paySummary.locator('.cc-pay-bar').count(),1,'full week gets just one meter');
       await shot('week');
       const selected = past.getByRole('button',{name:/Nov 29/});
       await selected.tap();
@@ -406,6 +422,12 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await preset(/^Last month/);
       await read('2026-11-01','2026-11-30',62);
       await past.getByText('3 of 30 days logged',{exact:true}).waitFor();
+      assert.equal(await paySummary.locator('.cc-pay-bar').count(),0);
+      assert.match(await paySummary.innerText(), /30-day spend/);
+      await paySummary.tap();
+      await pay.getByText(/Pay covers 22 of 30 days/).waitFor();
+      await shot('missing-pay');
+      await paySummary.tap();
       const activity = page.locator('.cc-past-readings details').filter({has:page.locator('summary').filter({hasText:/^Activity/})});
       await activity.locator('summary').tap();
       await activity.getByText('90,000',{exact:true}).waitFor();
@@ -428,6 +450,11 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await shot('dates');
       await apply.tap();
       await read('2026-12-02','2026-12-04',81);
+      assert.match(await paySummary.innerText(), /3-day spend/);
+      assert.match(await paySummary.innerText(), /155.9%/);
+      assert.match(await paySummary.innerText(), /est\. \$30\.00 guide/);
+      assert.equal(await pay.getAttribute('data-over'),'true');
+      await shot('custom-budget');
       await score.locator('.cc-review-primary').tap();
       await score.getByText('Charges matched · 1/2',{exact:true}).waitFor();
       await score.getByText('Days with a meal log · 3/3',{exact:true}).waitFor();
