@@ -19,7 +19,7 @@ if(preview) { console.log('Synthetic receipt workspace: '+url('library')); } els
   const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
   const browser=await chromium.launch();
   try {
-    for(const [tab,width] of [['library',390],['snap',1366]]) {
+    for(const [tab,width] of [['library',320],['library',390],['snap',1366]]) {
       const page=await browser.newPage({viewport:{width,height:845},serviceWorkers:'block'});page.setDefaultTimeout(9000);
       const failures=[]; page.on('pageerror',e=>failures.push(e.message)); const external=[];
       await page.route('**/*', r=>{const u=new URL(r.request().url());if(u.origin===base||u.protocol==='data:'||u.protocol==='blob:')return r.continue();external.push(u.href);return r.abort();});
@@ -27,14 +27,61 @@ if(preview) { console.log('Synthetic receipt workspace: '+url('library')); } els
       const query=()=>new URL(page.url()).searchParams;
       // A list row, a charge link, and a direct URL all open the same accessible receipt.
       const focused = locator => locator.and(page.locator(':focus')).waitFor({ state: 'visible' });
-      await workspace.getByRole('button',{name:/^Matched\s*1/}).click();
+      const filters = workspace.getByRole('group',{name:'Filter saved receipts'});
+      for (const name of [/^Cash/, /^All/, /^Matched\s*1/]) {
+        await filters.getByRole('button',{name}).click();
+        assert.equal(await workspace.getByRole('region',{name:'Match receipts'}).count(), 0, 'queue stays out of filtered results');
+      }
       const savedRow = workspace.getByRole('button',{name:/Harbor Bakery/});
+      assert.match(await savedRow.innerText(), /Automatic · Ref c-c-1043/);
+      const row = await savedRow.boundingBox(), bar = await filters.boundingBox();
+      assert.ok(row && bar && row.y - bar.y - bar.height < 24 && row.y >= bar.y + bar.height, 'matched results immediately follow filters');
       await savedRow.focus();
       await page.keyboard.press('Enter');
       const merchant = workspace.getByRole('heading',{name:'Harbor Bakery',level:3});
       await focused(merchant);
       await workspace.getByRole('button',{name:'Close receipt',exact:true}).click();
       await focused(savedRow);
+      await filters.getByRole('button',{name:/^Matched/,pressed:true}).waitFor();
+      if (width === 320) {
+        // Long, device-local drafts are recoverable from the toolbar without displacing saved results.
+        await page.setViewportSize({width:320,height:704});
+        await workspace.getByRole('button',{name:'Add receipt',exact:true}).waitFor();
+        await page.evaluate(async () => {
+          const { receiptDraftStore } = await import('/src/components/cupcake/accountReceiptDraft.ts');
+          const canvas = document.createElement('canvas');
+          canvas.width = 360; canvas.height = 1600;
+          const image = canvas.toDataURL('image/png');
+          await receiptDraftStore().save({ request_id: crypto.randomUUID(), image });
+          await receiptDraftStore().save({ request_id: crypto.randomUUID(), image, localOnly: true });
+        });
+        await page.reload();
+        const addDrafts = page.getByRole('button', {name: /Add receipt.*2 pending/});
+        await addDrafts.waitFor();
+        await filters.getByRole('button',{name:/^Matched/}).click();
+        const first = await savedRow.boundingBox(), dock = await page.locator('nav.cc-nav').boundingBox();
+        assert.ok(first && dock && first.y > 0 && first.y + first.height < dock.y, 'drafts do not push matched results off-screen');
+        await savedRow.click();
+        await focused(merchant);
+        await page.goBack();
+        await focused(savedRow);
+        await filters.getByRole('button',{name:/^Matched/,pressed:true}).waitFor();
+        await addDrafts.click();
+        await workspace.getByAltText('Receipt photo waiting to save').waitFor();
+        await workspace.getByText('Other pending receipt photos (1)').waitFor();
+        await workspace.getByRole('button',{name:'Hide',exact:true}).click();
+        await focused(addDrafts);
+        assert.equal(await workspace.getByAltText('Receipt photo waiting to save').count(),0);
+        await page.goto(url(tab) + '&receiptTab=uploads');
+        await workspace.getByRole('button',{name:'Take receipt photo',exact:true}).waitFor();
+        await workspace.getByAltText('Receipt photo waiting to save').waitFor();
+        await filters.getByRole('button',{name:/^Matched/}).click();
+        await addDrafts.waitFor();
+        assert.equal(query().get('receiptTab'), null);
+        assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms), []);
+        assert.deepEqual(failures,[]);assert.deepEqual(external,[]);await page.close();
+        continue;
+      }
       await page.keyboard.press('Enter');
       await focused(merchant);
       const receiptUrl = page.url();

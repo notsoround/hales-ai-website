@@ -1,0 +1,102 @@
+/* One purchase, one heading. Keep the workspace heading for screen readers. */
+.cc-app[data-entry=account] .cc-receipts:has(> [data-purchase-detail]) > .cc-receipt-top-row {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.cc-app[data-entry=account] .cc-receipts .cc-bank-purchases {
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.cc-app[data-entry=account] .cc-receipts .cc-bank-purchases[data-purchase-detail] {
+  gap: 6px;
+  padding: 10px clamp(12px, 4vw, 22px) 14px;
+  margin-top: 0;
+}
+.cc-bank-purchases .cc-bank-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.cc-app[data-entry=account] .cc-receipts .cc-bank-top h3 {
+  margin: 0;
+  font-size: .88rem;
+  color: var(--cc-text-2);
+  font-weight: 500;
+  scroll-margin-top: 108px;
+}
+.cc-app[data-entry=account] .cc-bank-top .cc-receipt-back { font-size: .9rem; }
+.cc-app[data-entry=account] .cc-bank-purchases .cc-bank-summary {
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--cc-border);
+}
+.cc-bank-purchases .cc-bank-summary > div:first-child { flex: 1 1 7.5rem; }
+.cc-app[data-entry=account] .cc-bank-summary h4 { font-size: 1.06rem; font-weight: 600; line-height: 1.25; }
+.cc-app[data-entry=account] .cc-bank-summary p { margin: 4px 0 0; color: var(--cc-text-2); font-size: .8rem; }
+.cc-app[data-entry=account] .cc-bank-summary > strong {
+  font-size: clamp(1rem, 5vw, 1.35rem);
+  font-weight: 500;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}
+.cc-bank-purchases .cc-bank-ref { margin-inline-start: auto; color: var(--cc-text-2); }
+.cc-app[data-entry=account] .cc-bank-purchases .cc-receipt-evidence { margin: 0; }
+.cc-bank-purchases .cc-receipt-evidence code { display: block; padding: 0 0 8px; }
+.cc-bank-purchases .cc-bank-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  scroll-margin-block: 96px 145px;
+}
+.cc-app[data-entry=account] .cc-bank-choices > :is(p,h4) {
+  line-height: 1.4;
+  margin: 0;
+  font-size: .9rem;
+}
+.cc-app[data-entry=account] .cc-bank-choices > p { color: var(--cc-text-2); }
+.cc-bank-choices > :is(button, a) { scroll-margin-block: 90px 145px; }
+.cc-app[data-entry=account] .cc-bank-choices > .cc-bank-receipt-upload {
+  justify-content: center;
+  gap: 7px;
+  text-align: center;
+}
+.cc-app[data-entry=account] .cc-bank-purchases .cc-bank-purchase-row {
+  min-width: 0;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  padding-block: 10px;
+  scroll-margin-block: 90px 145px;
+}
+.cc-bank-purchases .cc-bank-purchase-row > span:first-child { flex: 1 1 7.5rem; }
+.cc-bank-purchases .cc-bank-purchase-row > span:last-child {
+  margin-inline-start: auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cc-bank-purchases .cc-bank-purchase-row > span:last-child svg { flex: none; color: var(--cc-text-3); }
+.cc-bank-purchases .cc-bank-purchase-row small { font-size: .78rem; line-height: 1.35; margin-top: 3px; }
+.cc-bank-purchases .cc-bank-state[data-linked=true] { color: var(--nx-good, var(--cc-text)); }
+.cc-bank-purchases .cc-bank-state svg { vertical-align: -.12em; margin-right: 4px; }
+.cc-bank-purchases .cc-bank-state span { color: var(--nx-warm, var(--cc-text)); }
+@media (max-width: 360px) {
+  .cc-bank-choices > :is(.cc-primary,.cc-secondary) { padding-inline: 8px; }
+}
+@media (max-height: 690px) and (max-width: 600px) {
+  .cc-app[data-entry=account] .cc-receipts .cc-bank-purchases[data-purchase-detail] {
+    gap: 2px;
+    padding-block: 5px 8px;
+  }
+  .cc-app[data-entry=account] .cc-bank-purchases .cc-bank-summary { padding-block: 4px 8px; }
+  .cc-bank-purchases .cc-bank-choices { gap: 6px; }
+}

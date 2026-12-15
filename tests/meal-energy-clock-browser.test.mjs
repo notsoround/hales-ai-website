@@ -45,12 +45,18 @@ async function run() {
     }));
     const query = new URLSearchParams(location.search);
     const groupNextPhoto = query.has('groupNextPhoto');
-    if (groupNextPhoto) sessionStorage.setItem('synthetic-legacy-seeded', '1');
+    // Importing legacy audio drafts is unrelated to these clock and camera checks.
+    if (groupNextPhoto || query.has('pairedMeals')) sessionStorage.setItem('synthetic-legacy-seeded', '1');
     const priorMeal = meals.at(-1);
     window.cameraMealReads = 0;
     const recentMealRead = groupNextPhoto ? new Promise(resolve => { window.releaseRecentMeal = resolve; }) : null;
     const foodRead = query.has('holdMeals') ? new Promise(resolve => { window.releaseMealHistory = resolve; }) : null;
     if (query.has('emptyMeals')) meals.length = 0;
+    if (query.has('pairedMeals')) {
+      meals.splice(2);
+      meals[0].description = 'Lentil bowl with spinach, tomatoes, roasted pumpkin seeds and sourdough';
+      meals[1].description = 'Cinnamon pear, yogurt and granola with honey and walnuts';
+    }
     const mixed = query.has('mixedClock');
     if (mixed) {
       const [known, unknown] = meals;
@@ -142,6 +148,55 @@ async function run() {
       }
     };
   });
+  async function pairedMeals() {
+    await page.setViewportSize({ width: 384, height: 752 });
+    await page.goto(base + '/cupcake/account?tab=feed&pairedMeals=1');
+    await page.locator('.nx-md-face').waitFor();
+    await setLab(true);
+    await page.locator('.cc-clock-band g').nth(1).waitFor();
+    await page.locator('.cc-dial-clock-disclosure > summary').click();
+    const readRows = async selector => {
+      const items = page.locator(selector + ' .cc-clock-item');
+      await items.nth(1).waitFor();
+      const rows = await items.evaluateAll(nodes => nodes.map(item => {
+        const track = item.querySelector('.cc-meal-clock-track');
+        const fill = track.firstElementChild;
+        const { width, height } = track.getBoundingClientRect();
+        const ring = document.querySelector('.cc-clock-band g[data-meal-id="' + item.dataset.mealId + '"] .cc-clock-band-fill');
+        return {
+          id: item.dataset.mealId, name: item.querySelector('strong').textContent,
+          time: item.querySelector('time').textContent, amount: item.querySelector('.cc-meal-clock-meta > span').textContent,
+          width, height, color: getComputedStyle(fill).backgroundColor,
+          bar: fill.getBoundingClientRect().width / width, ring: Number(ring.getAttribute('stroke-dasharray').split(' ')[0]),
+        };
+      }));
+      assert.equal(rows.length, 2);
+      for (const row of rows) {
+        assert.match(row.time, /[AP]M CST/);
+        assert.match(row.amount, /^Est\. \d+ kcal left$/);
+        assert.ok(row.width >= 140 && row.height >= 4, JSON.stringify(row));
+        assert.ok(row.bar > 0 && row.bar < 1 && Math.abs(row.bar - row.ring) < .001, JSON.stringify(row));
+      }
+      return rows;
+    };
+    const today = await readRows('.cc-dial-clock-panel');
+    if (process.env.CUPCAKE_RING_SCREENSHOTS) await page.screenshot({path: join(process.env.CUPCAKE_RING_SCREENSHOTS, 'today-rows.png')});
+    const visible = await page.locator('.cc-clock-meal-choice').evaluateAll(buttons => buttons.map(button => {
+      const {left, bottom, width} = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(left + width / 2, bottom - 5));
+    }));
+    assert.deepEqual(visible, [true, true], 'Both meals fit above the navigation without extra scrolling');
+    await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
+    await page.locator('.cc-clock-band g').nth(1).waitFor();
+    const food = await readRows('.cc-meal-clock-list');
+    if (process.env.CUPCAKE_RING_SCREENSHOTS) await page.screenshot({path: join(process.env.CUPCAKE_RING_SCREENSHOTS, 'food-rows.png')});
+    for (let i = 0; i < today.length; i++) {
+      for (const key of ['id','name','time','width','height','color']) assert.equal(today[i][key], food[i][key], key);
+      assert.ok(Math.abs(today[i].bar - food[i].bar) < .01);
+    }
+    console.log('Today and Food share the two visible meal bars, rings, times and estimates at 384 × 752.');
+  }
+  if (process.argv.includes('--meal-bars')) return pairedMeals();
   // An unread meal history cannot establish zero calories or an empty fasting record.
   // Leave Food while its actual upload is queued. Today must pick up the worker result by reading it.
   for (const grouped of coursesOnly ? [true] : [false, true]) {
@@ -294,9 +349,11 @@ async function run() {
     await page.locator('nav button[data-nav="feed"]').click();
     await page.getByRole('tab', { name: /^Calories/i }).click();
   };
-  const setLab = enabled => page.evaluate(async mode => {
-    (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', mode);
-  }, enabled);
+  function setLab(enabled) {
+    return page.evaluate(async mode => {
+      (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', mode);
+    }, enabled);
+  }
   const waitForFoodCalories = expected => page.waitForFunction(value => document.querySelector('.nx-food-hero-num')?.textContent.trim() === value + 'kcal', expected);
   const expectPrimary = async (locator, expected) => {
     await locator.filter({ hasText: expected.toLocaleString('en-US') }).waitFor();
@@ -565,6 +622,7 @@ async function run() {
     await saved.getByRole('button', {name:'Close meal details'}).click();
     await pear.locator('summary').click();
     const spread = card.locator('.cc-meal-clock-entry').filter({ hasText: 'Sunflower spread' });
+    assert.equal(await spread.locator('.cc-meal-clock-track').count(), 0, 'Unknown calories never look depleted');
     await spread.locator('summary').filter({ hasText: 'Calories needed' }).focus();
     await page.keyboard.press('Space');
     await spread.getByRole('button', { name: 'Estimate nutrition' }).click();
@@ -574,7 +632,7 @@ async function run() {
     await saved.getByRole('button', { name: 'Close meal details' }).click();
     await today();
     await page.locator('.cc-dial-clock-disclosure > summary').click();
-    const line = page.getByRole('list', { name: 'Recent meals on the clock' }).locator('li span').filter({ hasText: 'Cinnamon pear' });
+    const line = page.getByRole('list', { name: 'Recent meals on the clock' }).locator('.cc-clock-item-name').filter({ hasText: 'Cinnamon pear' });
     assert.ok(await line.evaluate(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).webkitLineClamp === '2'));
     await page.getByRole('button', { name: 'Open meal clock in Food' }).click();
     await card.locator('.cc-meal-clock-entry').filter({ hasText: 'Cinnamon pear' }).waitFor();
@@ -583,7 +641,7 @@ async function run() {
   const hero = page.getByRole('region', { name: 'Food summary' });
   const retryHistory = hero.getByRole('button', { name:'Try again', exact:true });
   await retryHistory.waitFor();
-  assert.match(await hero.locator('.nx-food-hero-sub').innerText(), /Synthetic interrupted meal read|Couldn’t reach Cupcake right now/);
+  await hero.locator('.nx-food-hero-sub').filter({hasText: /Synthetic interrupted meal read|Couldn’t reach Cupcake right now/}).waitFor();
   assert.equal(await hero.locator('.nx-food-hero-num').innerText(), '—');
   await page.evaluate(() => { window.mealHistoryOffline = false; });
   await retryHistory.click();
@@ -613,6 +671,7 @@ async function run() {
   await page.goto(base + '/cupcake/account?tab=snap&withBurn=1&mixedClock=1');
   await foodFace.filter({hasText:'150'}).waitFor();
   assert.equal(await summaryBalance.count(), 0, 'Incomplete calories must not imply a deficit');
+  await pairedMeals();
   console.log('Illustration viewer passed two-finger zoom and pan, Fit, keyboard zoom, Back, Forward, Close, Escape and thumbnail focus restoration.');
   console.log('Pending described meal settled on each open screen without navigation, manual application or a second save.');
   console.log('Mobile dark and desktop light clock disclosures, keyboard control, saved illustration and existing-meal nutrition review with zero writes passed.');

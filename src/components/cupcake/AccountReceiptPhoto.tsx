@@ -23,7 +23,12 @@ function showReceipt(receiptId: string) {
 }
 
 /** compact: once the account has saved receipts, start as one "Add receipt" button so the list stays above the fold. */
-export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = false }: { onSaved: (receiptId: string) => void; compact?: boolean; focusUpload?: boolean }) {
+export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = false, onExpand }: {
+  onSaved: (receiptId: string) => void;
+  compact?: boolean;
+  focusUpload?: boolean;
+  onExpand?: (expanded: boolean) => void;
+}) {
   const [store] = useState(receiptDraftStore);
   const [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<ReceiptPhotoIntent[]>([]);
@@ -37,6 +42,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   const [replacing, setReplacing] = useState<ReceiptPhotoIntent | null>(null);
   const [expanded, setExpanded] = useState(false);
   const optionsId = useId();
+  const addButton = useRef<HTMLButtonElement>(null);
   const recovery = useRef<HTMLElement>(null);
   const takePhoto = useRef<HTMLButtonElement>(null);
   const sending = useRef(false);
@@ -65,7 +71,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   useEffect(() => {
     if (loading || !focusUpload) return;
     recovery.current?.focus({ preventScroll: true });
-    recovery.current?.scrollIntoView({ block: 'center' });
+    takePhoto.current?.scrollIntoView({ block: 'center' });
   }, [focusUpload, loading]);
 
   async function finishSavedDraft(original: ReceiptPhotoIntent, receiptId: string) {
@@ -155,14 +161,25 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     take(); window.addEventListener(RECEIPT_PHOTO_QUEUED, take);
     return () => window.removeEventListener(RECEIPT_PHOTO_QUEUED, take);
   }, [busy, loading]);
-  // Anything in progress or waiting (a pending photo, an error, a fresh save) always shows in full.
-  const collapsed = compact && !expanded && !intent && !busy && !error && !saved && drafts.length === 0;
+  // Restored drafts stay recoverable without pushing the filters offscreen. Never hide a live upload or an error.
+  const canCollapse = compact && !busy && !checking && !error && !cameraOpen;
+  const collapsed = canCollapse && !focusUpload && !expanded && !saved;
+  const toggle = (open: boolean) => {
+    flushSync(() => {
+      if (!open) setSaved(null);
+      (onExpand ?? setExpanded)(open);
+    });
+    (open ? takePhoto : addButton).current?.focus();
+  };
   return <section ref={recovery} tabIndex={-1} aria-label="Add a receipt">
     {collapsed ? <div className="cc-action-row">
-      <button type="button" className="cc-primary" aria-expanded="false" aria-controls={optionsId} disabled={loading}
-        onClick={() => { flushSync(() => setExpanded(true)); takePhoto.current?.focus(); }}>Add receipt</button>
+      <button type="button" className="cc-primary" ref={addButton} aria-expanded="false" aria-controls={optionsId} disabled={loading}
+        onClick={() => toggle(true)}>Add receipt{drafts.length > 0 && <span>{drafts.length} pending</span>}</button>
     </div> : <>
-    <strong>Add a receipt photo</strong>
+    <div className="cc-receipt-upload-heading">
+      <strong>Add a receipt photo</strong>
+      {canCollapse && <button type="button" className="cc-text-button" aria-expanded="true" aria-controls={optionsId} onClick={() => toggle(false)}>Hide</button>}
+    </div>
     <p className="cc-muted">Your photo will be saved to your account and sent to an AI provider to read the receipt. Compare it with your saved transactions afterward.</p>
     <div className="cc-action-row" id={optionsId}>
       <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => { setReplacing(null); setCameraOpen(true); }}>Take photo</button>
@@ -185,7 +202,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       </div>
     </div>}
     {error && <p role="alert" className="cc-error">{error}</p>}
-    {intent && <div>
+    {!collapsed && intent && <div>
       <img className="cc-receipt-photo" src={intent.image} alt="Receipt photo waiting to save" />
       <p className="cc-muted">{intent.localOnly ? 'On this device · ready to send.' : 'The original may already be saved. Open the receipt to check its details, or retry the same photo.'}</p>
       <div className="cc-action-row">
@@ -195,7 +212,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
           : <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void openPending(intent)}>{checking ? 'Checking…' : 'Open receipt'}</button>}
       </div>
     </div>}
-    {drafts.filter(row => row.request_id !== intent?.request_id).length > 0 && <details>
+    {!collapsed && drafts.filter(row => row.request_id !== intent?.request_id).length > 0 && <details>
       <summary>Other pending receipt photos ({drafts.filter(row => row.request_id !== intent?.request_id).length})</summary>
       {drafts.filter(row => row.request_id !== intent?.request_id).map((row, index) => <button key={row.request_id} type="button" className="cc-text-button" disabled={busy || checking} onClick={() => { setIntent(row); setError(''); setSaved(null); }}>Pending photo {index + 1}</button>)}
     </details>}

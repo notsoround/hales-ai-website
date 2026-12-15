@@ -1,4 +1,8 @@
-import type { MealEnergyClock } from './mealEnergyClock';
+import type { MealClockRow, MealEnergyClock } from './mealEnergyClock';
+
+export function clockKcal(value: number) {
+  return value > 0 && value < 1 ? '<1' : Math.round(value).toLocaleString();
+}
 
 // The same meal keeps its hue on both dials and in its Food detail row as other meals come and go.
 export function mealDialColor(id: string): string {
@@ -9,21 +13,28 @@ export function mealDialColor(id: string): string {
   return `hsl(${hue} 66% var(--cc-clock-lightness, 64%))`;
 }
 
-type BandSegment = { id: string; kcal: number; remaining: number };
+export function mealClockEntry({ meal, kcal, remainingKcal }: MealClockRow) {
+  const name = meal.description || 'Logged meal';
+  return {
+    id: meal.id, name: meal.sameMealAs ? `Another course · ${name}` : name,
+    consumedAt: meal.consumedAt, estimating: meal.nutritionEstimateStatus === 'pending',
+    kcal, remaining: remainingKcal,
+    fraction: kcal !== null && kcal > 0 && remainingKcal !== null ? Math.min(1, Math.max(0, remainingKcal / kcal)) : null,
+  };
+}
+
+/** Use the same denominator on every surface, including meals omitted from a crowded dial. */
+export function mealClockFraction(clock: MealEnergyClock) {
+  const original = clock.rows.reduce((sum, row) => sum + (row.remainingKcal === null ? 0 : row.kcal ?? 0), 0);
+  return original > 0 ? Math.min(1, Math.max(0, (clock.remainingKcal ?? 0) / original)) : 0;
+}
+
 export function mealClockBand(clock: MealEnergyClock) {
-  const active: BandSegment[] = [];
-  for (const row of clock.rows) {
-    if (row.kcal !== null && row.kcal > 0 && row.remainingKcal !== null && row.remainingKcal > 0) {
-      active.push({ id: row.meal.id, kcal: row.kcal, remaining: row.remainingKcal });
-    }
-  }
+  const entries = clock.rows.map(mealClockEntry);
+  const active = entries.filter(row => row.fraction !== null && row.fraction > 0);
   // Preserve both ends of the timeline on a crowded phone dial. The list includes every meal.
   const segments = active.length > 8 ? [active[0]!, ...active.slice(-7)] : active;
-  const original = active.reduce((sum, row) => sum + row.kcal, 0);
-  const fraction = original > 0 ? (clock.remainingKcal ?? 0) / original : 0;
-  const preview = clock.rows.slice().reverse().map(({ meal, kcal, remainingKcal }) => ({
-    id: meal.id, name: meal.description || 'Logged meal', caloriesKnown: kcal !== null, estimating: meal.nutritionEstimateStatus==='pending', remaining: remainingKcal,
-  }));
-  return { preview, segments, count: active.length, remaining: clock.remainingKcal, partial: clock.partial, finish: clock.finish, fraction };
+  return { preview: entries.reverse(), segments, count: active.length, remaining: clock.remainingKcal,
+    partial: clock.partial, finish: clock.finish, fraction: mealClockFraction(clock) };
 }
 export type MealClockBandData = ReturnType<typeof mealClockBand>;

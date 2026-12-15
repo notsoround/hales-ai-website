@@ -28,9 +28,9 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const browser = await chromium.launch();
 const shots = process.env.RECEIPT_DECK_SHOTS;
 try {
-  for (const width of [320, 390, 1280]) {
+  for (const width of [320, 384, 390, 1280]) {
     const open = async mode => {
-      const context = await browser.newContext({ viewport: { width, height: 845 }, serviceWorkers: 'block', hasTouch: width < 500 });
+      const context = await browser.newContext({ viewport: { width, height: width === 384 ? 752 : 845 }, serviceWorkers: 'block', hasTouch: width < 500 });
       const page = await context.newPage(); page.setDefaultTimeout(9000);
       const failures = []; page.on('pageerror', e => failures.push(e.message));
       await page.route('**/*', q => { const u = new URL(q.request().url()); return u.origin === base || u.protocol === 'data:' || u.protocol === 'blob:' ? q.continue() : q.abort(); });
@@ -56,7 +56,15 @@ try {
       await deck.getByText(/identical to another purchase, told apart only by the Ref/).waitFor();
       assert.equal(await deck.getByRole('button', { name: 'Next receipt' }).count(), 0, 'one receipt needs no pager');
       await tidy(page, 'deck exact');
-      if (width === 390) {
+      const controls = workspace.getByRole('group', { name: 'Filter saved receipts' }).getByRole('button');
+      const positions = await controls.evaluateAll(buttons => buttons.map(b => {
+        const { y, height, width } = b.getBoundingClientRect();
+        return { y, height, width, fits: b.scrollWidth <= b.clientWidth + 1 };
+      }));
+      assert.equal(positions.length, 4);
+      assert.ok(positions.every(p => p.y === positions[0].y && p.y < 400 && p.height >= 44 && p.width >= 44 && p.fits),
+        'four filters fit together on the first screen');
+      if (width === 384 || width === 390) {
         const button = await deck.getByRole('button', { name: 'Yes, it’s a match' }).boundingBox();
         const nav = await page.locator('nav.cc-nav').boundingBox();
         assert.ok(button && nav && button.y + button.height <= nav.y,
@@ -67,6 +75,8 @@ try {
           const box = await check.boundingBox();
           assert.ok(box && box.y >= 0 && box.y + box.height <= button.y, 'checks appear above confirmation');
         }
+        const warning = await deck.locator('.cc-deck-why').boundingBox();
+        assert.ok(warning && warning.y + warning.height <= button.y, 'the duplicate-charge warning stays above confirmation');
         await deck.getByRole('button', { name: 'Open receipt' }).click();
         await workspace.locator('.cc-receipt-extra > summary').click();
         const merchantUrl = page.url();
@@ -172,5 +182,5 @@ try {
       void workspace;
     }
   }
-  console.log('PASS: match deck shows one receipt with its possible bank match, confirms exact candidates in one tap, requires manual review for leads, cycles candidates, moves by arrows, keys and swipe, routes to search, cash and the full receipt, at 320, 390 and 1280 px. Synthetic only.');
+  console.log('PASS: match deck shows one receipt with its possible bank match, confirms exact candidates in one tap, requires manual review for leads, cycles candidates, moves by arrows, keys and swipe, routes to search, cash and the full receipt, at 320, 384, 390 and 1280 px. Synthetic only.');
 } finally { await browser.close(); await server.close(); rmSync(cacheDir, { recursive: true, force: true }); }

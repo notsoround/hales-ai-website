@@ -150,11 +150,18 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       const meal = hero.locator('.cc-meal-clock > details');
       assert.equal(await meal.evaluate(details => details.open), false);
       await meal.locator(':scope > summary').click();
+      const mealRow = meal.locator('.cc-clock-item').filter({ hasText: 'Synthetic lentil bowl' });
+      await mealRow.getByText('Est. 505 kcal left', {exact:true}).waitFor();
+      await mealRow.getByText('7:15 PM CST', {exact:true}).waitFor();
+      const rowFill = () => mealRow.locator('.cc-meal-clock-track').evaluate(bar =>
+        bar.firstElementChild.getBoundingClientRect().width / bar.getBoundingClientRect().width);
+      assert(Math.abs((await rowFill()) - originalFill) < .001, 'Clock row and meal ring must agree');
       await meal.getByText('How the clock works').click();
       await meal.getByText(/Your daily expenditure estimate already includes activity/).waitFor();
       await page.clock.runFor(60_000);
       await hero.getByText('46 m since latest meal entry', { exact: true }).waitFor();
       assert(Number((await ring.getAttribute('stroke-dasharray')).split(' ')[0]) < originalFill, 'The actual meal ring depletes as time passes');
+      assert((await rowFill()) < originalFill, 'The matching bar depletes too');
 
       await last.click();
       const detail = page.getByRole('dialog');

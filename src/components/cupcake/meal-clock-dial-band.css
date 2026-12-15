@@ -31,26 +31,31 @@
 .cc-dial-clock-disclosure[open] > summary svg:last-child { transform: rotate(180deg); }
 .cc-dial-clock-panel { padding: 0 12px; text-align: start; color: var(--nx-ink-2); font: 500 13px/1.45 var(--nx-text); }
 .cc-dial-clock-panel ul { list-style: none; margin: 0; padding: 0; }
-.cc-dial-clock-panel li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--nx-hair); }
-.cc-dial-clock-panel li span { min-width: 0; overflow-wrap: anywhere; }
+.cc-dial-clock-panel li { border-bottom: 1px solid var(--nx-hair); }
+.cc-clock-item { display: grid; gap: 3px; min-width: 0; width: 100%; }
+.cc-clock-item-name { color: var(--nx-ink); font: 600 15px/1.3 var(--nx-text); overflow-wrap: anywhere; }
 /* Preserve the full text in the DOM. Opening a Food row removes the visual clamp. */
-.cc-dial-clock-panel li span, .cc-meal-clock-entry:not([open]) .cc-meal-clock-row strong {
+.cc-clock-meal-choice .cc-clock-item-name, .cc-meal-clock-entry:not([open]) .cc-clock-item-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.cc-dial-clock-panel li strong { flex: none; color: var(--nx-ink); font-variant-numeric: tabular-nums; }
-
-
-.cc-dial-clock-panel li:has(.cc-clock-meal-choice) { padding: 0; }
+.cc-meal-clock-meta {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px;
+  color: var(--nx-ink-2); font: 500 12px/1.45 var(--nx-text); font-variant-numeric: tabular-nums;
+}
+.cc-meal-clock-meta > span { color: var(--nx-ink); font-weight: 600; }
+.cc-meal-clock-track {
+  display: block; width: min(100%, 160px); height: 5px; margin: 2px 0;
+  background: color-mix(in srgb, var(--nx-ink) 16%, transparent); border-radius: 8px; overflow: hidden;
+}
+.cc-meal-clock-track > span { display: block; height: 100%; border-radius: inherit; }
 .cc-app[data-entry=account] .cc-clock-meal-choice {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
-  padding: 5px 3px; border: 0; border-radius: 5px; background: transparent;
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 48px;
+  padding: 7px 0; border: 0; border-radius: 5px; background: transparent;
   box-shadow: none; color: var(--nx-ink-2); font: inherit; text-align: left; cursor: pointer;
 }
-.cc-clock-meal-choice i { width: 5px; height: 12px; border-radius: 3px; flex: none; }
-.cc-clock-meal-choice strong { margin-inline-start: auto; }
 .cc-clock-meal-choice svg { flex: none; color: var(--nx-ink-3); }
 .cc-clock-meal-choice:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -2px; }
 
