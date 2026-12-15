@@ -77,7 +77,7 @@ function PhotoChoiceSheet({ choice, busy, error, onChoose, onDismiss, onDiscard 
 }
 
 export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followupActive = true }: {
-  compact?: boolean; followupActive?: boolean; onSaved: () => void; onOpenMeal?: (mealId: string) => void;
+  compact?: boolean; followupActive?: boolean; onSaved?: () => void; onOpenMeal?: (mealId: string) => void;
 }) {
   const [store] = useState(photoDraftStore), [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<PhotoIntent[]>([]), [intent, setIntent] = useState<PhotoIntent | null>(null);
@@ -145,7 +145,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
           && !document.querySelector('dialog[open], [aria-modal="true"]')) setFollowupMeal(saved.meal.id);
       }
     }
-    await reloadDrafts(); notifyMealLogged(saved.meal.id); onSavedRef.current();
+    await reloadDrafts(); notifyMealLogged(saved.meal.id); onSavedRef.current?.();
   }, [active, store, reloadDrafts]);
   const check = useCallback(async (original: PhotoIntent) => {
     active(); if (current.current?.request_id !== original.request_id || completed.current.has(original.request_id)) return; setError(''); setMissing(false);
@@ -205,7 +205,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
         if (saved.meal?.id !== result.attachedMealId || !saved.meal.imageStored) throw Error('The original photo is not available yet. Check it again.');
         await store.remove(original.request_id); active();
         void removeReviewPhoto(original.request_id,captureStorageScope()).catch(()=>undefined);
-        completed.current.add(original.request_id); setReceipt(saved.meal); await reloadDrafts(); notifyDataChanged('food'); onSavedRef.current();
+        completed.current.add(original.request_id); setReceipt(saved.meal); await reloadDrafts(); notifyDataChanged('food'); onSavedRef.current?.();
       } else await accept(await accountFoodPhoto<PhotoResult>({ ...original }), original);
     }
     catch (cause) {
@@ -372,7 +372,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       onClose={() => setFollowupMeal(null)} returnFocus={() => canOpenFollowup.current ? questionButton.current || receiptHeading.current : null}
       onReadback={(updated, message) => {
         setReceipt(previous => previous?.id === updated.id ? updated : previous);
-        setFollowupNotice(message || ''); notifyDataChanged('food'); onSavedRef.current();
+        setFollowupNotice(message || ''); notifyDataChanged('food'); onSavedRef.current?.();
       }}/>}
     {savedChoices.filter(row => row.request_id !== choice?.photo.request_id).map(row =>
       <button key={row.request_id} type="button" className="cc-secondary" disabled={busy || !!choice} onClick={() => void reviewChoice(row)}

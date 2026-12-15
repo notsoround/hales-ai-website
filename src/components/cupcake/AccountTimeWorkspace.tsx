@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Coins, Moon, Timer, Utensils } from 'lucide-react';
 import { sessionSnapshot, subscribeSession } from './accountSession';
-import { notifyDataChanged, useDataChanged } from './dataChanges';
+import { useDataChanged } from './dataChanges';
 import { fastingWindow } from './fastingScheduleModel';
 import { openLibraryReceipts } from './library';
 import { MealClockDialBand } from './MealClockDialBand';
@@ -40,7 +41,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
   const [screenTimeCoverage, setScreenTimeCoverage] = useState<ScreenTimeCoverage>('checking');
   const [spendRevision, setSpendRevision] = useState(0);
   const mealTrigger = useRef<HTMLElement | null>(null);
-  const sourcesSummary = useRef<HTMLElement | null>(null);
+  const sleepHistory = useRef<HTMLElement>(null);
   const { history, settings, loading, error, reload } = useNutritionData();
   const { clock, activity } = useMealEnergyClock(history, settings, now, true, true);
   const today = nutritionDay(new Date(now));
@@ -63,6 +64,12 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
   const pending = spend ? pendingActivity(spend).preview : '';
   const waiting = waitingOnAlerts(spend);
   const bankChecked = bankCheckLabel(spend?.coverage.bankCheckedAt);
+  const showSleepHistory = () => {
+    // Only the shortcut should move focus. Open the disclosure before measuring its contents.
+    flushSync(() => setSleepHistoryOpen(true));
+    sleepHistory.current?.focus({ preventScroll: true });
+    sleepHistory.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  };
   const openMeal = (id: string, trigger: HTMLElement) => {
     mealTrigger.current = trigger;
     setMealId(id);
@@ -116,7 +123,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
           <strong>{durationLabel(sleepMinutes)}</strong><ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="cc-time-reading-body">
           <SleepReading sleep={sleep.sleep} />
-          <button type="button" className="cc-secondary" onClick={() => { setSleepHistoryOpen(true); sourcesSummary.current?.focus(); }}>Sleep history</button>
+          <button type="button" className="cc-secondary" onClick={showSleepHistory}>Sleep history</button>
         </div>
       </details>}
       <AccountScreenTime refreshDay={today} compact onCoverage={setScreenTimeCoverage} />
@@ -140,7 +147,7 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
       </details>}
     </div>
     <details className="cc-time-sources" open={sleepHistoryOpen || undefined} onToggle={event => setSleepHistoryOpen(event.currentTarget.open)}>
-      <summary ref={sourcesSummary}>Sources and history <ChevronDown size={16} aria-hidden="true" /></summary>
+      <summary>Sources and history <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="cc-time-reading-body">
         {!lastMeal && <p>{loading || (!history && !error) ? 'Checking your meal log…' : !history ? 'Couldn’t load your meal log.' : 'No confirmed meal with a saved eating time.'}</p>}
         {error && <p>{error} <button type="button" onClick={() => void reload()}>Retry meal log</button></p>}
@@ -153,11 +160,13 @@ function AccountTimeReading({ onOpenFood, onOpenSleep, onOpenSpending = () => op
           <button className="cc-secondary" type="button" onClick={onOpenFood}>Food log</button>
           <button className="cc-secondary" type="button" onClick={onOpenSpending}>Receipts and bank history</button>
         </div>
-        {sleepHistoryOpen && <SleepHistory today={today} onOpenSleep={onOpenSleep} />}
+        {sleepHistoryOpen && <section ref={sleepHistory} tabIndex={-1} className="cc-time-sleep-history" aria-label="Sleep history">
+          <SleepHistory today={today} current={sleep} onOpenSleep={onOpenSleep} />
+        </section>}
       </div>
     </details>
     {mealId && <SavedMealDialog mealId={mealId} meals={history?.meals ?? []} onSelect={setMealId}
-      onClose={() => setMealId(null)} returnFocus={mealTrigger} onUpdated={() => notifyDataChanged('food')} />}
+      onClose={() => setMealId(null)} returnFocus={mealTrigger} />}
   </section>;
 }
 
@@ -203,18 +212,20 @@ function SleepReading({ sleep }: { sleep: DailySleep }) {
   </>;
 }
 
-function SleepHistory({ today, onOpenSleep }: Pick<TimeWorkspaceProps, 'onOpenSleep'> & { today: string }) {
+function SleepHistory({ today, current, onOpenSleep }: Pick<TimeWorkspaceProps, 'onOpenSleep'> & {
+  today: string; current: ReturnType<typeof useDailySleep>;
+}) {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const dateId = useId();
   const day = selectedDay ?? today;
-  const { sleep, loading, error, retry } = useDailySleep(day);
-  const minutes = sleepDuration(sleep);
-  const unavailable = error || sleep?.status === 'unavailable';
   const selectDay = (value: string) => {
     if (validDay(value) && value >= EARLIEST_SLEEP_DATE && value <= today) setSelectedDay(value === today ? null : value);
   };
-  return <section className="cc-time-sleep-history" aria-label="Sleep history">
-    <h2>Sleep history</h2>
+  return <>
+    <div className="cc-time-sleep-heading">
+      <h2>Sleep history</h2>
+      <button className="cc-secondary" type="button" onClick={() => onOpenSleep(day)}>Fitness <ChevronRight size={15} aria-hidden="true" /></button>
+    </div>
     <label htmlFor={dateId}>Sleep date</label>
     <div className="cc-time-date-controls">
       <button type="button" className="cc-secondary" aria-label="Previous sleep date" disabled={day === EARLIEST_SLEEP_DATE} onClick={() => selectDay(addDays(day, -1))}>
@@ -225,12 +236,22 @@ function SleepHistory({ today, onOpenSleep }: Pick<TimeWorkspaceProps, 'onOpenSl
         <ChevronRight size={19} aria-hidden="true" />
       </button>
     </div>
-    {loading ? <p role="status">Checking sleep…</p> :
-      unavailable ? <p role="status">Couldn’t load sleep for this date. <button type="button" onClick={retry}>Retry sleep</button></p> :
-      sleep?.status === 'recorded' ? <>
-        <p>{minutes === null ? 'Sleep recorded. Duration unavailable.' : durationLabel(minutes) + (recordedSleepMinutes(sleep) === null ? ' session' : ' asleep')}</p>
-        <SleepReading sleep={sleep} />
-      </> : <p role="status">{sleep?.reason === 'collecting' ? 'Phone is still collecting sleep.' : 'No sleep recorded for this date.'}</p>}
-    <button className="cc-secondary" type="button" onClick={() => onOpenSleep(day)}>Fitness <ChevronRight size={15} aria-hidden="true" /></button>
-  </section>;
+    {day === today ? <SleepResult {...current} /> : <EarlierSleep day={day} />}
+  </>;
+}
+
+function EarlierSleep({ day }: { day: string }) {
+  const reading = useDailySleep(day);
+  return <SleepResult {...reading} />;
+}
+
+function SleepResult({ sleep, loading, error, retry }: ReturnType<typeof useDailySleep>) {
+  if (loading) return <p role="status">Checking sleep…</p>;
+  if (error || sleep?.status === 'unavailable') return <p role="status">Couldn’t load sleep for this date. <button type="button" onClick={retry}>Retry sleep</button></p>;
+  if (sleep?.status !== 'recorded') return <p role="status">{sleep?.reason === 'collecting' ? 'Phone is still collecting sleep.' : 'No sleep recorded for this date.'}</p>;
+  const minutes = sleepDuration(sleep);
+  return <>
+    <p>{minutes === null ? 'Sleep recorded. Duration unavailable.' : durationLabel(minutes) + (recordedSleepMinutes(sleep) === null ? ' session' : ' asleep')}</p>
+    <SleepReading sleep={sleep} />
+  </>;
 }

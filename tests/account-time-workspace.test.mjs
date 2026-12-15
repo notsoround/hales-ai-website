@@ -165,11 +165,14 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       await page.locator('.cc-time-readings summary').filter({ hasText: /^Sleep/ }).click();
       await page.getByText('Phone estimate', { exact: true }).waitFor();
       await page.getByText(/Phone estimate ended/).waitFor();
+      const recapReads = () => page.evaluate(() => window.clockFixture.reads.filter(row => row.action === 'daily_recap').length);
+      const beforeHistory = await recapReads();
       await page.getByRole('button', { name: 'Sleep history' }).click();
       const sleep = page.getByRole('region', { name: 'Sleep history', exact: true });
       const date = sleep.getByLabel('Sleep date', { exact: true });
       assert.equal(await date.inputValue(), '2026-12-05', 'Account date stays in Central time over UTC midnight');
       await sleep.getByText('7 h 35 m asleep', { exact: true }).waitFor();
+      assert.equal(await recapReads(), beforeHistory, 'Clock already has the current sleep reading');
       assert.equal(await sleep.getByRole('button', { name: 'Next sleep date' }).isDisabled(), true);
       await sleep.getByRole('button', { name: 'Previous sleep date' }).click();
       await sleep.getByText('RingConn estimate', { exact: true }).waitFor();
@@ -243,6 +246,8 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       assert.equal(await hero.getByText('Outside the 16-hour view', { exact: true }).count(), 0);
       await hero.getByText('32.4 g protein logged', { exact: true }).waitFor();
       await last.getByText('7:15 PM CST', { exact: true }).waitFor();
+      // The Chicago date changed. A fresh day-scoped snapshot can remount this disclosure.
+      if (!await meal.evaluate(details => details.open)) await meal.locator(':scope > summary').click();
       await meal.getByText('Estimated balance at zero', { exact: true }).waitFor();
     } finally {
       await browser.close();

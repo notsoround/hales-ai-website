@@ -45,6 +45,12 @@ try {
     };
     window.fetch = (input, init) => {
       const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      if (window.clockMeal && body.action === 'food_history') return answer({
+        meals: [{ id: 'meal_' + '1'.repeat(32), description: 'Synthetic lunch', source: 'account-photo-estimate',
+          consumedAt: '2026-03-18T15:00:00Z', accountLoggedAt: '2026-03-18T15:15:00Z', logDestination: 'account-local',
+          logState: 'logged', countedInTotals: true, imageStored: false, total: { calories: 580, protein_g: 32 } }],
+        total: 1, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0,
+      });
       if (body.action === 'daily_commitment_get') {
         const goal = { '2026-03-18': 'Walk 12,000 steps today', '2026-03-17': '6,000 steps' }[body.day];
         return answer({ day: body.day, revision: 1, commitment: goal ? {
@@ -87,20 +93,60 @@ try {
   await button(/Mon, Mar 16, 4,000 steps/, steps).click();
   await steps.getByText(/8,000 goal \(50%\)/).waitFor();
   console.log('PASS Session-only stays unscored. Today and Fitness use the dated goal, including a manually completed goal and the default.');
+  await page.evaluate(() => { window.clockMeal = true; });
+  await page.setViewportSize({ width: 384, height: 752 });
+  await page.locator('.cc-account-nav-notice').waitFor();
+  const assertHistoryLanding = async history => {
+    // Measure before any click or fill can silently scroll a buried control into view.
+    const result = await history.evaluate(region => {
+      const dock = document.querySelector('.cc-account-nav').getBoundingClientRect().top;
+      const header = document.querySelector('.cc-top').getBoundingClientRect().bottom;
+      const controls = [...region.querySelectorAll('button,input')].map(el => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return { top: box.top, bottom: box.bottom, visible: box.top >= header && box.bottom <= dock && el.contains(hit) };
+      });
+      return { dock, header, controls, focused: document.activeElement === region };
+    });
+
+    assert.equal(result.controls.length, 4);
+    assert(result.controls.every(control => control.visible), 'Sleep controls and Fitness should clear the dock ' + JSON.stringify(result));
+    assert(result.focused, 'The sleep history shortcut should focus the matching region');
+  };
   for (const [day, expected] of [
     ['17', /6 h 48 m.*asleep.*RingConn estimate/is],
     ['16', /No sleep recorded for this date/i],
     ['15', /5 h 52 m.*asleep.*Phone estimate/is],
   ]) {
+    if (day === '15') await page.setViewportSize({ width: 320, height: 640 });
     await button('Clock').click();
+    await button(/Synthetic lunch/).waitFor();
     const summary = page.locator('.cc-time-reading-panel').filter({ hasText: 'Sleep' });
     await summary.locator('summary').click();
     assert.match(await summary.innerText(), /session.*6 h 23 m.*Health Connect/is);
-    await button('Sleep history').click();
     const history = page.getByRole('region', { name: 'Sleep history' });
-    await history.getByLabel('Sleep date', { exact: true }).fill('2026-03-' + day);
+    if (day === '16') {
+      const sources = page.getByText('Sources and history', { exact: true });
+      await sources.click();
+      await history.waitFor();
+      assert(await sources.evaluate(el => el === document.activeElement), 'Opening Sources alone should keep focus on its summary');
+      await sources.click();
+      await history.waitFor({ state: 'detached' });
+    }
+    await button('Sleep history').click();
+    await history.getByText(/Health Connect/).waitFor();
+    await assertHistoryLanding(history);
+    if (day === '17') {
+      await button('Previous sleep date', history).click();
+      await history.getByText('RingConn estimate').waitFor();
+      await button('Sleep history').click();
+      await assertHistoryLanding(history);
+    } else {
+      await history.getByLabel('Sleep date', { exact: true }).fill('2026-03-' + day);
+    }
     await history.getByText(expected.source.startsWith('No') ? /No sleep/ : /asleep/).waitFor();
     assert.match(await history.innerText(), expected);
+    assert.equal(await history.getByLabel('Sleep date', { exact: true }).inputValue(), '2026-03-' + day);
     await button('Fitness', history).click();
     await sync.getByText(day === '16' ? /No sleep/ : /asleep/).first().waitFor();
     const text = await sync.innerText();

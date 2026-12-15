@@ -11,7 +11,7 @@ import { DAILY_STEP_GOAL, stepsSourceSummary, stepsUpdatedLabel, type StepsDay }
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
 import { useSubmittedMealPhotos } from './useSubmittedMealPhotos';
-import { notifyDataChanged, useDataChanged } from '../dataChanges';
+import { useDataChanged } from '../dataChanges';
 import { useBackClose } from '../nativeFeel';
 import { PullRefresh } from '../PullRefresh';
 import { Sparkline } from '../design/Visuals';
@@ -65,7 +65,7 @@ const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', curr
 /** "14:05" from the feed becomes "2:05p". Anything else is shown as given. */
 const feedClock = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t); if (!m) return t; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h < 12 ? 'a' : 'p'}`; };
 
-type Nutrition = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; stale?: boolean; historyError?: string; error?: string; reload?: () => void };
+type Nutrition = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; refreshing?: boolean; stale?: boolean; historyError?: string; error?: string; reload?: () => void };
 type SignalErrors = { weight: boolean; steps: boolean; glucose: boolean; nights: boolean };
 type SignalsState = { weightPage: WeightPage | null; body: BodyWeightSummary | null; loaded: boolean; glucose: GlucoseReading[] | null; nights: RingconnNight[] | null; steps: StepsDay | null; errors: SignalErrors };
 type Signals = SignalsState & { retrySignals: () => void; retrySteps: () => void };
@@ -494,9 +494,9 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
   return <section ref={pullArea} className="nx-today" data-compact={more ? true : undefined} aria-label="Today at a glance">
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
-    {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
+    {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} />}
     <div className="nx-day-heading"><header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header><TodayLayout /></div>
-    {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading} onClick={nutrition.reload}>{nutrition.loading ? 'Checking…' : 'Retry food log'}</button>}</p>}
+    {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading || nutrition.refreshing} onClick={nutrition.reload}>{nutrition.loading || nutrition.refreshing ? 'Checking…' : 'Retry food log'}</button>}</p>}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30}
       onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} onSaved={() => setWeighSavedDay(today)} />
     <div className="nx-today-top nx-today-primary">

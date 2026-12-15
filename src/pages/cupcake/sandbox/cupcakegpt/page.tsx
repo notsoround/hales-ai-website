@@ -28,7 +28,7 @@ import type {Body} from '../../../../components/cupcake/robyn/viewerApi';
 import {weightTime} from '../../../../components/cupcake/weightHistoryModel';
 import {QuickReset} from '../../../../components/cupcake/QuickReset';
 import {QuickChat} from '../../../../components/cupcake/QuickChat';
-import {notifyDataChanged,useDataChanged} from '../../../../components/cupcake/dataChanges';
+import {useDataChanged} from '../../../../components/cupcake/dataChanges';
 import {SavedThinkingSection} from '../../../../components/cupcake/LibraryWorkspace';
 // CupcakeGPT — Matt's AI accountability app
 // Chat + food-photo calorie tracking + live feed + week view.
@@ -743,7 +743,7 @@ function TodayHome({onOpenSleep,coachingStyle,onRecapSnapshot,weighRequest,onWei
     <SectionBoundary label="Energy"><TodayEnergy items={items} nutrition={nutrition} exercise={exerciseWithRefresh} openLogRequest={logExerciseRequest}/></SectionBoundary>
     {ACCOUNT_SESSIONS&&<SectionBoundary label="Workout plan"><AccountWorkoutPlan/></SectionBoundary>}
     <SignalSheet open={!!selected} label={selected?.type==='intervention'?'Call details':'Details'} onClose={()=>setSelected(null)}>{selected&&<SignalDetail entry={selected} backLabel="Back to Today" onBack={()=>setSelected(null)} loadMeal={loadMeal} updateIntervention={updateIntervention} onUpdated={()=>{setSelected(null);load();}} onTalkAbout={entry=>{setSelected(null);openTalkAbout(entry);}}/>}</SignalSheet>
-    <SavedMealDialog mealId={selectedMeal} meals={nutrition.history?.meals||[]} onSelect={setSelectedMeal} onClose={()=>setSelectedMeal(null)} onUpdated={()=>{notifyDataChanged('food');void nutrition.reload();load();}}/>
+    <SavedMealDialog mealId={selectedMeal} meals={nutrition.history?.meals||[]} onSelect={setSelectedMeal} onClose={()=>setSelectedMeal(null)}/>
     {!ACCOUNT_SESSIONS&&<SectionBoundary label="Weight"><TodayWeight onOpen={onOpenWeight||(()=>setTab('week'))}/></SectionBoundary>}
     <SectionBoundary label="Body assessment"><BodyAssessmentCard/></SectionBoundary>
     </div>
@@ -778,20 +778,22 @@ const SnapView: React.FC<{ onBack?: () => void; followupActive?: boolean }> = ({
   const [reviewFirst] = useState(foodReviewFirst);
   const fileRef = useRef<HTMLInputElement>(null); const cameraRef = useRef<HTMLInputElement>(null);
 
-  const loadRecentMeals = useCallback(async () => {
+  // The account nutrition hook already reloads on mount and on each confirmed
+  // food change. The separate photo queue should not start a second history read.
+  const loadRecentMeals = useCallback(async (refreshTotals = true) => {
     const request = ++recentMealsRequest.current;
     try {
       const data = await libraryRequest<{ meals: FoodMeal[] }>({ action: 'food_list', limit: 200 });
       if (request !== recentMealsRequest.current) return;
       setRecentMeals(data.meals || []);
-      void reloadNutrition();
+      if (refreshTotals) void reloadNutrition();
     } catch (e) {
       if (request === recentMealsRequest.current) setError(e instanceof Error ? e.message : 'Recent food photos are unavailable.');
     }
   }, [reloadNutrition]);
   const invalidateRecentMeals = useCallback(() => { recentMealsRequest.current++; }, []);
-  useEffect(() => { void loadRecentMeals(); return invalidateRecentMeals; }, [loadRecentMeals, invalidateRecentMeals]);
-  useDataChanged(['food'], () => { void loadRecentMeals(); });
+  useEffect(() => { void loadRecentMeals(false); return invalidateRecentMeals; }, [loadRecentMeals, invalidateRecentMeals]);
+  useDataChanged(['food'], () => { void loadRecentMeals(false); });
 
   const onFile = (f: File) => {
     if (ACCOUNT_SESSIONS || busy) return;
@@ -877,10 +879,10 @@ const SnapView: React.FC<{ onBack?: () => void; followupActive?: boolean }> = ({
       </div>
       <AccountFoodSections>
       {reviewFirst && mealQueue}
-      {ACCOUNT_SESSIONS ? <AccountPhotoMeal onSaved={()=>{notifyDataChanged('food');void loadRecentMeals();}} onOpenMeal={setSelectedSavedMeal} followupActive={followupActive}/> : <details className="cc-card cc-food-capture-panel" ref={captureSection} open={captureOpen} onToggle={event=>setCaptureOpen(event.currentTarget.open)}><summary>Log a food photo</summary>{cameraBlock}</details>}
-      {ACCOUNT_SESSIONS && <AccountManualMeal onSaved={()=>{notifyDataChanged('food');void loadRecentMeals();}}/>}
+      {ACCOUNT_SESSIONS ? <AccountPhotoMeal onOpenMeal={setSelectedSavedMeal} followupActive={followupActive}/> : <details className="cc-card cc-food-capture-panel" ref={captureSection} open={captureOpen} onToggle={event=>setCaptureOpen(event.currentTarget.open)}><summary>Log a food photo</summary>{cameraBlock}</details>}
+      {ACCOUNT_SESSIONS && <AccountManualMeal/>}
       <NutritionWorkspace {...nutrition} onOpenMeal={setSelectedSavedMeal} onSaveSettings={nutrition.saveSettings} onRetry={()=>void nutrition.reload()} onOpenCapture={ACCOUNT_SESSIONS ? undefined : ()=>{setCaptureOpen(true); requestAnimationFrame(()=>captureSection.current?.scrollIntoView({behavior:'smooth',block:'start'}));}}/>
-      <SavedMealDialog mealId={selectedSavedMeal} meals={nutrition.history?.meals||[]} onSelect={setSelectedSavedMeal} onClose={()=>setSelectedSavedMeal(null)} onUpdated={()=>{notifyDataChanged('food');void nutrition.reload();}}/>
+      <SavedMealDialog mealId={selectedSavedMeal} meals={nutrition.history?.meals||[]} onSelect={setSelectedSavedMeal} onClose={()=>setSelectedSavedMeal(null)}/>
       {!reviewFirst && mealQueue}
       {!ACCOUNT_SESSIONS && <><input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.currentTarget.value = ''; }} />
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.currentTarget.value = ''; }} /></>}

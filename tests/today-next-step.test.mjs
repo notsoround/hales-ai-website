@@ -91,26 +91,66 @@ async function open({ width = 390, height = 800, scheme = 'dark', tab = 'feed', 
 try {
   // Real defaults, without a pre-seeded layout. Check position before any
   // auto-scrolling browser interaction can mask a hidden control.
-  for (const [width, height] of [[320,640], [390,844], [1280,900]]) {
-    const {page, context, errors} = await open({width, height, simplified:null});
-    await page.locator('.nx-bell-preview').waitFor({ timeout: 15000 });
+  for (const [width, height, clock = false, pending = false] of [
+    [320,640], [390,844], [320,640,true], [320,640,true,true], [384,751,true], [384,752,true], [384,752,true,true],
+    [390,844,true], [1280,900],
+  ]) {
+    const {page, context, errors} = await open({width, height, simplified:null, query:pending ? '&calorieCase=known-pending' : ''});
+    await page.locator('.nx-last-meal').waitFor({ timeout: 15000 });
+    if (clock) {
+      await page.locator('.cc-account-nav-notice').waitFor();
+      // Exercise the opt-in clock with an actual timed balance. The basic
+      // fixture has no expenditure estimate, so its summary is shorter.
+      await page.evaluate(async () => {
+        const feed = window.syntheticReceiptNavigation;
+        window.syntheticReceiptNavigation = (owner, body) => body.action === 'food_settings_get'
+          ? { settings: { calorieTarget: 2000, expenditureEstimate: 2200, effectiveFrom: '2026-01-01', versions: [] } }
+          : feed(owner, body);
+        (await import('/src/components/cupcake/labsFlags.ts')).writeLab('meal-energy-clock', true);
+        (await import('/src/components/cupcake/dataChanges.ts')).notifyDataChanged('food');
+      });
+      await page.locator('.cc-dial-clock-disclosure summary').filter({hasText:/kcal/}).waitFor({timeout:7000});
+      if (pending) await page.locator('.nx-photo-review').waitFor();
+    } else {
+      await page.locator('.nx-bell-preview').waitFor({timeout:15000});
+    }
     await page.evaluate(() => document.fonts.ready);
     const goal = page.getByRole('button', {name:'Pick a goal for today', exact:true});
     await goal.waitFor();
-    if (process.env.TODAY_SCREENSHOTS) await page.screenshot({path:join(process.env.TODAY_SCREENSHOTS, 'tap-' + width + '.png')});
-    for (const target of [goal, page.locator('.nx-last-meal'), camera(page)]) {
+    const assertTouchable = async (target, initial) => {
       const point = await target.evaluate(el => {
         const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        return {name:el.className,hit:hit?.className,scrollY,top:r.y,bottom:r.bottom,reachable:el.contains(hit)};
+        const nav = document.querySelector('.cc-account-nav').getBoundingClientRect();
+        const limit = nav.width > nav.height && !el.closest('.cc-account-nav') ? nav.top : innerHeight;
+        const x = r.x + r.width / 2;
+        const reachable = [r.top + 2, r.y + r.height / 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y)));
+        return {name:el.className,scrollY,top:r.y,bottom:r.bottom,limit,reachable};
       });
-      assert.ok(point.scrollY === 0 && point.top >= 0 && point.bottom <= height && point.reachable,
-        'unreachable control at ' + width + 'px ' + JSON.stringify(point));
+      assert.ok((!initial || point.scrollY === 0) && point.top >= 0 && point.bottom <= point.limit + 0.5 && point.reachable,
+        'unreachable control at ' + width + '×' + height + ' ' + JSON.stringify(point));
+    };
+    if (process.env.TODAY_SCREENSHOTS) await page.screenshot({path:join(process.env.TODAY_SCREENSHOTS, 'tap-' + width + (clock ? '-' + height : '') + (pending ? '-pending' : '') + '.png')});
+    for (const target of [goal, page.locator('.nx-last-meal'), camera(page)]) await assertTouchable(target, true);
+    if (clock) {
+      const detail = await page.locator('.nx-md-detail').boundingBox();
+      const drill = await page.locator('.nx-md-drill').boundingBox();
+      assert.ok(detail.y + detail.height <= drill.y, 'meal status overlaps Details at ' + width + '×' + height);
+      // Tap by coordinates, so a Playwright scroll cannot rescue clipped content.
+      const box = await goal.boundingBox();
+      await page.mouse.click(box.x + box.width/2, box.y + box.height/2);
+      await page.locator('.nx-commit-tray').waitFor();
+      const chips = await page.locator('.nx-commit-chip').all();
+      assert.ok(chips.length);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      for (const chip of chips) await assertTouchable(chip, false);
+      await assertTouchable(page.locator('.nx-commit-form input'), false);
+      if (process.env.TODAY_SCREENSHOTS) await page.screenshot({path:join(process.env.TODAY_SCREENSHOTS, 'open-' + width + '-' + height + '.png')});
+    } else {
+      assert.equal(await page.getByRole('button', {name:'Try it'}).count(), 0);
+      await page.getByRole('button', {name:'Dismiss message'}).click();
+      await page.getByRole('button', {name:'More on Today'}).click();
+      await nextStep(page).waitFor();
     }
-    assert.equal(await page.getByRole('button', {name:'Try it'}).count(), 0);
-    await page.getByRole('button', {name:'Dismiss message'}).click();
-    await page.getByRole('button', {name:'More on Today'}).click();
-    await nextStep(page).waitFor();
     assert.deepEqual(errors, []);
     await context.close();
   }
