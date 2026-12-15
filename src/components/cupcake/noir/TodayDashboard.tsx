@@ -44,7 +44,9 @@ import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
 import { useFastingSchedule } from '../useFastingSchedule';
-import { clockScore, singleDay, type ClockReport } from '../clockPeriod';
+import { clockScore, singleDay } from '../clockPeriod';
+import { useApprovedWidget, useWidgetScore, type ScoreShortcut } from '../widgetScoreSync';
+import { WidgetScore } from '../WidgetScore';
 import { clockScoreMeals } from '../clockScoreMeals';
 import { useClockReport } from '../useClockReport';
 import { fastingWindow } from '../fastingScheduleModel';
@@ -225,11 +227,8 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-function TodayClockScore({ report, today, now, history, targetMinutes, onOpen }: {
-  report: ClockReport; today: string; now: number; history: NutritionHistory | null; targetMinutes: number; onOpen: () => void;
-}) {
-  const meals = useMemo(() => clockScoreMeals(history, today, today, now), [history, today, now]);
-  const { points, provisional, fasting } = clockScore(report, meals, targetMinutes);
+function TodayClockScore({ score, onOpen }: { score:ReturnType<typeof clockScore>; onOpen:()=>void }) {
+  const { points, provisional, fasting } = score;
   if (points === null) return null;
   const label = fasting?.only ? 'Fasting progress' : provisional ? 'Provisional Clock score' : 'Clock score';
   return <button type="button" className="nx-today-score" onClick={onOpen}
@@ -246,7 +245,8 @@ function TodayClockScore({ report, today, now, history, targetMinutes, onOpen }:
   </button>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+  scoreShortcut?: ScoreShortcut;
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: CoachingStyle | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenClock?: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
@@ -356,13 +356,33 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
   const [weightScrub, setWeightScrub] = useState<ChartScrub | null>(null);
   const schedule = useFastingSchedule();
   // Score and pay share the same signed-in Clock snapshot, even with one tile hidden.
-  const needsClock = (showScore && onOpenClock) || (showSpending && spend);
+  const widget = useApprovedWidget();
+  const needsClock = widget || scoreShortcut || (showScore && onOpenClock) || (showSpending && spend);
   const clockScope = needsClock && (dailyGoal.revision !== null || dailyGoal.message)
     ? schedule.generation + '/' + dailyGoal.revision : null;
   const { report, retry: retryClock } = useClockReport(singleDay(today), clockScope);
   const planned = useMemo(() => schedule.plan ? fastingWindow(schedule.plan,nowMs) : null, [schedule.plan,nowMs]);
   const fastMin = lastMealAt !== null ? Math.max(0, (nowMs - lastMealAt) / 60000) : null;
   const goalHours = schedule.plan?.hours ?? FAST_GOAL_MIN / 60, FAST_GOAL = goalHours * 60;
+  // One calculation serves both the visible tile and the optional launcher snapshot.
+  const needsScore = Boolean(showScore || widget || scoreShortcut);
+  const scoreMeals = useMemo(() => report && needsScore
+    ? clockScoreMeals(foodError ? null : nutrition.history,today,today,nowMs) : null,
+    [report,needsScore,foodError,nutrition.history,today,nowMs]);
+  const score = useMemo(() => report && needsScore ? clockScore(report,scoreMeals,FAST_GOAL) : null,
+    [report,needsScore,scoreMeals,FAST_GOAL]);
+  const scoreLoading = report===undefined || !!nutrition.loading || !!nutrition.refreshing || dailyGoal.saving ||
+    (schedule.enabled && !schedule.ready && !schedule.error);
+  const freshScore = !scoreLoading && !foodError && !dailyGoal.message && !schedule.error &&
+    report?.start===today && report.end===today && today===nutritionDay() &&
+    nutrition.history && foodDayCoverageReady(nutrition.history,today) && scoreMeals?.length===1 ? score : null;
+  const refreshScore = () => {
+    retryClock();
+    nutrition.reload?.();
+    void dailyGoal.refresh();
+    if (schedule.enabled) schedule.reload();
+  };
+  const scoreSync = useWidgetScore(widget, freshScore ? {day:today,points:freshScore.points,provisional:freshScore.provisional} : null,refreshScore);
   const fastStale = fastMin !== null && fastMin > 24 * 60;
   const activeFastMin = fastStale ? null : fastMin;
   const freshG = latestG && latestG.at <= nowMs && nowMs - latestG.at < GLUCOSE_FRESH_MS ? latestG : null;
@@ -521,15 +541,14 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
   }, [onRecapSnapshot, day, today, signals.loaded, dailySleep.loading, lastMealAt, mealsTodayCount, recapCalories,
     recapWeightAt, wDelta, weighHistoryKnown, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, skySuggestions]);
   return <section ref={pullArea} className="nx-today" data-compact={more ? true : undefined} aria-label="Today at a glance">
+    {scoreShortcut && onOpenClock && <WidgetScore launch={scoreShortcut} score={freshScore} report={report}
+      meals={scoreMeals?.[0]?.count??0} sync={scoreSync} openClock={onOpenClock} refresh={refreshScore} loading={scoreLoading}/>}
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} />}
     <div className="nx-day-heading">
       <header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header>
-      {showScore && onOpenClock && report &&
-        <TodayClockScore report={report}
-          today={today} now={nowMs} history={foodError ? null : nutrition.history}
-          targetMinutes={FAST_GOAL} onOpen={onOpenClock}/>}
+      {showScore && onOpenClock && score && <TodayClockScore score={score} onOpen={onOpenClock}/>}
       <TodayLayout />
     </div>
     {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading || nutrition.refreshing} onClick={nutrition.reload}>{nutrition.loading || nutrition.refreshing ? 'Checking…' : 'Retry food log'}</button>}</p>}
