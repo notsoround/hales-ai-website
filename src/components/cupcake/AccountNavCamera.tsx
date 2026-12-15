@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AccountCameraContext } from './accountCameraContext';
 import { MealCamera, type MealCameraContext } from './MealCamera';
 import { captureLabel, openCaptureReview, queueAccountMealPhoto } from './accountMealPhotoHandoff';
-import { haptic } from './nativeFeel';
+import { cue } from './feedback';
 
 function openFood(receipt = false) {
   const url = new URL(location.href);
@@ -26,7 +26,7 @@ export function AccountNavCamera({ children }: { children: ReactNode }) {
     const app = source.closest<HTMLElement>('.cc-app[data-entry="account"]');
     if (!app) return;
     source.focus({preventScroll:true});
-    haptic();
+    cue('open');
     setCamera({host:app,context});
   }, []);
   const [photo, setPhoto] = useState<File | null>(null);

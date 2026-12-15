@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Footprints, Sparkles } from 'lucide-react';
+import { cue } from '../feedback';
 import { personalStorage } from '../personalStorage';
 import type { CoachingStyle } from '../useAccountIntake';
 
@@ -83,6 +84,7 @@ export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet, coachingSt
       const storage = personalStorage('localStorage');
       if (next === 'ready') storage.removeItem(KEY);
       else storage.setItem(KEY, `${day}:${next}`);
+      if (next === 'done') cue('goal');
     } catch { /* Completion and dismissal still work on the open screen. */ }
   };
 

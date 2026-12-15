@@ -77,6 +77,8 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       await tabs.getByRole('tab', { name: /Glucose/ }).click();
       assert.equal(await tabs.getByRole('tab', { name: /Glucose/ }).getAttribute('aria-selected'), 'true');
       await page.evaluate(() => window.setDialFixture('one'));
+      // Sleep was already mounted in the four-tab fixture. Wait for React to commit the smaller dataset.
+      await tabs.getByRole('tab', { name: /Glucose/ }).waitFor({ state: 'detached' });
       const sleepTab = tabs.getByRole('tab', { name: /Sleep/ });
       await sleepTab.waitFor();
       assert.equal(await sleepTab.getAttribute('aria-selected'), 'true', 'Falls back when the previous reading goes away');

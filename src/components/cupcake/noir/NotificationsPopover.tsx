@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
+import { cue } from '../feedback';
 import { AccountRequestError, sessionSnapshot } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
 import { MEAL_LOGGED_EVENT, notifyDataChanged, nutritionRevision, useDataChanged } from '../dataChanges';
@@ -409,6 +410,7 @@ export function NotificationsPopover({
   const openRef = useRef(false);
   openRef.current = open;
   const initialTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const previousUnread = useRef<number>();
   const onSummaryRef = useRef(onSummary);
   onSummaryRef.current = onSummary;
 
@@ -450,6 +452,12 @@ export function NotificationsPopover({
         // The fallback only covers some sources, even when they all respond.
         if (!next.items.length) throw new Error('No verified notification summary');
       }
+      // Only new, verified increases while here. Initial load and opening the inbox stay quiet.
+      if (next.source === 'server' && !openRef.current && previousUnread.current !== undefined &&
+          next.unreadCount > previousUnread.current && notificationSummaryFingerprint(next) !== readSeenFingerprint()) {
+        cue('notice');
+      }
+      previousUnread.current = next.source === 'server' ? next.unreadCount : undefined;
       setSummary(next);
       setFailed(false);
       if (openRef.current) markSeen(next);
@@ -557,6 +565,7 @@ export function NotificationsPopover({
     setGoalForDay(null);
     const next = !open;
     setOpen(next);
+    cue(!next || !summary ? 'tap' : unread > 0 ? 'notice' : 'empty');
     if (next) {
       setShowRecap(false);
       markSeen(summary);

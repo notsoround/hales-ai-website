@@ -1,0 +1,76 @@
+.cc-app .cc-feedback-settings {
+  margin-top: 16px;
+  padding: 14px 0;
+  border-block: 1px solid var(--cc-border);
+  color: var(--cc-text-2);
+  font-size: 13px;
+}
+.cc-app .cc-feedback-heading,
+.cc-app .cc-feedback-touch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cc-app .cc-feedback-heading { justify-content: space-between; margin-bottom: 8px; }
+.cc-app .cc-feedback-hint { font-size: 11.5px; line-height: 1.35; text-align: end; color: var(--cc-text-3); }
+.cc-app .cc-feedback-settings .cc-scheme-options button { min-height: 44px; padding-inline: 4px; }
+.cc-app .cc-feedback-touch { min-height: 48px; margin: 2px 0 6px; cursor: pointer; }
+.cc-app .cc-feedback-touch span:first-of-type { margin-inline-end: auto; }
+.cc-app .cc-feedback-touch input {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--cc-text) 22%, transparent);
+  cursor: pointer;
+}
+.cc-app .cc-feedback-touch input::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--cc-text);
+}
+.cc-app .cc-feedback-touch input:checked { background: var(--cc-pink); }
+.cc-app .cc-feedback-touch input:checked::before { transform: translateX(16px); background: var(--cc-bg); }
+.cc-app .cc-feedback-touch:has(input:disabled),
+.cc-app .cc-feedback-touch input:disabled { cursor: default; }
+.cc-app .cc-feedback-touch input:disabled { opacity: .55; }
+.cc-app .cc-feedback-previews { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cc-app .cc-feedback-previews button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  min-height: 54px;
+  padding: 6px 2px;
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--cc-pink) 5%, transparent);
+  color: var(--cc-text);
+  font: 500 12px/1.2 var(--nx-text, system-ui);
+  cursor: pointer;
+}
+.cc-app .cc-feedback-previews button svg { color: var(--cc-pink); }
+.cc-app .cc-feedback-previews button:enabled:is(:hover, :active) {
+  background: color-mix(in srgb, var(--cc-pink) 12%, transparent);
+  border-color: var(--cc-pink);
+}
+.cc-app .cc-feedback-settings :is(button, input):focus-visible { outline: 2px solid var(--cc-pink); outline-offset: 2px; }
+.cc-app .cc-feedback-status:not(:empty) { margin-top: 8px; line-height: 1.4; }
+@media (prefers-reduced-motion: no-preference) {
+  .cc-app .cc-feedback-touch input::before { transition: transform .16s ease-out; }
+  .cc-app .cc-feedback-previews button { transition: transform .12s ease-out, background-color .15s; }
+  .cc-app .cc-feedback-previews button:enabled:active { transform: scale(.95); }
+}
+@media (forced-colors: active) {
+  .cc-app .cc-feedback-touch input { appearance: auto; width: 20px; height: 20px; }
+  .cc-app .cc-feedback-touch input::before { display: none; }
+  .cc-app .cc-feedback-settings button[aria-pressed=true] { border: 2px solid Highlight; }
+}

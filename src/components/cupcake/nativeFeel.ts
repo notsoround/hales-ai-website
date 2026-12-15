@@ -25,15 +25,6 @@ export function useBackClose(open: boolean, onClose: () => void) {
   }, [open]);
 }
 
-/** A short tap on phones that support it (Android). Silent everywhere else and for people who prefer reduced motion. */
-export function haptic(kind: 'tap' | 'confirm' | 'warn' = 'tap') {
-  if (!ACCOUNT_SESSIONS || typeof navigator === 'undefined' || !navigator.vibrate) return;
-  try {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    navigator.vibrate(kind === 'tap' ? 8 : kind === 'confirm' ? [10, 40, 14] : [18, 60, 18]);
-  } catch { /* Haptics are optional. */ }
-}
-
 type Sentinel = { release: () => Promise<void> };
 /** Keeps the screen on while `active` (a live conversation, a recording, the camera) and lets it sleep again after. */
 export function useScreenAwake(active: boolean) {
