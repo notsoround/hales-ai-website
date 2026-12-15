@@ -62,7 +62,7 @@ export function SpendGuide({bank}:{bank:ClockSpending}) {
         <b>{status}</b>
         <ChevronDown size={15} aria-hidden="true"/>
       </span>
-      <span className="cc-spend-total">
+      <span className="cc-pace-amount">
         {spend!==null && <strong>{spendMoney(spend)}</strong>}
         {budget!==null && <span>{spend!==null?' of ':''}{estimate?'est. ':''}{spendMoney(budget)} {selected?'guide':'pay'}</span>}
       </span>

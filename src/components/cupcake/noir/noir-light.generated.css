@@ -891,10 +891,10 @@
 :root[data-cc-scheme=light] .cc-week-pay small, :root[data-cc-scheme=light] .cc-step-change small, :root[data-cc-scheme=light] .cc-spend-week {
     color: var(--cc-text-2)
 }
-:root[data-cc-scheme=light] .cc-spend-total {
+:root[data-cc-scheme=light] .cc-pace-amount {
     color: var(--cc-text-2)
 }
-:root[data-cc-scheme=light] .cc-spend-total strong {
+:root[data-cc-scheme=light] .cc-pace-amount strong {
     color: var(--cc-text)
 }
 :root[data-cc-scheme=light] .cc-spend-week {

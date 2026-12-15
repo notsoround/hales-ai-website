@@ -214,8 +214,8 @@
   color: var(--cc-text-2); font-weight: 400; font-size: .77rem; line-height: 1.4;
 }
 .cc-step-change small, .cc-pay-detail > small { display: block; }
-.cc-spend-total { color: var(--cc-text-2); font-size: .85rem; overflow-wrap: anywhere; }
-.cc-spend-total strong { font-size: 1.06rem; font-weight: 600; color: var(--cc-text); }
+.cc-pace-amount { color: var(--cc-text-2); font-size: .85rem; overflow-wrap: anywhere; }
+.cc-pace-amount strong { font-size: 1.06rem; font-weight: 600; color: var(--cc-text); }
 .cc-spend-week {
   --pay-color: var(--period-accent);
   display: flex; align-items: center; gap: 8px;

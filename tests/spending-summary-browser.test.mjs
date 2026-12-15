@@ -62,6 +62,7 @@ try {
     assert.equal(await page.evaluate(()=>window.todayReads),1);
     assert.match(await button.getAttribute('aria-label'),/^Spent today \$20.50.*22.3% of estimated weekly pay.*\$100.00.*Partial.*Open bank purchases$/);
     await page.evaluate(()=>document.fonts.ready);
+    let meterHeight;
     for (const width of [320,384,610,830,1280]) {
       await page.setViewportSize({width,height:800});
       const signals=page.locator('.nx-day-signals');
@@ -70,6 +71,7 @@ try {
       const fit=await row.evaluate(el=>[el,...el.querySelectorAll('b,em,small,.nx-pay-guide,.nx-pay-gauge')].every(item=>
         item.getBoundingClientRect().right<=el.getBoundingClientRect().right+1 && item.scrollWidth<=item.clientWidth+1));
       assert.ok(fit,'Spend row fits at '+width);
+      if (width===384) meterHeight=await row.evaluate(el=>el.offsetHeight);
     }
     await page.evaluate(async()=>{
       (await import('/src/components/cupcake/todayGuidancePreference.ts')).writeTodayScore(false);
@@ -95,6 +97,25 @@ try {
     await guide.waitFor({state:'hidden'});
     await button.getByText('$20.50',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.todayReads),5);
+    await page.setViewportSize({width:384,height:800});
+    const plainHeight=await row.evaluate(el=>el.offsetHeight);
+    assert.ok(meterHeight<=plainHeight+1,'Spend row height with meter '+meterHeight+' vs plain '+plainHeight);
+    // Load Clock inside the full account shell, where the larger bank breakdown type is also loaded.
+    await page.goto(base+'/cupcake/account?tab=clock');
+    const pay=page.locator('.cc-week-pay > summary');
+    await pay.waitFor();
+    for (const width of [320,384,1280]) {
+      await page.setViewportSize({width,height:800});
+      await page.evaluate(()=>document.fonts.ready);
+      const reading=await pay.evaluate(el=>{
+        const amount=el.querySelector('strong'), description=amount.nextElementSibling;
+        return {main:parseFloat(getComputedStyle(amount).fontSize),guide:parseFloat(getComputedStyle(description).fontSize),
+          height:el.offsetHeight,overflow:el.scrollWidth>el.clientWidth+1};
+      });
+      assert.ok(reading.guide<reading.main && reading.height<125 && !reading.overflow,
+        'Full account Clock should emphasize the spend at '+width+' '+JSON.stringify(reading));
+      if (process.env.TODAY_SCREENSHOTS) await pay.screenshot({path:join(process.env.TODAY_SCREENSHOTS,'account-guide-'+width+'.png')});
+    }
     await page.close();
   }
   for (const [width,scheme] of [[360,'light'],[1280,'dark']]) {
