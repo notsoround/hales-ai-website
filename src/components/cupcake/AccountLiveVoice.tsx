@@ -523,7 +523,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       dispatched = true; locallyUnsent.current = false; setIncludeSetup(false);
       setNotice(intent === 'resume' ? 'Reopening the same saved conversation…' : 'Starting the saved voice request…');
       const value = intent === 'resume' ? await owner.recover(saved.requestId)
-        : await owner.start(saved.requestId, quote.allowanceLimited ? quote.reservedMicros : undefined);
+        : await owner.start(saved.requestId, quote.allowanceLimited ? quote.reservedMicros : undefined, oneTap?.intent.clockPeriod);
       if (!alive.current || client.current !== owner || token !== generation.current || stopRequested.current) {
         if (!terminal(value)) { if (alive.current && client.current === owner) { currentSession.current = value; setSession(value); void finish(owner, value); } else owner.endOnPageHide(value.sessionId); }
         return;

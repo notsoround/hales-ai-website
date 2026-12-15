@@ -327,6 +327,32 @@ async function fastStart(view) {
   assert.equal(view.starts().length,2);
 }
 
+async function clockReview(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  const clock = page.locator('.cc-time-workspace[data-quick-log-start]');
+  const todayISO = await clock.getAttribute('data-quick-log-start');
+  await tap(view,page.getByRole('button',{name:'Previous period'}));
+  const day = await clock.getAttribute('data-quick-log-start');
+  assert.ok(day && day < todayISO);
+  await noCapture(view);
+  await tap(view,talk(page));
+  await active(view,1);
+  const request = view.starts()[0].body;
+  assert.deepEqual(request.clockPeriod,{start:day,end:day});
+  assert.deepEqual(Object.keys(request).sort(), ['clockPeriod','max_hold_micros','request_id']);
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+  assert.equal(await clock.getAttribute('data-quick-log-start'),day);
+  await tap(view,navigation(page).locator('[data-nav=fitness]'));
+  await clock.waitFor({state:'hidden'});
+  await tap(view,talk(page));
+  await active(view,2);
+  assert.ok(!('clockPeriod' in view.starts()[1].body));
+  await tap(view,end(page));
+  await overlay(page).waitFor({state:'hidden'});
+}
+
 async function savedCallUpdate(view) {
   const {page} = view;
   await visit(view,'tab=clock');
@@ -843,6 +869,8 @@ try {
   await check('fitness-detail', 390, 560, fitnessDetail);
   await check('fast-start', 390, 760, fastStart);
   await check('fast-start', 1280, 820, fastStart);
+  await check('clock-review', 390, 760, clockReview);
+  await check('clock-review', 1280, 820, clockReview);
   await check('saved-call-update', 320, 560, savedCallUpdate);
   await check('saved-call-update', 1280, 820, savedCallUpdate);
   await check('chat-call-update', 320, 560, chatCallUpdate);

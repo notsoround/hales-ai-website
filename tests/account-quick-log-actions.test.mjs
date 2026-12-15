@@ -24,12 +24,54 @@ const server = await createServer({
 });
 let browser;
 try {
-  const { quickLogKind, quickLogWhen, quickLogRequest, saveQuickLog } =
+  const { quickLogKind, quickLogWhen, quickLogRequest, saveQuickLog, pastMealTime, stepTotal } =
     await server.ssrLoadModule('/src/components/cupcake/quickLogActions.ts');
   const now = Date.parse('2026-12-15T17:44:31Z');
   const id = '6e778497-693e-4459-a91f-e3088ca673a7';
   const prepare = (text, overrides = {}) => quickLogRequest({ text, requestId: id, kind: quickLogKind(text),
     ...quickLogWhen(text, {}, now), ...overrides }, now);
+  const past = { start: '2026-12-13', end: '2026-12-13' };
+  const weekly = { start: '2026-12-07', end: '2026-12-13' };
+  const spoken = 'Okay on December 13th I actually walked 6,300 steps so please update that for December 13th';
+  const steps = prepare(spoken, {expectedRevision:0});
+  assert.deepEqual(steps,{action:'clock_steps_save',requestId:id,day:past.start,steps:6300,expectedRevision:0,reason:spoken});
+  assert.equal(quickLogWhen('I just walked 6320 steps',past,now).day, past.start);
+  assert.equal(quickLogWhen('I just walked 6320 steps',weekly,now).day, '');
+  assert.equal(quickLogWhen('On Sunday I walked 6320 steps',weekly,now).day, past.start);
+  assert.equal(quickLogWhen('12/13/26 I walked 6320 steps',{},now).day, past.start);
+  assert.equal(quickLogWhen('December 13 6300 steps',weekly,now).day, past.start);
+  assert.equal(quickLogWhen('I walked 6320 steps on February 30th',past,now).day, '');
+  for (const [text,total] of [['I walked 6000 steps',6000],['I got six thousand steps today',6000],
+    ['December 13 6,300 steps',6300],['My step count was six thousand',6000],['6.3k steps',6300],['My step total was 6,732',6732],['zero steps',0],['I had six thousand three hundred and twenty-eight steps',6328]]) {
+    assert.equal(quickLogKind(text),'steps');
+    assert.equal(prepare(text,{expectedRevision:3}).steps,total,text);
+  }
+  for (const phrase of ['6000 something steps','6,000 to 7,000 steps','I got 10 steps and 20 steps',
+    'six thousand or seven thousand steps','about six thousand steps','6.1 steps','1,5 steps','6 000 steps','December 13 steps','200 extra steps']) {
+    assert.equal(stepTotal(phrase),'',phrase);
+  }
+  for (const phrase of ['I might walk 6,000 steps','I have 200 steps left','I didn’t walk 2,000 steps',
+    'I walked 200 steps and ate a pizza','My goal is 8,000 steps']) assert.equal(quickLogKind(phrase),'note');
+  assert.throws(()=>prepare('100001 steps',{expectedRevision:0}), /total/);
+  assert.throws(()=>prepare('I walked 6000 steps'), /Checking/);
+  const readback = { day:past.start, steps:6300, deviceSteps:1250, source:'owner-reported', revision:1, requestId:id };
+  assert.equal((await saveQuickLog(steps, async()=>readback)).title,'Steps saved');
+  const dropped = [];
+  await saveQuickLog(steps, async body => {
+    dropped.push(body.action);
+    if (body.action === 'clock_steps_save') throw Error('Simulated response loss');
+    return readback;
+  });
+  assert.deepEqual(dropped, ['clock_steps_save','clock_steps_get']);
+  for (const bad of [{day:'2026-12-12'},{requestId:'someone-else'},{steps:1000},{revision:0},{source:'device'}]) {
+    await assert.rejects(saveQuickLog(steps, async()=>({...readback,...bad})));
+  }
+  assert.equal(pastMealTime('Dinner was soup',past.start,now),'18:00');
+  assert.equal(pastMealTime('I ate breakfast',past.start,now),'08:00');
+  assert.equal(pastMealTime('I walked after lunch',past.start,now),'');
+  assert.equal(pastMealTime('I ate a snack',past.start,now),'');
+  assert.equal(pastMealTime('Lunch and dinner',past.start,now),'');
+  assert.equal(pastMealTime('Dinner was soup','2026-12-15',now),'');
   const workoutRequest = 'I just did 10 push ups. Can you log it under exercise?';
   const foodRequest = 'I just ate one scoop of whey, can you log that?';
   assert.equal(prepare(workoutRequest).items[0].reps, 10);
@@ -117,6 +159,7 @@ try {
       let matched = false, revision = 0;
       const history = [];
       window.badEcho = true;
+      let daySteps = { source:'device', steps:1250, deviceSteps:1250, revision:0, requestId:null };
       const clock = body => {
         const { start, end } = body;
         const target = { transactionId:window.pin.transactionId, merchant:window.pin.merchant, day:start,
@@ -130,12 +173,22 @@ try {
       window.fetch = async (url, init) => {
         if (!String(url).endsWith('/api/account/data')) return prior(url, init);
         const body = JSON.parse(init.body);
-        if (!['clock_review_history','clock_period','clock_purchase_review','exercise_log', 'food_get', 'food_manual_log', 'outcome_record'].includes(body.action)) return prior(url, init);
+        if (!['clock_steps_get','clock_steps_save','clock_review_history','clock_period','clock_purchase_review','exercise_log', 'food_get', 'food_manual_log', 'outcome_record'].includes(body.action)) return prior(url, init);
         if (new Headers(init.headers).get('X-Cupcake-Account-Context') !== identity.account_id) throw Error('Missing account guard');
         const ok = data => Response.json({ok:true,identity,...data});
         if (body.action === 'clock_period') return ok(clock(body));
         if (body.action === 'clock_review_history') return ok({ events: body.transactionId === window.pin.transactionId ? history : [] });
+        if (body.action === 'clock_steps_get') return ok({day:body.day,...daySteps});
         window.actions.push(body);
+        if (body.action === 'clock_steps_save') {
+          if (body.expectedRevision !== daySteps.revision) throw Error('Stale step write');
+          if (daySteps.revision === 0) {
+            daySteps = {...daySteps,source:'owner-reported',steps:3500,revision:1,requestId:'different-synthetic-request'};
+            return Response.json({ok:false},{status:400});
+          }
+          daySteps = {...daySteps,steps:body.steps,revision:2,requestId:body.requestId};
+          return ok({day:body.day,...daySteps});
+        }
         if (body.action === 'clock_purchase_review') {
           const {transactionId,requestId,decision} = body;
           if (window.badEcho) {
@@ -239,6 +292,34 @@ try {
     // twice, so a title-only match would credit the wrong transaction.
     await page.getByRole('button', {name:'Clock', exact:true}).click();
     await page.getByRole('button', {name:'Previous period'}).click();
+    const selectedDay = await page.locator('.cc-period-nav time').getAttribute('datetime');
+    const period = page.getByRole('dialog', {name:'Clock update'});
+    await talk.press('Shift+Enter');
+    const transcript = period.getByRole('textbox',{name:'Quick log text'});
+    await transcript.fill('I just ate soup for dinner');
+    assert.equal(await period.locator('input[type=date]').inputValue(),selectedDay);
+    assert.equal(await period.getByLabel('Approx. time').inputValue(),'18:00');
+    await transcript.fill('I just walked six thousand three hundred steps');
+    await period.getByText(/Currently 1,250 from your device/).waitFor();
+    assert.equal(await period.locator('input[type=date]').inputValue(),selectedDay);
+    assert.equal(await period.locator('input[type=time]').count(),0);
+    assert.equal(await period.getByLabel('Daily total').inputValue(),'6300');
+    assert.equal(await period.evaluate(el => el.scrollWidth <= el.clientWidth),true);
+    const setTotal = period.getByRole('button',{name:'Set day total'});
+    await setTotal.click();
+    await period.getByRole('alert').waitFor();
+    await period.getByRole('button',{name:'Check latest total'}).click();
+    await period.getByText(/Currently 3,500 from your log/).waitFor();
+    assert.equal(await period.getByLabel('Daily total').inputValue(),'6300');
+    await setTotal.click();
+    await period.getByText('Steps saved').waitFor();
+    await period.getByRole('button',{name:'Done'}).click();
+    const updated = (await actions()).at(-1);
+    assert.equal(updated.action,'clock_steps_save');
+    assert.equal(updated.expectedRevision,1);
+    assert.equal(updated.steps,6300);
+    assert.equal(updated.day,selectedDay);
+    assert.equal((await actions()).filter(x=>x.action==='exercise_log').length,2);
     await page.getByRole('button', {name:/Review 2 charges/}).click();
     await page.locator('.cc-log-history summary').filter({hasText:/^History/}).click();
     await page.locator('.cc-log-history').getByText('Synthetic event reopen').waitFor();
@@ -254,7 +335,7 @@ try {
     assert.equal(commit.reason,'Synthetic lunch');
     assert.equal(await page.evaluate(() => window.accountFixture.requests.some(r => r.route === 'voice/start')), false);
     assert.deepEqual(errors, []);
-    console.log('Signed-in synthetic Quick log UI passed four saves, immutable retry, pinned charge confirmation, note, reopening, 320px layout and no call.');
+    console.log('Signed-in synthetic Quick log UI passed daily step replacement, stale retry, four other saves, immutable retry, pinned charge confirmation, note, reopening, 320px layout and no call.');
   }
 } finally {
   await browser?.close();

@@ -10,6 +10,7 @@ import { clockScore, type ClockReport, type ClockCharge, type ClockSpending } fr
 import { openQuickLog } from './quickLog';
 import { accountData } from './accountSession';
 import { clockChargeLabel } from './clockLog';
+import { WeeklyPayLine, StepReports } from './ClockAccountReadings';
 import './clock-review.css';
 
 type ReviewEvent = {decision:string;at:string;reason:string;matched:boolean;before:boolean};
@@ -109,11 +110,13 @@ export function ClockReview({report,history,retry,now,targetMinutes}:{now:number
       {!meals && <p>Meal history is incomplete. Logging points are on hold.</p>}
       {!report.history.coverage.goals && <p>Some goal records couldn’t be read.</p>}
       {(!bank || bank.coverage.status!=='complete') && <p>Bank coverage is incomplete. Only available charges count.</p>}
+      <StepReports days={report.history.days}/>
       {!!goals.length && <details><summary>Daily goals ({goals.length})</summary>
         {goals.map(g=><div className="cc-period-line" key={g.day}><span>{g.text}<small>{date(g.day)}</small></span>
           <b>{g.credit===null?'Unmeasured':Math.floor(g.credit*100)+'%'}</b></div>)}
       </details>}
     </div>}
+    {bank?.weeklyPay && <WeeklyPayLine data={bank.weeklyPay} start={report.start} end={report.end}/>}
     {bank && r && r.eligible>0 && <>
       <button className="cc-review-action" type="button" aria-expanded={expanded==='charges'} onClick={()=>toggle('charges')}>
         <span>{r.open?'Review '+r.open+' charge'+(r.open!==1?'s':''):r.matched+' of '+r.eligible+' matched'}</span>
@@ -167,7 +170,7 @@ export function ClockReadings({report,onSleep,onPickDay}:{report:ClockReport;onS
     <Metric title="Activity" icon={Footprints} subtitle={steps.length?'Steps · '+n(steps.length,'day'):'Exercise'}
       value={steps.length?sum(steps.map(d=>d.steps)).toLocaleString():duration(sum(days.map(d=>d.exerciseMinutes)))}
       entries={moving.map(d=>({date:d.date,label:d.steps!==null?d.steps.toLocaleString()+' steps':duration(d.exerciseMinutes!),
-        detail:d.exerciseMinutes!==null?'Exercise · '+duration(d.exerciseMinutes):undefined}))} onDay={days.length>1?onPickDay:undefined}/>
+        detail:[d.stepSource==='owner-reported'?'Reported by you':'', d.exerciseMinutes!==null?'Exercise · '+duration(d.exerciseMinutes):''].filter(Boolean).join(' · ')}))} onDay={days.length>1?onPickDay:undefined}/>
     {spending && spending.coverage.status!=='unavailable' && <details className="cc-time-reading-panel cc-card">
       <summary><Wallet size={18}/><span>Spending<small>{spending.coverage.status==='complete'?'Net spending':'Recorded subtotal'}</small></span>
         <strong>{spendMoney(spending.netCents)}</strong><ChevronDown size={16}/></summary>

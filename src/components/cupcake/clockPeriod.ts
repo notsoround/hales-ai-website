@@ -41,12 +41,19 @@ export function rangeLabel(p:ClockPeriod, today:string) {
 export type ClockDay = {
   date:string; asleepMinutes:number|null; sessionMinutes:number|null; sleepSource:string|null;
   screenMinutes:number|null; screenWindow:string|null; apps:{name:string;minutes:number}[];
+  stepSource?:string; deviceSteps?:number|null; stepRevision?:number;
   steps:number|null; exerciseMinutes:number|null; goalDone:boolean|null; goalText:string|null; weighed:boolean|null;
 };
 export type ClockCharge = {transactionId:string;day:string;merchant:string|null;amountCents:number;
   revision?:string;reviewCount?:number;matchSource?:'alert'|'review'|'reopened'|'receipt'|'confirmed'|null;
   reason:'food'|'suspected'|'receipt'|'date_unverified'|'link_conflict';dateBasis:'authorized'|'posted';matched:boolean;receiptId:string|null};
-export type ClockSpending = Omit<Summary,'period'> & { period:'custom'; counts:{pending:number;cash:number;posted:number;refund:number};
+export type WeeklyPay = {
+  start:string; end:string; weekToDate:boolean; partial:boolean; pendingCents:number;
+  spendCents:number|null; payCents:number|null; spentPercent:number|null; remainingCents:number|null;
+  remainingPercent:number|null; selectedSpendPercent:number|null; sampleWeeks:number;
+  basis:'payroll'|'recentMedian'|'unavailable';
+};
+export type ClockSpending = Omit<Summary,'period'> & { period:'custom'; weeklyPay?:WeeklyPay|null; counts:{pending:number;cash:number;posted:number;refund:number};
   reconciliation:{eligible:number;open:number;matched:number;suspected:number;items:ClockCharge[]} };
 export type ClockReport = {start:string;end:string;timeZone:string;
   history:{days:ClockDay[];coverage:Record<string,boolean>};spending:ClockSpending|null};

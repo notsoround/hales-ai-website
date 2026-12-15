@@ -1,17 +1,19 @@
-import { useRef, useState } from 'react';
-import { Check, Dumbbell, Moon, NotebookPen, Utensils } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } from 'lucide-react';
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { cue } from './feedback';
-import { nutritionDay } from './nutritionModel';
+import { nutritionDay, validDay } from './nutritionModel';
 import type { QuickLogContext } from './quickLog';
 import {
+  pastMealTime, stepTotal, validStepReading, type StepReading,
   quickLogKind, quickLogProblem, quickLogRequest, quickLogWhen, saveQuickLog,
   type QuickLogKind, type QuickLogReceipt, type QuickLogRequest, type QuickLogWhen,
 } from './quickLogActions';
 import './quick-log-review.css';
 
 export type QuickLogReviewProps = {
+  startedAt?: number;
   text: string;
   requestId: string;
   context: QuickLogContext;
@@ -24,21 +26,47 @@ export type QuickLogReviewProps = {
 const kinds = {
   meal: { label: 'Food', icon: Utensils, save: 'Log food', hint: 'Nutrition estimates use your AI allowance.' },
   exercise: { label: 'Exercise', icon: Dumbbell, save: 'Log exercise', hint: 'Log the workout without a burn estimate.' },
+  steps: { label: 'Steps', icon: Footprints, save: 'Set day total', hint: 'Replaces the displayed total. Reset in Clock to use device readings.' },
   nap: { label: 'Nap', icon: Moon, save: 'Save nap note', hint: 'Save an unscored nap note. Sensor sleep stays separate.' },
   note: { label: 'Note', icon: NotebookPen, save: 'Save note', hint: 'Save as an unscored note in your account.' },
 };
 
-export function QuickLogReview({ text, context, requestId, onTextChange, onBusy, onClose, onSaved }: QuickLogReviewProps) {
-  const [stamp] = useState(() => ({ now: Date.now(), generation: sessionSnapshot().generation }));
+function useStepReading(day: string) {
+  const [reload, reset] = useState(0);
+  const request = useMemo(() => ({day, reload}), [day, reload]);
+  const [state, set] = useState<{ request: typeof request; result: StepReading | null }>();
+  useEffect(() => {
+    if (!day) return;
+    const controller = new AbortController();
+    accountData<StepReading>({ action: 'clock_steps_get', day }, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) set({ request, result: validStepReading(result, day) ? result : null });
+      })
+      .catch(() => { if (!controller.signal.aborted) set({ request, result: null }); });
+    return () => controller.abort();
+  }, [day, request]);
+  return { entry: state?.request === request ? state.result : undefined, refresh: () => reset(n => n+1) };
+}
+
+export function QuickLogReview({ startedAt, text, context, requestId, onTextChange, onBusy, onClose, onSaved }: QuickLogReviewProps) {
+  const [stamp] = useState(() => ({ now: startedAt ?? Date.now(), generation: sessionSnapshot().generation }));
   const [selected, setSelected] = useState<QuickLogKind>();
   const [when, setWhen] = useState<Partial<QuickLogWhen>>({});
+  const [editedCount, override] = useState<{ text: string; count: string }>();
   const [receipt, setReceipt] = useState<QuickLogReceipt>();
   const [retry, setRetry] = useState<QuickLogRequest>();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const kind = selected ?? quickLogKind(text);
-  const { day, time } = { ...quickLogWhen(text, context, stamp.now), ...when };
-  const draft = { text, requestId, kind, day, time };
+  const suggested = quickLogWhen(text, context, stamp.now);
+  const day = when.day ?? suggested.day;
+  const explicit = when.time ?? (day === suggested.day ? suggested.time : '');
+  const approximate = kind === 'meal' && !explicit && when.time === undefined ? pastMealTime(text, day, stamp.now) : '';
+  const time = explicit || approximate;
+  const steps = kind === 'steps';
+  const { entry, refresh } = useStepReading(steps && validDay(day) && day <= nutritionDay() ? day : '');
+  const stepCount = editedCount?.text === text ? editedCount.count : stepTotal(text);
+  const draft = { text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedRevision: entry?.revision };
   const problem = quickLogProblem(draft, Date.now());
   const details = kinds[kind];
   async function save() {
@@ -88,14 +116,23 @@ export function QuickLogReview({ text, context, requestId, onTextChange, onBusy,
     </div>
     <div className="cc-qlr-when">
       <label>Date · Chicago<input type="date" value={day} max={nutritionDay()} disabled={busy || !!retry}
-        onChange={event => setWhen({ ...when, day: event.target.value })}/></label>
-      {(kind === 'meal' || kind === 'exercise') && <label>Time<input type="time" value={time} disabled={busy || !!retry}
+        onChange={event => setWhen({ day: event.target.value })}/></label>
+      {steps && <label>Daily total<input type="text" inputMode="numeric" autoComplete="off" placeholder="Steps" value={stepCount}
+        disabled={busy || !!retry} onChange={event => override({ text, count: event.target.value.replace(/,/g, '') })}/></label>}
+      {(kind === 'meal' || kind === 'exercise') && <label>{approximate ? 'Approx. time' : 'Time'}<input type="time" value={time} disabled={busy || !!retry}
         onChange={event => setWhen({ ...when, time: event.target.value })}/></label>}
     </div>
-    {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
-      : <p role="status">{text.trim() && problem ? problem : details.hint}</p>}
-    <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && !!problem)} onClick={() => void save()}>
-      {busy ? 'Saving…' : retry ? 'Retry same entry' : details.save}
-    </button>
+    {steps && entry && <p>{entry.steps === null ? 'No total yet' : 'Currently ' + entry.steps.toLocaleString('en-US') +
+      (entry.source === 'device' ? ' from your device' : ' from your log')} · {details.hint}</p>}
+    {steps && (entry === null || retry) ? <>
+      <p role="alert">{retry ? 'Check the latest total before saving again.' : 'Couldn’t load the daily total.'}</p>
+      <button type="button" className="cc-secondary" onClick={() => { refresh(); setRetry(undefined); }}>Check latest total</button>
+    </> : <>
+      {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
+        : <p role="status">{text.trim() && problem ? problem : steps ? '' : details.hint}</p>}
+      <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && !!problem)} onClick={() => void save()}>
+        {busy ? 'Saving…' : retry ? 'Retry same entry' : details.save}
+      </button>
+    </>}
   </div>;
 }

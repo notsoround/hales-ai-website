@@ -1,5 +1,6 @@
 import { Mic, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { dayLabel, nutritionDay } from './nutritionModel';
 import { ClockLogReview } from './ClockLogReview';
 import { QuickLogReview } from './QuickLogReview';
 import { SignalSheet } from './SignalSheet';
@@ -10,7 +11,7 @@ import { bindQuickLog, type QuickLogContext } from './quickLog';
 import { speechDictationSupported, startDictation, type DictationSession } from './speechDictation';
 import './quick-log-capture.css';
 
-type Request = { id: string; context: QuickLogContext; held: boolean; appending?: boolean };
+type Request = { startedAt: number; id: string; context: QuickLogContext; held: boolean; appending?: boolean };
 type Phase = 'ready' | 'starting' | 'listening' | 'stopping';
 type Capture = { session?: DictationSession; timeout?: number; stop: () => void };
 
@@ -101,7 +102,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
   useLayoutEffect(() => bindQuickLog((trigger, context, mode) => {
     if (request || !trigger.isConnected || !sessionSnapshot().identity || document.hidden) return;
     trigger.focus({ preventScroll: true });
-    setRequest({ id: crypto.randomUUID(), context, held: mode === 'hold' });
+    setRequest({ id: crypto.randomUUID(), startedAt: Date.now(), context, held: mode === 'hold' });
     if (mode !== 'type' && speechDictationSupported()) start('');
     const current = capture.current;
     if (mode !== 'hold') return;
@@ -133,6 +134,10 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
   if (!request) return null;
   const { context, held, id } = request;
   const isClock = !!(context.start && context.end);
+  const selected = context.day ?? context.start ?? nutritionDay(new Date(request.startedAt));
+  const date = !context.day && context.end && context.end !== selected
+    ? dayLabel(selected, { month: 'short', day: 'numeric' }) + ' – ' + dayLabel(context.end)
+    : dayLabel(selected);
   const Review = isClock ? ClockLogReview : QuickLogReview;
   const title = context.transactionId ? 'Explain charge' : isClock ? 'Clock update' : 'Quick log';
   const supported = speechDictationSupported();
@@ -153,6 +158,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
         </button>
       </header>
       {recording && <>
+        {!request.appending && <p className="cc-quick-capture-date">{date} · Chicago</p>}
         <div className="cc-quick-capture-state" role="status">
           <span aria-hidden="true"><Mic size={20}/></span>
           {status}
@@ -167,7 +173,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
       {/* Preserve reviewed date, category and charge while adding more words. */}
       {(!recording || request.appending) && <div hidden={recording}>
         {notice && !saved && <p role="status" className="cc-quick-capture-note">{notice}</p>}
-        <Review requestId={id} context={context} text={draft} onTextChange={setDraft} onClose={close}
+        <Review requestId={id} startedAt={request.startedAt} context={context} text={draft} onTextChange={setDraft} onClose={close}
           onBusy={(value: boolean) => { setBusy(value); if (value) setMicLocked(true); }} onSaved={() => { setSaved(true); setHint(''); }}/>
       </div>}
     </div>
