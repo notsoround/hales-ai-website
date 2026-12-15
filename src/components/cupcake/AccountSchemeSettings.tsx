@@ -43,8 +43,8 @@ export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoi
     <p className="cc-scheme-note">Acknowledge your latest logged meal and open it from Today. Saved for this account on this device.</p>
     <label className="cc-today-guidance-switch"><span>Next right step</span><input type="checkbox" role="switch" checked={nextStep} onChange={event => writeNextStepVisible(event.target.checked)}/></label>
     <p className="cc-scheme-note">Show one optional action on Today.</p>
-    <label className="cc-today-guidance-switch"><span>Commitment score</span><input type="checkbox" role="switch" checked={score} onChange={event => writeTodayScore(event.target.checked)}/></label>
-    <p className="cc-scheme-note">Show progress on the commitment you choose for Today.</p>
+    <label className="cc-today-guidance-switch"><span>Today scores</span><input type="checkbox" role="switch" checked={score} onChange={event => writeTodayScore(event.target.checked)}/></label>
+    <p className="cc-scheme-note">Show your Clock score and progress on your daily commitment.</p>
     <label className="cc-today-guidance-switch"><span>Morning weigh-in reminder</span><input type="checkbox" role="switch" checked={weighReminder} onChange={event => writeMorningWeighReminder(event.target.checked)}/></label>
     <p className="cc-scheme-note">Show one reminder on Today between 5 a.m. and noon Central if no weigh-in is logged.</p>
     <label className="cc-today-guidance-switch"><span>Simplified Today</span><input type="checkbox" role="switch" checked={simpleToday} onChange={event => writeSimpleToday(event.target.checked)}/></label>

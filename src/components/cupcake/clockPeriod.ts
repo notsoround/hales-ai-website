@@ -1,5 +1,6 @@
 import { addDays, dayLabel, nutritionPeriod, validDay } from './nutritionModel';
 import { commitmentProgress } from './noir/todayProgress';
+import { FAST_GOAL_MIN } from './noir/dialReadings';
 import type { Summary } from './spendingSummary';
 
 export type ClockPeriod = { start:string; end:string; kind:'day'|'week'|'month'|'custom'; span?:number };
@@ -43,6 +44,7 @@ export type ClockDay = {
   steps:number|null; exerciseMinutes:number|null; goalDone:boolean|null; goalText:string|null; weighed:boolean|null;
 };
 export type ClockCharge = {transactionId:string;day:string;merchant:string|null;amountCents:number;
+  revision?:string;reviewCount?:number;matchSource?:'alert'|'review'|'reopened'|'receipt'|'confirmed'|null;
   reason:'food'|'suspected'|'receipt'|'date_unverified'|'link_conflict';dateBasis:'authorized'|'posted';matched:boolean;receiptId:string|null};
 export type ClockSpending = Omit<Summary,'period'> & { period:'custom'; counts:{pending:number;cash:number;posted:number;refund:number};
   reconciliation:{eligible:number;open:number;matched:number;suspected:number;items:ClockCharge[]} };
@@ -69,12 +71,21 @@ export function checkedPeriod(report:ClockReport, p:ClockPeriod) {
   return report;
 }
 
-type MealDay = {date:string;count:number;complete:boolean};
-export function clockScore(report:ClockReport, meals:MealDay[]|null) {
+type MealDay = {date:string;count:number;complete:boolean;fastingMinutes?:number|null;inProgress?:boolean};
+export function clockScore(report:ClockReport, meals:MealDay[]|null, targetMinutes = FAST_GOAL_MIN) {
   const {days} = report.history;
   const {reconciliation:r} = report.spending ?? {};
   const mealDays = new Map(meals?.map(d=>[d.date,d]));
-  const logged = meals?.filter(d=>d.count>0).length ?? 0;
+  const logged = days.filter(d=>(mealDays.get(d.date)?.count ?? 0)>0).length;
+  // One overnight interval per end date. No extrapolation through missed days,
+  // no extra points after the dial milestone, and no penalty for a shorter gap.
+  const milestone = Number.isFinite(targetMinutes) && targetMinutes>0 ? Math.min(targetMinutes, FAST_GOAL_MIN) : FAST_GOAL_MIN;
+  const intervals = days.flatMap(day => {
+    const meal = mealDays.get(day.date);
+    const minutes = meal?.fastingMinutes;
+    if (minutes == null || !Number.isFinite(minutes) || minutes <= 0 || minutes >= 24*60) return [];
+    return [{ date: day.date, minutes, live: !!meal?.inProgress, credit: Math.min(1, minutes / milestone) }];
+  });
   const goals = days.flatMap(d=>{
     if (d.goalDone == null || !d.goalText) return [];
     const commitment = {day:d.date,text:d.goalText,done:d.goalDone,updatedAt:0};
@@ -91,10 +102,26 @@ export function clockScore(report:ClockReport, meals:MealDay[]|null) {
   ].filter(p=>p.total>0);
   const weight = parts.reduce((s,p)=>s+p.weight,0);
   const raw = parts.reduce((s,p)=>s+p.weight*p.earned/p.total,0);
-  // Perfect is reserved for a fully earned score, even with hundreds of purchases.
-  const points = weight ? parts.every(p=>p.total===p.earned) ? 100 : Math.min(99,Math.round(raw*100/weight)) : null;
+  const fastOnly = !weight && intervals.length > 0;
+  const progress = intervals.reduce((sum, row) => sum + row.credit, 0) / days.length;
+  // Fill at most a tenth of the remaining points. A missed charge still costs
+  // points, even in large periods, and resolving it uses the very same formula.
+  const bonus = (base:number) => Math.max(0, 100-base) * progress * 0.1;
+  function total(earned:number, complete:boolean) {
+    if (!weight) return fastOnly ? Math.min(99,Math.round(100*progress)) : null;
+    const base = earned*100/weight;
+    return complete ? 100 : Math.min(99,Math.round(base + bonus(base)));
+  }
+  const points = total(raw, parts.every(p=>p.total===p.earned));
   const otherComplete = parts.every(p=>p.label==='Charges matched' || p.total===p.earned);
-  const available = r?.open && weight ? Math.min(otherComplete?100:99,Math.round((raw+40*r.open/r.eligible)*100/weight)) : points;
-  const rating = points===null ? 'No score yet' : points===100 ? 'All caught up' : points>=85 ? 'On track' : points>=60 ? 'Building momentum' : 'Needs attention';
-  return {points, rating, goals, parts, weight, available, unmeasured:goals.length-measured.length};
+  const available = r?.open ? total(raw+40*r.open/r.eligible,otherComplete) : points;
+  const rating = points===null ? 'No score yet' : fastOnly ? 'Fasting progress' : points===100 ? 'All caught up' : points>=85 ? 'On track' : points>=60 ? 'Building momentum' : 'Needs attention';
+  const fasting = intervals.length ? {
+    intervals, progress, only: fastOnly, live: intervals.some(row=>row.live),
+    points: weight ? bonus(raw*100/weight) : points!,
+  } : null;
+  const unmeasured=goals.length-measured.length;
+  const provisional = !meals || !report.spending || report.spending.coverage?.status!=='complete'
+    || !report.history.coverage.goals || unmeasured>0 || !!fasting?.live;
+  return {points, rating, goals, parts, weight, available, unmeasured, fasting, timingLimit:milestone, provisional};
 }

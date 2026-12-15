@@ -1,0 +1,62 @@
+.cc-qlr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.cc-qlr :is(textarea, input), .cc-qlr-kinds button {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+  border-radius: 13px;
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 16px;
+  padding: 9px;
+}
+.cc-qlr textarea {
+  max-height: 26dvh;
+  line-height: 1.45;
+  padding: 12px;
+  resize: vertical;
+}
+.cc-qlr-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.cc-app .cc-qlr .cc-qlr-kinds button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  min-height: 57px;
+  padding: 7px 0;
+  color: var(--cc-text-2);
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.cc-app .cc-qlr .cc-qlr-kinds button[aria-pressed=true] {
+  background: var(--cc-accent-wash);
+  color: var(--cc-pink);
+  border-color: currentColor;
+}
+.cc-qlr :is(button, textarea, input):focus-visible { outline: 2px solid var(--cc-pink); outline-offset: 2px; }
+.cc-qlr-when { display: flex; gap: 10px; }
+.cc-qlr-when label {
+  display: grid;
+  flex: 1 0 0;
+  min-width: 0;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--cc-text-2);
+}
+.cc-qlr-when label:first-child { flex-grow: 1.25; }
+.cc-qlr-when input { min-height: 44px; }
+.cc-qlr p { font-size: 14px; line-height: 1.45; margin: 0; color: var(--cc-text-2); }
+.cc-qlr p[role=alert] { color: var(--cc-text); }
+.cc-qlr strong { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.cc-qlr strong svg { color: var(--cc-pink); }
+.cc-qlr .cc-qlr-save { width: 100%; min-height: 48px; justify-content: center; }
+@media (max-width: 355px) {
+  .cc-app .cc-qlr .cc-qlr-kinds button { font-size: 13px; }
+}

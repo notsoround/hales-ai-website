@@ -1,52 +1,80 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronRight, Footprints, Moon, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
+import { Mic, ArrowUpRight, ChevronDown, ChevronRight, Footprints, Moon, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
 import { openLibraryReceipts } from './library';
 import { durationLabel } from './noir/dialReadings';
 import { dayLabel, type NutritionHistory } from './nutritionModel';
 import { sleepSourceLabel } from './useDailySleep';
 import { spendMoney, bankCheckLabel } from './spendingSummary';
-import { clockMealDays } from './clockMealHistory.ts';
+import { clockScoreMeals } from './clockScoreMeals';
 import { clockScore, type ClockReport, type ClockCharge, type ClockSpending } from './clockPeriod';
+import { openQuickLog } from './quickLog';
+import { accountData } from './accountSession';
+import { clockChargeLabel } from './clockLog';
 import './clock-review.css';
+
+type ReviewEvent = {decision:string;at:string;reason:string;matched:boolean;before:boolean};
+function ReviewHistory({charge}:{charge:ClockCharge}) {
+  const [rows,show]=useState<ReviewEvent[]|null>();
+  return <details className="cc-log-history" onToggle={e=>{
+    if (!e.currentTarget.open || rows) return;
+    accountData<{events:ReviewEvent[]}>({action:'clock_review_history',transactionId:charge.transactionId})
+      .then(v=>show(v.events)).catch(()=>show(null));
+  }}>
+    <summary>History · {charge.reviewCount}</summary>
+    {rows ? rows.map((v,i)=><div key={i}>
+      <small>{new Date(v.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})} CT · {v.decision==='receipt'?'Receipt corrected':v.decision==='note'?'Explanation':v.matched?'Confirmed':'Reopened'}</small>
+      <p>{v.reason}</p>
+    </div>) : <p role="status">{rows===null?'Reopen to retry.':'Loading history…'}</p>}
+  </details>;
+}
 
 function ChargeList({bank}:{bank:ClockSpending}) {
   const {items,matched,eligible,open} = bank.reconciliation;
   const [showAll,setShowAll] = useState(false);
   const [limit,setLimit] = useState(8);
   const rows = !open || showAll ? items : items.filter(x=>!x.matched);
-  const label = (c:ClockCharge) => c.matched ? 'Matched' : c.reason==='date_unverified' ? 'Check receipt date' :
-    c.reason==='link_conflict' ? 'Check receipt details' : c.reason==='suspected' ? 'Likely food' : 'Needs a match';
   return <div className="cc-period-charges">
     {open>0 && matched>0 && <button className="cc-period-toggle" aria-pressed={showAll} onClick={()=>{setShowAll(!showAll);setLimit(8);}}>
       {showAll?'Open only':'Include '+matched+' matched'}
     </button>}
-    {rows.slice(0,limit).map(c=><button key={c.transactionId} className="cc-period-line" type="button"
+    {rows.slice(0,limit).map(c=><div key={c.transactionId}>
+      <div className="cc-log-row">
+      <button className="cc-period-line" type="button"
       onClick={()=>openLibraryReceipts({transaction:c.transactionId})}>
-      <span>{c.merchant || 'Bank purchase'}<small>{date(c.day)} · {label(c)}</small></span>
+      <span>{c.merchant || 'Bank purchase'}<small>{date(c.day)} · {clockChargeLabel(c)}</small></span>
       <strong>{spendMoney(c.amountCents)}</strong><ChevronRight size={15}/>
-    </button>)}
+      </button>
+      <button type="button" className="cc-log-mic" aria-label={'Explain '+(c.merchant||'purchase')+' '+spendMoney(c.amountCents)+' on '+date(c.day)}
+        onClick={e=>openQuickLog(e.currentTarget,{start:bank.start,end:bank.end,transactionId:c.transactionId,
+          merchant:c.merchant,day:c.day,amountCents:c.amountCents})}><Mic size={17}/></button>
+      </div>
+      {!!c.reviewCount && <ReviewHistory key={c.revision} charge={c}/>}
+    </div>)}
     {rows.length>limit && <button className="cc-secondary" onClick={()=>setLimit(n=>n+16)}>Show more ({rows.length-limit})</button>}
-    <p>{matched} of {eligible} matched · Posted food, grocery, likely food and tracked receipt purchases. Each counts once, on the authorization date or the posting date if unavailable.</p>
-    <p>Receipt dates can differ by a day, or precede posting by up to five days without an authorization date. Pending charges, transfers and refunds don’t cost points.</p>
+    <details className="cc-log-history"><summary>{matched} of {eligible} matched · How this counts</summary>
+    <p>Posted food, grocery, likely food and tracked receipt purchases count once, on the authorization date or the posting date if unavailable.</p>
+    <p>Exact bank alerts and confirmed purchases also count without a receipt. Receipt dates can differ by a day, or precede posting by up to five days without an authorization date. Pending charges, transfers and refunds don’t cost points.</p></details>
   </div>;
 }
 
 const date = (d:string)=>dayLabel(d,{month:'short',day:'numeric'});
 const creditLabel = (n:number)=>n.toLocaleString('en-US',{maximumFractionDigits:2});
-export function ClockReview({report,history,retry}:{report:ClockReport|null|undefined;history:NutritionHistory|null;retry:()=>void}) {
-  const meals=useMemo(()=>report && history?.complete && !history.undatedLoggedCount ?
-    clockMealDays(history,report.start,report.end) : null,[history,report]);
+export function ClockReview({report,history,retry,now,targetMinutes}:{now:number;targetMinutes?:number;report:ClockReport|null|undefined;history:NutritionHistory|null;retry:()=>void}) {
+  const meals=useMemo(()=>report ? clockScoreMeals(history,report.start,report.end,now) : null,[history,report,now]);
   const [expanded,setExpanded]=useState<'score'|'charges'|null>(null);
   if (!report) return <div className="cc-period-notice" role="status">
     {report===null?<>Can’t load this period. <button type="button" onClick={retry}>Try again</button></>:'Checking this period…'}
   </div>;
-  const {parts,points,goals,rating,weight,available,unmeasured}=clockScore(report,meals);
+  const {parts,points,goals,rating,weight,available,fasting,timingLimit,provisional:partial}=clockScore(report,meals,targetMinutes);
   const bank=report.spending, r=bank?.reconciliation;
-  const partial = !meals || !bank || bank.coverage.status!=='complete' || !report.history.coverage.goals || unmeasured>0;
   const onlyMeals=parts.length===1 && parts[0].label==='Days with a meal log';
+  const timing=fasting && (fasting.intervals.length===1
+    ? durationLabel(fasting.intervals[0].minutes)+(fasting.live?' since last meal':' between meals')
+    : fasting.intervals.length+' overnight gaps');
   const toggle = (panel:'charges'|'score')=>setExpanded(expanded===panel?null:panel);
   const projected = available!=null && points!=null && available>points ? 'Up to '+available+' pts' : '';
   return <section aria-label="Clock score" className="cc-card cc-review">
+    <div className="cc-log-row">
     <button type="button" className="cc-review-primary" aria-expanded={expanded==='score'} onClick={()=>toggle('score')}>
       <span className="cc-period-ring">
         <svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26"/><circle cx="30" cy="30" r="26" pathLength="100" strokeDasharray={(points??0)+' 100'}/></svg>
@@ -54,17 +82,30 @@ export function ClockReview({report,history,retry}:{report:ClockReport|null|unde
       </span>
       <span><small>{partial?'Provisional score':'Clock score'}{points!==null && ' · out of 100'}</small>
         <b>{points===null?'No score yet':onlyMeals?'Meal log coverage':partial&&points===100?'On track':rating}</b>
-        <small>{points===null?'Log a meal or set a goal':parts.length===1 ? parts[0].label : 'See what counted'}</small>
+        <small>{points===null?'Log a meal or set a goal':timing ?? (parts.length===1 ? parts[0].label : 'See what counted')}</small>
       </span>
       <ChevronDown size={17}/>
     </button>
+    <button type="button" className="cc-log-mic" aria-label="Quick log for this period" title="Quick log"
+      onClick={e=>openQuickLog(e.currentTarget,{start:report.start,end:report.end})}><Mic size={20}/></button>
+    </div>
     {expanded==='score' && <div className="cc-review-detail">
       {parts.map(p=><div key={p.label} className="cc-score-factor">
         <span>{p.label} · {creditLabel(p.earned)}/{p.total}</span><b>{creditLabel(p.weight*p.earned/p.total*100/weight)} pts</b>
         <progress max={p.total} value={p.earned} aria-label={p.label}/>
       </div>)}
-      <p>Daily goals count for 40%, matched charges 40% and meal logging 20%. Available categories share the score. Each day with a meal counts once. Eating less earns no extra points.</p>
-      <p>Step goals get partial credit. Sleep, activity and screen time are shown for context. Days without a goal and purchases still pending are left out.</p>
+      {fasting && (fasting.only || fasting.points>0) && <div className="cc-score-factor">
+        <span>{fasting.only ? 'Time since last meal' : 'Meal timing bonus'}</span>
+        <b>{fasting.only ? '' : '+'}{creditLabel(fasting.points)} pts</b>
+        <progress max={1} value={fasting.progress} aria-label="Meal timing credit"/>
+      </div>}
+      {fasting?.only && <p>This is a provisional score based on logged meal times alone. It stops at 99.</p>}
+      <details><summary>How points work</summary>
+        <p>Daily goals count for 40%, matched charges 40% and meal logging 20%. Available categories share the score. Step goals get partial credit.</p>
+        <p>One overnight gap per day can add up to 10% of the remaining points. Timing credit stops at {timingLimit/60} h.
+          {' '}Missing times and gaps of a day or more don’t count.</p>
+        <p>Each day with a meal counts once. Eating less earns no extra points. Pending purchases and days without a goal are left out.</p>
+      </details>
       {!meals && <p>Meal history is incomplete. Logging points are on hold.</p>}
       {!report.history.coverage.goals && <p>Some goal records couldn’t be read.</p>}
       {(!bank || bank.coverage.status!=='complete') && <p>Bank coverage is incomplete. Only available charges count.</p>}

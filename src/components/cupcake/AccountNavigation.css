@@ -53,6 +53,17 @@
   outline-offset: 2px;
 }
 
+.cc-account-nav-talk {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.cc-account-nav-talk:active .cc-account-nav-icon {
+  box-shadow: 0 0 0 3px var(--cc-pink);
+}
+
 .cc-account-nav-talk .cc-account-nav-icon {
   inline-size: 36px;
   block-size: 36px;

@@ -1,6 +1,6 @@
 // Ported from cupcake-opolis ui/src/pages/nutrition/speech-dictation.ts (Web Speech API, no deps).
 /**
- * Minimal wrapper over the browser Web Speech API for one-shot dictation.
+ * Minimal wrapper over the browser Web Speech API for one-shot and continuous dictation.
  *
  * The Today exercise quick-log only needs a short phrase, so it uses the
  * browser's own speech recognition where available (the browser vendor may
@@ -19,7 +19,7 @@ type Recognition = {
   maxAlternatives: number;
   addEventListener(type: "result", listener: (event: RecognitionEvent) => void): void;
   addEventListener(type: "error", listener: (event: { error: string }) => void): void;
-  addEventListener(type: "end", listener: () => void): void;
+  addEventListener(type: "start" | "end", listener: () => void): void;
   start(): void;
   stop(): void;
   abort(): void;
@@ -40,6 +40,7 @@ export function speechDictationSupported(): boolean {
 }
 
 export type DictationHandlers = {
+  onStart?: () => void;
   /** Running transcript (final + interim) as Matt speaks. */
   onTranscript: (text: string) => void;
   /** Recognition stopped; `text` is the final transcript (may be empty). */
@@ -53,6 +54,7 @@ export type DictationSession = { stop(): void; abort(): void };
 export function startDictation(
   handlers: DictationHandlers,
   lang = globalThis.navigator?.language ?? "en-US",
+  continuous = false,
 ): DictationSession | null {
   const Constructor = recognitionConstructor();
   if (!Constructor) {
@@ -60,12 +62,22 @@ export function startDictation(
   }
   const recognition = new Constructor();
   recognition.lang = lang;
-  recognition.continuous = false;
+  recognition.continuous = continuous;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
   let finalText = "";
   let aborted = false;
+  if (handlers.onStart) recognition.addEventListener("start", handlers.onStart);
   recognition.addEventListener("result", (event) => {
+    if (aborted) return;
+    if (continuous) {
+      // The browser returns the complete result list. A changed interim result
+      // replaces its predecessor, and final segments may lack leading spaces.
+      const parts = Array.from(event.results, entry => entry[0]?.transcript.trim() || "");
+      finalText = parts.filter((_, index) => event.results[index].isFinal).join(" ");
+      handlers.onTranscript(parts.filter(Boolean).join(" "));
+      return;
+    }
     let interim = "";
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];

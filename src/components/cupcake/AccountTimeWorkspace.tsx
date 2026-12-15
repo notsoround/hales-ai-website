@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Coins, Moon, Timer, Utensils } from 'lucide-react';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { useDataChanged } from './dataChanges';
-import { fastingWindow } from './fastingScheduleModel';
+import { fastingWindow, type FastingSchedule } from './fastingScheduleModel';
 import { openLibraryReceipts } from './library';
 import { MealClockDialBand } from './MealClockDialBand';
 import { mealClockBand } from './mealClockDial';
@@ -46,6 +46,7 @@ function AccountTimeReading(props:TimeWorkspaceProps) {
   const mealTrigger = useRef<HTMLElement | null>(null);
   const anchor = useRef<HTMLElement>(null);
   const nutrition=useNutritionData();
+  const { plan } = useFastingSchedule();
   const { history, settings, loading, error, reload, stale }=nutrition;
   const today=nutritionDay(new Date(now));
   const generation=sessionSnapshot().generation;
@@ -85,10 +86,10 @@ function AccountTimeReading(props:TimeWorkspaceProps) {
     };
   }, []);
 
-  return <section className="cc-time-workspace" ref={anchor} aria-labelledby="cc-time-title">
+  return <section className="cc-time-workspace" data-quick-log-start={period.start} data-quick-log-end={period.end} ref={anchor} aria-labelledby="cc-time-title">
     <ClockPeriodBar period={period} today={today} onPick={choose} returnTo={calendar.returnTo}/>
-    <ClockReview key={'score-'+periodKey} report={report} retry={retry} history={stale?null:history}/>
-    {live ? <LiveClock {...props} now={now} nutrition={nutrition} openMeal={openMeal}/> : <>
+    <ClockReview now={now} targetMinutes={plan ? plan.hours * 60 : undefined} key={'score-'+periodKey} report={report} retry={retry} history={stale?null:history}/>
+    {live ? <LiveClock {...props} plan={plan} now={now} nutrition={nutrition} openMeal={openMeal}/> : <>
       {history && <ClockMealHistory key={'meals-'+periodKey} history={history} settings={settings} start={period.start} end={period.end}
         onPickDay={chooseDay} onOpenMeal={openMeal}/>}
       {!history && loading && <p role="status">Checking your meal log…</p>}
@@ -100,8 +101,8 @@ function AccountTimeReading(props:TimeWorkspaceProps) {
   </section>;
 }
 
-function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipts({bank:true}),now,nutrition,openMeal}:
-  TimeWorkspaceProps & {now:number;nutrition:ReturnType<typeof useNutritionData>;openMeal:(id:string,trigger:HTMLElement)=>void}) {
+function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipts({bank:true}),now,plan,nutrition,openMeal}:
+  TimeWorkspaceProps & {now:number;plan:FastingSchedule|null;nutrition:ReturnType<typeof useNutritionData>;openMeal:(id:string,trigger:HTMLElement)=>void}) {
   const {history,settings,loading,error,reload}=nutrition;
   const [sleepHistoryOpen, setSleepHistoryOpen] = useState(false);
   const [screenTimeCoverage, setScreenTimeCoverage] = useState<ScreenTimeCoverage>('checking');
@@ -114,7 +115,6 @@ function LiveClock({onOpenFood,onOpenSleep,onOpenSpending=()=>openLibraryReceipt
   const elapsedMinutes = lastMealTime ? Math.floor((now - Date.parse(lastMealTime)) / 60000) : null;
   const missingTimes = Boolean(history?.undatedLoggedCount || history?.unknownTimeCount);
   const partialHistory = !!history && (!history.complete || missingTimes);
-  const { plan } = useFastingSchedule();
   const window = plan && fastingWindow(plan, now);
   const fastingTarget = !partialHistory && elapsedMinutes !== null ? plan?.hours : undefined;
   const targetReached = fastingTarget !== undefined && elapsedMinutes !== null && elapsedMinutes >= fastingTarget * 60;

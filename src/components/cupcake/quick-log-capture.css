@@ -1,0 +1,32 @@
+.cc-app[data-entry=account] dialog.cc-signal-sheet:has(.cc-quick-capture) {
+  max-width: min(100vw, 480px);
+  margin-inline: auto;
+  background: var(--cc-bg);
+  color: var(--cc-text);
+}
+.cc-quick-capture { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.cc-quick-capture > div[hidden] { display: none; }
+.cc-quick-capture > div > .cc-quick-capture-note { margin-bottom: 12px; }
+.cc-quick-capture > header, .cc-quick-capture > header button, .cc-quick-capture-state {
+  display: flex; align-items: center; gap: 8px;
+}
+.cc-quick-capture > header h2 { margin: 0 auto 0 0; font-size: 19px; font-weight: 600; line-height: 1.3; }
+.cc-quick-capture > header button {
+  color: var(--cc-text-2); background: var(--cc-surface-2); border: none; border-radius: 24px; min-height: 44px;
+  min-width: 44px; padding: 0 12px; justify-content: center; font-size: 14px; cursor: pointer;
+}
+.cc-quick-capture > header .cc-quick-capture-mic, .cc-quick-capture-state > span {
+  color: var(--cc-pink); background: var(--cc-accent-wash);
+}
+.cc-quick-capture > header button:focus-visible { outline: 2px solid var(--cc-pink); }
+.cc-quick-capture > header button:disabled { opacity: .55; cursor: not-allowed; }
+.cc-quick-capture-state { font-weight: 600; font-size: 15px; }
+.cc-quick-capture-state > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.cc-quick-capture-state small { margin-inline-start: auto; color: var(--cc-text-2); font-size: 13px; font-weight: 400; }
+.cc-quick-capture-words { margin: 0; font-size: 20px; line-height: 1.4; max-height: 28dvh; overflow-y: auto; }
+.cc-quick-capture-note { color: var(--cc-text-2); font-size: 13px; margin: 0; line-height: 1.5; }
+.cc-quick-capture > .cc-secondary { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 46px; }
+@media (prefers-reduced-motion: no-preference) {
+  .cc-quick-capture-state > span { animation: cc-capture-light 1.2s ease-in-out infinite alternate; }
+  @keyframes cc-capture-light { to { box-shadow: 0 0 0 5px var(--cc-accent-wash); } }
+}

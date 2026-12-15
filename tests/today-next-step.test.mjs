@@ -154,6 +154,25 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
+  {
+    const { page, context, errors } = await open({width:320, height:640, guidance:false, hour:3, query:'&overnightScore'});
+    page.setDefaultTimeout(9000);
+    const shortcut = page.getByRole('button',{name:'Fasting progress, 50 out of 100. Open Clock'});
+    await shortcut.waitFor();
+    const bounds = await shortcut.boundingBox();
+    assert.ok(bounds.y < 200 && bounds.height >= 44, 'Clock score is a tap target above the dial');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),320);
+    if (process.env.TODAY_SCREENSHOTS) await page.screenshot({path:join(process.env.TODAY_SCREENSHOTS,'overnight-score.png')});
+    await shortcut.click();
+    const review = page.getByRole('region',{name:'Clock score',exact:true});
+    await review.locator('.cc-period-ring').getByText('50',{exact:true}).waitFor();
+    await review.getByText('8 h 0 m since last meal',{exact:true}).waitFor();
+    await review.locator('.cc-review-primary').click();
+    await review.getByRole('progressbar',{name:'Meal timing credit'}).waitFor();
+    assert.equal(await review.getByText('All caught up').count(),0);
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
   await checkDailyGoalDevices(open);
   {
     const { page, context, errors } = await open({width: 320, guidance: false, query: '&mixedMacros'});
@@ -403,6 +422,11 @@ try {
     await showAppearance(page);
     const stepSwitch = page.getByRole('switch', { name: 'Next right step', exact: true });
     const mealSwitch = page.getByRole('switch', { name: 'Today meal feedback', exact: true });
+    const scoreSwitch = page.getByRole('switch', { name: 'Today scores', exact: true });
+    await scoreSwitch.uncheck();
+    assert.equal(await page.locator('.nx-today-score').count(),0);
+    await scoreSwitch.check();
+    await page.locator('.nx-today-score').waitFor({state:'attached'});
     await stepSwitch.uncheck();
     await nextStep(page).waitFor({ state: 'hidden' });
     assert.equal(await mealSwitch.isChecked(), true);
@@ -425,7 +449,7 @@ try {
   {
     const { context, page, errors } = await open({ query: '&testedSteps' });
     await meter(page).waitFor();
-    assert.equal(await score(page).count(), 0, 'Today has no score until the user chooses a measurable commitment');
+    assert.equal(await score(page).count(), 0, 'The separate commitment score requires a measurable commitment');
     await chooseCommitment(page, 'Walk 1,000 steps');
     await score(page).getByText('500 of 1,000 steps today', { exact: true }).waitFor();
     await score(page).getByText('50%', { exact: true }).waitFor();

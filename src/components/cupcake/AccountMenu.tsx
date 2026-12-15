@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, CalendarCheck, History, Library, Menu, MessageCircle, PhoneIncoming, Settings, Wallet } from 'lucide-react';
+import { BookOpen, CalendarCheck, History, Library, Menu, MessageCircle, Mic, PhoneIncoming, Settings, Wallet } from 'lucide-react';
+import { openQuickLog } from './quickLog';
 import './account-menu.css';
 
 type Destination = 'food' | 'planning' | 'calls' | 'spending' | 'context';
@@ -24,8 +25,8 @@ function openDestination(destination: Destination) {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-export function AccountMenu({ onChat, onHistory, onSettings }: {
-  onChat: () => void; onHistory: () => void; onSettings: () => void;
+export function AccountMenu({ onChat, onHistory, onSettings, logDisabled }: {
+  onChat: () => void; onHistory: () => void; onSettings: () => void; logDisabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -59,6 +60,9 @@ export function AccountMenu({ onChat, onHistory, onSettings }: {
       <Menu size={21} aria-hidden="true"/><span>Menu</span>
     </button>
     <section hidden={!open} id="cupcake-menu" aria-label="Cupcake menu">
+      <button type="button" disabled={logDisabled} aria-label="Quick log" onClick={() => choose(() => {
+        if (trigger.current) openQuickLog(trigger.current);
+      })}><Mic size={19}/>Quick log <small>Hold Talk</small></button>
       <button type="button" onClick={() => choose(onChat)}><MessageCircle size={19}/>Text chat</button>
       <button type="button" onClick={() => choose(onHistory)}><History size={19}/>Voice history</button>
       <button type="button" onClick={() => choose(() => openDestination('calls'))}><PhoneIncoming size={19}/>Phone calls</button>

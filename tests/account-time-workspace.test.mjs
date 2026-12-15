@@ -69,6 +69,9 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
       consumedAt: '2026-12-06T01:45:00Z', accountLoggedAt: null, logState: 'review', countedInTotals: false,
     }];
     if (ranges) {
+      // Dec 1 dinner is context only. It starts the 12 h gap ending on Dec 2.
+      meals.push({...recent,id:'meal_'+'3'.repeat(32),description:'Synthetic dinner',
+        consumedAt:'2026-12-02T03:30:00Z',accountLoggedAt:'2026-12-02T03:31:00Z'});
       for (const date of ['2026-11-23','2026-11-24','2026-11-29','2026-12-02','2026-12-03','2026-12-04']) {
         meals.push({...recent, id:'meal_'+date.replaceAll('-','').repeat(4),
           description:'Synthetic oats '+date, consumedAt:date+'T15:30:00Z', accountLoggedAt:date+'T16:00:00Z',
@@ -399,11 +402,15 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       assert(await apply.isEnabled());
       await shot('dates');
       await apply.tap();
-      await read('2026-12-02','2026-12-04',80);
+      await read('2026-12-02','2026-12-04',81);
       await score.locator('.cc-review-primary').tap();
       await score.getByText('Charges matched · 1/2',{exact:true}).waitFor();
       await score.getByText('Days with a meal log · 3/3',{exact:true}).waitFor();
       await score.getByText('Daily goals · 3/3',{exact:true}).waitFor();
+      await score.getByText('12 h 0 m between meals',{exact:true}).waitFor();
+      await score.getByText('+0.5 pts',{exact:true}).waitFor();
+      // The two gaps of exactly 24 h do not imply fasting.
+      assert.equal(await score.getByRole('progressbar',{name:'Meal timing credit'}).getAttribute('value'),'0.25');
       await shot('score');
       const reading = name => page.locator('.cc-past-readings details').filter({has:page.locator('summary').filter({hasText:name})});
       const screen = reading(/^Screen time/);
@@ -420,7 +427,7 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await score.getByText('Dec 4 · Likely food',{exact:true}).waitFor();
       assert.equal(await score.getByText('Synthetic market',{exact:true}).count(),0);
       await button('Include 1 matched').tap();
-      await score.getByText('Dec 2 · Matched',{exact:true}).waitFor();
+      await score.getByText('Dec 2 · Receipt matched',{exact:true}).waitFor();
       await shot('charges');
       // A confirmed change to the linked charge should earn the unclaimed points for its own dates.
       await page.evaluate(()=> {
@@ -434,10 +441,12 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
         window.clockFixture.matchConfirmed = false;
         window.dispatchEvent(new CustomEvent('cupcake-account-data-changed',{detail:'purchase'}));
       });
-      await read('2026-12-02','2026-12-04',80);
+      await read('2026-12-02','2026-12-04',81);
       const review = score.getByRole('button',{name:/Review 1 charge/});
       if ((await review.getAttribute('aria-expanded')) !== 'true') await review.tap();
-      await score.getByRole('button',{name:/Synthetic diner/}).tap();
+      await score.getByRole('button',{name:'Quick log for this period'}).waitFor();
+      await score.getByRole('button',{name:'Explain Synthetic diner $34.78 on Dec 4'}).waitFor();
+      await score.getByRole('button',{name:/^Synthetic diner/}).tap();
       const route = new URL(page.url()).searchParams;
       assert.equal(route.get('view'),'receipts');
       assert.equal(route.get('transaction'),'synthetic-open-2026-12-04');
