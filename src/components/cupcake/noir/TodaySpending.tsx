@@ -1,6 +1,7 @@
 import { useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, RotateCw } from 'lucide-react';
+import { ArrowLeft, ChevronRight, RotateCw, Wallet } from 'lucide-react';
 import { sessionSnapshot, subscribeSession } from '../accountSession';
+import type { ClockSpending } from '../clockPeriod';
 import { useDataChanged } from '../dataChanges';
 import { useLab } from '../labsFlags';
 import { addDays, validDay } from '../nutritionModel';
@@ -11,15 +12,67 @@ import { CashEntries } from './CashEntries';
 import { CashReceiptReview } from './CashReceiptReview';
 import './today-spending.css';
 
-export function TodaySpending({date, onOpenBank, children}: {date: string; onOpenBank: () => void; children: ReactNode}) {
+type SpendClock = { spending?: ClockSpending | null; retryClock: () => void };
+type SpendButton = {
+  spending?: ClockSpending | null; onOpen: () => void; value: string; label: string;
+  detail: ReactNode; breakdown?: boolean; pending?: string | null;
+};
+
+// Only signed-in, date-checked Clock readings drive this comparison. In particular,
+// incoming card alerts may precede posting and cannot be added to net spend.
+export function TodaySpendButton({spending, onOpen, value, label, detail, breakdown, pending}: SpendButton) {
+  const week = spending?.weeklyPay;
+  const guide = spending?.periodBudget;
+  const daily = guide?.budgetCents;
+  const pct = week?.spentPercent;
+  const over = (week?.remainingCents ?? 0) < 0;
+  const partial = !!(week?.partial || guide?.partial);
+  const refund = (week?.spendCents ?? 0) < 0;
+  const ratio = pct == null || refund ? '' : over && pct === 100 ? '>100%' :
+    pct === 0 && week?.spendCents ? '<0.1%' : pct.toLocaleString('en-US', {maximumFractionDigits:1}) + '%';
+  const estimate = week?.basis === 'recentMedian';
+  const show = guide != null && daily != null;
+  const preview = show && spending ? pendingActivity({...spending, period:'day'}).preview || pending : pending;
+  const feedNote = show && !breakdown && guide.spendCents === null && !preview && value !== '—' && value !== '$0.00'
+    ? value + (/notifications/i.test(label) ? ' in card alerts' : ' in feed') : '';
+  const amount = !show ? value : guide.spendCents === null && preview ? 'Pending' : spendMoney(guide.spendCents);
+  const source = !show ? label : guide.partial ? 'Recorded subtotal' : 'Net spending';
+  const help = [`Spent today ${amount}`, source, preview, feedNote,
+    show && refund && 'Net refund this week',
+    show && ratio && `${ratio} of ${estimate ? 'estimated ' : ''}weekly pay spent`,
+    show && `${guide.estimated ? 'Estimated daily' : 'Daily'} guide ${spendMoney(daily)}`,
+    show && partial && 'Partial data', breakdown ? 'Open spending breakdown' : 'Open bank purchases'];
+  return <button type="button" className="nx-spend-main" onClick={onOpen} aria-haspopup={breakdown ? 'dialog' : undefined}
+    aria-label={help.filter(Boolean).join('. ')} data-pay={show || undefined} data-over={over || undefined}>
+    {show && <i className="nx-pay-gauge" aria-hidden="true">
+      {pct != null && <svg width="34" height="34" viewBox="0 0 34 34">
+        <circle className="nx-steps-mini-track" cx="17" cy="17" r="14.5"/>
+        {pct > 0 && <circle cx="17" cy="17" r="14.5" pathLength="100" strokeDasharray={Math.min(pct,100) + ' 100'}
+          transform="rotate(-90 17 17)" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"/>}
+      </svg>}
+      <Wallet size={15}/>
+    </i>}
+    <small>Spent today</small><b>{amount}</b>
+    {show && partial && <em>Partial</em>}
+    {show ? <span className="nx-pay-guide">
+      {refund && <strong>Net refund this week</strong>}
+      {ratio && <strong>{estimate ? '≈' : ''}{ratio} weekly pay</strong>}
+      <i>{guide.estimated ? '≈' : ''}{spendMoney(daily)}/day</i>
+    </span> : <span>{detail}</span>}
+    <ChevronRight size={16} className="nx-spend-chevron" aria-hidden="true"/>
+    {(preview || feedNote) && <span className="cc-spend-pending-preview">{preview || feedNote}</span>}
+  </button>;
+}
+
+export function TodaySpending({date, onOpenBank, children, spending, retryClock}: SpendClock & {date: string; onOpenBank: () => void; children: ReactNode}) {
   const enabled = useLab('spending-summary');
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
   return enabled && session.identity
-    ? <SpendReading key={session.generation} today={date} onOpenBank={onOpenBank}/>
+    ? <SpendReading key={session.generation} today={date} onOpenBank={onOpenBank} spending={spending} retryClock={retryClock}/>
     : <>{children}</>;
 }
 
-function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => void}) {
+function SpendReading({today, onOpenBank, spending, retryClock}: SpendClock & {today: string; onOpenBank: () => void}) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today);
   const [period, setPeriod] = useState<Period>('day');
@@ -47,13 +100,9 @@ function SpendReading({today, onOpenBank}: {today: string; onOpenBank: () => voi
   });
   return <>
     <div className="nx-spend" role="group" aria-label="Spent today">
-      <button type="button" className="nx-spend-main" onClick={showDetails} aria-haspopup="dialog"
-        aria-label={[`Spent today ${todayValue}`, label, todayPending, 'Open spending breakdown'].filter(Boolean).join('. ')}>
-        <small>Spent today</small><b>{todayValue}</b><span>{label}</span>
-        <ChevronRight size={16} className="nx-spend-chevron" aria-hidden="true"/>
-        {todayPending && <span className="cc-spend-pending-preview">{todayPending}</span>}
-      </button>
-      <button type="button" className="nx-spend-refresh" onClick={refresh} aria-label="Refresh spending"><RotateCw size={15} aria-hidden="true"/></button>
+      <TodaySpendButton spending={spending} onOpen={showDetails} value={todayValue}
+        label={label} detail={label} breakdown pending={todayPending}/>
+      <button type="button" className="nx-spend-refresh" onClick={() => { refresh(); retryClock(); }} aria-label="Refresh spending"><RotateCw size={15} aria-hidden="true"/></button>
     </div>
     <SignalSheet open={open} onClose={() => setOpen(false)} label="Spending breakdown">
       <div className="cc-spending">

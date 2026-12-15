@@ -20,6 +20,83 @@ try {
   await vite.listen();
   const base = 'http://127.0.0.1:' + vite.httpServer.address().port;
   browser = await chromium.launch();
+  // The default bank row and Labs breakdown both use the existing Today Clock snapshot.
+  {
+    const page = await browser.newPage({viewport:{width:384,height:752},timezoneId:'America/Chicago',serviceWorkers:'block'});
+    page.setDefaultTimeout(9000);
+    await page.route('**/*',r => new URL(r.request().url()).origin === base ? r.continue() : r.abort());
+    await page.clock.setFixedTime(new Date('2026-11-12T16:00:00Z'));
+    await page.addInitScript(() => {
+      const owner='acc_synthetic_a', today='2026-11-12';
+      localStorage.setItem('synthetic-account-server',owner);
+      localStorage.setItem('cupcake-account-scheme-v1','dark');
+      window.payCase='estimate';
+      window.todayReads=0;
+      window.syntheticReceiptNavigation = (id, b) => {
+        if (id !== owner) throw Error('Unexpected account');
+        if (b.action !== 'clock_period' && b.action !== 'spending_summary') return;
+        const empty=window.payCase==='pending', over=window.payCase==='over';
+        const day=empty?null:2050, week=over?84000:window.payCase==='refund'?-1500:15610;
+        const bank={start:today,end:today,period:'custom',currency:'USD',pendingCents:empty?700:0,
+          postedCents:day??0,cashCents:0,refundCents:0,netCents:day??0,foodNetCents:0,
+          coverage:{status:'partial',bankComplete:false,unverifiedCurrencyCount:0,excludedNonUsdCount:0,unresolvedCount:0,unclassifiedCount:0},
+          counts:{posted:empty?0:1,cash:0,pending:empty?1:0,refund:0},reconciliation:{eligible:0,matched:0,open:0,items:[]}};
+        if (b.action==='spending_summary') return {summary:{...bank,period:'day'}};
+        window.todayReads++;
+        const weeklyPay={start:'2026-11-09',end:today,weekToDate:true,partial:true,pendingCents:bank.pendingCents,
+          spendCents:week,payCents:70000,spentPercent:week/700,remainingCents:70000-week,remainingPercent:(70000-week)/700,
+          selectedSpendPercent:day===null || week<=0?null:100*day/week,sampleWeeks:4,basis:over?'payroll':'recentMedian'};
+        const periodBudget={start:today,end:today,days:1,coveredDays:1,partial:true,estimated:!over,
+          spendCents:day,budgetCents:10000,spentPercent:day===null?null:day/100,remainingCents:day===null?null:10000-day};
+        const comparison=window.payCase==='missing'?{}:{weeklyPay,periodBudget};
+        return {start:today,end:today,timeZone:'America/Chicago',spending:{...bank,...comparison},history:{coverage:{goals:true},
+          days:[{date:today,apps:[],steps:10,exerciseMinutes:null,screenMinutes:null,asleepMinutes:null,sessionMinutes:null,goalDone:true,goalText:'Check in'}]}};
+      };
+    });
+    await page.goto(base+'/cupcake/account?tab=feed');
+    const row=page.getByRole('group',{name:'Spent today'});
+    const button=row.getByRole('button',{name:/^Spent today/});
+    const guide=button.locator('.nx-pay-guide');
+    await guide.waitFor();
+    await page.locator('.nx-today-score').waitFor();
+    assert.equal(await page.evaluate(()=>window.todayReads),1);
+    assert.match(await button.getAttribute('aria-label'),/^Spent today \$20.50.*22.3% of estimated weekly pay.*\$100.00.*Partial.*Open bank purchases$/);
+    await page.evaluate(()=>document.fonts.ready);
+    for (const width of [320,384,610,830,1280]) {
+      await page.setViewportSize({width,height:800});
+      const signals=page.locator('.nx-day-signals');
+      await signals.evaluate(el=>el.scrollIntoView({block:'center'}));
+      if (process.env.TODAY_SCREENSHOTS) await signals.screenshot({path:join(process.env.TODAY_SCREENSHOTS,'today-meter-'+width+'.png')});
+      const fit=await row.evaluate(el=>[el,...el.querySelectorAll('b,em,small,.nx-pay-guide,.nx-pay-gauge')].every(item=>
+        item.getBoundingClientRect().right<=el.getBoundingClientRect().right+1 && item.scrollWidth<=item.clientWidth+1));
+      assert.ok(fit,'Spend row fits at '+width);
+    }
+    await page.evaluate(async()=>{
+      (await import('/src/components/cupcake/todayGuidancePreference.ts')).writeTodayScore(false);
+      (await import('/src/components/cupcake/labsFlags.ts')).writeLab('spending-summary',true);
+    });
+    await page.getByRole('button',{name:/^Spent today .*Open spending breakdown$/}).waitFor();
+    const refresh=async mode=>{
+      await page.evaluate(next=>{window.payCase=next;},mode);
+      await row.getByRole('button',{name:/Refresh spending/}).click();
+    };
+    await refresh('over');
+    await guide.getByText('120% weekly pay').waitFor();
+    assert.equal(await button.getAttribute('data-over'),'true');
+    assert.equal(await button.locator('circle[stroke-dasharray]').getAttribute('stroke-dasharray'),'100 100');
+    await refresh('pending');
+    await button.getByText('$7.00 pending').waitFor();
+    await button.getByText('≈22.3% weekly pay').waitFor();
+    assert.doesNotMatch(await button.innerText(),/\$0\.00/);
+    await refresh('refund');
+    await button.getByText('Net refund this week').waitFor();
+    assert.equal(await button.locator('circle[stroke-dasharray]').count(),0);
+    await refresh('missing');
+    await guide.waitFor({state:'hidden'});
+    await button.getByText('$20.50',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.todayReads),5);
+    await page.close();
+  }
   for (const [width,scheme] of [[360,'light'],[1280,'dark']]) {
     const page = await browser.newPage({viewport:{width,height:850},colorScheme:scheme,timezoneId:'America/Chicago',serviceWorkers:'block'});
     page.setDefaultTimeout(8000);
