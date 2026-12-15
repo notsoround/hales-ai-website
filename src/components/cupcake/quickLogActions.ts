@@ -1,10 +1,10 @@
 import { chicagoTime, chicagoWallTime, EXERCISE_MAX_AGE_MS, type ExerciseItem } from './exerciseApi';
-import { addDays, nutritionDay, validDay } from './nutritionModel';
+import { addDays, dayLabel, nutritionDay, validDay } from './nutritionModel';
 import type { QuickLogContext } from './quickLog';
 
-export type QuickLogKind = 'meal' | 'exercise' | 'nap' | 'note';
+export type QuickLogKind = 'meal' | 'exercise' | 'steps' | 'nap' | 'note';
 export type QuickLogWhen = { day: string; time: string };
-export type QuickLogDraft = QuickLogWhen & { kind: QuickLogKind; text: string; requestId: string };
+export type QuickLogDraft = QuickLogWhen & { stepCount?: string; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
 const compact = (value: string) => value.trim().replace(/\s+/g, ' ');
 const normalized = (value: string) => compact(value).toLowerCase().replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-');
 
@@ -14,15 +14,22 @@ export function quickLogKind(text: string): QuickLogKind {
   // A request to log a preceding statement is not a question about whether
   // the activity happened. Keep the full original wording in the saved row.
   const words = normalized(text);
-  const request = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap))?(?: for me)?[.?!]*$/.exec(words);
+  const request = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap|steps))?(?: for me)?[.?!]*$/.exec(words);
   const value = request ? words.slice(0, request.index).trim() : words;
   if (!value || /\?|^(?:can|did (?:i|we|you)|do|what|when|why|how|will|is)\b/.test(value)
     || /\b(?:not|never|no|don't|didn't|haven't|hasn't|won't|should|would|could|might|if|tomorrow|plan(?:ning)?|going to|gonna|i'll|want to|need to|wish|thinking about|remind|remember|note|skipped)\b/.test(value)
-    || /\b(?:instead|correct|change|update|edit|remove|delete|reconcile|charged?|bought|paid|purchase|receipt)\b/.test(value)) return 'note';
+    || /\b(?:remove|delete|reconcile|charged?|bought|paid|purchase|receipt)\b/.test(value)) return 'note';
   const nap = /\b(?:nap(?:s|ped)?|dozed off)\b/.test(value);
   const meal = /\b(?:ate|eaten|drank|consumed|snacked|whey|protein (?:shake|bar|powder))\b/.test(value)
     || /\b(?:breakfast|lunch|dinner|supper|meal|snack)\b/.test(value.replace(/\b(?:after|before|until|since) (?:my )?(?:breakfast|lunch|dinner|supper|meal|snack)\b/g, ''))
     || /\b(?:had|finished|log)\b.{0,55}\b(?:bananas?|apples?|fruit|almonds?|nuts|cookies?|yogurt|eggs?|toasts?|oatmeal|coffee|smoothie|milk|pizza|tacos?|chicken|soup|salad|sandwich|bread|rice|beef|fish)\b/.test(value);
+  // A walked step total is one daily observation, never a second workout.
+  if (/\b(?:steps|step (?:total|count))\b/.test(value)) {
+    if (meal || nap || /\b(?:push[ -]?ups?|squats?|reps?|sets?|goal|goals|target|more|additional|remaining|left|extra|another|per day)\b/.test(value)
+      || (request?.[1] && request[1] !== 'steps')) return 'note';
+    return 'steps';
+  }
+  if (/\b(?:instead|correct|change|update|edit)\b/.test(value)) return 'note';
   const exercise = /\b(?:push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|planks?|jumping jacks?|deadlifts?|bench press|kettlebells?|work[ -]?out|worked out|lifted weights|exercised|jogged|walked|cycled|biked|swam|went (?:for a |on a )?(?:walk|run|ride|swim|hike)|(?:ran|walk|run|swim|hike) (?:for )?\w+ (?:miles?|km|minutes?|blocks?))\b/.test(value);
   if (Number(nap) + Number(meal) + Number(exercise) !== 1) return 'note';
   const kind = nap ? 'nap' : meal ? 'meal' : 'exercise';
@@ -33,6 +40,38 @@ export function quickLogKind(text: string): QuickLogKind {
   return kind;
 }
 
+const monthDate = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? (?:the )?(\d{1,2})(?:st|nd|rd|th)?\b(?:,? ((?:19|20)\d{2})\b(?! steps))?/;
+const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+
+// Resolve a spoken date in the selected period when possible. Never pick
+// an arbitrary date in a multi-day range or quietly move a prior day to now.
+function entryDay(value: string, context: QuickLogContext, today: string) {
+  const { start, end } = context;
+  const selected = context.day ?? (start && start === end ? start : '');
+  const raw = /\b(\d{4}-\d\d-\d\d)\b/.exec(value);
+  if (raw) return validDay(raw[1]) ? raw[1] : '';
+  const month = monthDate.exec(value);
+  const numeric = /\b(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/.exec(value);
+  const date = month ?? numeric;
+  if (date) {
+    const md = String(month ? months.indexOf(month[1].slice(0,3)) + 1 : date[1]).padStart(2,'0') + '-' + date[2].padStart(2,'0');
+    const year = date[3] ? (date[3].length===2 ? '20' + date[3] : date[3])
+      : (start && end && md >= start.slice(5) ? start : end || selected || today).slice(0,4);
+    return validDay(year + '-' + md) ? year + '-' + md : '';
+  }
+  if (/\b(?:yesterday|last night|last evening)\b/.test(value)) return addDays(today,-1);
+  if (/\b(?:today|tonight|this morning|this afternoon|this evening)\b/.test(value)) return today;
+  if (/\b(?:last week|last month|days? ago)\b/.test(value)) return '';
+  const weekday = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(value);
+  if (weekday) {
+    if (!start || !end) return '';
+    const index = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].indexOf(weekday[1]);
+    const candidate = addDays(start, (index - new Date(start).getUTCDay() + 7) % 7);
+    return candidate <= end && addDays(candidate,7) > end ? candidate : '';
+  }
+  return selected || (start ? '' : today);
+}
+
 // Match Clock's Chicago calendar. A period with multiple days and a past day
 // without a time both require a choice rather than an invented meal timestamp.
 export function quickLogWhen(text: string, context: QuickLogContext, now: number): QuickLogWhen {
@@ -40,26 +79,116 @@ export function quickLogWhen(text: string, context: QuickLogContext, now: number
   const ago = /\b(\d{1,3}) (minutes?|mins?|hours?|hrs?) ago\b/.exec(value);
   if (ago) {
     const at = now - Number(ago[1]) * (ago[2][0] === 'h' ? 3600000 : 60000);
-    return { day: nutritionDay(new Date(at)), time: chicagoTime(at) };
+    const day = nutritionDay(new Date(at));
+    if (context.start && context.end && (day < context.start || day > context.end)) return { day: '', time: '' };
+    return { day, time: chicagoTime(at) };
   }
   const clock = /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/.exec(value);
-  const weekOrDate = /\b(?:last week|last month|days? ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/.test(value);
-  const day = /\b(?:yesterday|last night|last evening)\b/.test(value) ? addDays(today, -1)
-    : weekOrDate ? ''
-    : /\b(?:just now|i just|today|this morning|this afternoon|this evening|tonight)\b/.test(value) ? today
-    : context.day ?? (context.start && context.start !== context.end ? '' : context.start || today);
+  const day = entryDay(value, context, today);
   const earlier = /\b(?:earlier|morning|afternoon|evening|ago|at \d|noon|midnight)\b/.test(value);
   const time = clock ? String(Number(clock[1]) % 12 + (clock[3] === 'p' ? 12 : 0)).padStart(2, '0') + ':' + (clock[2] ?? '00')
     : day === today && !earlier ? chicagoTime(now) : '';
   return { day, time };
 }
 
+// A named historical meal gets a visible, editable approximation. Missing
+// or ambiguous times otherwise require a choice for time-based entries.
+export function pastMealTime(text: string, day: string, now: number) {
+  if (!validDay(day) || day >= nutritionDay(new Date(now))) return '';
+  const value = normalized(text);
+  if (/\b(?:before|after|since|around|until|at \d|noon|midnight|ago)\b|\d:\d/.test(value)) return '';
+  const meal = value.match(/\b(?:breakfast|lunch|dinner|supper)\b/g);
+  return meal?.length === 1 ? meal[0] === 'breakfast' ? '08:00' : meal[0] === 'lunch' ? '12:00' : '18:00' : '';
+}
+
 const amounts: Record<string, number> = {
   one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10,
   eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17,
-  eighteen:18, nineteen:19, twenty:20, thirty:30, forty:40, fifty:50, sixty:60,
+  eighteen:18, nineteen:19, twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90,
 };
 const count = (value: string) => Number(value) || amounts[value];
+
+// Only a single explicit total may fill the editable daily count. Do not
+// interpret goals, deltas or a number next to a date as measured steps.
+function spokenTotal(group: string[]): number | undefined {
+  const words = [...group];
+  const atHead = (value: string) => words[0] === value;
+  const chunk = () => {
+    const head = words.shift();
+    if (!head) return NaN;
+    const n = count(head);
+    if (words[0] === 'hundred' && n > 0 && n < 10) {
+      words.shift();
+      if (!words.length || atHead('thousand')) return n * 100;
+      if (atHead('and')) words.shift();
+      return n * 100 + pair(count(words.shift() ?? ''));
+    }
+    return pair(n);
+  };
+  const pair = (n: number) => {
+    if (n >= 20 && n <= 90 && n % 10 === 0 && count(words[0]) >= 1 && count(words[0]) <= 9) {
+      return n + count(words.shift()!);
+    }
+    return n >= 1 && n <= 99 ? n : NaN;
+  };
+  let n = chunk();
+  if (words[0] === 'thousand') {
+    words.shift();
+    n *= 1000;
+    if (words.length) {
+      if (atHead('and')) words.shift();
+      n += chunk();
+    }
+  }
+  return !words.length && Number.isSafeInteger(n) ? n : undefined;
+}
+
+export function stepTotal(text: string): string {
+  const value = normalized(text).replace(monthDate, ' ');
+  const marker = /\b(?:steps|step (?:count|total))\b/g;
+  if ((value.match(marker)?.length ?? 0) !== 1
+    || /\b(?:about|around|roughly|almost|something|some|ish|over|under|between|or|maybe|goal|goals|target|more|less|another|extra|remaining|additional|thousands|million)\b/.test(value)
+    || /(?:\d|hundred|thousand)\s*(?:-|to|through|plus|\+|and|\/)\s*\d[\d,]*\s*steps?\b/.test(value)
+    || /\d[\d,]* steps?\s*(?:to|through|plus|\+|and|\/)\s*\d/.test(value)) return '';
+  const [before, after] = value.split(marker);
+  if (/\d,? \d[\d,]*\s*$/.test(before)) return '';
+  const following = after.replace(/^\s*(?:(?:for the day|today|yesterday|were|are|was|is|of|to|at|reached|totaled|total|:)\s*)*/, '');
+  const digits = /(?:^|\s)(\d{1,3},\d{3}|\d{1,6}|\d{1,3}(?:\.\d{1,3})?\s*k)\s*$/;
+  const figure = digits.exec(before)?.[1]
+    ?? /^(\d{1,3},\d{3}|\d{1,6})\b(?![.,]\d)/.exec(following)?.[1];
+  if (figure) {
+    const number = figure.endsWith('k') ? Math.round(Number(figure.slice(0,-1)) * 1000) : Number(figure.replace(',',''));
+    return String(number);
+  }
+  const tokens = before.trim().split(/[ -]/);
+  if (tokens[tokens.length - 1] === 'zero') return '0';
+  const group: string[] = [];
+  for (const word of tokens.reverse()) {
+    if (typeof amounts[word] !== 'number' && !['hundred','thousand','and'].includes(word)) break;
+    group.unshift(word);
+  }
+  if (group[0] === 'and') group.shift();
+  if (!group.length) {
+    for (const word of following.split(/[ .,-]/)) {
+      if (typeof amounts[word] !== 'number' && !['hundred','thousand','and'].includes(word)) break;
+      group.push(word);
+    }
+  }
+  return String(spokenTotal(group) ?? '');
+}
+
+export type StepReading = {
+  day: string; steps: number | null; deviceSteps: number | null; revision: number;
+  source: 'owner-reported' | 'device' | null; requestId: string | null;
+};
+const validTotal = (n: number | null) => n === null || Number.isInteger(n) && n >= 0 && n <= 100000;
+export function validStepReading(entry: StepReading, day: string) {
+  return entry?.day === day && Number.isSafeInteger(entry.revision) && entry.revision >= 0
+    && validTotal(entry.steps) && validTotal(entry.deviceSteps) &&
+    (entry.source === 'owner-reported' ? entry.steps !== null && !!entry.requestId
+      : entry.source === 'device' ? entry.steps !== null && entry.steps === entry.deviceSteps
+      : entry.source === null && entry.steps === null);
+}
 
 function explicitMinutes(text: string): number | undefined {
   const value = normalized(text);
@@ -91,6 +220,11 @@ export function quickLogProblem(draft: QuickLogDraft, now: number) {
   if (text.trim().length > 2000) return 'Shorten this to 2,000 characters.';
   if (detail && compact(text).length > 300) return 'Shorten this to 300 characters or keep the full text as a note.';
   if (!validDay(day) || day < '1970-01-01' || day > nutritionDay(new Date(now))) return 'Choose a date through today.';
+  if (kind === 'steps') {
+    const steps = draft.stepCount ?? stepTotal(text);
+    if (!/^\d{1,6}$/.test(steps) || !validTotal(Number(steps))) return 'Enter the day’s total, from 0 to 100,000.';
+    if (draft.expectedRevision === undefined || !Number.isSafeInteger(draft.expectedRevision) || draft.expectedRevision < 0) return 'Checking saved steps…';
+  }
   if (!detail) return '';
   const at = chicagoWallTime(day, time);
   if (!Number.isFinite(at) || chicagoTime(at) !== time || nutritionDay(new Date(at)) !== day) return 'Pick the time in Chicago.';
@@ -105,10 +239,14 @@ export function quickLogRequest(draft: QuickLogDraft, now: number) {
   if (problem) throw Error(problem);
   const { kind, requestId, day, time, text } = draft;
   const description = compact(text);
+  if (kind === 'steps') return {
+    action: 'clock_steps_save' as const, requestId, day, reason: text.trim(),
+    steps: Number(draft.stepCount ?? stepTotal(text)), expectedRevision: draft.expectedRevision!,
+  };
   if (kind === 'meal') return {
     action: 'food_manual_log' as const, confirmConsumed: true, dedupeKey: requestId, description,
     consumedAt: new Date(chicagoWallTime(day, time)).toISOString(), source: 'manual-entry', total: {},
-    note: 'Confirmed in Quick log · ' + requestId, autoApplyEstimate: true, descriptionEstimateId: requestId,
+    note: (draft.approximate ? 'Approximate meal time · ' : '') + 'Confirmed in Quick log · ' + requestId, autoApplyEstimate: true, descriptionEstimateId: requestId,
   };
   const minutes = explicitMinutes(text);
   if (kind === 'exercise') return {
@@ -136,6 +274,16 @@ type Send = <T>(body: Record<string, unknown>) => Promise<T>;
 // The server validates the session and request identity. Verify the saved
 // account row before announcing success or invalidating the relevant views.
 export async function saveQuickLog(request: QuickLogRequest, send: Send): Promise<QuickLogReceipt> {
+  if (request.action === 'clock_steps_save') {
+    // A dropped response can hide a successful write. Recover only the
+    // exact confirmed revision via an authenticated read, never a blind POST.
+    const result = await send<StepReading>(request)
+      .catch(() => send<StepReading>({ action: 'clock_steps_get', day: request.day }));
+    if (!validStepReading(result, request.day) || result.source !== 'owner-reported' || result.requestId !== request.requestId
+      || result.steps !== request.steps || result.revision !== request.expectedRevision + 1) throw Error('Step total was not confirmed');
+    return { area:'exercise', id:request.requestId, title:'Steps saved',
+      detail: result.steps.toLocaleString('en-US') + ' steps · ' + dayLabel(result.day) + '. Change or reset in Clock.' };
+  }
   if (request.action === 'food_manual_log') {
     const result = await send<{ matchesRequest: boolean; meal?: { id: string } }>(request);
     if (!result.meal?.id || result.matchesRequest !== true) throw Error('Unconfirmed food log entry');

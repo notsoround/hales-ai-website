@@ -110,6 +110,7 @@ export function stepsSourceLabel(source?: string): string {
   const raw = (source || '').trim();
   if (!raw) return 'Device sync';
   const low = raw.toLowerCase();
+  if (low === 'owner-reported') return 'Your entry';
   if (low === 'apple_health' || low.includes('apple')) return 'Apple Health';
   if (low.includes('shealth') || low.includes('samsung')) return 'Samsung Health';
   if (low.includes('google.android.apps.fitness') || low.includes('google_fit')) return 'Google Fit';
@@ -149,6 +150,7 @@ export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt'> | nu
 
 /** Concise provenance summary for a multi-device steps record (e.g. "Samsung Health · higher of 2 devices"). */
 export function stepsSourceSummary(day: StepsDay): string {
+  if (day.source === 'owner-reported') return stepsSourceLabel(day.source);
   const winner = stepsSourceLabel(day.winningSource || day.source);
   if (day.sourcesCount && day.sourcesCount > 1) return `${winner} · max of ${day.sourcesCount} devices`;
   return winner;
@@ -156,6 +158,7 @@ export function stepsSourceSummary(day: StepsDay): string {
 
 /** Explain what the selected daily reading actually covers, including older rolling reports. */
 export function stepsWindowLabel(day: StepsDay): string | null {
+  if (day.source === 'owner-reported') return 'Daily total · Reset in Clock to use device readings';
   if (day.windowBasis === 'calendar_day') return 'Calendar day · Chicago time';
   if (day.windowBasis === 'reported_past_day_snapshot') return 'Reported past-day snapshot';
   if (day.windowBasis !== 'trailing_24h_previous_day') return null;

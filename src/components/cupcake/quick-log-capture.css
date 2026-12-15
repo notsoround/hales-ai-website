@@ -20,6 +20,7 @@
 }
 .cc-quick-capture > header button:focus-visible { outline: 2px solid var(--cc-pink); }
 .cc-quick-capture > header button:disabled { opacity: .55; cursor: not-allowed; }
+.cc-quick-capture-date { margin: -6px 0 0; color: var(--cc-text-2); font-size: 14px; }
 .cc-quick-capture-state { font-weight: 600; font-size: 15px; }
 .cc-quick-capture-state > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
 .cc-quick-capture-state small { margin-inline-start: auto; color: var(--cc-text-2); font-size: 13px; font-weight: 400; }

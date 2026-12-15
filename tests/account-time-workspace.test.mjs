@@ -94,6 +94,8 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
       coach_plan_get: () => ({ plan: { fasting_schedule: { days: ['sat'], cutoff: '19:15', hours: 3 } } }),
       food_history: () => ({ meals, total: meals.length, pendingCount: missing ? 0 : 1, undatedLoggedCount: 0,
         ...(ranges && {pendingByDay:{[day]:1}}) }),
+      clock_steps_get: ({day}) => ({day,steps:6001,deviceSteps:4000,revision:1,source:'owner-reported',
+        history:[{at:'2026-12-05T10:00:00Z',revision:1,source:'quick-log',steps:6001,previous:4000,reason:'Synthetic daily correction.'}]}),
       clock_period: ({start,end}) => {
         const days = [];
         for (let d = Date.parse(start); d <= Date.parse(end) && days.length < 366; d += 86400000) {
@@ -102,6 +104,8 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
             apps:missing?[]:[{name:'Synthetic video',minutes:30}], steps:missing?null:3000,
             exerciseMinutes:missing?null:15, goalDone:missing?null:true, goalText:missing?null:'Walk around the block', weighed:null});
         }
+        const review=ranges && start==='2026-12-04' && end===start;
+        if (review) Object.assign(days[0],{steps:6001,stepSource:'owner-reported',deviceSteps:4000,stepRevision:1,goalText:'Walk 6,000 steps',goalDone:false});
         const items = [
           {transactionId:'synthetic-linked-'+start,day:start,merchant:'Synthetic market',amountCents:1200,
             reason:'food',dateBasis:'posted',matched:true,receiptId:'receipt_'+'3'.repeat(32)},
@@ -115,6 +119,8 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
         return {start,end,timeZone:'America/Chicago',
           history:{days,coverage:{goals:true,sleep:true,screen:true,steps:true,exercise:true,weight:true}},
           spending:missing?null:{period:'custom',start,end,currency:'USD',netCents:4678,postedCents:4678,cashCents:0,
+            weeklyPay:review?{start:'2026-11-30',end:'2026-12-05',weekToDate:true,spendCents:120000,payCents:100000,spentPercent:120,
+              remainingCents:-20000,remainingPercent:-20,partial:true,pendingCents:567,basis:'payroll',sampleWeeks:1,selectedSpendPercent:3.9}:null,
             refundCents:0,pendingCents:567,counts:{pending:1,cash:0,posted:2,refund:0},
             coverage:{status:'complete',bankComplete:true},
             reconciliation:{eligible:2,matched:fixture.matchConfirmed?2:1,open:fixture.matchConfirmed?0:1,suspected:1,items}}};
@@ -350,6 +356,25 @@ for (const [engine,width] of [['chromium',384],['webkit',320]]) {
       await replay.waitFor();
       assert.match(await replay.getAttribute('aria-valuetext'),/430 kcal logged/);
       await shot('yesterday');
+      const pay=score.locator('.cc-week-pay');
+      await pay.getByText('120% spent · Partial').waitFor();
+      await pay.getByText('−20%',{exact:false}).waitFor();
+      await pay.locator('summary').tap();
+      await pay.getByText('$200.00',{exact:true}).waitFor();
+      await pay.getByText(/3.9% of this week/).waitFor();
+      await shot('weekly-pay');
+      await pay.locator('summary').tap();
+      await score.locator('.cc-review-primary').tap();
+      await score.getByText('Daily goals · 1/1').waitFor();
+      const journal=score.locator('.cc-step-journal');
+      await journal.locator('summary').tap();
+      await journal.getByText('Synthetic daily correction.').waitFor();
+      await journal.getByText('4,000 → 6,001').waitFor();
+      await button('Use device reading').tap();
+      await button('Confirm restore').waitFor();
+      await button('Cancel').tap();
+      await shot('steps-report');
+      await score.locator('.cc-review-primary').tap();
       await replay.press('ArrowLeft');
       assert.match(await replay.getAttribute('aria-valuetext'),/8:59 AM CST · 0 kcal logged/);
       await replay.press('ArrowRight');

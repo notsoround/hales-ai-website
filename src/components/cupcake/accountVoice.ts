@@ -9,6 +9,7 @@ export type LiveVoiceQuoteState =
   | { state: 'checking' }
   | { state: 'unavailable'; message: string }
   | { state: 'ready'; quote: Readonly<VoiceConfig> };
+export type VoiceClockPeriod = Readonly<{start: string; end: string}>;
 export type VoiceRecovery = { includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
@@ -230,9 +231,10 @@ export class AccountVoiceClient {
     if (sessions.some(s=>s.state!=='ended') || new Set(sessions.map(s=>s.sessionId)).size!==sessions.length) throw invalid();
     return sessions;
   }
-  async start(requestId: string, maxHoldMicros?: number) {
+  async start(requestId: string, maxHoldMicros?: number, clockPeriod?: VoiceClockPeriod) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
     return this.accept(await this.request('start',{request_id:requestId,
+      ...(clockPeriod && !held.purpose && !held.includeSetup ? {clockPeriod:{start:clockPeriod.start,end:clockPeriod.end}} : {}),
       ...(held.purpose ? {purpose:held.purpose} : {}),
       ...(held.includeSetup ? {includeSetup:true} : {}),
       ...(maxHoldMicros !== undefined ? {max_hold_micros:maxHoldMicros} : {})}),true,requestId);

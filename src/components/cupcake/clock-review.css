@@ -187,3 +187,42 @@
   .cc-time-workspace .cc-review .cc-log-row .cc-review-primary { gap: 6px; }
   .cc-log-row .cc-review-primary>svg { display: none; }
 }
+
+.cc-week-pay {
+  --pay-color: var(--period-accent);
+  border-block-start: 1px solid var(--cc-border);
+  font-variant-numeric: tabular-nums;
+}
+.cc-week-pay[data-over=true] { --pay-color: light-dark(#a24414,#ffb27f); }
+.cc-review .cc-week-pay > summary {
+  display: grid;
+  grid-template-columns: 18px minmax(0,1fr) auto 15px;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  min-height: 58px;
+  font-size: .9rem;
+  font-weight: 550;
+}
+.cc-week-pay summary::-webkit-details-marker { display: none; }
+.cc-week-pay > summary b { color: var(--pay-color); font-size: 1.03rem; text-align: end; }
+.cc-week-pay > summary > svg:first-child { color: var(--cc-text-2); }
+.cc-week-pay[open] > summary > svg:last-child { transform: rotate(180deg); }
+.cc-week-pay small, .cc-step-change small {
+  display: block; color: var(--cc-text-2); font-weight: 400; font-size: .77rem; line-height: 1.4;
+}
+.cc-pay-detail { padding: 0 2px 10px; }
+.cc-pay-detail > small { margin: 7px 0; }
+.cc-pay-detail > div:not(.cc-pay-bar), .cc-step-change {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px;
+  flex-wrap: wrap; padding: 3px 0; font-size: .88rem;
+}
+.cc-pay-detail strong { font-weight: 600; }
+.cc-pay-detail p { font-size: .79rem; color: var(--cc-text-2); margin: 8px 0; line-height: 1.4; }
+.cc-pay-bar { height: 5px; overflow: hidden; background: var(--cc-border); border-radius: 4px; }
+.cc-pay-bar i { display: block; height: 100%; background: var(--pay-color); border-radius: inherit; }
+.cc-review .cc-step-journal > summary { display: flex; gap: 6px; align-items: center; font-size: .86rem; min-height: 44px; cursor: pointer; color: var(--period-accent); }
+.cc-step-change { border-inline-start: 2px solid var(--period-accent); padding-inline-start: 12px; }
+.cc-step-change p { flex: 1 0 100%; overflow-wrap: anywhere; min-width: 0; }
+.cc-time-workspace .cc-review .cc-step-restore button { padding-inline-end: 16px; color: var(--period-accent); font-size: .86rem; font-weight: 550; }

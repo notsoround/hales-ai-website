@@ -1,7 +1,7 @@
 import { sessionSnapshot } from './accountSession';
-import { voiceQuoteBelongsTo, voiceQuoteCanStart, type VoiceConfig } from './accountVoice';
+import { voiceQuoteBelongsTo, voiceQuoteCanStart, type VoiceClockPeriod, type VoiceConfig } from './accountVoice';
 
-export type VoiceStartIntent = Readonly<{ generation: number; expiresAt: number; displayedQuote: Readonly<VoiceConfig> }>;
+export type VoiceStartIntent = Readonly<{ generation: number; expiresAt: number; displayedQuote: Readonly<VoiceConfig>; clockPeriod?: VoiceClockPeriod }>;
 
 const issued = new WeakSet<VoiceStartIntent>();
 const INTENT_LIFETIME_MS = 10_000;
@@ -11,7 +11,14 @@ export function createVoiceStartIntent(event: Event, displayedQuote?: Readonly<V
   const { identity, generation } = sessionSnapshot();
   if (!(event instanceof Event) || !event.isTrusted || !identity || !displayedQuote
     || !voiceQuoteBelongsTo(displayedQuote, generation) || !voiceQuoteCanStart(displayedQuote)) return null;
-  const intent = Object.freeze({ generation, expiresAt: performance.now() + INTENT_LIFETIME_MS,
+  // Capture only the visible Clock selection at the trusted tap. The server
+  // resolves every metric through the authenticated account, even after mic setup.
+  const clock = event.target instanceof Element
+    ? event.target.closest('.cc-app')?.querySelector<HTMLElement>('.cc-time-workspace[data-quick-log-start][data-quick-log-end]')
+    : null;
+  const {quickLogStart: start, quickLogEnd: end} = clock?.dataset ?? {};
+  const clockPeriod = start && end && clock?.getClientRects().length ? Object.freeze({start,end}) : undefined;
+  const intent = Object.freeze({ generation, ...(clockPeriod && {clockPeriod}), expiresAt: performance.now() + INTENT_LIFETIME_MS,
     displayedQuote: Object.freeze({ ...displayedQuote }) });
   issued.add(intent);
   return intent;

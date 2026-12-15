@@ -27,6 +27,6 @@ export function useStepsHistory(today: string, lookbackDays: number) {
     return () => { sequence.current++; };
   }, [reload]);
   useVisibleStepsRefresh(reload);
-  useDataChanged([], reload);
+  useDataChanged(['exercise'], reload);
   return { ...history, reload };
 }
