@@ -1,26 +1,23 @@
-import { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Search } from 'lucide-react';
 import { accountData } from './accountSession';
-import { dateText, purchaseMoney } from './bankPurchaseModel';
+import { type Purchase } from './bankPurchaseModel';
 import { purchaseLinkClick, receiptWorkspaceUrl, type ReceiptRoute } from './receiptNavigation';
 import { receiptAmountFact, receiptDateFact } from './receiptFacts';
 import { FactText } from './ReceiptFact';
+import { savedReceiptChoices, searchReceipts, type SavedReceipt } from './savedReceiptChoices';
 import './manual-purchase-picker.css';
 
-type SavedReceipt = {
-  id: string; merchant: string | null; date: string | null; total: number | null;
-  expectedTotal?: number | null; grandTotal?: number | null; currency: string | null; status: string;
-  matchedTransactionId?: string | null; paidWithCash?: boolean; paymentMethod?: string | null;
-  printedPaymentMethod?: string | null; duplicateOf?: string | null; excludeFromTotals?: boolean;
-};
 const pageSize = 12;
-const receiptAmount = (receipt: SavedReceipt) => receipt.expectedTotal ?? receipt.grandTotal ?? receipt.total;
+type Filter = 'all' | 'sameTotal' | 'nearby';
 
-export function SavedReceiptPicker({ transaction, cashReceiptIds, onNavigate }: {
-  transaction: string; cashReceiptIds?: ReadonlySet<string>; onNavigate: (route: ReceiptRoute) => void;
+export function SavedReceiptPicker({ purchase, cashReceiptIds, returningId, onNavigate }: {
+  purchase: Purchase; cashReceiptIds?: ReadonlySet<string>; returningId?: string; onNavigate: (route: ReceiptRoute) => void;
 }) {
+  const picker = useRef<HTMLDivElement>(null);
   const [receipts, setReceipts] = useState<SavedReceipt[] | null>(null);
   const [term, setTerm] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
   const [limit, setLimit] = useState(pageSize);
   const [failed, setFailed] = useState(false), [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -32,36 +29,65 @@ export function SavedReceiptPicker({ transaction, cashReceiptIds, onNavigate }: 
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [retry]);
-  const query = term.trim().toLocaleLowerCase();
-  const matches = (receipts || []).filter(receipt => {
-    if (receipt.status !== 'extracted' || receipt.matchedTransactionId || receipt.paidWithCash ||
-        cashReceiptIds?.has(receipt.id) || receipt.duplicateOf || receipt.excludeFromTotals ||
-        ['cash','mixed','other'].includes(receipt.paymentMethod || receipt.printedPaymentMethod || '')) return false;
-    const amount = receiptAmount(receipt);
-    const [year, month, day] = (receipt.date || '').slice(0,10).split('-');
-    const numericDates = day ? [month+'/'+day+'/'+year, Number(month)+'/'+Number(day)+'/'+year] : [];
-    return [receipt.merchant, receipt.date, dateText(receipt.date), ...numericDates, amount?.toFixed(2), purchaseMoney(amount, receipt.currency)]
-      .some(value => value?.toLocaleLowerCase().includes(query));
-  });
-  return <div className="cc-manual-purchase">
+
+  useLayoutEffect(() => {
+    // Position the purchase and the first result together above the phone dock.
+    if (!receipts || returningId || !window.matchMedia('(max-width: 600px)').matches) return;
+    const card = picker.current?.closest('.cc-bank-purchases');
+    if (card && !picker.current?.contains(document.activeElement)) card.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [receipts, returningId]);
+
+  const { choices, unavailableCounts } = useMemo(() => savedReceiptChoices(receipts || [], purchase, cashReceiptIds),
+    [receipts, purchase, cashReceiptIds]);
+  // An explicit text search can recover an archived receipt. Keep that row available on Back.
+  const archived = choices.filter(c => c.receipt.reviewArchivedAt).length;
+  const results = term.trim() ? searchReceipts(choices, term) :
+    choices.filter(c => !c.receipt.reviewArchivedAt || c.receipt.id === returningId);
+  const filters = { all: results, sameTotal: results.filter(c => c.sameTotal), nearby: results.filter(c => c.nearby) };
+  const matches = filters[filter];
+  const show = (next: Filter) => { setFilter(next); setLimit(pageSize); };
+  const reset = () => { setTerm(''); show('all'); };
+  const returning = returningId && !term && filter === 'all' ? matches.findIndex(c => c.receipt.id === returningId) : -1;
+  const shown = Math.max(limit, returning + 1);
+  return <div ref={picker} className="cc-manual-purchase cc-receipt-finder">
     <form role="search" aria-label="Find a saved receipt" onSubmit={event => event.preventDefault()}>
-      <label>Merchant, date or amount
-        <input type="search" value={term} autoComplete="off" maxLength={160} onChange={event => { setTerm(event.target.value); setLimit(pageSize); }}/>
+      <label><Search size={17} aria-hidden="true"/>
+        <input type="search" value={term} aria-label="Merchant, date or amount" placeholder="Merchant, date or amount"
+          autoComplete="off" maxLength={160} onChange={event => { setTerm(event.target.value); setLimit(pageSize); }}/>
       </label>
     </form>
     {failed ? <p role="alert">Couldn’t load saved receipts. <button type="button" className="cc-text-button" onClick={() => setRetry(value => value+1)}>Try again</button></p> :
       !receipts ? <p role="status">Loading saved receipts…</p> : <>
+        {choices.length > 1 && <div className="cc-receipt-find-filters" role="group" aria-label="Filter available receipts">
+          {([['all','All'],['sameTotal','Same total'],['nearby','±3 days']] as const).map(([key,label]) =>
+            <button type="button" key={key} aria-pressed={filter === key} onClick={() => show(key)}>{label} <span>{filters[key].length}</span></button>)}
+        </div>}
         {receipts.length >= 200 && <p className="cc-muted cc-small">Search covers your latest 200 saved receipts.</p>}
-        {!matches.length && <p role="status">{query ? 'No available saved receipts match your search.' : 'No read receipts are available to match.'}</p>}
-        {matches.slice(0, limit).map(receipt => {
-          const route = {receipt:receipt.id, transaction, manual:true};
+        {!matches.length && <div role="status">
+          <p>{term.trim() ? 'No available saved receipts match your search.' : filter !== 'all' ? 'No receipts in this filter.' : archived ? 'Search to find archived receipts.' : 'No receipts available to match.'}</p>
+          {(term || filter !== 'all') && <button type="button" className="cc-text-button" onClick={reset}>Reset search</button>}
+        </div>}
+        {(!!unavailableCounts.size || !!archived) && <details className="cc-receipt-exclusions">
+          <summary>{[unavailableCounts.size && (receipts.length - choices.length) + ' unavailable', archived && archived + ' archived'].filter(Boolean).join(' · ')}</summary>
+          {!!archived && <p>Search to include archived receipts. Confirming a match brings the receipt back.</p>}
+          {!!unavailableCounts.size && <p>{Array.from(unavailableCounts, ([reason,n]) => n + ' ' + reason).join(' · ')}</p>}
+          <a href={receiptWorkspaceUrl({})} onClick={event => purchaseLinkClick(event, () => onNavigate({}))}>Review saved receipts</a>
+        </details>}
+        {matches.slice(0, shown).map(({receipt, amount}) => {
+          const route = {receipt:receipt.id, transaction:purchase.transactionId, manual:true};
           return <a key={receipt.id} className="cc-bank-purchase-row" href={receiptWorkspaceUrl(route)}
-            onClick={event => purchaseLinkClick(event, () => onNavigate(route))}>
-            <span><strong>{receipt.merchant || 'Merchant not read'}</strong><small>{receiptDateFact(receipt.date).text}</small></span>
-            <span><FactText fact={receiptAmountFact(receiptAmount(receipt), receipt.currency)} /> <ChevronRight size={15} aria-hidden="true"/></span>
+            data-receipt-control={'pick-' + receipt.id} onClick={event => purchaseLinkClick(event, () => onNavigate(route))}>
+            <span>
+              {receipt.reviewArchivedAt && <small className="cc-receipt-archive-label">Archived</small>}
+              <strong>{receipt.merchant || 'Merchant not read'}</strong><small>{receiptDateFact(receipt.date).text}</small>
+              {receipt.subtotal != null && receipt.subtotal !== amount && receipt.subtotal !== receipt.total &&
+                term.includes(String(receipt.subtotal)) && <small>Subtotal {receiptAmountFact(receipt.subtotal, receipt.currency).text}</small>}
+              {receipt.total != null && receipt.total !== amount && <small>Printed {receiptAmountFact(receipt.total, receipt.currency).text}</small>}
+            </span>
+            <span><FactText fact={receiptAmountFact(amount, receipt.currency)} /> <ChevronRight size={15} aria-hidden="true"/></span>
           </a>;
         })}
-        {matches.length > limit && <button type="button" className="cc-secondary" onClick={() => setLimit(value=>value+pageSize)}>Show more receipts</button>}
+        {matches.length > shown && <button type="button" className="cc-secondary" onClick={() => setLimit(shown + pageSize)}>Show more receipts</button>}
       </>}
   </div>;
 }

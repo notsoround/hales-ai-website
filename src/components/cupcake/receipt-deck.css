@@ -109,3 +109,19 @@
   .cc-app[data-entry=account] .cc-deck-pair .cc-deck-side > .cc-deck-amount { grid-row: auto; grid-column: 1; text-align: left; }
   .cc-app[data-entry=account] .cc-deck-pair .cc-deck-side .cc-receipt-tag { margin-inline-start: 0; }
 }
+
+/* Browse every saved bank purchase without exhausting the suggestions. */
+.cc-app[data-entry=account] .cc-deck-actions:has(.cc-deck-search) {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 44px;
+  gap: 6px;
+}
+.cc-app[data-entry=account] .cc-deck-actions .cc-deck-search { padding: 0; }
+@media (max-width: 600px) {
+  .cc-app[data-entry=account] .cc-deck .cc-deck-actions:has(.cc-deck-search) button {
+    padding-inline: 4px; font-size: .84rem; line-height: 1.2; white-space: normal;
+  }
+}
+@media (max-width: 600px) {
+  .cc-app[data-entry=account] .cc-deck-head { order: 1; }
+  .cc-app[data-entry=account] .cc-deck-hint { display: none; }
+}

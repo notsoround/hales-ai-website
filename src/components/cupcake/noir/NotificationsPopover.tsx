@@ -70,6 +70,7 @@ type FallbackReceipt = {
   matchedTransactionId?: string | null;
   paymentMethod?: string | null;
   paidWithCash?: boolean;
+  reviewArchivedAt?: string;
 };
 
 const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
@@ -89,6 +90,7 @@ function readCashReceiptIds(): Set<string> {
 
 /** A saved receipt that still needs a bank match: not matched and not marked cash (same rule as the Receipts "Unmatched" filter). */
 function receiptNeedsMatch(r: FallbackReceipt, cashIds: Set<string>): boolean {
+  if (r.reviewArchivedAt) return false;
   const matched = r.status === 'matched' || !!r.matchedTransactionId;
   const cash = r.paymentMethod === 'cash' || r.paidWithCash === true || (r.id ? cashIds.has(r.id) : false);
   return !matched && !cash;
