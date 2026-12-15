@@ -13,7 +13,9 @@ import { AccountClosureControls } from '../../../../components/cupcake/AccountCl
 import { AccountCoachView } from '../../../../components/cupcake/AccountCoachView';
 import { accountControl, sessionSnapshot, type AccountIdentity } from '../../../../components/cupcake/accountSession';
 import { useAccountInstallMetadata } from '../../../../components/cupcake/accountInstall';
-import { haptic, useBackClose, useScreenAwake } from '../../../../components/cupcake/nativeFeel';
+import { cue, useFeedbackSession } from '../../../../components/cupcake/feedback';
+import { nutritionDay } from '../../../../components/cupcake/nutritionModel';
+import { useBackClose, useScreenAwake } from '../../../../components/cupcake/nativeFeel';
 import { ConnectionNotice } from '../../../../components/cupcake/ConnectionNotice';
 import { appConfirm } from '../../../../components/cupcake/appConfirm';
 import { AccountInstallInstructions } from '../../../../components/cupcake/AccountInstallInstructions';
@@ -28,7 +30,7 @@ import type {Body} from '../../../../components/cupcake/robyn/viewerApi';
 import {weightTime} from '../../../../components/cupcake/weightHistoryModel';
 import {QuickReset} from '../../../../components/cupcake/QuickReset';
 import {QuickChat} from '../../../../components/cupcake/QuickChat';
-import {useDataChanged} from '../../../../components/cupcake/dataChanges';
+import { MEAL_LOGGED_EVENT, useDataChanged } from '../../../../components/cupcake/dataChanges';
 import {SavedThinkingSection} from '../../../../components/cupcake/LibraryWorkspace';
 // CupcakeGPT — Matt's AI accountability app
 // Chat + food-photo calorie tracking + live feed + week view.
@@ -366,6 +368,20 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const cancelAccessAttempt = useCallback(() => { ++accessAttempt.current; }, []);
   const [mediaBusy, setMediaBusy] = useState(false);
   const callBusy = activity.voiceState !== 'idle';
+  useFeedbackSession(!ACCOUNT_SESSIONS || access !== 'ready' || callBusy || mediaBusy || compactCall);
+  useEffect(() => {
+    if (!ACCOUNT_SESSIONS || access !== 'ready' || !accountIdentity) return;
+    // A retried confirmation can be reported from multiple surfaces.
+    const confirmed = new Set<string>();
+    const saved = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!id || confirmed.has(id)) return;
+      confirmed.add(id);
+      cue('saved');
+    };
+    window.addEventListener(MEAL_LOGGED_EVENT, saved);
+    return () => window.removeEventListener(MEAL_LOGGED_EVENT, saved);
+  }, [access, accountIdentity]);
   const talkDisabled = !callBusy && (mediaBusy || quoteState.state === 'checking');
   useLayoutEffect(() => {
     if (compactCall || !restoreCallFocus.current) return;
@@ -572,7 +588,13 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const promptInstall = () => { if (!install) return; void install.prompt().then(() => install.userChoice).then(() => setInstall(null)); };
   const retrySavedSignIn = () => { const saved = readPrivateAccess(); if (saved) void connect(saved, true); else setAccess('form'); };
   if (access === 'form') return <main className="cc-app" data-appearance={appearance.appearance}><form className="cc-unlock" onSubmit={unlock}><img src={ICON} alt="Cupcake"/><span className="cc-eyebrow">JUST BETWEEN US</span><h1>Your day.<br/>Your conversations.<br/><span style={{color:'var(--cc-pink)'}}>Your Cupcake.</span></h1><p>Talk, record, and keep track of what matters. Your private space works on your phone and computer.</p><label className="cc-label">Cupcake password<input type="password" autoComplete="current-password" required disabled={unlocking} value={keyInput} onChange={e=>setKeyInput(e.target.value)}/></label><button className="cc-primary" disabled={unlocking}><LockKeyhole size={18}/>{unlocking?'Connecting…':'Open Cupcake'}</button>{accessError&&<p role="alert">{accessError}</p>}<p style={{fontSize:13}}>Cupcake keeps you signed in on this browser. Use Lock to remove the saved sign-in on a shared device. Private recordings and feed data are never included in the public website.</p><a className="cc-text-button" href="/">← Hales.ai</a></form></main>;
-  return <div className="cc-app" data-appearance={appearance.appearance} data-entry={ACCOUNT_SESSIONS?'account':undefined}><header className="cc-top">{ACCOUNT_SESSIONS && accountIdentity ? (
+  return <div className="cc-app" data-appearance={appearance.appearance} data-entry={ACCOUNT_SESSIONS?'account':undefined}
+    onClick={event => {
+      // Only a real activation gets a tactile tick. Dedicated controls own their own feedback.
+      if (!ACCOUNT_SESSIONS || !event.isTrusted || !(event.target instanceof Element)) return;
+      const button = event.target.closest('button:enabled, summary, input[type="checkbox"]:enabled');
+      if (button && !button.closest('.cc-feedback-settings, .cc-nav, .cc-cam-shutter, .nx-md-face, .nx-md-key, .nx-notif-btn, [aria-disabled="true"]')) cue('tap');
+    }}><header className="cc-top">{ACCOUNT_SESSIONS && accountIdentity ? (
       <button type="button" className="cc-header-home" aria-label="Go to Today" aria-describedby="cupcake-home-identity" onClick={goHome}>
         <AssistantPortrait persona={appearance.persona} name={assistantName} small/>
         <span className="cc-header-home-copy"><strong id="cupcake-home-identity" className="cc-account-identity"><AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name || accountIdentity.email}/></strong><small><Home size={13} aria-hidden="true"/>Today</small></span>
@@ -620,13 +642,18 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     </section>}{ACCOUNT_SESSIONS && accountIdentity ? (
       <AccountNavigation assistantName={assistantName}
         activePage={navigationScreen === 'feed' || navigationScreen === 'snap' || navigationScreen === 'fitness' || navigationScreen === 'clock' ? navigationScreen : undefined}
-        onPage={page => { haptic(); if (page === 'snap') requestFoodCamera(); setTab(page); }}
-        onTalk={event => { haptic(); openTalkFromTap(event); }}
+        onPage={page => {
+          const emptyToday = page === 'feed' && recap?.day === nutritionDay() && recap.mealsToday === 0;
+          cue(emptyToday ? 'empty' : 'open');
+          if (page === 'snap') requestFoodCamera();
+          setTab(page);
+        }}
+        onTalk={openTalkFromTap}
         voiceNotice={voiceNotice} talkDescriptionId="cupcake-voice-terms" talkDisabled={talkDisabled} talkOpen={compactCall} voiceState={activity.voiceState}/>
     ) : <nav className="cc-nav" aria-label={assistantName}><div>{tabs.map(({key,label,Icon}) =>
       <button key={key} data-nav={key} type="button" aria-current={key !== 'chat' && navigationScreen === key ? 'page' : undefined}
         aria-controls={key === 'chat' ? 'cupcake-assistant' : undefined} aria-expanded={key === 'chat' ? assistantOpen : undefined}
-        onClick={() => { haptic(); if (key === 'chat') { if (assistantOpen) setTab(returnTab.current); else openAssistantMode(assistantMode); } else setTab(key); }}>
+        onClick={() => { if (key === 'chat') { if (assistantOpen) setTab(returnTab.current); else openAssistantMode(assistantMode); } else setTab(key); }}>
         <Icon size={22} aria-hidden="true"/><span className="cc-nav-label">{label}</span>
       </button>)}</div></nav>}{ACCOUNT_SESSIONS && accountIdentity && <div ref={setReceiptHost}/>}
   </div>;

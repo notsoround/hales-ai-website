@@ -13,6 +13,7 @@ import { MealCamera } from './MealCamera';
 import { captureLabel, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queuePreparedReceipt, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
 import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
+import { cue } from './feedback';
 import { notifyMealLogged, notifyDataChanged } from './dataChanges';
 import { pendingPhotoQuestion } from './photoClarification';
 import { shortMealTitle } from './presentationText';
@@ -223,6 +224,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
           return;
         }
       }
+      cue('oops');
       setError(errorText(cause)); setMissing(false);
     }
     finally { sending.current = false; if (alive.current) setBusy(false); }

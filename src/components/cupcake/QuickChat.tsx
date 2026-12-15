@@ -1,3 +1,4 @@
+import { useQuietDuringDictation } from './feedback';
 import { ACCOUNT_SESSIONS, cupcakeHref } from './accountMode';
 import './noir/noir-pages.css';
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
@@ -49,6 +50,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   const suggest=useLab('assistant-actions')&&ACCOUNT_SESSIONS;
   const [threads,setThreads]=useState<ThreadSummary[]>([]),[thread,setThread]=useState<Thread|null>(null);
   const [input,setInput]=useState(()=>readChatStorage(draftKey)||''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[listening,setListening]=useState(false);
+  useQuietDuringDictation(listening);
   const [unsaved,setUnsaved]=useState(receivedAnswers),[retryable,setRetryable]=useState<Retryable|null>(null),[sending,setSending]=useState(false);
   const [uncertainSettled,setUncertainSettled]=useState<string>('');
   const [statusCheck,setStatusCheck]=useState<{threadId:string;unresolved:boolean;at:number}|null>(null);

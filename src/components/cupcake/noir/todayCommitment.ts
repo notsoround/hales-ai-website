@@ -1,3 +1,4 @@
+import { cue } from '../feedback';
 import { useSyncExternalStore } from 'react';
 import { AccountRequestError, accountData, sessionSnapshot, subscribeSession } from '../accountSession';
 import { nutritionDay } from '../nutritionModel';
@@ -160,7 +161,14 @@ function dailyStore(day: string, generation: number) {
     },
     commit: (text: string, expected: number | null = state.revision) => save({ text: text.trim(), done: false }, expected),
     clear: (expected: number | null = state.revision) => save(null, expected),
-    toggleDone: () => state.commitment ? save({ text: state.commitment.text, done: !state.commitment.done }) : Promise.resolve({ saved: false, revision: state.revision }),
+    toggleDone: async () => {
+      if (!state.commitment || state.saving) return { saved: false, revision: state.revision };
+      const done = !state.commitment.done;
+      const result = await save({ text: state.commitment.text, done });
+      if (active() && !result.saved) cue('oops');
+      else if (active() && done && state.commitment?.done && state.revision === result.revision) cue('goal');
+      return result;
+    },
   };
 }
 

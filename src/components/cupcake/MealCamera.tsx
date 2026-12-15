@@ -7,6 +7,7 @@ import { useLab } from './labsFlags';
 import { useCameraStream } from './camera/useCameraStream';
 import { useStillness } from './camera/useStillness';
 import { clockTime, mealForTime, wholeNumber } from './camera/mealContext';
+import { cue } from './feedback';
 import { useScreenAwake } from './nativeFeel';
 import { labelCapture, openCaptureReview, type CaptureKind, type CaptureIntent } from './accountMealPhotoHandoff';
 import { CapturePreview } from './camera/CapturePreview';
@@ -141,7 +142,6 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     const cycle = captureCycle.current;
     if (capturing || taking) return;
     if (state !== 'live' || !el || !el.videoWidth) { if (state === 'blocked') native.current?.click(); return; }
-    navigator.vibrate?.(10);
     setTaking(true);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const settle = () => new Promise(resolve => window.setTimeout(resolve, reduced ? 0 : 430));
@@ -149,9 +149,17 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     const frame = () => { const canvas = document.createElement('canvas'); canvas.width = el.videoWidth; canvas.height = el.videoHeight; canvas.getContext('2d')?.drawImage(el, 0, 0, canvas.width, canvas.height); return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92)); };
     // A real still (full sensor, focused for the shot) where the phone offers one. The preview keeps running until it returns.
     const photo = camera.frameOnly ? Promise.resolve(null) : camera.takeStill();
-    void photo.then(async still => { if (cycle !== captureCycle.current) return null; const image = still || await frame(); if (cycle !== captureCycle.current) return null; el.pause(); setTaking(false); setCapturing(true); await settle(); return image; }).then(image => {
+    void photo.then(async still => {
+      if (cycle !== captureCycle.current) return null;
+      const image = still || await frame();
+      if (cycle !== captureCycle.current) return null;
+      if (image?.size) cue('capture');
+      el.pause(); setTaking(false); setCapturing(true);
+      await settle();
+      return image;
+    }).catch(() => null).then(image => {
       if (cycle !== captureCycle.current) return;
-      if (!image) { setCapturing(false); void el.play().catch(() => undefined); return; }
+      if (!image?.size) { cue('oops'); setTaking(false); setCapturing(false); void el.play().catch(() => undefined); return; }
       const stamp = Date.now();
       deliver(new File([image], `meal-${stamp}.jpg`, { type: image.type === 'image/png' ? 'image/png' : 'image/jpeg', lastModified: stamp }));
     });

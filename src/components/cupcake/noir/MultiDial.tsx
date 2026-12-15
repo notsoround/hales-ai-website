@@ -3,6 +3,7 @@
  *  the row beneath. Touching an arc is different from tapping the middle: the arc swells under the finger, comes to the front if it
  *  was a thin one, and opens a tray of facts with the way into its full page. Each arc shows progress on its own scale. Unavailable readings have a separate details disclosure. */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { cue } from '../feedback';
 import type { DialState } from './metricProgress';
 import type { MealEnergyClock } from '../mealEnergyClock';
 import { mealClockBand } from '../mealClockDial';
@@ -56,7 +57,7 @@ export function UnavailableReadings({ metrics }: { metrics: DialMetric[] }) {
   const unavailable = metrics.filter(metric => metric.state === 'empty');
   if (!unavailable.length) return null;
   return <details className="nx-md-unavailable">
-      <summary>Unavailable readings <span aria-hidden="true">{unavailable.length}</span></summary>
+      <summary onClick={event => { if (event.currentTarget.parentElement?.hasAttribute('open') === false) cue('empty'); }}>Unavailable readings <span aria-hidden="true">{unavailable.length}</span></summary>
       {unavailable.map(metric => <section key={metric.key} className="nx-md-unavailable-reading" aria-label={metric.label}>
         <strong>{metric.label}</strong>
         <p>{metric.detail}</p>
@@ -109,6 +110,7 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
   };
   const tap = (e: MouseEvent) => {
     const ring = e.detail === 0 ? null : ringAt(e.clientX, e.clientY);
+    cue('open');
     if (!ring) {
       if (next) onSelect(next.key);
       else setOpen(value => !value);
@@ -116,7 +118,6 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
     }
     if (ring.key !== active.key) onSelect(ring.key);
     setOpen(true); setTouched(n => n + 1);
-    try { navigator.vibrate?.(8); } catch { /* Haptics are optional. */ }
   };
   const press = (e: PointerEvent) => setPressed(ringAt(e.clientX, e.clientY)?.key ?? null);
   function selectWithKeyboard(event: KeyboardEvent<HTMLButtonElement>, position: number) {
@@ -164,7 +165,7 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
     </div>
     {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock} onOpenMeal={onOpenMeal}/>}
     <div className="nx-md-keys" data-count={metrics.length} role="tablist" aria-label="Reading on the dial">
-      {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => onSelect(m.key)}>
+      {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => { cue('open'); onSelect(m.key); }}>
         <i aria-hidden="true" /><span>{m.label}</span><b>{m.chip}</b>{m.chipNote ? <small>{m.chipNote}</small> : null}
       </button>)}
     </div>

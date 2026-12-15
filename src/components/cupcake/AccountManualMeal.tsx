@@ -4,6 +4,8 @@ import { personalStorage } from './personalStorage';
 import { MealDialog } from './MealDialog';
 import { readLab } from './labsFlags';
 import { MealTimeInput } from './MealTimeInput';
+import { sessionSnapshot } from './accountSession';
+import { cue } from './feedback';
 import { notifyMealLogged } from './dataChanges';
 import type { FoodMeal } from './DashboardView';
 import './account-manual-meal.css';
@@ -54,6 +56,7 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
 
   const save = async () => {
     if (sending.current || (!intent && !valid)) return;
+    const generation = sessionSnapshot().generation;
     sending.current = true; setBusy(true); setError(''); setNotice('');
     const request: Intent = intent || { action: 'food_manual_log', ...(!values.calories?.trim() ? {autoApplyEstimate:true,descriptionEstimateId:crypto.randomUUID()} : {}), ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}), dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt, source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])) };
     try {
@@ -65,7 +68,10 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
       const saved = await libraryRequest<{ meal: FoodMeal }>({ action: 'food_get', mealId: result.meal.id });
       if (saved.meal?.id !== result.meal.id || saved.meal.source !== 'manual-entry' || saved.meal.description !== request.description || Date.parse(saved.meal.consumedAt || '') !== Date.parse(request.consumedAt) || !saved.meal.manualLoggedAt || !saved.meal.sheetLoggedAt || saved.meal.countedInTotals !== true || saved.meal.logState !== 'logged') throw Error('The saved meal could not be confirmed in your food log. Retry the same meal to check it.');
       store.removeItem(recoveryKey); setIntent(null); setReceipt(saved.meal); notifyMealLogged(saved.meal.id); onSaved?.();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Save not confirmed. Retry the same meal.'); }
+    } catch (cause) {
+      if (generation === sessionSnapshot().generation) cue('oops');
+      setError(cause instanceof Error ? cause.message : 'Save not confirmed. Retry the same meal.');
+    }
     finally { sending.current = false; setBusy(false); }
   };
   const startNew = (uncertain: boolean) => {

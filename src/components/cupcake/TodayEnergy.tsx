@@ -1,3 +1,4 @@
+import { useQuietDuringDictation } from './feedback';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Mic, Square } from 'lucide-react';
@@ -266,6 +267,7 @@ const PARTIAL_STEPS = [25, 50, 75] as const;
 /** Talk-or-type exercise log (cupcake-opolis exercise-quick-log). Saves only to the library. */
 function ExerciseQuickLog({ state, openRequest = 0 }: { state: ExerciseState; openRequest?: number }) {
   const [open, setOpen] = useState(false), [text, setText] = useState(''), [busy, setBusy] = useState(false), [listening, setListening] = useState(false), [message, setMessage] = useState('');
+  useQuietDuringDictation(listening);
   // When: picked by Matt (manual) or set from words in the text ("yesterday"), which he can override.
   const [whenPick, setWhenPick] = useState<{ when: ExerciseWhen; time: string } | null>(null);
   // Partial: null = follow the text ("about half"), 100 = full, otherwise the % Matt picked.

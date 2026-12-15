@@ -1,6 +1,7 @@
 import { CloudSun, Minus, Moon, Smartphone, Sun } from 'lucide-react';
 import type { SchemeChoice } from './accountScheme';
 import { useAccountSky, type SkyPreference } from './accountSkyPreference';
+import { FeedbackSettings } from './FeedbackSettings';
 import {
   useTodayGuidance, writeTodayGuidance, useNextStepVisible, writeNextStepVisible, useSimpleToday, writeSimpleToday,
   useTodayScore, writeTodayScore, useMorningWeighReminder, writeMorningWeighReminder,
@@ -32,6 +33,7 @@ export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoi
       {CHOICES.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={choice === value} onClick={() => onChange(value)}><Icon size={15} aria-hidden="true"/>{label}</button>)}
     </div>
     <p className="cc-scheme-note">Saved on this device. Auto follows your phone’s light or dark setting.</p>
+    <FeedbackSettings />
     <span className="cc-scheme-label" id="cc-sky-label" style={{ marginTop: 14 }}>Sky atmosphere</span>
     <div className="cc-scheme-options cc-scheme-options-2" role="group" aria-labelledby="cc-sky-label">
       {SKY_CHOICES.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={skyPref === value} onClick={() => setSkyPref(value)}><Icon size={15} aria-hidden="true"/>{label}</button>)}

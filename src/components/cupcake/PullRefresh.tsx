@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { RotateCw } from 'lucide-react';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { notifyAllDataChanged } from './dataChanges';
-import { haptic, openLayerCount } from './nativeFeel';
+import { cue } from './feedback';
+import { openLayerCount } from './nativeFeel';
 import { canPull, judgeGesture, openLayerPresent, pullDistance, pullLabel, pullPhase, PULL_TRIGGER } from './pullRefreshModel';
 
 const REFRESH_SHOW_MS = 900;
@@ -57,7 +58,7 @@ export function PullRefresh({ target }: { target: RefObject<HTMLElement | null> 
       const fire = !!start && mode === 'pull' && pulled >= PULL_TRIGGER && !layerOpen() && installed() && !busy.current;
       reset();
       if (!fire) return;
-      busy.current = true; setRefreshing(true); haptic('confirm');
+      busy.current = true; setRefreshing(true); cue('tap');
       notifyAllDataChanged();
       timer = window.setTimeout(() => { busy.current = false; setRefreshing(false); }, REFRESH_SHOW_MS);
     };
