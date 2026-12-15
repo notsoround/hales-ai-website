@@ -8,8 +8,9 @@ import {tmpdir,homedir} from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import {createServer} from 'vite';
+import {openAccountSettings} from './account-menu-navigation.mjs';
 const out=process.env.VOICE_SAVE_OUT||mkdtempSync(path.join(tmpdir(),'voice-save-local-'));
-const backend=process.env.CUPCAKE_BACKEND_SOURCE||'/Users/halesai/voice-vault-assistant-meal-readback/build';
+const backend=process.env.CUPCAKE_BACKEND_SOURCE||path.join(homedir(),'voice-vault-assistant-meal-readback','build');
 const child=spawn('python3',['-B','tests/assistant-save-local.py','--backend-source',backend,'--output',out],{stdio:['pipe','pipe','pipe']});
 let diagnostics='';child.stderr.on('data',data=>{diagnostics+=data;});
 const ready=new Promise((resolve,reject)=>{readline.createInterface({input:child.stdout}).once('line',line=>resolve(JSON.parse(line)));child.once('exit',code=>{if(code)reject(Error('Local fixture failed: '+diagnostics.slice(-500)));});});
@@ -39,12 +40,17 @@ try{
  await page.goto('https://hales.ai/cupcake/account?tab=feed');
  await page.getByLabel('Email',{exact:true}).fill(fixture.email);await page.getByLabel('Password',{exact:true}).fill(fixture.password);
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.locator('summary[aria-label="Settings"]').click();
- await page.getByText('Labs',{exact:true}).click();
- await page.getByRole('switch',{name:'Save cards from voice and phone calls',exact:true}).check();
- await page.getByRole('button',{name:'Close settings',exact:true}).click();
- await page.goto('https://hales.ai/cupcake/account?tab=talk');
- const panel=page.getByRole('region',{name:'Account live voice',exact:true});
+ const settings=await openAccountSettings(page);
+ const labs=settings.locator('.cc-settings-group').filter({has:page.getByText('Labs',{exact:true})});
+ if(await labs.getAttribute('open')===null)await labs.locator('summary').first().click();
+ await settings.getByRole('switch',{name:'Save cards from voice and phone calls',exact:true}).check();
+ await settings.getByRole('button',{name:'Close settings',exact:true}).click();
+ async function chooseMenu(name){
+  await page.getByRole('button',{name:'Open menu',exact:true}).click();
+  await page.getByRole('region',{name:'Cupcake menu',exact:true}).getByRole('button',{name,exact:true}).click();
+ }
+ await chooseMenu('Voice history');
+ const panel=page.getByRole('region',{name:'Saved voice conversations',exact:true});
  await panel.getByRole('button',{name:'Open saved conversation',exact:true}).click();
  await panel.getByText(/I ate synthetic oats/).waitFor();
  assert.equal(count('food_manual_log'),0,'speech and opening a saved talk do not log anything');
@@ -62,7 +68,7 @@ try{
  assert.equal(count('food_manual_log'),1);
  await page.screenshot({path:path.join(out,'voice-confirmed.png'),fullPage:true});
  // Use the normal Food route, avoiding the camera shortcut on the center tab.
- await page.goto('https://hales.ai/cupcake/account?tab=snap');
+ await chooseMenu('Food log');
  const food=page.getByRole('region',{name:'Food calendar',exact:true});
  await food.getByText('Synthetic oats',{exact:true}).first().waitFor();
  await page.screenshot({path:path.join(out,'food-one-meal.png'),fullPage:true});
