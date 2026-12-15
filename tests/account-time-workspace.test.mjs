@@ -34,14 +34,24 @@ after(async () => {
   rmSync(cacheDir, { recursive: true, force: true });
 });
 
-async function clockPage(browser, width, { empty = false, boundary = false, configuredPlan = false } = {}) {
+async function clockPage(browser, width, { empty = false, boundary = false, configuredPlan = false, ranges = false } = {}) {
   const page = await browser.newPage({
-    viewport: { width, height: 820 }, colorScheme: width > 700 ? 'light' : 'dark', timezoneId: 'Asia/Tokyo', serviceWorkers: 'block', reducedMotion: 'reduce',
+    viewport: { width, height: 820 }, hasTouch: ranges, colorScheme: width > 700 || (ranges && width === 320) ? 'light' : 'dark', timezoneId: 'Asia/Tokyo', serviceWorkers: 'block', reducedMotion: 'reduce',
   });
   page.setDefaultTimeout(15_000);
-  await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  const external = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  page.clockExternal = external;
+  page.clockErrors = [];
+  page.on('pageerror', error => page.clockErrors.push(String(error)));
+  page.on('console', event => { if(event.type()==='error') page.clockErrors.push(event.text()); });
   await page.clock.install({ time: new Date(boundary ? '2026-12-06T17:14:40Z' : '2026-12-06T02:00:00Z') });
-  await page.addInitScript(({ missing, boundary, configuredPlan }) => {
+  await page.addInitScript(({ missing, boundary, configuredPlan, ranges }) => {
     const identity = { account_id: 'acc_clock_fixture', email: 'clock@example.invalid', name: 'Clock fixture' };
     const now = '2026-12-06T02:00:00Z';
     const day = '2026-12-05';
@@ -58,6 +68,13 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
       ...recent, id: 'meal_' + '2'.repeat(32), description: 'Pending synthetic snack',
       consumedAt: '2026-12-06T01:45:00Z', accountLoggedAt: null, logState: 'review', countedInTotals: false,
     }];
+    if (ranges) {
+      for (const date of ['2026-11-23','2026-11-24','2026-11-29','2026-12-02','2026-12-03','2026-12-04']) {
+        meals.push({...recent, id:'meal_'+date.replaceAll('-','').repeat(4),
+          description:'Synthetic oats '+date, consumedAt:date+'T15:30:00Z', accountLoggedAt:date+'T16:00:00Z',
+          total:{calories:430,protein_g:18}});
+      }
+    }
     const packages = { 'com.google.android.youtube': 28, 'com.instagram.android': 14 };
     const report = { id: 'phone_daily:clock-fixture', type: 'phone_usage', date: day, details: {
       date: day, timezone: 'America/Chicago', source: 'tasker', measurement_kind: 'android_usage_events',
@@ -72,7 +89,33 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
     };
     const handlers = {
       coach_plan_get: () => ({ plan: { fasting_schedule: { days: ['sat'], cutoff: '19:15', hours: 3 } } }),
-      food_history: () => ({ meals, total: meals.length, pendingCount: missing ? 0 : 1, undatedLoggedCount: 0 }),
+      food_history: () => ({ meals, total: meals.length, pendingCount: missing ? 0 : 1, undatedLoggedCount: 0,
+        ...(ranges && {pendingByDay:{[day]:1}}) }),
+      clock_period: ({start,end}) => {
+        const days = [];
+        for (let d = Date.parse(start); d <= Date.parse(end) && days.length < 366; d += 86400000) {
+          days.push({date:new Date(d).toISOString().slice(0,10), asleepMinutes:missing?null:420, sessionMinutes:null,
+            sleepSource:missing?null:'ringconn', screenMinutes:missing?null:30, screenWindow:'full_day',
+            apps:missing?[]:[{name:'Synthetic video',minutes:30}], steps:missing?null:3000,
+            exerciseMinutes:missing?null:15, goalDone:missing?null:true, goalText:missing?null:'Walk around the block', weighed:null});
+        }
+        const items = [
+          {transactionId:'synthetic-linked-'+start,day:start,merchant:'Synthetic market',amountCents:1200,
+            reason:'food',dateBasis:'posted',matched:true,receiptId:'receipt_'+'3'.repeat(32)},
+          {transactionId:'synthetic-open-'+end,day:end,merchant:'Synthetic diner',amountCents:3478,
+            reason:'suspected',dateBasis:'authorized',matched:false,receiptId:null},
+        ];
+        if (fixture.matchConfirmed) {
+          items[1].matched = true;
+          items[1].receiptId = 'receipt_'+'4'.repeat(32);
+        }
+        return {start,end,timeZone:'America/Chicago',
+          history:{days,coverage:{goals:true,sleep:true,screen:true,steps:true,exercise:true,weight:true}},
+          spending:missing?null:{period:'custom',start,end,currency:'USD',netCents:4678,postedCents:4678,cashCents:0,
+            refundCents:0,pendingCents:567,counts:{pending:1,cash:0,posted:2,refund:0},
+            coverage:{status:'complete',bankComplete:true},
+            reconciliation:{eligible:2,matched:fixture.matchConfirmed?2:1,open:fixture.matchConfirmed?0:1,suspected:1,items}}};
+      },
       food_settings_get: () => ({ settings: { calorieTarget: 2000, expenditureEstimate: 2400, effectiveFrom: '2026-11-01' } }),
       food_get: body => ({ meal: meals.find(meal => meal.id === body.mealId) }),
       weight_list: () => ({ measurements: [] }),
@@ -114,7 +157,7 @@ async function clockPage(browser, width, { empty = false, boundary = false, conf
       fixture.unexpected.push({ route, action: body.action });
       return Response.json({ ok: false, error: 'unexpected_synthetic_request' }, { status: 400 });
     };
-  }, { missing: empty, boundary, configuredPlan });
+  }, { missing: empty, boundary, configuredPlan, ranges });
   await page.goto(base + '/cupcake/account', { waitUntil: 'domcontentloaded', timeout: 45_000 });
   await page.getByRole('heading', { name: 'Clock', exact: true }).waitFor();
   return page;
@@ -256,6 +299,147 @@ for (const [engine, width] of [['chromium', 320], ['webkit', 1280]]) {
       // The Chicago date changed. A fresh day-scoped snapshot can remount this disclosure.
       if (!await meal.evaluate(details => details.open)) await meal.locator(':scope > summary').click();
       await meal.getByText('Estimated balance at zero', { exact: true }).waitFor();
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+for (const [engine,width] of [['chromium',384],['webkit',320]]) {
+  test('Clock date controls, daily drilldown and charge credit in '+engine+' at '+width+' px', async () => {
+    const browser = await engines[engine].launch();
+    try {
+      const page = await clockPage(browser,width,{ranges:true});
+      // Match the full account shell's palette in the standalone Clock preview.
+      for (const sheet of ['assistant-appearance','noir/noir-charts']) {
+        await page.addStyleTag({url:base+'/src/components/cupcake/'+sheet+'.css?direct'});
+      }
+      const shots = process.env.CUPCAKE_LAYOUT_SHOTS;
+      async function shot(name) {
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),'no horizontal page clipping');
+        if (shots) await page.screenshot({animations:'disabled',path:join(shots,'clock-'+width+'-'+name+'.png')});
+      }
+      const button = name => page.getByRole('button',{name,exact:true});
+      const periods = () => page.evaluate(()=>window.clockFixture.reads.filter(r=>r.action==='clock_period'));
+      const score = page.getByRole('region',{name:'Clock score',exact:true});
+      const current = page.locator('.cc-period-nav button[aria-expanded]');
+      const next = button('Next period');
+      async function read(start,end,points) {
+        await page.locator('.cc-period-nav time[datetime="'+start+'"]').waitFor();
+        await score.locator('.cc-period-ring').getByText(String(points),{exact:true}).waitFor();
+        assert.equal(await page.getByRole('region',{name:'Meal energy',exact:true}).count(),1,'historical meal cards cannot survive a date change');
+        const reads = await periods();
+        assert.deepEqual(reads.at(-1),{action:'clock_period',start,end});
+      }
+      async function preset(name) {
+        await current.tap();
+        await page.getByRole('group',{name:'Choose Clock dates'}).getByRole('button',{name}).tap();
+      }
+      await read('2026-12-05','2026-12-05',80);
+      assert(await next.isDisabled());
+      await shot('today');
+      await preset(/^Yesterday/);
+      await read('2026-12-04','2026-12-04',80);
+      const past = page.getByRole('region',{name:'Meal energy',exact:true});
+      await past.getByText('Synthetic oats 2026-12-04',{exact:true}).waitFor();
+      assert.equal(await page.getByText('Synthetic lentil bowl',{exact:true}).count(),0);
+      const replay = past.getByRole('slider',{name:'Replay hourly meal energy'});
+      await replay.waitFor();
+      assert.match(await replay.getAttribute('aria-valuetext'),/430 kcal logged/);
+      await shot('yesterday');
+      await replay.press('ArrowLeft');
+      assert.match(await replay.getAttribute('aria-valuetext'),/8:59 AM CST · 0 kcal logged/);
+      await replay.press('ArrowRight');
+      assert.match(await replay.getAttribute('aria-valuetext'),/9:59 AM CST · 430 kcal logged/);
+      await past.getByRole('button',{name:/Synthetic oats 2026-12-04/}).tap();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('heading',{name:'Synthetic oats 2026-12-04'}).waitFor();
+      await dialog.getByRole('button',{name:'Close meal details'}).tap();
+      await next.tap();
+      await read('2026-12-05','2026-12-05',80);
+      await button('Previous period').tap();
+      await read('2026-12-04','2026-12-04',80);
+
+      await preset(/^Last week/);
+      await read('2026-11-23','2026-11-29',69);
+      await past.getByText('3 of 7 days logged',{exact:true}).waitFor();
+      await past.getByText('1,290',{exact:true}).waitFor();
+      await shot('week');
+      const selected = past.getByRole('button',{name:/Nov 29/});
+      await selected.tap();
+      await read('2026-11-29','2026-11-29',80);
+      await page.locator('.cc-period-title button').filter({hasText:/Nov 23/}).tap();
+      await read('2026-11-23','2026-11-29',69);
+      await preset(/^Last month/);
+      await read('2026-11-01','2026-11-30',62);
+      await past.getByText('3 of 30 days logged',{exact:true}).waitFor();
+      const activity = page.locator('.cc-past-readings details').filter({has:page.locator('summary').filter({hasText:/^Activity/})});
+      await activity.locator('summary').tap();
+      await activity.getByText('90,000',{exact:true}).waitFor();
+      await activity.getByRole('button',{name:'More days'}).tap();
+      await activity.getByRole('button',{name:/Nov 20/}).waitFor();
+      await preset(/^Custom dates/);
+      const start = page.getByLabel('Start',{exact:true}), end = page.getByLabel('End',{exact:true});
+      const apply = button('Apply dates');
+      const before = (await periods()).length;
+      await start.fill('2026-12-02');
+      assert(await apply.isDisabled());
+      await end.fill('2026-12-06');
+      assert(await apply.isDisabled());
+      await start.fill('2024-01-01');
+      await end.fill('2026-12-04');
+      assert(await apply.isDisabled());
+      await start.fill('2026-12-02');
+      assert.equal((await periods()).length,before,'invalid dates never request a report');
+      assert(await apply.isEnabled());
+      await shot('dates');
+      await apply.tap();
+      await read('2026-12-02','2026-12-04',80);
+      await score.locator('.cc-review-primary').tap();
+      await score.getByText('Charges matched · 1/2',{exact:true}).waitFor();
+      await score.getByText('Days with a meal log · 3/3',{exact:true}).waitFor();
+      await score.getByText('Daily goals · 3/3',{exact:true}).waitFor();
+      await shot('score');
+      const reading = name => page.locator('.cc-past-readings details').filter({has:page.locator('summary').filter({hasText:name})});
+      const screen = reading(/^Screen time/);
+      await screen.locator('summary').tap();
+      await screen.getByText('1 h 30 m',{exact:true}).waitFor();
+      assert.equal(await screen.getByText(/Synthetic video/).count(),3);
+      await reading(/^Sleep/).locator('summary').tap();
+      assert.equal(await reading(/^Sleep/).locator('.cc-period-line').count(),3);
+      const spend = reading(/^Spending/);
+      await spend.locator('summary').tap();
+      await spend.locator('summary').getByText('$46.78',{exact:true}).waitFor();
+      await spend.getByText('$5.67 pending · excluded',{exact:true}).waitFor();
+      await score.getByRole('button',{name:/Review 1 charge.*100 pts/}).tap();
+      await score.getByText('Dec 4 · Likely food',{exact:true}).waitFor();
+      assert.equal(await score.getByText('Synthetic market',{exact:true}).count(),0);
+      await button('Include 1 matched').tap();
+      await score.getByText('Dec 2 · Matched',{exact:true}).waitFor();
+      await shot('charges');
+      // A confirmed change to the linked charge should earn the unclaimed points for its own dates.
+      await page.evaluate(()=> {
+        window.clockFixture.matchConfirmed = true;
+        window.dispatchEvent(new CustomEvent('cupcake-account-data-changed',{detail:'purchase'}));
+      });
+      await read('2026-12-02','2026-12-04',100);
+      await score.getByText('2 of 2 matched',{exact:true}).waitFor();
+      assert.equal(await score.getByText(/Review 1 charge/).count(),0);
+      await page.evaluate(()=> {
+        window.clockFixture.matchConfirmed = false;
+        window.dispatchEvent(new CustomEvent('cupcake-account-data-changed',{detail:'purchase'}));
+      });
+      await read('2026-12-02','2026-12-04',80);
+      const review = score.getByRole('button',{name:/Review 1 charge/});
+      if ((await review.getAttribute('aria-expanded')) !== 'true') await review.tap();
+      await score.getByRole('button',{name:/Synthetic diner/}).tap();
+      const route = new URL(page.url()).searchParams;
+      assert.equal(route.get('view'),'receipts');
+      assert.equal(route.get('transaction'),'synthetic-open-2026-12-04');
+      assert.equal(route.has('receipt'),false);
+      await assertReadOnly(page);
+      assert.deepEqual(page.clockExternal,[],'no external networking');
+      assert.deepEqual(page.clockErrors,[],'no console errors, duplicate keys or browser exceptions');
     } finally {
       await browser.close();
     }

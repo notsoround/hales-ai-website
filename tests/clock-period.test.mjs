@@ -1,0 +1,63 @@
+import { strict as assert } from 'node:assert';
+import test from 'node:test';
+import { importCupcakeSource } from './cupcake-source-fixture.mjs';
+
+const { calendarRange, clockRangeValid, shiftPeriod, singleDay, lengthOf, clockScore, checkedPeriod } = await importCupcakeSource('clockPeriod.ts');
+const today='2026-12-15';
+test('Prior calendar week and month, including a clipped return to the current window',()=>{
+  const week = calendarRange('2026-12-13','week',today);
+  assert.deepEqual(week,{start:'2026-12-07',end:'2026-12-13',kind:'week'});
+  assert.deepEqual(shiftPeriod(week,1,today),{start:'2026-12-14',end:today,kind:'week'});
+  const month=calendarRange('2026-11-30','month',today);
+  assert.equal(lengthOf(month),30);
+  const current=shiftPeriod(month,1,today);
+  assert.equal(current.end,today);
+  assert.deepEqual(shiftPeriod(current,-1,today),month);
+  assert.equal(shiftPeriod(current,1,today),null);
+  assert.equal(shiftPeriod(singleDay(today),1,today),null);
+  assert.equal(shiftPeriod(singleDay('2026-01-01'),-1,today).start,'2025-12-31');
+  assert.equal(shiftPeriod(singleDay('1970-01-01'),-1,today),null);
+  assert.equal(lengthOf(calendarRange('2024-02-20','month',today)),29);
+});
+test('Inclusive custom dates survive DST and a shortened forward step without drifting',()=>{
+  for(const start of ['2026-03-08','2026-11-01']) assert.equal(lengthOf(singleDay(start)),1);
+  const range={start:'2026-12-01',end:'2026-12-11',kind:'custom'};
+  const last=shiftPeriod(range,1,today);
+  assert.equal(last.end,today);
+  assert.equal(last.start,'2026-12-12');
+  assert.equal(shiftPeriod(last,-1,today).start,range.start);
+  assert.equal(clockRangeValid({start:'2024-01-01',end:'2024-12-31',kind:'custom'},today),true);
+  for (const [start,end] of [['2023-12-31','2024-12-31'],['2026-02-29',today],[today,'2026-12-16'],[today,'2026-11-10']])
+    assert.equal(clockRangeValid({start,end,kind:'custom'},today),false);
+});
+const d={date:today,goalText:null,goalDone:null,asleepMinutes:null,sessionMinutes:null,screenMinutes:null,steps:null,exerciseMinutes:null,apps:[]};
+const report=(days,eligible=0,matched=0)=>({history:{days,coverage:{}},spending:{reconciliation:{eligible,matched,open:eligible-matched}}});
+test('Score ignores absent categories, does not grade targetless health readings and caps non-perfect scores',()=>{
+  assert.equal(clockScore(report([d]),null).points,null);
+  assert.equal(clockScore(report([{...d,screenMinutes:100,steps:1,asleepMinutes:100}]),null).points,null);
+  assert.equal(clockScore(report([d],4,3),null).points,75);
+  assert.equal(clockScore(report([d],500,499),null).points,99);
+  assert.equal(clockScore(report([d],500,500),null).points,100);
+});
+test('Goal evidence agrees with Today. A second course does not add a logging day',()=>{
+  const goal = {...d,goalText:'Walk 5,000 steps',goalDone:false,steps:2500};
+  const meals=[{date:today,count:2,complete:false}];
+  const score=clockScore(report([goal],2,1),meals);
+  assert.equal(score.points,60);
+  assert.equal(score.available,80);
+  assert.equal(clockScore(report([goal],2,2),meals).points,80);
+  assert.equal(clockScore(report([{...goal,goalDone:true}],2,2),meals).points,100);
+  assert.equal(clockScore(report([{...goal,steps:null}]),null).points,null);
+  assert.equal(clockScore(report([{...goal,goalText:'Log one meal'}]),meals).points,100);
+  assert.equal(clockScore(report([{...goal,goalText:'Weigh in',weighed:null}]),null).points,null);
+});
+test('Do not reuse a stale response, count duplicate charges or accept an incomplete date series',()=>{
+  const item={day:today,amountCents:900,matched:false,transactionId:'txn-123456'};
+  const one={...singleDay(today),timeZone:'America/Chicago',history:{days:[d],coverage:{}},
+    spending:{...singleDay(today),coverage:{},period:'custom',counts:{},currency:'USD',reconciliation:{eligible:1,matched:0,open:1,items:[item]}}};
+  assert.equal(checkedPeriod(one,singleDay(today)),one);
+  assert.throws(()=>checkedPeriod(one,singleDay('2026-12-14')));
+  assert.throws(()=>checkedPeriod({...one,history:{days:[],coverage:{}}},singleDay(today)));
+  one.spending.reconciliation={eligible:2,open:2,matched:0,items:[item,item]};
+  assert.throws(()=>checkedPeriod(one,singleDay(today)));
+});
