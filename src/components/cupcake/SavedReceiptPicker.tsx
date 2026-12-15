@@ -18,6 +18,8 @@ export function SavedReceiptPicker({ purchase, cashReceiptIds, returningId, onNa
   const [receipts, setReceipts] = useState<SavedReceipt[] | null>(null);
   const [term, setTerm] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  // A comparison can return here with an archived selection. Keep that list in view.
+  const [browseArchive, setBrowseArchive] = useState<boolean | null>(null);
   const [limit, setLimit] = useState(pageSize);
   const [failed, setFailed] = useState(false), [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -39,10 +41,11 @@ export function SavedReceiptPicker({ purchase, cashReceiptIds, returningId, onNa
 
   const { choices, unavailableCounts } = useMemo(() => savedReceiptChoices(receipts || [], purchase, cashReceiptIds),
     [receipts, purchase, cashReceiptIds]);
-  // An explicit text search can recover an archived receipt. Keep that row available on Back.
+  // Explicit searches span both lists. Browsing or previewing never changes a receipt.
   const archived = choices.filter(c => c.receipt.reviewArchivedAt).length;
+  const archiveOpen = !!archived && (browseArchive ?? choices.some(c => c.receipt.id === returningId && c.receipt.reviewArchivedAt));
   const results = term.trim() ? searchReceipts(choices, term) :
-    choices.filter(c => !c.receipt.reviewArchivedAt || c.receipt.id === returningId);
+    choices.filter(c => !!c.receipt.reviewArchivedAt === archiveOpen);
   const filters = { all: results, sameTotal: results.filter(c => c.sameTotal), nearby: results.filter(c => c.nearby) };
   const matches = filters[filter];
   const show = (next: Filter) => { setFilter(next); setLimit(pageSize); };
@@ -58,21 +61,27 @@ export function SavedReceiptPicker({ purchase, cashReceiptIds, returningId, onNa
     </form>
     {failed ? <p role="alert">Couldn’t load saved receipts. <button type="button" className="cc-text-button" onClick={() => setRetry(value => value+1)}>Try again</button></p> :
       !receipts ? <p role="status">Loading saved receipts…</p> : <>
-        {choices.length > 1 && <div className="cc-receipt-find-filters" role="group" aria-label="Filter available receipts">
+        {(results.length > 1 || filter !== 'all') && <div className="cc-receipt-find-filters" role="group" aria-label="Filter available receipts">
           {([['all','All'],['sameTotal','Same total'],['nearby','±3 days']] as const).map(([key,label]) =>
             <button type="button" key={key} aria-pressed={filter === key} onClick={() => show(key)}>{label} <span>{filters[key].length}</span></button>)}
         </div>}
         {receipts.length >= 200 && <p className="cc-muted cc-small">Search covers your latest 200 saved receipts.</p>}
         {!matches.length && <div role="status">
-          <p>{term.trim() ? 'No available saved receipts match your search.' : filter !== 'all' ? 'No receipts in this filter.' : archived ? 'Search to find archived receipts.' : 'No receipts available to match.'}</p>
+          <p>{term.trim() ? 'No available saved receipts match your search.' : filter !== 'all' ? 'No receipts in this filter.' : archived ? 'No open receipts.' : 'No receipts available to match.'}</p>
           {(term || filter !== 'all') && <button type="button" className="cc-text-button" onClick={reset}>Reset search</button>}
         </div>}
-        {(!!unavailableCounts.size || !!archived) && <details className="cc-receipt-exclusions">
-          <summary>{[unavailableCounts.size && (receipts.length - choices.length) + ' unavailable', archived && archived + ' archived'].filter(Boolean).join(' · ')}</summary>
-          {!!archived && <p>Search to include archived receipts. Confirming a match brings the receipt back.</p>}
-          {!!unavailableCounts.size && <p>{Array.from(unavailableCounts, ([reason,n]) => n + ' ' + reason).join(' · ')}</p>}
-          <a href={receiptWorkspaceUrl({})} onClick={event => purchaseLinkClick(event, () => onNavigate({}))}>Review saved receipts</a>
-        </details>}
+        {(!!unavailableCounts.size || !!archived) && <div className="cc-receipt-browse">
+          {!!archived && !term.trim() && <button type="button" className="cc-text-button"
+            aria-pressed={archiveOpen} onClick={() => { setBrowseArchive(!archiveOpen); show('all'); }}>
+            {archiveOpen ? 'Hide archived' : `Show ${archived} archived`}
+          </button>}
+          <details className="cc-receipt-exclusions">
+            <summary>{unavailableCounts.size ? (receipts.length - choices.length) + ' unavailable' : 'About archived receipts'}</summary>
+            {!!archived && <p>Search to include archived receipts. Confirming a match brings the receipt back.</p>}
+            {!!unavailableCounts.size && <p>{Array.from(unavailableCounts, ([reason,n]) => n + ' ' + reason).join(' · ')}</p>}
+            <a href={receiptWorkspaceUrl({})} onClick={event => purchaseLinkClick(event, () => onNavigate({}))}>Review saved receipts</a>
+          </details>
+        </div>}
         {matches.slice(0, shown).map(({receipt, amount}) => {
           const route = {receipt:receipt.id, transaction:purchase.transactionId, manual:true};
           return <a key={receipt.id} className="cc-bank-purchase-row" href={receiptWorkspaceUrl(route)}

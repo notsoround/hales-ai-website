@@ -123,6 +123,13 @@
 }
 .cc-app[data-entry=account] .cc-receipt-find-filters span { color: var(--nx-a); }
 .cc-bank-purchases .cc-receipt-finder .cc-receipt-archive-label { color: var(--nx-warm); }
+.cc-bank-purchases .cc-receipt-browse {
+  display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 0 6px;
+}
+.cc-app[data-entry=account] .cc-receipt-browse .cc-text-button {
+  min-height: 44px; font-size: .84rem; padding-inline: 0;
+}
+.cc-bank-purchases .cc-receipt-exclusions[open] { flex-basis: 100%; }
 .cc-bank-purchases .cc-receipt-exclusions { color: var(--cc-text-2); font-size: .84rem; }
 .cc-bank-purchases .cc-receipt-exclusions :is(summary,a) {
   cursor: pointer;
