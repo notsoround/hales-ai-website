@@ -28,7 +28,7 @@ function restoreIntent(): Intent | null {
 }
 
 /** Account-only entry. Pending requests remain immutable until explicitly replaced. */
-export function AccountManualMeal({ onSaved, compact = false }: { compact?: boolean; onSaved: () => void }) {
+export function AccountManualMeal({ onSaved, compact = false }: { compact?: boolean; onSaved?: () => void }) {
   const [store] = useState(() => personalStorage('sessionStorage'));
   const [intent, setIntent] = useState<Intent | null>(restoreIntent);
   const [description, setDescription] = useState(intent?.description || '');
@@ -64,7 +64,7 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
       if (!result.meal?.id) throw Error('The save returned no meal receipt. Retry the same meal to check it.');
       const saved = await libraryRequest<{ meal: FoodMeal }>({ action: 'food_get', mealId: result.meal.id });
       if (saved.meal?.id !== result.meal.id || saved.meal.source !== 'manual-entry' || saved.meal.description !== request.description || Date.parse(saved.meal.consumedAt || '') !== Date.parse(request.consumedAt) || !saved.meal.manualLoggedAt || !saved.meal.sheetLoggedAt || saved.meal.countedInTotals !== true || saved.meal.logState !== 'logged') throw Error('The saved meal could not be confirmed in your food log. Retry the same meal to check it.');
-      store.removeItem(recoveryKey); setIntent(null); setReceipt(saved.meal); notifyMealLogged(saved.meal.id); onSaved();
+      store.removeItem(recoveryKey); setIntent(null); setReceipt(saved.meal); notifyMealLogged(saved.meal.id); onSaved?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Save not confirmed. Retry the same meal.'); }
     finally { sending.current = false; setBusy(false); }
   };

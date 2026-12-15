@@ -147,7 +147,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     try {
       const result = await accountData<{ meal: FoodMeal; unchanged?: boolean }>({ action: 'food_portion_set', mealId: currentMeal.id, fraction });
       setMeal(previous => previous && previous.id === currentMeal.id ? { ...previous, ...result.meal } : previous);
-      if (!result.unchanged) onUpdated?.();
+      if (!result.unchanged) { notifyDataChanged('food'); onUpdated?.(); }
     } catch (cause) {
       setPortionError(cause instanceof AccountRequestError && cause.code === 'account_action_not_ready' ? 'Portion changes aren’t switched on yet. Your meal is unchanged.' : cause instanceof Error ? cause.message : 'The portion could not be saved. Your meal is unchanged.');
     } finally { setPortionBusy(false); }

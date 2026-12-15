@@ -2,35 +2,43 @@ import { ACCOUNT_SESSIONS, privateFetch as fetch } from './accountMode';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { libraryRequest } from './library';
 import { usePendingMealEstimates } from './usePendingMealEstimates';
-import { useDataChanged } from './dataChanges';
+import { nutritionRevision, subscribeDataChanges, useDataChanged } from './dataChanges';
 import { privateAccessHeaders } from './privateAccess';
-import { sessionSnapshot } from './accountSession';
+import { AccountRequestError, sessionSnapshot, subscribeSession } from './accountSession';
 import { EMPTY_NUTRITION_SETTINGS, mealDay, nutritionDay, validDay, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 
-type SharedNutritionState = { generation: number; history: NutritionHistory | null; error: string; settings: NutritionSettings };
-const EMPTY_SHARED: SharedNutritionState = { generation: -1, history: null, error: '', settings: EMPTY_NUTRITION_SETTINGS };
-let sharedNutrition: SharedNutritionState = EMPTY_SHARED;
+type NutritionScope = { generation: number; day: string; revision: number };
+type NutritionState = { history: NutritionHistory | null; settings: NutritionSettings; error: string; historyError: string; stale: boolean };
+const EMPTY: NutritionState = { history: null, settings: EMPTY_NUTRITION_SETTINGS, error: '', historyError: '', stale: false };
+let sharedNutrition: (NutritionScope & NutritionState) | null = null;
 const nutritionListeners = new Set<() => void>();
 
-function publishNutrition(history: NutritionHistory | null, settings: NutritionSettings, error: string) {
-  const gen = ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0;
-  sharedNutrition = { generation: gen, history, settings, error };
+function currentScope(): NutritionScope {
+  return { generation: ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0, day: nutritionDay(), revision: nutritionRevision() };
+}
+function inScope(scope: NutritionScope) {
+  return scope.generation === (ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0)
+    && scope.day === nutritionDay() && scope.revision === nutritionRevision();
+}
+function publishNutrition(scope: NutritionScope, next: NutritionState) {
+  sharedNutrition = { ...scope, ...next };
   for (const listener of nutritionListeners) listener();
 }
 
 function subscribeNutritionSnapshot(listener: () => void) {
   nutritionListeners.add(listener);
-  return () => { nutritionListeners.delete(listener); };
+  const offSession = subscribeSession(listener);
+  const offData = subscribeDataChanges(listener);
+  return () => { nutritionListeners.delete(listener); offSession(); offData(); };
 }
 
-function getNutritionSnapshot(): SharedNutritionState {
-  const gen = ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0;
-  return sharedNutrition.generation === gen ? sharedNutrition : EMPTY_SHARED;
+function getNutritionSnapshot(): NutritionState {
+  return sharedNutrition && inScope(sharedNutrition) ? sharedNutrition : EMPTY;
 }
 
 /** Read the latest loaded nutrition history & settings without triggering extra network calls. */
 export function useNutritionSnapshot() {
-  return useSyncExternalStore(subscribeNutritionSnapshot, getNutritionSnapshot, () => EMPTY_SHARED);
+  return useSyncExternalStore(subscribeNutritionSnapshot, getNutritionSnapshot, () => EMPTY);
 }
 
 export type FoodArchivePage = { meals: FoodHistoryMeal[]; total: number; nextCursor?: string | null; hasMore?: boolean; pendingCount: number; pendingByDay?: NutritionHistory['pendingByDay']; undatedLoggedCount: number; undatedMealIds?: string[]; coverageNote?: string };
@@ -117,7 +125,7 @@ export async function loadNutritionHistory(request = libraryRequest, readLedger 
   };
   await Promise.all([archiveLoad().catch(e => { archiveCause = e; archiveError = e instanceof Error ? e.message : 'Saved food photos could not load.'; }), (ACCOUNT_SESSIONS ? Promise.resolve() : ledgerLoad()).catch(e => { ledgerError = e instanceof Error ? e.message : 'Older Food ledger could not load.'; })]);
   // An account's only meal source failed before returning any entries. Keep this distinct from a successful empty log.
-  if (ACCOUNT_SESSIONS && archiveError && archive.meals.length === 0) throw archiveCause instanceof Error ? archiveCause : Error(archiveError);
+  if (ACCOUNT_SESSIONS && archiveError && (archive.meals.length === 0 || canKeepHistory(archiveCause))) throw archiveCause instanceof Error ? archiveCause : Error(archiveError);
   const error = [archiveError, ledgerError].filter(Boolean).join(' ');
   const history = mergeFoodHistory(archive, entries, !error);
   return { history: ACCOUNT_SESSIONS ? {...history, scope:'owned_local_saved_meals', coverageNote:'Saved meals from your account only. Private Food Sheet history is unavailable for account sign-in.'} : history, error };
@@ -152,45 +160,63 @@ export async function loadNutritionHistoryRetrying(
   }
 }
 
+function canKeepHistory(reason: unknown) {
+  return isTransientLoadError(reason) || (reason instanceof AccountRequestError &&
+    (reason.code === 'account_read_throttled' || reason.code === 'account_read_unavailable'));
+}
+
 export function useNutritionData() {
-  const [history, setHistory] = useState<NutritionHistory | null>(null), [settings, setSettings] = useState<NutritionSettings>(EMPTY_NUTRITION_SETTINGS), [busy, setBusy] = useState(false), [error, setError] = useState(''), [historyError, setHistoryError] = useState(''), [stale, setStale] = useState(false);
-  usePendingMealEstimates(history);
+  // The account shell changes routes by unmounting them. Keep the last confirmed
+  // history in the bell's scoped memory so a returning screen can still show it.
+  // Legacy private-key sessions have no account generation, so stay mount-local.
+  const shared = useNutritionSnapshot();
+  const [local, setLocal] = useState(EMPTY);
+  const data = ACCOUNT_SESSIONS ? shared : local;
+  const [busy, setBusy] = useState(false);
+  usePendingMealEstimates(data.history);
   const generation = useRef(0);
-  // The last history that loaded for the signed-in account. A reload keeps showing it instead of blanking the dial.
-  const lastGood = useRef<{ account: number; history: NutritionHistory } | null>(null);
   const invalidate = useCallback(() => { generation.current++; }, []);
   const reload = useCallback(async () => {
     const current = ++generation.current;
-    const account = ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0;
-    const prior = lastGood.current && lastGood.current.account === account ? lastGood.current.history : null;
-    setBusy(true); setError(''); setHistoryError(''); setStale(false);
-    if (!prior) { lastGood.current = null; setHistory(null); }
-    const sameScreen = () => current === generation.current && (ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0) === account;
-    const [food, preferences] = await Promise.allSettled([loadNutritionHistoryRetrying(loadNutritionHistory, { canRetry: sameScreen }), libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_get' })]);
-    if (current !== generation.current) return;
+    const scope = currentScope();
+    const sameScreen = () => current === generation.current && inScope(scope);
+    setBusy(true);
+    // Signed-in reads already have bounded retries at the transport layer.
+    const [food, preferences] = await Promise.allSettled([
+      ACCOUNT_SESSIONS ? loadNutritionHistory() : loadNutritionHistoryRetrying(loadNutritionHistory, { canRetry: sameScreen }),
+      libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_get' }),
+    ]);
+    if (!sameScreen()) return;
     const errors: string[] = [];
-    let nextHistory: NutritionHistory | null = null;
-    let nextSettings: NutritionSettings = EMPTY_NUTRITION_SETTINGS;
-    let failedWithKept = false, foodError = '';
-    if (food.status === 'fulfilled') { nextHistory = food.value.history; lastGood.current = { account, history: nextHistory }; setHistory(nextHistory); if (food.value.error) errors.push(food.value.error); }
-    else {
-      foodError = foodLoadErrorText(food.reason); errors.push(foodError);
-      // A failed refresh never turns known numbers into blanks, and never into zeros: keep the last good history, marked stale.
-      if (prior) { nextHistory = prior; failedWithKept = true; }
-      else { lastGood.current = null; setHistory(null); }
+    let history: NutritionHistory | null = null, historyError = '', stale = false;
+    if (food.status === 'fulfilled') {
+      history = food.value.history;
+      if (food.value.error) errors.push(food.value.error);
+    } else {
+      historyError = foodLoadErrorText(food.reason);
+      errors.push(historyError);
+      const previous = getNutritionSnapshot().history;
+      if (ACCOUNT_SESSIONS && previous?.complete && canKeepHistory(food.reason)) {
+        history = previous;
+        stale = true;
+      }
     }
-    if (preferences.status === 'fulfilled') { nextSettings = preferences.value.settings; setSettings(nextSettings); }
-    else { setSettings(EMPTY_NUTRITION_SETTINGS); errors.push('Nutrition settings could not load. Target and energy comparisons are unavailable.'); }
-    publishNutrition(nextHistory, nextSettings, errors.join(' '));
-    setStale(failedWithKept); setHistoryError(foodError); setError(errors.join(' ')); setBusy(false);
+    const settings = preferences.status === 'fulfilled' ? preferences.value.settings : EMPTY_NUTRITION_SETTINGS;
+    if (preferences.status === 'rejected') errors.push('Nutrition settings could not load. Target and energy comparisons are unavailable.');
+    const next = { history, settings, error: errors.join(' '), historyError, stale };
+    if (!ACCOUNT_SESSIONS) setLocal(next);
+    publishNutrition(scope, next);
+    setBusy(false);
   }, []);
-  useEffect(() => { void reload(); return invalidate; }, [reload, invalidate]);
-  useDataChanged(['food', 'exercise'], () => { void reload(); });
+  const day = nutritionDay();
+  useEffect(() => { void reload(); return invalidate; }, [reload, invalidate, day]);
+  useDataChanged(['food', 'food-refresh', 'plan', 'exercise'], () => { void reload(); });
   const saveSettings = useCallback(async (version: NutritionSettingVersion) => {
+    const scope = currentScope();
     const response = await libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_save', calorieTarget: version.calorieTarget, expenditureEstimate: version.expenditureEstimate, effectiveFrom: version.effectiveFrom }, { foodGesture: true });
-    setSettings(response.settings);
-    publishNutrition(getNutritionSnapshot().history, response.settings, getNutritionSnapshot().error);
+    if (!inScope(scope)) return;
+    if (!ACCOUNT_SESSIONS) setLocal(prev => ({ ...prev, settings: response.settings }));
+    publishNutrition(scope, { ...getNutritionSnapshot(), settings: response.settings });
   }, []);
-  // `loading` keeps its meaning (nothing to show yet); `refreshing` is a reload over data that is already on screen.
-  return { history, settings, loading: busy && !history, refreshing: busy && !!history, stale, error, historyError, reload, saveSettings };
+  return { ...data, loading: busy && !data.history, refreshing: busy && !!data.history, reload, saveSettings };
 }

@@ -223,6 +223,7 @@
 .cc-app .nx-today-details .nx-today-dial { align-content: start; gap: 12px; }
 @media(max-width: 600px) {
   .cc-app[data-entry=account] .nx-today[data-compact] { gap: 10px; }
+  .cc-app[data-entry=account] .nx-commit-tray { grid-template-columns: minmax(0, 1fr); }
   .cc-app[data-entry=account] .nx-today .nx-day-heading { padding-block: 4px 0; }
   .cc-app[data-entry=account] .nx-day-signals { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cc-app[data-entry=account] .nx-day-signals > :is(.nx-steps-mini,.nx-spend) { padding: 9px 6px; }
@@ -247,10 +248,15 @@
 @media(min-width: 900px) {
   .cc-app[data-entry=account] .nx-today .nx-day-signals { margin-block: 22px; }
 }
-@media(max-height: 750px) and (max-width: 600px) {
+/* Reserve room for the dock with its voice disclosure, even when the meal
+   clock adds a row. Put the daily action before the variable-height macros. */
+@media(max-height: 880px) and (max-width: 600px) {
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-commit { order: -1; }
+}
+@media(max-height: 800px) and (max-width: 600px) {
   .cc-app[data-entry=account] .nx-today[data-compact] { gap: 6px; }
   .cc-app[data-entry=account] .nx-today[data-compact] .nx-md-dial {
-    width: min(100%, 232px);
+    width: min(100%, clamp(198px, 100svh - var(--cc-nav-offset, 70px) - env(safe-area-inset-bottom, 0px) - 400px, 276px));
     margin: -6px auto 0;
   }
   .cc-app[data-entry=account] .nx-today[data-compact] .nx-today-primary { margin-top: 0; gap: 6px; }
@@ -258,8 +264,15 @@
 
   .cc-app[data-entry=account] .nx-today[data-compact] .nx-nutrition .nx-last-meal { padding-block: 5px; }
   .cc-app[data-entry=account] .nx-today[data-compact] .nx-today-plan { gap: 6px; }
-  .cc-app[data-entry=account] .nx-today[data-compact] .nx-commit { order: -1; }
-  .cc-app[data-entry=account] .nx-today[data-compact] .nx-today-plan:has(.nx-photo-review) .nx-commit { order: 0; }
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-md-face[data-meal-rings] .nx-md-centre { inset: 10% 24% 6%; }
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-md-face[data-meal-rings] .nx-md-detail { max-width: 100%; }
+  .cc-app[data-entry=account] .nx-today[data-compact] .cc-dial-clock-disclosure + .nx-md-keys { margin-top: 0; }
+}
+@media(max-height: 710px) and (max-width: 600px) {
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-md-face[data-meal-rings] .nx-md-centre { inset-block: 8%; }
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-md-face[data-meal-rings] .nx-big { margin-block: 3px; }
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-md-key { min-height: 44px; padding-block: 4px; }
+  .cc-app[data-entry=account] .nx-today[data-compact] .nx-today-plan:has(.nx-nutrition) .nx-photo-review { order: 1; }
 }
 
 @media(max-width: 360px) {

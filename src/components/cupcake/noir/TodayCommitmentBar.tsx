@@ -1,5 +1,5 @@
 /** Today "One Commitment" bar: the quick 1-tap lever that parts the clouds and shifts Today's Living Sky. */
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Cloud, CloudRain, CloudSun, MoonStar, Pause, Play, Sun, X } from 'lucide-react';
 import type { SkyPreference } from '../accountSkyPreference';
 import type { DayPhase, SkyMood, SkyState } from './livingSky';
@@ -45,6 +45,11 @@ export function TodayCommitmentBar({
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The account shell reserves scroll padding for the fixed camera/voice dock.
+    if (open) panel.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [open]);
 
   const [openedAt, setOpenedAt] = useState<number | null>(null);
   const toggle = () => {
@@ -59,7 +64,7 @@ export function TodayCommitmentBar({
   const disabled = saving || revision === null;
 
   return (
-    <div className="nx-commit" data-done={commitment?.done ? 'true' : undefined}>
+    <div ref={panel} className="nx-commit" data-done={commitment?.done ? 'true' : undefined}>
       <div className="nx-commit-row">
         {!commitment ? (
           <button

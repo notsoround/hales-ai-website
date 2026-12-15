@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
 import { AccountRequestError, sessionSnapshot } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
-import { MEAL_LOGGED_EVENT, notifyDataChanged, useDataChanged } from '../dataChanges';
+import { MEAL_LOGGED_EVENT, notifyDataChanged, nutritionRevision, useDataChanged } from '../dataChanges';
 import { loadNutritionHistory, useNutritionSnapshot } from '../nutritionApi';
 import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
 import { useNowMinute } from '../useNowMinute';
@@ -508,8 +508,10 @@ export function NotificationsPopover({
   }, [open, close]);
 
   const nutrition = useNutritionSnapshot();
-  const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string } | null>(null);
-  const food = open && !nutrition.history && !nutrition.error && inboxFood ? inboxFood : nutrition;
+  const inboxScope = [sessionSnapshot().generation, nutritionDay(), nutritionRevision()].join(':');
+  const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string; scope: string } | null>(null);
+  const fallback = inboxFood?.scope === inboxScope ? inboxFood : null;
+  const food = open && !previewOnToday && !nutrition.history && !nutrition.error && fallback ? fallback : nutrition;
   const now = useNowMinute(food.history);
   const day = nutritionDay(new Date(now));
   const guidanceEnabled = useTodayGuidance();
@@ -523,22 +525,24 @@ export function NotificationsPopover({
     if (!open || !guidanceEnabled || previewOnToday || nutrition.history || nutrition.error) return;
     let current = true;
     void loadNutritionHistory().then(data => {
-      if (current) setInboxFood(data);
-    }).catch(() => { if (current) setInboxFood({ history: null, error: 'Food log unavailable' }); });
+      if (current) setInboxFood({ ...data, scope: inboxScope });
+    }).catch(() => { if (current) setInboxFood({ history: null, error: 'Food log unavailable', scope: inboxScope }); });
     return () => { current = false; };
-  }, [open, guidanceEnabled, previewOnToday, nutrition.history, nutrition.error, day]);
+  }, [open, guidanceEnabled, previewOnToday, nutrition.history, nutrition.error, day, inboxScope]);
   const message = todayGuidance({ name: ownerName, now, history: food.history, error: food.error,
     processing: previewOnToday && recap?.snapshot?.day === day && recap.snapshot.photoProcessing });
   const hasMessage = !!recap && guidanceEnabled && !!message.action;
   const appRoot = triggerRef.current?.closest('.cc-app');
+  const retryFood = () => {
+    close(true);
+    if (!previewOnToday) onNavigate('snap');
+    notifyDataChanged('food-refresh');
+  };
   const actOnMessage = () => {
+    if (message.action === 'retry') return retryFood();
     close(true);
     if (message.action === 'meal' && message.mealId) setReviewMealId(message.mealId);
     else if (message.action === 'camera' && triggerRef.current) recap?.onCamera(triggerRef.current);
-    else if (message.action === 'retry') {
-      if (!previewOnToday) onNavigate('snap');
-      notifyDataChanged('food');
-    }
     else onNavigate('snap');
   };
 
@@ -616,8 +620,8 @@ export function NotificationsPopover({
       {hasMessage && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
         anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
         centerOpen={open} onAction={actOnMessage} onPickGoal={offerGoal ? openGoalPicker : undefined} />}
-      {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || inboxFood?.history?.meals || []} onSelect={setReviewMealId}
-        returnFocus={triggerRef} onClose={() => setReviewMealId(null)} onUpdated={() => notifyDataChanged('food')} />, appRoot)}
+      {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || fallback?.history?.meals || []} onSelect={setReviewMealId}
+        returnFocus={triggerRef} onClose={() => setReviewMealId(null)} />, appRoot)}
 
       {open && (
         <>
@@ -653,6 +657,8 @@ export function NotificationsPopover({
               ? <BellGoalPicker suggestions={suggestions ?? Object.values(mealGoals)} onPick={saveGoal} saving={dailyGoal.saving} />
               : <BellMessage message={message} assistant={recap.assistantName} onAction={actOnMessage}
                   onPickGoal={offerGoal ? openGoalPicker : undefined} goalText={nextStepEnabled && message.action === 'meal' ? currentGoal?.text : undefined} />)}
+            {hasMessage && nutrition.stale && message.action !== 'retry' &&
+              <button type="button" className="cc-text-button" onClick={retryFood}>Retry food log</button>}
             {hasMessage && nextStepEnabled && message.action === 'meal' && (dailyGoal.message || dailyGoal.saving) &&
               <p className="nx-bell-meta" role="status">{dailyGoal.saving ? 'Saving goal…' : dailyGoal.message}
                 {dailyGoal.message && !dailyGoal.saving && <button type="button" className="cc-text-button" onClick={() => void dailyGoal.refresh()}>Refresh goal</button>}

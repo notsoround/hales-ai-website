@@ -10,11 +10,24 @@ const listeners = new Set<() => void>();
 const requests = new Set<AbortController>();
 const MAX_IN_FLIGHT = 6;
 let inFlightCount = 0;
+// A throttled tab lets one pending read test recovery. No extra requests are
+// generated, and a slow read never holds a slot while waiting for the pause.
+type ReadPause = { until: number; delay: number; probe?: AbortSignal };
+let readPause: ReadPause | null = null;
+let wakeQueue: ReturnType<typeof setTimeout> | undefined;
+const monotonicNow = () => typeof performance === 'undefined' ? Date.now() : performance.now();
+function pauseReads(delay: number, signal: AbortSignal) {
+  // Concurrent responses to the same burst must not multiply the backoff.
+  if (readPause && readPause.probe !== signal) return;
+  const next = Math.min(15000, Math.max(delay, (readPause?.delay ?? 0) * 2));
+  readPause = { until: monotonicNow() + next, delay: next };
+}
 type QueueEntry = {
+  dataRead: boolean;
   priority: number;
   seq: number;
   generation: number;
-  signal?: AbortSignal;
+  signal: AbortSignal;
   resolve: (release: () => void) => void;
   reject: (error: unknown) => void;
   onAbort?: () => void;
@@ -27,6 +40,11 @@ type InFlightRead = {
   promise: Promise<unknown>;
 };
 const inFlightReads = new Map<string, InFlightRead>();
+// A read started before a confirmed edit must never satisfy a post-edit reload.
+const NUTRITION_READS = new Set(['food_history', 'food_settings_get', 'food_list', 'food_get']);
+let foodRevision = 0;
+export function nutritionRevision() { return foodRevision; }
+export function invalidateNutritionReads() { foodRevision++; }
 let verifying: Promise<void> | null = null;
 let channel: BroadcastChannel | undefined;
 export const SESSION_EVENT = 'cupcake-account-session-change';
@@ -38,7 +56,7 @@ export function assertGeneration(generation: number) {
 function drainQueueForTransition() {
   const pending = requestQueue.splice(0, requestQueue.length);
   for (const entry of pending) {
-    if (entry.onAbort) entry.signal?.removeEventListener('abort', entry.onAbort);
+    if (entry.onAbort) entry.signal.removeEventListener('abort', entry.onAbort);
     entry.reject(new DOMException('The signed-in account changed. This response was discarded.', 'AbortError'));
   }
 }
@@ -46,6 +64,9 @@ function transition(identity: AccountIdentity | null, message = '', checking = f
   for (const request of requests) request.abort();
   requests.clear();
   inFlightReads.clear();
+  readPause = null;
+  clearTimeout(wakeQueue);
+  wakeQueue = undefined;
   drainQueueForTransition();
   verifying = null;
   state = { identity, message, checking, transient, generation: state.generation + 1 };
@@ -132,49 +153,54 @@ function requestPriority(route: string, body: Record<string, unknown> | undefine
   if (route === 'data' && (body?.action === 'notifications_summary' || body?.action === 'ai_budget_status' || body?.action === 'food_photo_thumbnail')) return 2;
   return 1;
 }
-function makeReleaser(): () => void {
+function makeReleaser(signal: AbortSignal): () => void {
   let released = false;
   return () => {
     if (released) return;
     released = true;
+    if (readPause && readPause.probe === signal) readPause.probe = undefined;
     inFlightCount = Math.max(0, inFlightCount - 1);
     pumpQueue();
   };
 }
 function pumpQueue() {
   while (inFlightCount < MAX_IN_FLIGHT && requestQueue.length > 0) {
-    const next = requestQueue.shift()!;
-    if (next.onAbort) next.signal?.removeEventListener('abort', next.onAbort);
+    const remaining = readPause ? readPause.until - monotonicNow() : 0;
+    const waiting = !!readPause && (remaining > 0 || !!readPause.probe);
+    // A paused read must not block a user action behind it.
+    const index = waiting ? requestQueue.findIndex(entry => !entry.dataRead) : 0;
+    if (index < 0) {
+      if (!readPause?.probe && !wakeQueue) {
+        wakeQueue = setTimeout(() => { wakeQueue = undefined; pumpQueue(); }, Math.ceil(remaining));
+      }
+      return;
+    }
+    const [next] = requestQueue.splice(index, 1);
+    if (next.onAbort) next.signal.removeEventListener('abort', next.onAbort);
     if (next.generation !== state.generation) {
       next.reject(new DOMException('The signed-in account changed. This response was discarded.', 'AbortError'));
       continue;
     }
-    if (next.signal?.aborted) {
+    if (next.signal.aborted) {
       next.reject(new DOMException('Aborted', 'AbortError'));
       continue;
     }
     inFlightCount++;
-    next.resolve(makeReleaser());
+    if (readPause && next.dataRead) readPause.probe = next.signal;
+    next.resolve(makeReleaser(next.signal));
   }
 }
-function acquireSlot(priority: number, generation: number, signal?: AbortSignal): Promise<() => void> {
+function acquireSlot(priority: number, generation: number, signal: AbortSignal, dataRead: boolean): Promise<() => void> {
   assertGeneration(generation);
   if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
-  if (inFlightCount < MAX_IN_FLIGHT) {
-    inFlightCount++;
-    return Promise.resolve(makeReleaser());
-  }
   return new Promise<() => void>((resolve, reject) => {
-    const entry: QueueEntry = { priority, seq: ++queueSeq, generation, signal, resolve, reject };
-    if (signal) {
-      const onAbort = () => {
-        const index = requestQueue.indexOf(entry);
-        if (index !== -1) requestQueue.splice(index, 1);
-        reject(new DOMException('Aborted', 'AbortError'));
-      };
-      entry.onAbort = onAbort;
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
+    const entry: QueueEntry = { dataRead, priority, seq: ++queueSeq, generation, signal, resolve, reject };
+    entry.onAbort = () => {
+      const index = requestQueue.indexOf(entry);
+      if (index !== -1) requestQueue.splice(index, 1);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', entry.onAbort, { once: true });
     let insertAt = requestQueue.length;
     for (let i = 0; i < requestQueue.length; i++) {
       const current = requestQueue[i]!;
@@ -184,6 +210,7 @@ function acquireSlot(priority: number, generation: number, signal?: AbortSignal)
       }
     }
     requestQueue.splice(insertAt, 0, entry);
+    pumpQueue();
   });
 }
 async function send<T>(route: string, body: Record<string, unknown> | undefined, generation: number, expectedAccount?: string, signal?: AbortSignal): Promise<T> {
@@ -193,7 +220,8 @@ async function send<T>(route: string, body: Record<string, unknown> | undefined,
   if (!isDedupableRead(route, body)) {
     return executeSend<T>(route, body, generation, expectedAccount, signal);
   }
-  const key = `${generation}:${expectedAccount || ''}:${route}:${canonicalJson(body)}`;
+  const revision = route === 'data' && typeof body?.action === 'string' && NUTRITION_READS.has(body.action) ? nutritionRevision() : 0;
+  const key = `${generation}:${expectedAccount || ''}:${route}:${revision}:${canonicalJson(body)}`;
   let entry = inFlightReads.get(key);
   if (!entry) {
     const sharedController = new AbortController();
@@ -247,7 +275,7 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
   if (!ACCOUNT_SESSIONS) throw Error('Account sign-in is disabled in this build.');
   assertGeneration(generation);
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const release = shouldQueue(route) ? await acquireSlot(requestPriority(route, body), generation, signal) : null;
+  let release: (() => void) | undefined;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => controller?.abort();
@@ -264,7 +292,13 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
     let readNetworkAttempt = 0;
     let readGatewayAttempt = 0;
     let edgeAttempt = 0;
+    let accountThrottleAttempt = 0;
+    const dataRead = retryableRead && route === 'data';
     for (;;) {
+      release?.();
+      release = shouldQueue(route) ? await acquireSlot(requestPriority(route, body), generation, controller.signal, dataRead) : undefined;
+      assertGeneration(generation);
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
       try {
         response = await fetch('https://automate.hales.ai/api/account/' + route, {
           method: body === undefined ? 'GET' : 'POST', credentials: 'include', cache: 'no-store',
@@ -280,6 +314,9 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
           assertGeneration(generation);
           continue;
         }
+        if (readPause?.probe === controller.signal && !controller.signal.aborted) {
+          pauseReads(1000, controller.signal);
+        }
         if (retryableRead && !controller.signal.aborted && readNetworkAttempt < 1) {
           readNetworkAttempt++;
           const wait = 400 + Math.floor(Math.random() * 250);
@@ -292,10 +329,25 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       assertGeneration(generation);
       result = await response.json().catch(() => null);
       assertGeneration(generation);
-      // Opening Today sends a burst of reads. The proxy in front of the server
-      // turns the excess away with a bare 429 before Cupcake sees the request,
-      // so waiting and sending the same request again is safe.
-      const wait = edgeThrottleRetryDelay(route, response.status, result, edgeAttempt);
+      // Only an explicit, temporary account throttle or a bare edge 429
+      // pauses data reads. Quotas, mutations and paid starts are never replayed.
+      const wait = retryableRead || route === 'session'
+        ? edgeThrottleRetryDelay(route, response.status, result, edgeAttempt) : null;
+      const busy = dataRead && response.status === 429 && result?.error === 'try_later';
+      const bare = dataRead && response.status === 429 && !result?.error;
+      if (busy || bare) {
+        pauseReads(busy ? 1500 : (wait ?? 3500), controller.signal);
+        if (busy && accountThrottleAttempt < 2) {
+          accountThrottleAttempt++;
+          continue;
+        }
+        if (bare && wait !== null) {
+          edgeAttempt++;
+          continue;
+        }
+        throw new AccountRequestError('Too many attempts. Please try again later.', 'account_read_throttled');
+      }
+      if (readPause?.probe === controller.signal) readPause = null;
       if (wait !== null) {
         edgeAttempt++;
         await abortableDelay(wait, controller.signal);
@@ -308,6 +360,9 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
         await abortableDelay(600, controller.signal);
         assertGeneration(generation);
         continue;
+      }
+      if (dataRead && [502, 503, 504].includes(response.status) && !result?.error) {
+        throw new AccountRequestError('Cupcake could not refresh right now.', 'account_read_unavailable');
       }
       // Transient gateway/service hiccups during session restore/revalidation should retry quietly.
       if (route === 'session' && [502, 503, 504].includes(response.status) && sessionTransientAttempt < sessionRetryDelays.length) {
