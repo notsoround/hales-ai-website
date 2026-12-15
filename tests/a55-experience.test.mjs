@@ -49,6 +49,7 @@ try {
   }
   {
     const {page,context,errors}=await open('tab=feed');
+    await page.getByRole('button',{name:'More on Today',exact:true}).click();
     await page.getByRole('button',{name:'Exercise',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Log exercise',exact:true});await dialog.waitFor();
     const input=dialog.getByLabel('What did you do?',{exact:true});

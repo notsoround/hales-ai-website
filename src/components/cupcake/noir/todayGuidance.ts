@@ -18,6 +18,9 @@ export function todayGuidance({name,now,history,error,processing=false}: {
   if(!history)return error
     ? {state:'error',title:'Let’s check your food log.',detail:'Your meals couldn’t refresh. This does not mean nothing was logged.',action:'retry',actionLabel:'Retry food log'}
     : {state:'loading',title:'Checking your food log…',detail:'Your saved meals will appear here.',action:null,actionLabel:''};
+  if(processing)return {state:'pending',title:'Your photo is being estimated.',detail:'It will appear in today’s totals once the meal is confirmed.',action:'food',actionLabel:'Check meal photo'};
+  const pending = uncountedPhotoNotice(history,today);
+  if(pending)return {state:'pending',title:'Check your meal photo.',detail:pending+'.',action:'food',actionLabel:'Open food log'};
   if(latest){
     const eatenHour=latest.consumedAt?hourOf(Date.parse(latest.consumedAt)):null;
     const occasion=eatenHour===null?'Meal':eatenHour>=5&&eatenHour<11?'Breakfast':eatenHour>=11&&eatenHour<16?'Lunch':eatenHour>=16&&eatenHour<22?'Dinner':'Meal';
@@ -27,10 +30,7 @@ export function todayGuidance({name,now,history,error,processing=false}: {
       error?'Showing saved data; refresh is unavailable.':null].filter(Boolean).join(' · ');
     return {state:'saved',title,detail,action:'meal',actionLabel:`Review ${occasion.toLowerCase()}`,mealId:latest.id};
   }
-  if(processing)return {state:'pending',title:'Your photo is being estimated.',detail:'It will appear in today’s totals once the meal is confirmed.',action:'food',actionLabel:'Check meal photo'};
   if(error)return {state:'error',title:'Let’s check your food log.',detail:'Showing saved data. We couldn’t confirm today’s meals.',action:'retry',actionLabel:'Retry food log'};
-  const photoNotice = uncountedPhotoNotice(history,today);
-  if(photoNotice)return {state:'pending',title:'Check your meal photo.',detail:photoNotice+'.',action:'food',actionLabel:'Open food log'};
   if(!foodDayCoverageReady(history,today))return {state:'partial',title:'Your food log is still catching up.',detail:'Some meals may be missing from this view.',action:'food',actionLabel:'Open food log'};
   return {state:'empty',title:`${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`,
     detail:`Ready for ${mealName}? A photo or a quick description will start your food log.`,action:'camera',actionLabel:`Log ${mealName}`};

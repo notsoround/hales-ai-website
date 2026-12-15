@@ -183,7 +183,7 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow before commit');
 
       // Open commitment tray and choose first suggestion (meal -> Snap -> quick action)
-      await page.getByRole('button', { name: 'Set today’s commitment', exact: true }).click();
+      await page.getByRole('button', { name: 'Pick a goal for today', exact: true }).click();
       await page.locator('.nx-commit-tray').waitFor();
       await page.locator('.nx-commit-chip').first().click();
 
@@ -326,7 +326,7 @@ try {
     });
     try {
       await page.locator('.nx-macros').waitFor();
-      await page.getByRole('button', { name: 'Set today’s commitment', exact: true }).click();
+      await page.getByRole('button', { name: 'Pick a goal for today', exact: true }).click();
       await page.getByLabel('Custom commitment for today', { exact: true }).fill('Log one meal');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.nx-sky-stage')?.getAttribute('data-mood') === 'radiant');
@@ -342,7 +342,7 @@ try {
   {
     const { context, page } = await openSignedIn(390, 'caribbean', 'dark', 'a@example.invalid');
     try {
-      await page.getByRole('button', { name: 'Set today’s commitment', exact: true }).click();
+      await page.getByRole('button', { name: 'Pick a goal for today', exact: true }).click();
       await page.getByLabel('Custom commitment for today', { exact: true }).fill('Owner A private focus');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.getByRole('button', { name: /Owner A private focus/ }).waitFor();

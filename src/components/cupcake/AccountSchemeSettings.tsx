@@ -46,6 +46,6 @@ export function AccountSchemeSettings({ choice, onChange }: { choice: SchemeChoi
     <label className="cc-today-guidance-switch"><span>Morning weigh-in reminder</span><input type="checkbox" role="switch" checked={weighReminder} onChange={event => writeMorningWeighReminder(event.target.checked)}/></label>
     <p className="cc-scheme-note">Show one reminder on Today between 5 a.m. and noon Central if no weigh-in is logged.</p>
     <label className="cc-today-guidance-switch"><span>Simplified Today</span><input type="checkbox" role="switch" checked={simpleToday} onChange={event => writeSimpleToday(event.target.checked)}/></label>
-    <p className="cc-scheme-note">Keep your readings and next step up front. Find charts, activity and other cards under More on Today. Saved for this account in this browser.</p>
+    <p className="cc-scheme-note">Keep your readings, latest meal and goal up front. Find charts, quick steps and history under More on Today. Saved for this account in this browser.</p>
   </div>;
 }

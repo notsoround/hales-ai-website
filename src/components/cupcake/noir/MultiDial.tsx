@@ -36,9 +36,8 @@ type MultiDialProps = {
   mealClock?: MealEnergyClock | null; onOpenMealClock?: () => void; onOpenMeal: (id: string) => void;
 };
 
-export function MultiDial({ metrics, selected, onSelect, ...props }: MultiDialProps) {
+export function MultiDial({ metrics, selected, onSelect, separateUnavailable, ...props }: MultiDialProps & { separateUnavailable?: boolean }) {
   const available = metrics.filter(metric => metric.state !== 'empty');
-  const unavailable = metrics.filter(metric => metric.state === 'empty');
   const active = available.find(metric => metric.key === selected) ?? available[0];
   const activeKey = active?.key;
 
@@ -49,15 +48,21 @@ export function MultiDial({ metrics, selected, onSelect, ...props }: MultiDialPr
   return <div className="nx-md" data-tone={active?.tone} data-state={active?.state ?? 'empty'}>
     {active ? <AvailableDial {...props} metrics={available} active={active} onSelect={onSelect} /> :
       <p className="nx-md-no-readings" role="status">No readings available</p>}
-    {unavailable.length > 0 && <details className="nx-md-unavailable">
+    {!separateUnavailable && <UnavailableReadings metrics={metrics}/>}
+  </div>;
+}
+
+export function UnavailableReadings({ metrics }: { metrics: DialMetric[] }) {
+  const unavailable = metrics.filter(metric => metric.state === 'empty');
+  if (!unavailable.length) return null;
+  return <details className="nx-md-unavailable">
       <summary>Unavailable readings <span aria-hidden="true">{unavailable.length}</span></summary>
       {unavailable.map(metric => <section key={metric.key} className="nx-md-unavailable-reading" aria-label={metric.label}>
         <strong>{metric.label}</strong>
         <p>{metric.detail}</p>
         <ReadingFacts metric={metric} omitRepeatedDetail />
       </section>)}
-    </details>}
-  </div>;
+  </details>;
 }
 
 function ReadingFacts({ metric, omitRepeatedDetail = false }: { metric: DialMetric; omitRepeatedDetail?: boolean }) {

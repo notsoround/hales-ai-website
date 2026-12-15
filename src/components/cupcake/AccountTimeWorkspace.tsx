@@ -14,7 +14,7 @@ import { useNutritionData } from './nutritionApi';
 import { addDays, dayLabel, lastLoggedMeal, mealTimeLabel, nutritionDay, validDay, type FoodHistoryMeal } from './nutritionModel';
 import { SavedMealDialog } from './SavedMealDialog';
 import { bankCheckLabel, pendingActivity, spendMoney, waitingOnAlerts } from './spendingSummary';
-import { recordedSleepMinutes, sleepSourceLabel, useDailySleep, type DailySleep } from './useDailySleep';
+import { recordedSleepMinutes, sleepDuration, sleepSourceLabel, useDailySleep, type DailySleep } from './useDailySleep';
 import { useFastingSchedule } from './useFastingSchedule';
 import { useMealEnergyClock } from './useMealEnergyClock';
 import { useSpendingSummary } from './useSpendingSummary';
@@ -24,7 +24,7 @@ const EARLIEST_SLEEP_DATE = '1970-01-01';
 
 type TimeWorkspaceProps = {
   onOpenFood: () => void;
-  onOpenSleep: () => void;
+  onOpenSleep: (date: string) => void;
   onOpenSpending?: () => void;
 };
 
@@ -192,12 +192,6 @@ function MealDial({ clock, meal, elapsed, now }: { clock: ClockEstimate | null; 
   </>;
 }
 
-function sleepDuration(sleep: DailySleep | null) {
-  const asleep = recordedSleepMinutes(sleep);
-  const session = sleep?.status === 'recorded' ? sleep.sessionMinutes : null;
-  return asleep ?? (typeof session === 'number' && Number.isFinite(session) && session >= 0 && session <= 1440 ? session : null);
-}
-
 function SleepReading({ sleep }: { sleep: DailySleep }) {
   const reportedAt = typeof sleep.reportedAt === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(sleep.reportedAt) &&
     Number.isFinite(Date.parse(sleep.reportedAt)) ? sleep.reportedAt : null;
@@ -237,6 +231,6 @@ function SleepHistory({ today, onOpenSleep }: Pick<TimeWorkspaceProps, 'onOpenSl
         <p>{minutes === null ? 'Sleep recorded. Duration unavailable.' : durationLabel(minutes) + (recordedSleepMinutes(sleep) === null ? ' session' : ' asleep')}</p>
         <SleepReading sleep={sleep} />
       </> : <p role="status">{sleep?.reason === 'collecting' ? 'Phone is still collecting sleep.' : 'No sleep recorded for this date.'}</p>}
-    <button className="cc-secondary" type="button" onClick={onOpenSleep}>Fitness <ChevronRight size={15} aria-hidden="true" /></button>
+    <button className="cc-secondary" type="button" onClick={() => onOpenSleep(day)}>Fitness <ChevronRight size={15} aria-hidden="true" /></button>
   </section>;
 }

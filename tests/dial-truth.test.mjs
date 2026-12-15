@@ -148,6 +148,8 @@ test('Today screen: units, age, source, one sleep target, and Energy agrees with
       await centre.getByText('Latest glucose').waitFor();
 
       // The Timeline's rowing row and the Energy card now tell one story.
+      const more = page.getByRole('button', { name: /^(More on Today|More detail)/ });
+      if (await more.count() && await more.first().getAttribute('aria-expanded') === 'false') await more.first().click();
       await page.locator('.cc-energy-stats').first().waitFor();
       assert.ok(await page.getByText('Rowing, 25 min').count() >= 1, 'the fixture timeline has an exercise row');
       const exercise = (await page.locator('.cc-energy-stats > div').filter({ has: page.locator('dt', { hasText: /^Exercise$/ }) }).locator('dd').first().innerText()).trim();

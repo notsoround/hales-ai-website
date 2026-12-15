@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Camera, X } from 'lucide-react';
 import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { receiptWorkspaceUrl } from './receiptNavigation';
 import { receiptDraftStore } from './accountReceiptDraft';
@@ -15,6 +15,7 @@ import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
 import { notifyMealLogged, notifyDataChanged } from './dataChanges';
 import { pendingPhotoQuestion } from './photoClarification';
+import { shortMealTitle } from './presentationText';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 import type { FoodMeal } from './DashboardView';
 import './account-photo-meal.css';
@@ -25,6 +26,55 @@ type PhotoResult = { request: PhotoRequest; meal?: FoodMeal; correction?: Receip
 const states = new Set(['queued', 'running', 'completed', 'failed', 'uncertain']);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The photo save could not be confirmed. Check the same request again.';
 function validTime(value: string) { const now = Date.now(), time = Date.parse(value); return Number.isFinite(time) && time >= now - 400 * 86400000 && time <= now + 300000; }
+
+type PhotoChoice = { photo: PhotoIntent; meals: FoodHistoryMeal[] | null; course: AccountMealCourse | null };
+
+// This decision blocks submission. Keep the original staged locally even if the
+// person dismisses the sheet, then check the candidates again when they resume.
+function PhotoChoiceSheet({ choice, busy, error, onChoose, onDismiss, onDiscard }: {
+  choice: PhotoChoice; busy: boolean; error: string;
+  onChoose: (photo: PhotoIntent) => void; onDismiss: () => void; onDiscard: () => void;
+}) {
+  const { photo, meals, course } = choice;
+  const label = useId(), description = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    title.current?.focus({ preventScroll: true });
+    return () => node.close();
+  }, []);
+  return <dialog className="cc-photo-clarification cc-photo-choice" ref={dialog} aria-labelledby={label}
+    aria-describedby={description} onCancel={event => {
+      event.preventDefault(); event.stopPropagation();
+      if (!busy) onDismiss();
+    }}>
+    <div className="cc-photo-clarification__top">
+      <img src={photo.image} alt="Selected meal photo"/>
+      <button type="button" className="cc-photo-clarification__close" aria-label="Close and keep draft"
+        disabled={busy} onClick={onDismiss}><X size={20} aria-hidden="true"/></button>
+    </div>
+    <h2 ref={title} id={label} tabIndex={-1}>{course ? 'Part of the same meal?' : meals === null ? 'Couldn’t check for a recent meal.' : meals.length ? 'Photo of a meal you already logged?' : 'Ready to log this saved photo?'}</h2>
+    <p id={description} className="cc-photo-clarification__meal">
+      {course && <><strong>{shortMealTitle(course.description || 'Previous meal')}</strong> · {mealTimeLabel(course.consumedAt, false)}<br/>A new course adds to this meal’s totals.</>}
+      {!course && !meals?.length && 'This photo is still a draft on this device.'}
+      {!!meals?.length && ' Attaching a photo keeps the original calories.'}
+    </p>
+    {error && <p role="alert" className="cc-error">{error}</p>}
+    <div className="cc-photo-choice-actions">
+      {course && <button type="button" className="cc-primary" disabled={busy}
+        onClick={() => onChoose({ ...photo, same_meal_as: course.id })}>Add as another course</button>}
+      {meals?.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
+        onClick={() => onChoose({ ...photo, attach_to_meal_id: meal.id })}>Attach to {shortMealTitle(meal.description)} · {mealTimeLabel(meal.consumedAt, false)}</button>)}
+      <button type="button" className="cc-secondary" disabled={busy} onClick={() => onChoose(photo)}>Log as a new meal</button>
+    </div>
+    <div className="cc-photo-choice-footer">
+      <button type="button" className="cc-text-button" disabled={busy} onClick={onDismiss}>Keep draft</button>
+      <button type="button" className="cc-text-button" disabled={busy} onClick={onDiscard}>Discard this draft</button>
+    </div>
+  </dialog>;
+}
 
 export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followupActive = true }: {
   compact?: boolean; followupActive?: boolean; onSaved: () => void; onOpenMeal?: (mealId: string) => void;
@@ -37,7 +87,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const [note, setNote] = useState(''), [fileTime, setFileTime] = useState(true), [consumedAt, setConsumedAt] = useState('');
   const [backgroundTick, setBackgroundTick] = useState(0);
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [missing, setMissing] = useState(false);
-  const [choice,setChoice] = useState<{photo:PhotoIntent; meals:FoodHistoryMeal[] | null; course:AccountMealCourse | null} | null>(null);
+  const [choice,setChoice] = useState<PhotoChoice | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [followupMeal, setFollowupMeal] = useState<string | null>(null);
   const [followupNotice, setFollowupNotice] = useState('');
@@ -47,6 +97,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const offerQuestionFor = useRef<string | null>(null);
   const canOpenFollowup = useRef(followupActive);
   canOpenFollowup.current = followupActive;
+  const keptDraft = useRef<string | null>(null), progress = useRef<HTMLDivElement>(null);
   const questionButton = useRef<HTMLButtonElement>(null), receiptHeading = useRef<HTMLHeadingElement>(null);
   const current = useRef<PhotoIntent | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(), onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
@@ -108,6 +159,14 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     return () => { alive.current = false; clearTimeout(timer.current); };
   }, [reloadDrafts]);
   useEffect(() => { if (!followupActive) setFollowupMeal(null); }, [followupActive]);
+  // Only move focus for a new foreground submission. Never scroll a waiting
+  // decision, an open conversation or a background completion into view.
+  useEffect(() => {
+    if (!intent?.request_id || !canOpenFollowup.current || document.hidden ||
+        document.querySelector('dialog[open], [aria-modal="true"]')) return;
+    progress.current?.focus({ preventScroll: true });
+    progress.current?.scrollIntoView({ block: 'center' });
+  }, [intent?.request_id]);
   useEffect(() => {
     if (intent && ['queued', 'running'].includes(request?.status || '') && !busy && !error) timer.current = setTimeout(() => { void check(intent); }, 2500);
     return () => clearTimeout(timer.current);
@@ -257,24 +316,18 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file); }}/>;
   const isActive = !!(intent || receipt || choice || busy || error || savedChoices.length);
   const resumable = drafts.filter(row => row.request_id !== intent?.request_id);
-  const course = choice?.course;
+  const keepChoice = () => {
+    if (!choice || sending.current) return;
+    const draft = choice.photo;
+    keptDraft.current = draft.request_id;
+    setSavedChoices(rows => [draft, ...rows.filter(row => row.request_id !== draft.request_id)]);
+    setChoice(null); setError('');
+  };
   const question = pendingPhotoQuestion(receipt);
   return <section className="cc-card cc-account-photo" data-compact={compact || undefined} data-active={isActive ? 'true' : undefined} aria-label="Photo meal logging">
-    {(!compact || intent) && <div className="cc-account-photo-head"><h3>Log a food photo</h3>{!intent && !receipt && <p className="cc-muted cc-small">Snap it and you’re done. The whole plate is estimated and logged for you.</p>}</div>}
-    {choice && <div className="cc-account-photo-progress">
-      <img src={choice.photo.image} alt="Selected meal photo"/>
-      <strong>{course ? 'Part of the same meal?' : choice.meals === null ? 'Couldn’t check for a recent meal.' : choice.meals.length ? 'Photo of a meal you already logged?' : 'Ready to log this saved photo?'}</strong>
-      <p className="cc-muted cc-small">Saved on this device until you choose.{choice.meals?.length ? ' Attaching it keeps the original meal’s calories.' : ''}</p>
-      {course && <>
-        <p className="cc-muted cc-small">Previous photo: {course.description}. Another course adds nutrition to the same meal.</p>
-        <button type="button" className="cc-primary" disabled={busy}
-          onClick={() => void upload({ ...choice.photo, same_meal_as: course.id })}>Add as another course</button>
-      </>}
-      {choice.meals?.map(meal => <button key={meal.id} type="button" className="cc-secondary" disabled={busy}
-        onClick={()=>void upload({...choice.photo,attach_to_meal_id:meal.id})}>Attach to {meal.description} · {mealTimeLabel(meal.consumedAt,false)}</button>)}
-      <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void upload(choice.photo)}>Log as a new meal</button>
-      <button type="button" className="cc-text-button" disabled={busy} onClick={()=>void discardChoice(choice.photo)}>Discard this draft</button>
-    </div>}
+    {(!compact || intent) && <div className="cc-account-photo-head"><h3>Log a food photo</h3>{!intent && !receipt && <p className="cc-muted cc-small">Snap your plate for an estimate. If there’s a recent meal, you can add a course.</p>}</div>}
+    {choice && followupActive && <PhotoChoiceSheet key={choice.photo.request_id} choice={choice} busy={busy} error={error}
+      onChoose={photo => void upload(photo)} onDismiss={keepChoice} onDiscard={() => void discardChoice(choice.photo)}/>}
     {!choice && !intent && !receipt && <>
       <div className="cc-snap-actions">{!compact && <button type="button" className="cc-primary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => setCameraOpen(true)}><Camera size={17}/>Take meal photo</button>}<button type="button" className="cc-secondary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => picker.current?.click()}>Choose meal photo</button></div>
       <details className="cc-account-photo-adjustments"><summary>{compact ? 'Portion & meal time' : 'Portions, meal time & how it works'}</summary><div>
@@ -291,7 +344,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     }}/>
     {loading && <p role="status">Checking this device’s saved photo requests…</p>}
     {busy && <p role="status">Preserving your photo and checking its saved meal…</p>}
-    {intent && <div className="cc-account-photo-progress">
+    {intent && <div className="cc-account-photo-progress" tabIndex={-1} ref={progress} role="group" aria-label="Meal photo status">
       <img src={intent.image} alt="Selected meal photo"/>
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
       {filedReceipt?.requestId===intent.request_id ? <div role="status">Filed as a receipt. No meal counted.{' '}
@@ -314,7 +367,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       </>}
       <button type="button" className="cc-secondary" disabled={busy} onClick={another}>{receipt || filedReceipt?.requestId===intent.request_id ? 'Log another photo' : 'Keep this request and log another photo'}</button>
     </div>}
-    {error && <p role="alert" className="cc-error">{error}</p>}
+    {!choice && error && <p role="alert" className="cc-error">{error}</p>}
     {followupActive && receipt && question && followupMeal === receipt.id && <PhotoClarificationSheet meal={receipt} prompt={question}
       onClose={() => setFollowupMeal(null)} returnFocus={() => canOpenFollowup.current ? questionButton.current || receiptHeading.current : null}
       onReadback={(updated, message) => {
@@ -322,7 +375,13 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
         setFollowupNotice(message || ''); notifyDataChanged('food'); onSavedRef.current();
       }}/>}
     {savedChoices.filter(row => row.request_id !== choice?.photo.request_id).map(row =>
-      <button key={row.request_id} type="button" className="cc-secondary" disabled={busy || !!choice} onClick={() => void reviewChoice(row)}>
+      <button key={row.request_id} type="button" className="cc-secondary" disabled={busy || !!choice} onClick={() => void reviewChoice(row)}
+        ref={node => {
+          if (node && keptDraft.current === row.request_id) {
+            keptDraft.current = null;
+            node.focus();
+          }
+        }}>
         Review unsent meal photo · {mealTimeLabel(row.consumed_at)}
       </button>)}
     {resumable.length > 0 && <details className="cc-account-photo-adjustments">

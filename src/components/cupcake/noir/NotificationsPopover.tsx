@@ -507,16 +507,17 @@ export function NotificationsPopover({
     return () => document.removeEventListener('keydown', onKey, true);
   }, [open, close]);
 
-  const now = useNowMinute();
-  const day = nutritionDay(new Date(now));
   const nutrition = useNutritionSnapshot();
+  const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string } | null>(null);
+  const food = open && !nutrition.history && !nutrition.error && inboxFood ? inboxFood : nutrition;
+  const now = useNowMinute(food.history);
+  const day = nutritionDay(new Date(now));
   const guidanceEnabled = useTodayGuidance();
   const nextStepEnabled = useNextStepVisible();
   const dailyGoal = useTodayCommitment(day);
   const { commitment, commit } = dailyGoal;
   const openedRevision = useRef<number | null>(null);
   const [reviewMealId, setReviewMealId] = useState<string | null>(null);
-  const [inboxFood, setInboxFood] = useState<{ history: NutritionHistory | null; error: string } | null>(null);
   // A direct visit to another tab may precede the first Today read. Fetch only when the owner opens the bell.
   useEffect(() => {
     if (!open || !guidanceEnabled || previewOnToday || nutrition.history || nutrition.error) return;
@@ -526,7 +527,6 @@ export function NotificationsPopover({
     }).catch(() => { if (current) setInboxFood({ history: null, error: 'Food log unavailable' }); });
     return () => { current = false; };
   }, [open, guidanceEnabled, previewOnToday, nutrition.history, nutrition.error, day]);
-  const food = open && !nutrition.history && !nutrition.error && inboxFood ? inboxFood : nutrition;
   const message = todayGuidance({ name: ownerName, now, history: food.history, error: food.error,
     processing: previewOnToday && recap?.snapshot?.day === day && recap.snapshot.photoProcessing });
   const hasMessage = !!recap && guidanceEnabled && !!message.action;

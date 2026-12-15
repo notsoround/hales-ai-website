@@ -357,12 +357,12 @@ export default function VoiceUpdatesCard({ transcriptText, onApplied }: { transc
 
   return <section className="nx-voice-updates" aria-label="Extract updates from transcript">
     <div className="nx-voice-updates-head">
-      <div>
-        <strong>Log updates from this talk</strong>
-        <small>{sourceMode === 'ai' ? 'AI-detected suggestions · review before saving' : sourceMode === 'local' ? 'Quick local scan · review before saving' : 'Pull out meals, weight, workouts, or wins in one tap'}</small>
-      </div>
+      {sourceMode && <div>
+        <strong>Updates from this talk</strong>
+        <small>{sourceMode === 'ai' ? 'AI suggestions' : 'Local scan'} · Review before saving</small>
+      </div>}
       <button type="button" className="nx-voice-updates-scan" disabled={extracting || applying} onClick={() => void extract()}>
-        {extracting ? <><Loader2 size={14} className="cc-spin" aria-hidden="true" /> Scanning…</> : <><Sparkles size={14} aria-hidden="true" /> {items ? 'Re-scan' : 'Extract & log updates'}</>}
+        {extracting ? <><Loader2 size={14} className="cc-spin" aria-hidden="true" /> Scanning…</> : <><Sparkles size={14} aria-hidden="true" /> {items ? 'Re-scan' : 'Find updates to review'}</>}
       </button>
     </div>
 

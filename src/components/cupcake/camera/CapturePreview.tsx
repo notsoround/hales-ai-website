@@ -8,7 +8,7 @@ const choices: CaptureKind[] = ['meal', 'receipt', 'other'];
 const titles = { meal: 'Meal', receipt: 'Receipt', other: 'Other' };
 const actions = { meal: 'Log meal', receipt: 'Save and read receipt', other: 'Keep on this device' };
 const copy = {
-  meal: 'Send to your meal estimator and log the visible portion.',
+  meal: 'Check for a recent meal before estimating this plate.',
   receipt: 'Send to your receipt reader, then check the details and match a purchase.',
   other: 'Keep the original here privately. Find it under Capture review → Photos on this device.',
 };
@@ -97,13 +97,15 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   }
   if (guess) return <div className="cc-capture-preview" data-autofile={guess}>
     <img src={url || undefined} alt="New photo"/>
-    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {saving ? `Saving to ${places[guess]}…` : retakePaused ? 'Automatic saving paused.' : `Saving to ${places[guess]} in ${left}…`}</p>
+    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {retakePaused ? 'Countdown paused.' : guess === 'meal'
+      ? saving ? 'Checking your food log…' : `Checking your food log in ${left}…`
+      : saving ? `Saving to ${places[guess]}…` : `Saving to ${places[guess]} in ${left}…`}</p>
     {error && <p role="alert">{error}</p>}
     {intent === 'auto' && <div className="cc-capture-fix" role="group" aria-label="Wrong guess? File it somewhere else">
       {choices.filter(value => value !== guess).map(value => <button key={value} type="button" className="cc-secondary" disabled={saving} onClick={() => { stopAuto(); setKind(value); void finish(value); }}>{fixes[value]}</button>)}
     </div>}
     <div className="cc-capture-actions">{retakeAction}<button type="button" className="cc-text-button" disabled={saving} onClick={() => { stopAuto(); setKind(guess); }}>Let me choose</button>
-    <button type="button" className="cc-primary" disabled={saving} onClick={() => void finish(guess)}>Save now</button></div>
+    <button type="button" className="cc-primary" disabled={saving} onClick={() => void finish(guess)}>{guess === 'meal' ? 'Continue now' : 'Save now'}</button></div>
   </div>;
   return <div className="cc-capture-preview">
     <img src={url || undefined} alt="New photo"/>

@@ -11,7 +11,7 @@ import CupcakeSettings, { SettingsGroup } from '../../../../components/cupcake/C
 import { AccountSelfExport } from '../../../../components/cupcake/AccountSelfExport';
 import { AccountClosureControls } from '../../../../components/cupcake/AccountClosureControls';
 import { AccountCoachView } from '../../../../components/cupcake/AccountCoachView';
-import { accountControl, type AccountIdentity } from '../../../../components/cupcake/accountSession';
+import { accountControl, sessionSnapshot, type AccountIdentity } from '../../../../components/cupcake/accountSession';
 import { useAccountInstallMetadata } from '../../../../components/cupcake/accountInstall';
 import { haptic, useBackClose, useScreenAwake } from '../../../../components/cupcake/nativeFeel';
 import { ConnectionNotice } from '../../../../components/cupcake/ConnectionNotice';
@@ -298,9 +298,10 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [voiceStartIntent, setVoiceStartIntent] = useState<VoiceStartIntent | null>(null);
   const [quoteState, setQuoteState] = useState<LiveVoiceQuoteState>({state:'checking'});
   const [compactCall, setCompactCall] = useState(false);
-  const [sleepDrill, setSleepDrill] = useState(false);
+  const [sleepDrill, setSleepDrill] = useState<string | null>(null);
   const [compactHost, setCompactHost] = useState<HTMLDivElement | null>(null);
   const [receiptHost, setReceiptHost] = useState<HTMLDivElement | null>(null);
+  const [panelReceiptHost, setPanelReceiptHost] = useState<HTMLDivElement | null>(null);
   const callTrigger = useRef<HTMLButtonElement | null>(null);
   const callPosition = useRef<{url:string; top:number} | null>(null);
   const restoreCallPosition = useRef(false);
@@ -397,7 +398,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     setVoiceStartIntent(null);
     setCompactCall(false);
     if (next !== 'feed') setWeighRequest(0);
-    if (next !== 'fitness') setSleepDrill(false);
+    setSleepDrill(null);
     setSetupNotice('');
     if (next !== 'talk') setInterviewMode(false);
     if (ACCOUNT_SESSIONS && next === 'reports') {
@@ -599,13 +600,13 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         onInterview={() => {setSetupOpen(false); setInterviewMode(true); setTab('talk');}}
         onClose={() => setSetupOpen(false)} onSaved={profile => {intake.setProfile(profile); setSetupOpen(false); setSetupNotice(profile.status === 'complete' ? 'Your preferences are saved.' : 'Your setup draft is saved.');}}/>}
       {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&quickAction&&<QuickReset key={quickAction} mode={quickAction} onBack={()=>setQuickAction(null)} onMode={setQuickAction}/>}
-      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome coachingStyle={intake.profile?.status === 'complete' ? intake.profile.answers.coachingStyle : null} onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
+      {access==='ready'&&(screen==='feed'||(ACCOUNT_SESSIONS&&screen==='reports'))&&!quickAction&&<SectionBoundary label="Today"><TodayHome onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}} coachingStyle={intake.profile?.status === 'complete' ? intake.profile.answers.coachingStyle : null} onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
         accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onTalk={openTalkFromTap} talkDisabled={talkDisabled} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}/></SectionBoundary>}
-      {access==='ready' && ACCOUNT_SESSIONS && screen==='clock' && <SectionBoundary label="Clock"><AccountTimeWorkspace onOpenFood={()=>setTab('snap')} onOpenSleep={()=>{setTab('fitness');setSleepDrill(true);}}/></SectionBoundary>}
-      {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace openSleep={sleepDrill} onOpenWeight={openWeightHistory}/></SectionBoundary>}
+      {access==='ready' && ACCOUNT_SESSIONS && screen==='clock' && <SectionBoundary label="Clock"><AccountTimeWorkspace onOpenFood={()=>setTab('snap')} onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}}/></SectionBoundary>}
+      {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace sleepDate={sleepDrill} onOpenWeight={openWeightHistory}/></SectionBoundary>}
       {access==='ready'&&!ACCOUNT_SESSIONS&&screen==='reports'&&accountIdentity&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>setTab('feed')}/></SectionBoundary>}
-      {access==='ready'&&<AssistantShell compactCallOpen={compactCall} onHome={ACCOUNT_SESSIONS ? goHome : undefined} historyView={historyView} open={assistantOpen} library={tab==='library'||historyView} mode={displayMode} onMode={openAssistantMode} talkDisabled={talkDisabled} onOpen={()=>{if(callBusy)setCompactCall(true);else openAssistantMode(activity.kind==='voice'?'voice':activity.kind==='record'?'record':assistantMode);}} onMinimize={()=>setTab(returnTab.current)} onLibrary={()=>setTab('library')} busy={mediaBusy} activity={activity} persona={appearance.persona} name={assistantName}>
-        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{element:receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} startIntent={voiceStartIntent} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
+      {access==='ready'&&<AssistantShell onReceiptHost={setPanelReceiptHost} compactCallOpen={compactCall} onHome={ACCOUNT_SESSIONS ? goHome : undefined} historyView={historyView} open={assistantOpen} library={tab==='library'||historyView} mode={displayMode} onMode={openAssistantMode} talkDisabled={talkDisabled} onOpen={()=>{if(callBusy)setCompactCall(true);else openAssistantMode(activity.kind==='voice'?'voice':activity.kind==='record'?'record':assistantMode);}} onMinimize={()=>setTab(returnTab.current)} onLibrary={()=>setTab('library')} busy={mediaBusy} activity={activity} persona={appearance.persona} name={assistantName}>
+        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{element:panelReceiptHost ?? receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} startIntent={voiceStartIntent} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
           onExitInterview={() => {setTab('feed'); setReviewInterview(undefined); setSetupOpen(true);}}
           onReviewIntake={intake.profile ? session => {setTab('feed'); setReviewInterview(session); setSetupOpen(true);} : undefined}
           assistantName={assistantName} active={compactCall||historyView||tab==='library'||(assistantOpen&&displayMode!=='text')} keepMediaOnHide showAllowance contextVersion={talkContextVersion} mode={historyView?'talk':tab==='library'?'library':displayMode==='voice'?'talk':'record'} onBusy={setMediaBusy} onActivity={setActivity}/></div>
@@ -664,7 +665,7 @@ function todaySpend(items:FeedItem[]|null,feed:{total:number|null;source:string;
   const summed=purchases.length?purchases.reduce((s,it)=>s+(it.amount as number),0):null;
   return {amount:feed?.total??summed,count:purchases.length,lastTime:last?.time||null,lastTitle:last?.title||null,source:feed?.source||'',checkedAt:feed?.checkedAt??null,loading:items===null&&!failed,failed,onRefresh:refresh,onOpen:open};
 }
-function TodayHome({coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,onTalk,talkDisabled,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{coachingStyle:CoachingStyle|null;onRecapSnapshot:(snapshot:TodayRecapSnapshot)=>void;weighRequest:number;onWeighRequestHandled:()=>void;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;talkDisabled:boolean;onTalk:React.MouseEventHandler<HTMLButtonElement>;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
+function TodayHome({onOpenSleep,coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHandled,setTab,onTalk,talkDisabled,onOpenWeight,setQuickAction,openTalkAbout,accountName,assistantName='Cupcake',persona,missedCallsCount=0}:{onOpenSleep:(date:string)=>void;coachingStyle:CoachingStyle|null;onRecapSnapshot:(snapshot:TodayRecapSnapshot)=>void;weighRequest:number;onWeighRequestHandled:()=>void;accountName?:string;assistantName?:string;persona?:Parameters<typeof AssistantPortrait>[0]['persona'];missedCallsCount?:number;talkDisabled:boolean;onTalk:React.MouseEventHandler<HTMLButtonElement>;setTab:(tab:TabKey)=>void;onOpenWeight?:()=>void;setQuickAction:(action:'tip'|'reset'|null)=>void;openTalkAbout:(entry:DashboardEntry)=>void}) {
   const [items,setItems]=useState<FeedItem[]|null>(null);
   const [err,setErr]=useState(false);
   const [coverage,setCoverage]=useState('');
@@ -683,7 +684,12 @@ function TodayHome({coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHan
   }
   const simpleToday = useSimpleToday() && ACCOUNT_SESSIONS;
   const [fullDetails,setFullDetails]=useState(false);
-  const [simpleDetails,setSimpleDetails]=useState(()=>window.history.state?.cupcakeReturnControl==='steps');
+  // Back restores the same Today disclosure. Steps is now above that disclosure.
+  const [simpleDetails,setSimpleDetails]=useState(()=>window.history.state?.cupcakeTodayMore===sessionSnapshot().generation);
+  const toggleDetails=()=>{
+    history.replaceState({...historyBase(),cupcakeTodayMore:simpleDetails ? null : sessionSnapshot().generation},'');
+    setSimpleDetails(!simpleDetails);
+  };
   const [foldOpen,setFoldOpen]=simpleToday?[simpleDetails,setSimpleDetails]:[fullDetails,setFullDetails];
   const timelineItems=React.useMemo(()=>items?(ACCOUNT_SESSIONS?items:mergeTimelineItems(items,exerciseTimelineItems(exercise.entries))):null,[items,exercise.entries]);
   const loadId=useRef(0);
@@ -713,9 +719,9 @@ function TodayHome({coachingStyle,onRecapSnapshot,weighRequest,onWeighRequestHan
   const nextUp=ACCOUNT_SESSIONS&&nutrition.history&&mealWindow&&(!lastMeal||Date.now()-Date.parse(lastMeal.consumedAt||'')>3*36e5)?mealWindow:null;
   return <>
     {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard coachingStyle={coachingStyle} onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
-      more={simpleToday?{open:foldOpen,toggle:()=>setFoldOpen(open=>!open)}:undefined}
+      more={simpleToday?{open:foldOpen,toggle:toggleDetails}:undefined}
       onCamera={openMealCamera} onTalk={onTalk} talkDisabled={talkDisabled} onRecord={()=>setTab('record')} onExercise={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}
-      onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}
+      onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenSleep={onOpenSleep} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}
     {ACCOUNT_SESSIONS&&<MealCamera open={mealCameraOpen} context={todayFoodContext(nutrition.history,nutrition.settings)} onOpenFoodLog={()=>setTab('snap')} onClose={()=>setMealCameraOpen(false)} onPhoto={file=>{queueAccountMealPhoto(file);setTab('snap');}}/>}
     {!ACCOUNT_SESSIONS&&<div className="cc-welcome cc-welcome-compact"><div><span className="cc-eyebrow">{dateLine}</span><h2>{greeting}, {accountName||'Matt'}.</h2><p>What are we conquering—or confessing?</p></div>
       {ACCOUNT_SESSIONS?<div className="cc-quick cc-quick-account" role="group" aria-label="Quick actions"><button className="cc-primary" disabled={talkDisabled} aria-describedby="cupcake-voice-terms" onClick={onTalk}><Headphones size={20}/><span>Let's talk</span></button><button className="cc-secondary" onClick={event=>{event.currentTarget.focus({preventScroll:true});openMealCamera();}}><Camera size={20}/><span>Meal photo</span></button><button className="cc-secondary" onClick={()=>setTab('record')}><Mic size={20}/><span>Record</span></button><button className="cc-secondary" aria-label="Log exercise" onClick={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}><Dumbbell size={20}/><span>Exercise</span></button><button className="cc-text-button cc-quick-tip" onClick={()=>setQuickAction('tip')}><Lightbulb size={16}/><span>Quick tip</span></button><MealCamera open={mealCameraOpen} onClose={()=>setMealCameraOpen(false)} onPhoto={file=>{queueAccountMealPhoto(file);setTab('snap');}}/></div>

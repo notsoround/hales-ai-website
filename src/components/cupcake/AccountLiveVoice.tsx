@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import { useLab } from './labsFlags';
 import { ReportReply } from './ReportReply';
 import type { DailyCall } from '@daily-co/daily-js';
-import { BookOpen, Headphones, Mic, Square, Volume2 } from 'lucide-react';
+import { BookOpen, Headphones, Mic, Square, Volume2, X } from 'lucide-react';
 import { AccountRequestError, AccountVoiceClient, voiceError, voiceQuoteFitsDisplayed, type LiveVoiceQuoteState, type VoiceConfig, type VoiceRecovery, type VoiceSession } from './accountVoice';
 import { claimVoiceStartIntent, voiceStartIntentIsCurrent, type VoiceStartIntent } from './accountVoiceStartIntent';
-import { sessionSnapshot, subscribeSession } from './accountSession';
+import { accountData, sessionSnapshot, subscribeSession } from './accountSession';
+import { isCallNote, type Conversation } from './library';
 import { cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
 import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
@@ -57,6 +58,52 @@ const duration = (seconds: number) => {
   return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}${rest ? ` ${rest} seconds` : ''}`;
 };
 const dateLabel = (value: unknown) => { const time = deadline(value); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Saved conversation'; };
+
+// Use only the caller's saved words, never a generated success claim or
+// provisional caption. Keep intake answers private in the history list.
+function voiceHistoryTitle(row: VoiceSession) {
+  if (row.purpose === 'intake') return 'Setup interview';
+  if (row.includedSetup) return 'Conversation with setup context';
+  if (row.reason === 'voice_no_customer_audio') return 'No microphone audio';
+  if (row.postCall?.state === 'awaiting_evidence') return 'Transcript processing';
+  const line = row.result?.messages.find(turn => turn.role === 'user'
+    && turn.message.trim().length >= 8 && !/^(hi|hey|hello)( cupcake)?[.!? ]*$/i.test(turn.message.trim()));
+  if (line) {
+    const words = Array.from(line.message.trim().replace(/\s+/g, ' '));
+    return '“' + words.slice(0, 64).join('').trimEnd() + (words.length > 64 ? '…' : '') + '”';
+  }
+  if (row.postCall?.review) return 'Missed-call review';
+  if (row.postCall?.followUpNotes.length) return 'Conversation with follow-ups';
+  return 'Voice conversation';
+}
+
+type CallNoteMetadata = Pick<Conversation, 'id' | 'kind' | 'sourceApp' | 'status' | 'sourceIds'> & {
+  callNote?: { source?: string; callId?: string };
+};
+
+// Only mounted for an explicitly opened call. A note may be pending or on an
+// older Library page. Show only proven matches and never infer one from speech.
+function VoiceLibraryNotes({ sessionId, transcriptId }: { sessionId: string; transcriptId: string }) {
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    const request = new AbortController();
+    void accountData<{ documents: CallNoteMetadata[] }>({ action: 'list', sourceFilter: 'artifacts' }, request.signal)
+      .then(({ documents }) => {
+        if (request.signal.aborted || !Array.isArray(documents)) return;
+        const matches = documents.filter(note => note && isCallNote(note) && note.status === 'ready'
+          && typeof note.id === 'string' && /^doc_[a-f0-9]{32}$/.test(note.id) && note.id !== transcriptId
+          && note.callNote?.source === 'app-voice' && note.callNote.callId === sessionId
+          && Array.isArray(note.sourceIds) && note.sourceIds.length === 1 && note.sourceIds[0] === transcriptId);
+        setIds([...new Set(matches.map(note => note.id))]);
+      }).catch(() => { /* The transcript and follow-up remain usable independently. */ });
+    return () => request.abort();
+  }, [sessionId, transcriptId]);
+
+  return ids.length ? <div className="cc-action-row">{ids.map((id, index) =>
+    <a key={id} className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(id)}`)}>
+      Open Library note{ids.length > 1 ? ` ${index + 1}` : ''}
+    </a>)}</div> : null;
+}
 
 export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, compactReceiptHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
   hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
@@ -622,6 +669,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const wrappingUp = mediaState === 'live' && remaining !== null && remaining <= WRAP_UP_SECONDS;
   const result = opened?.state === 'ended' ? opened.result : null;
   const openedDate = opened?.createdAt || result?.startedAt;
+  // A status refresh may omit the Library link present on the account list.
+  const openedSource = opened?.documentId ?? rows.find(row => row.sessionId === opened?.sessionId)?.documentId;
   const receiptSession = !compact && compactEndedId && session?.sessionId === compactEndedId && session.state === 'ended' ? session : null;
   const receiptPending = receiptSession?.postCall?.state === 'awaiting_evidence';
   const awaitingEvidence = receiptPending ? receiptSession : opened?.postCall?.state === 'awaiting_evidence' ? opened : null;
@@ -646,7 +695,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const receiptMessage = receiptSession?.reason === 'voice_no_customer_audio' ? 'No microphone audio received.'
     : receiptSpeech ? 'Conversation saved.' : receiptPending ? 'Transcript still processing.'
     : receiptCanOpen ? 'Post-call details available.' : 'No speech transcript was returned.';
-  const receipt = compactReceiptHost?.element ? createPortal(<CompactVoiceReceipt
+  const receipt = compactReceiptHost?.element ? <CompactVoiceReceipt target={compactReceiptHost.element}
     sessionId={receiptSession?.sessionId}
     message={receiptSession ? receiptMessage : undefined}
     action={receiptCanOpen ? receiptPending && !receiptSpeech ? 'View conversation status' : 'View this conversation' : undefined}
@@ -661,7 +710,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       showConversation(receiptSession);
       setCompactEndedId(null);
       compactReceiptHost.openHistory();
-    }}/>, compactReceiptHost.element) : null;
+    }}/> : null;
   useEffect(() => {
     if (!opened || opened.purpose || opened.includedSetup || opened.sessionId !== session?.sessionId || opened.postCall?.state || !client.current) return;
     const review = opened.postCall?.review;
@@ -872,7 +921,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     </>}
     {!historyOnly && missedCallReview}
     <section className="cc-voice-history" aria-label="Saved voice conversations"><div className="cc-heading-row"><h3 ref={historyHeading} tabIndex={-1}>Saved voice conversations</h3><button className="cc-text-button" disabled={checking} onClick={() => void refresh()}>Refresh history</button></div><p className="cc-muted cc-small">Your latest 25 ended conversations. Opening one keeps the microphone off.</p>
-      {opened && <article ref={savedCard} className="cc-card cc-voice-saved" aria-labelledby={savedHeadingId}><div className="cc-heading-row"><h3 id={savedHeadingId} ref={savedHeading} tabIndex={-1}>Saved conversation</h3><button type="button" className="cc-text-button" onClick={closeConversation}>Close conversation</button></div>
+      {opened && <article ref={savedCard} className="cc-card cc-voice-saved" aria-labelledby={savedHeadingId}><div className="cc-heading-row"><h3 id={savedHeadingId} ref={savedHeading} tabIndex={-1}>Saved conversation</h3><button type="button" className="cc-text-button cc-voice-close" aria-label="Close conversation" onClick={closeConversation}><X size={18} aria-hidden="true"/></button></div>
       {openedDate && <p className="cc-muted cc-small">{dateLabel(openedDate)}</p>}
       {opened.reason==='voice_no_customer_audio'&&<p role="alert">The voice service never received microphone audio. Check Microphone settings and your connection before starting again.</p>}
       {opened.postCall && <VoicePostCallNote postCall={opened.postCall} canOpenUpdates={!!liveTranscriptText} onCheck={() => void open(opened)}
@@ -880,18 +929,31 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
           setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation,
             intent: { kind: 'review', count: opened.postCall?.review?.requestedCount ?? null }, snapshot: opened.reviewSnapshot, openedByOwner: true });
         } : undefined}/>}
+      {active && openedSource && savedFocus?.sessionId === opened.sessionId &&
+        <VoiceLibraryNotes key={opened.sessionId + openedSource} sessionId={opened.sessionId} transcriptId={openedSource}/>}
+      {opened.purpose === 'intake' && opened.result?.messages.some(line => line.role === 'user' && line.message.trim()) && onReviewIntake && <button className="cc-primary" onClick={() => onReviewIntake(opened)}>Review interview answers</button>}
+      {opened.purpose !== 'intake' && !opened.includedSetup && liveTranscriptText && <div id="voice-suggested-updates">{voiceCards
+        ? <VoiceSaveCards key={opened.sessionId} sessionId={opened.sessionId} transcriptText={liveTranscriptText} recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)} />
+        : <VoiceUpdatesCard key={opened.sessionId} transcriptText={liveTranscriptText} />}</div>}
+      {openedSource && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(openedSource)}`)}>View source transcript</a>}
       {result && hasSpeech(opened) ? <><p className="cc-muted cc-small">Provider-fetched speech-to-text estimate · may contain errors. This is the saved transcript, separate from temporary live captions.</p>{resultMessages.length ? resultMessages.map((message, index) => {
         const key = opened.sessionId + ':' + index;
         const line = <p className="cc-voice-line" key={key}><strong>{message.role === 'user' ? 'You' : assistantName}</strong>{message.message}</p>;
         return canReport && message.role !== 'user' && message.message.trim() ? <div key={key}>{line}<ReportReply reply={{ kind: 'voice', sessionId: opened.sessionId, lineIndex: index }} /></div> : line;
       }) : <p className="cc-voice-line">{result.transcript || 'No speech text was returned for this conversation.'}</p>}</> : opened.postCall?.state !== 'awaiting_evidence' && <p className="cc-muted">No provider-fetched transcript is available for this ended conversation.</p>}
-      {opened.purpose === 'intake' && opened.result?.messages.some(line => line.role === 'user' && line.message.trim()) && onReviewIntake && <button className="cc-primary" onClick={() => onReviewIntake(opened)}>Review interview answers</button>}
-      {opened.purpose !== 'intake' && !opened.includedSetup && liveTranscriptText && <div id="voice-suggested-updates">{voiceCards
-        ? <VoiceSaveCards key={opened.sessionId} sessionId={opened.sessionId} transcriptText={liveTranscriptText} recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)} />
-        : <VoiceUpdatesCard key={opened.sessionId} transcriptText={liveTranscriptText} />}</div>}
-      {opened.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(opened.documentId)}`)}>View source transcript</a>}</article>}
+      </article>}
       {!rows.length && <p className="cc-muted">No saved voice conversations loaded.</p>}
-      {rows.map(row => <article key={row.sessionId} className="cc-card"><strong>{dateLabel(row.createdAt || row.result?.startedAt)}</strong><div className="cc-action-row"><button className="cc-secondary" disabled={checking} onClick={event => void open(row, event.currentTarget)}>Open saved conversation</button>{row.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(row.documentId)}`)}>View source transcript</a>}</div></article>)}
+      {rows.map(row => <article key={row.sessionId} className="cc-card">
+        <div className="cc-voice-history-topic" id={`${savedHeadingId}-${row.sessionId}`}>
+          <strong>{voiceHistoryTitle(row)}</strong>
+          <span className="cc-muted cc-small">{dateLabel(row.createdAt || row.result?.startedAt)}</span>
+        </div>
+        <div className="cc-action-row">
+          <button className="cc-secondary" aria-describedby={`${savedHeadingId}-${row.sessionId}`} disabled={checking}
+            onClick={event => void open(row, event.currentTarget)}>Open saved conversation</button>
+          {row.documentId && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(row.documentId)}`)}>View source transcript</a>}
+        </div>
+      </article>)}
     </section>
     {historyOnly && missedCallReview}
   </section>;

@@ -71,10 +71,11 @@ try {
     assert.equal(await queue.getByRole('button', { name: new RegExp(pending) }).count(), 1);
   }
   const mealRows = page.locator('.cc-nutrition-timeline').getByRole('button', { name: /Synthetic newly logged photo/ });
-  const dailyTotal = page.locator('.cc-nutrition-intake');
+  const dailyTotal = page.getByRole('region', {name:'Food summary'}).locator('.nx-food-hero-num');
+  const mealCount = page.locator('.cc-food-day .cc-nutrition-heading');
   async function assertCountedOnce() {
-    await dailyTotal.getByText('825 kcal', { exact: true }).waitFor();
-    assert.equal(await dailyTotal.getByText('2 logged meals', { exact: true }).count(), 1);
+    await dailyTotal.filter({hasText:/^825\s*kcal$/}).waitFor();
+    assert.equal(await mealCount.getByText('2 logged', { exact: true }).count(), 1);
     assert.equal(await mealRows.count(), 1, 'same meal ID appears once even if history repeats it');
   }
   await assertCountedOnce();
@@ -97,8 +98,8 @@ try {
   assert.equal(await saved.getByText(/not in (?:your )?calorie totals/i).count(), 0);
   await page.keyboard.press('Escape');
   await outdated.waitFor({ state: 'detached' });
-  await dailyTotal.getByText('1,000 kcal', { exact: true }).waitFor();
-  assert.equal(await dailyTotal.getByText('3 logged meals', { exact: true }).count(), 1);
+  await dailyTotal.filter({hasText:/^1,000\s*kcal$/}).waitFor();
+  assert.equal(await mealCount.getByText('3 logged', { exact: true }).count(), 1);
   assert.equal(await page.locator('.cc-nutrition-timeline').getByRole('button', { name: /Synthetic pending lunch/ }).count(), 1);
   assert.equal(await queue.getByRole('heading', { name: '1 photo to check', exact: true }).count(), 1);
   assert.equal(await queue.getByRole('button', { name: /Synthetic failed photo/ }).count(), 1);

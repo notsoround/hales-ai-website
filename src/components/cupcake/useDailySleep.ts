@@ -16,6 +16,13 @@ export function recordedSleepMinutes(sleep: DailySleep | null): number | null {
   const minutes = sleep?.asleepMinutes;
   return sleep?.status === 'recorded' && typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0 && minutes <= 1440 ? minutes : null;
 }
+/** Keep a session-only duration visible without crediting it as time asleep. */
+export function sleepDuration(sleep: DailySleep | null) {
+  const asleep = recordedSleepMinutes(sleep);
+  const session = sleep?.status === 'recorded' ? sleep.sessionMinutes : null;
+  return asleep ?? (typeof session === 'number' && Number.isFinite(session) && session >= 0 && session <= 1440 ? session : null);
+}
+
 /** Same dated, account-bound read as Recap. Never supplies missing ring stages or merges sources. */
 export function useDailySleep(date: string) {
   const [attempt, setAttempt] = useState(0);

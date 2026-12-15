@@ -88,6 +88,9 @@ async function run() {
       if (account !== owner) return;
       if (query.has('clockHealthReadings')) {
         if (body.action === 'glucose_manual_list') return { entries: [{ id:'synthetic-glucose', glucoseMgDl:92, observedAt:ago(10), method:'fingerstick' }] };
+        if (body.action === 'daily_recap') return { recap: {
+          date: body.date, timezone:'America/Chicago', sleep:{status:'recorded',source:'ringconn',asleepMinutes:450},
+        }};
         if (body.action === 'ringconn_night_list') return { entries: [{ night_id:'2026-11-12', captured_at:ago(60), metrics:{sleep:{asleep_minutes:450}} }] };
       }
       if (['food_description_estimate','food_description_estimate_apply','food_manual_log'].includes(body.action)) window.clockNutritionWrites++;
@@ -169,9 +172,26 @@ async function run() {
       const review = page.getByRole('dialog', { name:'Review capture' });
       await review.getByRole('radio', { name:'Meal', exact:true }).check();
       await review.getByRole('button', { name:'Log meal', exact:true }).click();
-      await page.getByText('Part of the same meal?', { exact:true }).waitFor();
+      const choice = page.getByRole('dialog', { name: 'Part of the same meal?' });
+      await choice.waitFor();
+      assert.match(await choice.innerText(), /Blackberry tart/);
+      // Check real hit targets before a Playwright click can auto-scroll a hidden decision.
+      for (const [width, height] of [[390, 844], [320, 668], [1280, 900], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await page.clock.runFor(120);
+        assert.equal(await page.evaluate(() => window.scrollY), 0);
+        for (const name of ['Add as another course', 'Log as a new meal', 'Keep draft']) {
+          const reachable = await choice.getByRole('button',{name, exact:true}).evaluate(el => {
+            const b = el.getBoundingClientRect();
+            return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth
+              && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+          });
+          assert.ok(reachable, name + ' must be tappable before scrolling at ' + width);
+        }
+        if (process.env.SHOTS) await page.screenshot({path:join(process.env.SHOTS, 'decide-' + width + '.png')});
+      }
       assert.equal(await page.evaluate(() => window.photoUploads), 0);
-      await page.getByRole('button', { name:'Add as another course', exact:true }).click();
+      await choice.getByRole('button', { name:'Add as another course', exact:true }).click();
     }
     await page.getByText('Photo saved. Waiting to estimate your meal…',{exact:true}).waitFor();
     await page.locator('button[data-nav="feed"]').click();
@@ -182,6 +202,18 @@ async function run() {
     assert.equal(await page.evaluate(()=>window.photoUploads),1);
     assert.equal(await page.getByText('Estimating meal photo…',{exact:true}).count(),0);
     if (grouped) {
+      // First render after the write, before a minute tick could hide a stale link.
+      assert.match(await page.locator('.nx-last-meal').innerText(), /Synthetic soup photo/);
+      for (const advance of [0, 61000]) {
+        if (advance) await page.clock.fastForward(advance);
+        await page.locator('.nx-notif-btn').click();
+        const message = page.locator('.nx-notif-panel .nx-bell-message').first();
+        assert.match(await message.innerText(), /Synthetic soup photo/);
+        await message.getByRole('button', {name: 'Review lunch'}).click();
+        const opened = page.getByRole('dialog', {name:'Meal details'});
+        await opened.getByRole('heading', {name:'Synthetic soup photo', exact:true}).waitFor({timeout:3000});
+        await opened.getByRole('button', {name:'Close meal details'}).click();
+      }
       await page.locator('button[data-nav="snap"]').click();
       await page.getByRole('dialog', { name:'Camera', exact:true }).getByRole('button', { name:'Food log', exact:true }).click();
       await page.getByRole('group', { name:'Calendar scale' }).getByRole('button', { name:'Week', exact:true }).click();
@@ -213,16 +245,18 @@ async function run() {
     assert.doesNotMatch(await noCalories.innerText(), /Meals logged|0\s*kcal/);
     assert.doesNotMatch(await noFasting.innerText(), /None yet|No meal logged yet/);
     await page.evaluate(() => window.releaseMealHistory());
-    await calories.waitFor();
     if (empty) {
+      await noCalories.getByText('No calorie total yet', { exact:true }).waitFor();
+      await noCalories.getByText('Unknown', {exact:true}).waitFor();
       await noFasting.getByText('No meal logged yet', { exact:true }).waitFor();
+      assert.equal(await calories.count(), 0, 'no intake evidence must not render a measured zero');
       assert.equal(await fasting.count(), 0);
-    } else {
-      await fasting.click();
-      await face.getByText(/Since your last logged meal/).waitFor();
+      continue;
     }
+    await fasting.click();
+    await face.getByText(/Since your last logged meal/).waitFor();
     await calories.click();
-    await page.waitForFunction(expected => document.querySelector('.nx-md-face .nx-big')?.textContent === expected, empty ? '0kcal' : '1,660kcal');
+    await page.waitForFunction(() => document.querySelector('.nx-md-face .nx-big')?.textContent === '1,660kcal');
     await page.locator('.nx-md-drill').click();
     await tray.getByText('Meals logged', {exact:true}).waitFor();
   }
@@ -547,10 +581,10 @@ async function run() {
   }
   await page.goto(base + '/cupcake/account?tab=snap&mealsOffline');
   const hero = page.getByRole('region', { name: 'Food summary' });
-  await hero.getByText('Food log unavailable', { exact:true }).waitFor();
-  assert.equal(await hero.locator('.nx-food-hero-num').innerText(), '—');
-  const retryHistory = page.getByRole('region', { name:'Food calendar' }).getByRole('button', {name:'Try again', exact:true});
+  const retryHistory = hero.getByRole('button', { name:'Try again', exact:true });
   await retryHistory.waitFor();
+  assert.match(await hero.locator('.nx-food-hero-sub').innerText(), /Synthetic interrupted meal read|Couldn’t reach Cupcake right now/);
+  assert.equal(await hero.locator('.nx-food-hero-num').innerText(), '—');
   await page.evaluate(() => { window.mealHistoryOffline = false; });
   await retryHistory.click();
   await hero.getByText('540 left · 2,200 goal', {exact:false}).waitFor();

@@ -66,7 +66,7 @@ export function TodayCommitmentBar({
             type="button"
             className="nx-commit-main"
             aria-expanded={open}
-            aria-label={revision === null ? 'Checking today’s commitment' : 'Set today’s commitment'}
+            aria-label={revision === null ? 'Checking today’s commitment' : 'Pick a goal for today'}
             disabled={revision === null}
             onClick={toggle}
           >
@@ -74,7 +74,7 @@ export function TodayCommitmentBar({
               <span className="nx-commit-sky-ico">
                 <SkyIcon phase={sky.phase} mood={sky.mood} />
               </span>
-              <span className="nx-commit-label is-muted">{revision === null ? (message ? 'Goal unavailable' : 'Checking your goal…') : 'Set one commitment'}</span>
+              <span className="nx-commit-label is-muted">{revision === null ? (message ? 'Goal unavailable' : 'Checking your goal…') : 'Pick a goal for today'}</span>
             </span>
             <span className="nx-commit-pill">{sky.label}</span>
             <ChevronDown size={15} className="nx-commit-chev" aria-hidden="true" />

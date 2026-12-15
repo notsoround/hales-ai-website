@@ -46,3 +46,16 @@
   .cc-meal-dialog .cc-exercise-form { margin: 0; }
   .cc-meal-dialog .cc-exercise-row input { min-width: 0; width: 100%; scroll-margin: 80px; }
 }
+
+/* Keep the saved original within reach without pushing portion controls and
+   the revised totals below the fold. Tap the thumbnail to inspect the full image. */
+.cc-app[data-entry=account] .cc-meal-dialog .cc-meal-photo {
+  float: right; width: 76px; margin: 0 0 10px 14px;
+}
+.cc-app[data-entry=account] .cc-meal-dialog .cc-meal-photo img {
+  width: 100%; aspect-ratio: 1; object-fit: cover;
+}
+.cc-app[data-entry=account] .cc-meal-dialog .cc-meal-photo-btn span {
+  margin-top: 4px; font-size: .6875rem; text-align: center;
+}
+.cc-app[data-entry=account] .cc-meal-dialog .cc-portion { clear: both; }

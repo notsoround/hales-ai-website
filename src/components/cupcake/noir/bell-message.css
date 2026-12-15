@@ -47,3 +47,16 @@
   .nx-bell-preview { transform-origin: var(--bubble-tip, 85%) top; animation: nx-bell-arrive .18s ease-out both; }
   @keyframes nx-bell-arrive { from { opacity: 0; transform: translateY(-3px) scale(.98); } to { opacity: 1; transform: none; } }
 }
+
+/* The transient message stays above the dial reading. Full context stays in the bell. */
+.cc-app .nx-bell-preview { width: min(410px, calc(100vw - 24px)); }
+.cc-app .nx-bell-preview .nx-bell-message { padding: 10px 14px 4px; }
+.cc-app .nx-bell-preview .nx-bell-author { display: none; }
+.cc-app .nx-bell-preview h3 { padding-right: 32px; margin: 0 0 2px; font-size: 16px; }
+.cc-app .nx-bell-preview p { margin-right: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-app .nx-bell-preview .nx-bell-actions { flex-wrap: nowrap; justify-content: space-between; gap: 6px; }
+.cc-app .nx-bell-preview .nx-bell-actions button { margin: 0; min-height: 44px; text-align: start; }
+.cc-app .nx-bell-preview .nx-bell-review { flex: none; }
+@media (max-width: 360px) {
+  .cc-app .nx-bell-preview .nx-bell-action svg { display: none; }
+}

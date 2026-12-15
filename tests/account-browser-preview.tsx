@@ -138,7 +138,7 @@ window.fetch=async(input,init)=>{
   if(route==='session')return response(200,{ok:true,identity:owner});
   if(route==='recovery/issue')return response(200,{ok:true,recovery_code:'synthetic-one-time-recovery'});
   if(route==='password'){fixture.serverOwner(null);return response(200,{ok:true});}
-  if(route.startsWith('health/')) {
+  if(route.startsWith('health/') || route==='native/health/sync') {
     if(headers['x-cupcake-account-context']!==owner.account_id)return response(409,{ok:false,error:'account_context_changed'});
     const remote=(window as unknown as {syntheticHealthServer?:(owner:string,route:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticHealthServer;
     if(!remote)throw Error('No synthetic health server for '+route);
@@ -174,7 +174,7 @@ window.fetch=async(input,init)=>{
   const receiptNavigation = (window as unknown as {syntheticReceiptNavigation?: (owner:string,body:Record<string,unknown>)=>object|undefined}).syntheticReceiptNavigation;
   if (receiptNavigation) { const result=await receiptNavigation(owner.account_id,body); if(result)return ok(result); }
   if (body.action === 'intake_get') return response(503,{ok:false,error:'account_action_not_ready',identity});
-  if(RICH){const rich=richData(String(body.action));if(rich)return ok(rich);}
+  if(RICH){const rich=richData(String(body.action), String(body.date || ''));if(rich)return ok(rich);}
   if(['feed_get','outcome_list','exercise_list','exercise_log','exercise_delete'].includes(body.action)) {
     const remote=(window as unknown as {syntheticFeedServer?:(owner:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticFeedServer;
     if(remote){const result=await remote(owner.account_id,body);return response(result.status,{...result.value,identity});}

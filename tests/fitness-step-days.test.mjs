@@ -29,7 +29,8 @@ try {
   page.setDefaultTimeout(10000);
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   await page.clock.setFixedTime(new Date('2026-03-18T16:00:00Z'));
-  await page.goto(base + '/cupcake/account?tab=feed');
+  // Allow Vite to compile the signed-in route on a cold cache. Keep UI action timeouts unchanged.
+  await page.goto(base + '/cupcake/account?tab=feed', { timeout: 60000 });
   await page.getByLabel('Email', { exact: true }).fill('a@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('Synthetic password 123!');
   await page.evaluate(() => {
