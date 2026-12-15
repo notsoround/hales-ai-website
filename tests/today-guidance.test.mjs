@@ -22,6 +22,12 @@ test('refresh failures, incomplete reads and pending photos never claim an empty
   const uncounted = build(history([], {pendingCount: 1, pendingByDay: {'2026-12-05': 1}}));
   assert.equal(uncounted.state, 'pending');
   assert.equal(uncounted.action, 'food');
+  for (const notice of [build(history([shake]), {processing:true}),
+    build(history([shake], {pendingCount:1, pendingByDay:{'2026-12-05':1}}))]) {
+    assert.equal(notice.state, 'pending');
+    assert.equal(notice.action, 'food');
+    assert.equal(notice.mealId, undefined, 'an earlier meal cannot be the review target while waiting');
+  }
   assert.match(uncounted.detail, /1 saved photo hasn’t been counted/);
   assert.equal(build(history([], {pendingCount: 1, pendingByDay: {'2026-12-04': 1}})).action, 'camera');
   const cached=build(history([shake]),{error:'offline'});assert.equal(cached.action,'meal');assert.match(cached.detail,/saved data/);

@@ -20,7 +20,7 @@ import {
   dismissWeighReminder, readWeighReminderDismissal, useMorningWeighReminder,
   useTodayGuidance, useNextStepVisible, useTodayScore, useTodaySection,
 } from '../todayGuidancePreference';
-import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from '../useDailySleep';
+import { useDailySleep, recordedSleepMinutes, sleepDuration, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
 import { useLab } from '../labsFlags';
 import { callHistoryUrl, openMissedCalls } from '../phoneCallHistory';
@@ -28,7 +28,7 @@ import type { TodayRecapSnapshot } from './WelcomeBack';
 import type { CSSProperties } from 'react';
 import { calorieState, stepInk } from './metricProgress';
 import { SavedMealDialog } from '../SavedMealDialog';
-import { MultiDial, type DialMetric } from './MultiDial';
+import { MultiDial, UnavailableReadings, type DialMetric } from './MultiDial';
 import { FAST_GOAL_MIN, GLUCOSE_FRESH_MS, SLEEP_TARGET_MIN, ageLabel, durationLabel, durationParts, glucoseSourceLabel, sleepVerdict } from './dialReadings';
 import { DialScene } from './DialScene';
 import { useDialMealBackdrop } from './useDialMealPhotos';
@@ -39,7 +39,7 @@ import { TodayNutrition } from './TodayNutrition';
 import type { CoachingStyle } from '../useAccountIntake';
 import { TodayNextStep } from './TodayNextStep';
 import { commitmentActionKind, commitmentSuggestions, resolveLivingSky } from './livingSky';
-import { commitmentProgress, shouldShowWeighReminder } from './todayProgress';
+import { commitmentProgress, shouldShowWeighReminder, stepCommitmentTarget } from './todayProgress';
 import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
@@ -222,10 +222,10 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: CoachingStyle | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   more?: { open: boolean; toggle: () => void };
-  onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void;
+  onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
   onRecapSnapshot?: (snapshot: TodayRecapSnapshot) => void;
   weighRequest?: number;
   onWeighRequestHandled?: () => void;
@@ -251,7 +251,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
     onOpenFitness?.();
   };
   useScrollAtmosphere();
-  const nowMs = useNowMinute();
+  const nowMs = useNowMinute(nutrition.history);
   const signals = useSignals();
   const [clockMealId, setClockMealId] = useState<string | null>(null);
   const [weighOpen, setWeighOpen] = useState(false);
@@ -287,14 +287,15 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
   const w30 = useMemo(() => weight.filter(m => nowMs - Date.parse(m.measuredAt) <= 30 * 864e5).map(m => m.weightLb), [weight, nowMs]);
   const w90 = weight.filter(m => nowMs - Date.parse(m.measuredAt) <= 90 * 864e5);
   const glucose = signals.glucose || [], latestG = glucose[glucose.length - 1];
-  const nights = signals.nights || [], lastNight = nights[nights.length - 1];
-  const avgSleep = nights.length > 1 ? nights.slice(0, -1).reduce((s, n) => s + n.asleepMinutes!, 0) / (nights.length - 1) : null;
+  // Dated recap owns the result. Ring history is comparison data, never a substitute for a missing night.
+  const priorNights = (signals.nights || []).filter(n => n.nightId < today);
+  const avgSleep = priorNights.length ? priorNights.reduce((sum, n) => sum + n.asleepMinutes!, 0) / priorNights.length : null;
   const dailySleep = useDailySleep(today);
-  const sleepNight = lastNight && lastNight.nightId >= addDays(today, -1) && lastNight.nightId <= today && lastNight.asleepMinutes !== null ? lastNight : null;
-  const recapSleepMinutes = recordedSleepMinutes(dailySleep.sleep);
-  const sleepMinutes = recapSleepMinutes ?? sleepNight?.asleepMinutes ?? null;
-  const sleepSource = recapSleepMinutes !== null ? sleepSourceLabel(dailySleep.sleep!) : sleepNight ? 'RingConn estimate' : '';
-  const sleepMissing = dailySleep.loading ? 'Checking sleep…' : dailySleep.sleep?.reason === 'collecting' ? 'Phone is still collecting sleep' : dailySleep.error || signals.errors.nights || dailySleep.sleep?.status === 'unavailable' ? 'Couldn’t load sleep' : dailySleep.sleep?.status === 'recorded' ? 'Sleep recorded; time asleep unavailable' : 'No sleep recorded for last night';
+  const sleepMinutes = recordedSleepMinutes(dailySleep.sleep);
+  const duration = sleepDuration(dailySleep.sleep);
+  const sessionOnly = duration !== null && sleepMinutes === null;
+  const sleepSource = dailySleep.sleep ? sleepSourceLabel(dailySleep.sleep) : '';
+  const sleepMissing = dailySleep.loading ? 'Checking sleep…' : dailySleep.sleep?.reason === 'collecting' ? 'Phone is still collecting sleep' : dailySleep.error || dailySleep.sleep?.status === 'unavailable' ? 'Couldn’t load sleep' : dailySleep.sleep?.status === 'recorded' ? 'Sleep recorded. Duration unavailable.' : 'No sleep recorded for last night';
   const inRange = glucose.length ? Math.round(glucose.filter(g => g.valueMgDl >= 70 && g.valueMgDl <= 140).length / glucose.length * 100) : null;
 
   const foodReadStatus = nutrition.history ? null : nutrition.error ? 'Couldn’t load food log' : 'Loading food log…';
@@ -366,12 +367,19 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
       chip: freshG ? String(freshG.valueMgDl) : '—', chipNote: freshG ? `mg/dL · ${gAge}` : latestG ? `last ${shortDate(latestG.at)}` : undefined,
       spoken: freshG ? `Latest glucose ${freshG.valueMgDl} milligrams per deciliter, a manual reading from ${clock(freshG.at)}, ${gAge}. The arc shows ${inRange} percent of readings in range over 14 days` : latestG ? `Glucose, no reading in the last 24 hours, last manual reading ${shortDate(latestG.at)}` : 'Glucose, no recent reading', drill: { label: 'Readings', run: onOpenHistory },
       facts: glucose.length ? [{ k: 'Latest', v: `${latestG!.valueMgDl} mg/dL · ${shortDate(latestG!.at)} ${clock(latestG!.at)}` }, { k: 'Age', v: freshG ? gAge! : `${gAge} · older than 24 h` }, { k: 'Source', v: gSource }, { k: 'Arc: readings in 70–140, 14 days', v: `${inRange}%` }, { k: 'Lowest to highest', v: `${Math.min(...glucose.map(g => g.valueMgDl))} to ${Math.max(...glucose.map(g => g.valueMgDl))} mg/dL` }, { k: 'Readings', v: String(glucose.length) }] : [{ k: 'Readings', v: 'None in 14 days' }] },
-    { key: 'sleep', label: 'Sleep', tone: 'sleep', state: !sleep ? 'empty' : sleep.reached ? 'milestone' : 'normal', fraction: sleepMinutes !== null ? Math.min(1, sleepMinutes / SLEEP_GOAL) : null, scale: ['0', '2h', '4h', '6h', '8h'],
-      eyebrow: 'Slept last night', value: sleepMinutes !== null ? bigDuration(sleepMinutes) : '—',
-      detail: sleepMinutes !== null ? <>{sleepSource} · <em>{sleep!.text}</em></> : sleepMissing,
-      chip: sleepMinutes !== null ? durationLabel(sleepMinutes) : '—', chipNote: sleepMinutes !== null ? sleepSource : undefined,
-      spoken: sleepMinutes !== null ? `Slept ${durationLabel(sleepMinutes)} last night, ${sleepSource}` : `Sleep. ${sleepMissing}`, drill: { label: 'Sleep in Fitness', run: onOpenFitness ?? onOpenHistory },
-      facts: sleepMinutes !== null ? [{ k: 'Asleep', v: durationLabel(sleepMinutes) }, ...(sleepSource.startsWith('RingConn') && avgSleep !== null ? [{ k: 'RingConn average', v: durationLabel(avgSleep) }] : []), { k: 'Against 8 h target', v: sleep!.reached ? 'Reached' : `${sleep!.short} short` }, { k: 'Source', v: sleepSource }] : [{ k: 'Last night', v: sleepMissing }] },
+    { key: 'sleep', label: 'Sleep', tone: 'sleep', state: duration === null ? 'empty' : sleep?.reached ? 'milestone' : 'normal',
+      fraction: sleepMinutes !== null ? Math.min(1, sleepMinutes / SLEEP_GOAL) : null, scale: sessionOnly ? [] : ['0', '2h', '4h', '6h', '8h'],
+      eyebrow: sessionOnly ? 'Last night’s session' : 'Slept last night', value: duration !== null ? bigDuration(duration) : '—',
+      detail: duration !== null ? <>{sleepSource} · <em>{sleep?.text ?? 'Time asleep unknown'}</em></> : sleepMissing,
+      chip: duration !== null ? durationLabel(duration) : '—', chipNote: sessionOnly ? 'Session' : sleep ? sleepSource : undefined,
+      spoken: sessionOnly ? `Sleep session ${durationLabel(duration)}, ${sleepSource}, time asleep unknown` :
+        sleepMinutes !== null ? `Slept ${durationLabel(sleepMinutes)} last night, ${sleepSource}` : `Sleep. ${sleepMissing}`,
+      drill: { label: 'Sleep in Fitness', run: onOpenSleep ? () => onOpenSleep(today) : onOpenFitness ?? onOpenHistory },
+      facts: sessionOnly ? [{ k: 'Session', v: durationLabel(duration) }, { k: 'Time asleep', v: 'Unknown' }, { k: 'Source', v: sleepSource }] :
+        sleepMinutes !== null && sleep ? [{ k: 'Asleep', v: durationLabel(sleepMinutes) },
+          ...(dailySleep.sleep?.source === 'ringconn' && avgSleep !== null ? [{ k: 'RingConn average', v: durationLabel(avgSleep) }] : []),
+          { k: 'Against 8 h target', v: sleep.reached ? 'Reached' : `${sleep.short} short` }, { k: 'Source', v: sleepSource }] :
+        [{ k: 'Last night', v: sleepMissing }] },
   ];
   // A faster sleep response must not replace the selected dial while food loads.
   const available = metrics.filter(item => item.state !== 'empty');
@@ -379,7 +387,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
   const { clock: mealClock } = useMealEnergyClock(nutrition.history, nutrition.settings, nowMs, metric === 'cal');
   const backdrop = useDialMealBackdrop(nutrition.history, today, metric === 'cal');
   // A completed photo can be newer than the last clock tick.
-  const meal = day ? lastLoggedMeal(day.meals) : null;
+  const meal = day ? lastLoggedMeal(day.meals, new Date(nowMs)) : null;
   const weightError = signals.errors.weight && !headlineW;
   const weightSub = weightError
     ? "Couldn't load — Retry"
@@ -421,7 +429,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
     steps: stepsToday?.windowBasis === 'calendar_day' ? stepsToday.count : null,
     weighed: weighedToday,
   });
-  const stepTarget = progress?.steps?.target ?? DAILY_STEP_GOAL;
+  const stepTarget = stepsToday ? stepCommitmentTarget(commitment, today) ?? DAILY_STEP_GOAL : DAILY_STEP_GOAL;
   const stepGoalMet = Boolean(stepsToday && stepsToday.count >= stepTarget);
   const stepFraction = stepsShown ? Math.min(1, stepsShown.count / stepTarget) : 0;
   const stepSub = stepGoalMet ? `Goal reached · ${stepProvenance}` : stepProvenance;
@@ -470,7 +478,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
     prevTierRef.current = sky.tier;
   }, [sky.tier]);
   const recapWeightAt = headlineW?.measuredAtMs ?? (latestScaleW ? Date.parse(latestScaleW.measuredAt) : null);
-  const recapSleep = sleepMinutes === null ? sleepMissing : `${durationLabel(sleepMinutes)} · ${sleepSource}`;
+  const recapSleep = duration === null ? sleepMissing : `${durationLabel(duration)}${sessionOnly ? ' session' : ''} · ${sleepSource}`;
   const glucoseAvailable = signals.loaded && !signals.errors.glucose;
   const glucoseAt = latestG?.at ?? null;
   const recapCalories = day?.meals.some(meal => typeof meal.total?.calories === 'number') ? eaten : null;
@@ -483,7 +491,7 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
     });
   }, [onRecapSnapshot, day, today, signals.loaded, dailySleep.loading, lastMealAt, mealsTodayCount, recapCalories,
     recapWeightAt, wDelta, weighHistoryKnown, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, skySuggestions]);
-  return <section ref={pullArea} className="nx-today" aria-label="Today at a glance">
+  return <section ref={pullArea} className="nx-today" data-compact={more ? true : undefined} aria-label="Today at a glance">
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} onUpdated={() => notifyDataChanged('food')} />}
@@ -495,10 +503,17 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
         {photoProcessing && metric === 'cal' && <small role="status" className="cc-muted">Estimating meal photo…</small>}
-        <MultiDial metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
+        <MultiDial separateUnavailable={Boolean(more)} metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
       </div>
       <div className="nx-today-plan">
-        {nextStepVisible && <TodayNextStep key={today} coachingStyle={coachingStyle} sassy={sassy} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
+        {showMeals && uncountedPhotos && !photoProcessing && <button className="nx-photo-review" type="button" onClick={onOpenFood}>
+          <span>{uncountedPhotos}</span>Review photo <ChevronRight size={15} aria-hidden="true"/>
+        </button>}
+        {showMeals && day && day.meals.length > 0 &&
+          <TodayNutrition day={day} latest={meal ?? undefined}
+            preview={meal ? backdrop.thumbnails.get(meal.id) : undefined}
+            incomplete={!completeIntake}
+            onMeal={setClockMealId} onFood={onOpenFood} />}
         <TodayCommitmentBar key={`commitment-${today}`}
           revision={dailyGoal.revision} saving={dailyGoal.saving} message={dailyGoal.message} onRefresh={dailyGoal.refresh}
           sky={sky}
@@ -526,17 +541,9 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
           <button type="button" onClick={() => setWeighOpen(true)}>Log weight</button>
           <button type="button" onClick={skipWeigh} aria-label="Dismiss weigh-in reminder for today"><X size={16} aria-hidden="true" /></button>
         </div>}
-        {showMeals && day && day.meals.length > 0 &&
-          <TodayNutrition day={day} latest={meal ?? undefined}
-            preview={meal ? backdrop.thumbnails.get(meal.id) : undefined}
-            incomplete={!completeIntake}
-            onMeal={setClockMealId} onFood={onOpenFood} />}
       </div>
     </div>
-    {more && <button type="button" className="cc-secondary nx-today-more" aria-expanded={more.open} aria-controls="today-dashboard-details today-extra-details" onClick={more.toggle}>More on Today <ChevronRight size={16} aria-hidden="true"/></button>}
-    <div className="nx-today-details" id="today-dashboard-details" hidden={more ? !more.open : undefined}>
-    <div className="nx-today-top">
-      <div className="nx-today-dial">
+    {(showActivity || (showSpending && spend)) && <div className="nx-day-signals" role="group" aria-label="Daily signals">
         {showActivity && onOpenFitness && (
           <button
             type="button"
@@ -578,16 +585,11 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
             {stepsError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>
         )}
-        {missedCallsCount > 0 && (
-          <a className="nx-missed-calls" href={callHistoryUrl} onClick={event => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-            event.preventDefault(); openMissedCalls();
-          }}>
-            <PhoneMissed size={14} aria-hidden="true" />
-            <span>{reviewCalls ? 'Review '+missedCallsCount+' missed '+(missedCallsCount === 1 ? 'call' : 'calls')+' →' : 'Missed calls · Read or listen →'}</span>
-          </a>
-        )}
-        <TodayScreenTime refreshDay={nutritionDay(new Date(nowMs))} />
+        {showActivity && <button type="button" className="nx-spend nx-weightline" onClick={weightError ? signals.retrySignals : () => setWeighOpen(true)} aria-label={weightError ? "Weight · Couldn't load — Retry" : headlineW ? `Weight ${headlineW.valueLb.toFixed(1)} pounds, ${weightSub}. Log weigh-in or open history` : 'Weight, no weigh-in. Log weigh-in or open history'}>
+          <span className="nx-spend-main"><small>Weight</small><b>{headlineW ? headlineW.valueLb.toFixed(1) : '—'}{headlineW ? <i> lb</i> : null}</b>
+            <span>{weightSub}</span></span>
+          {weightError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+        </button>}
         {showSpending && spend && <TodaySpending date={today} onOpenBank={spend.onOpen}><div className="nx-spend" role="group" aria-label="Spent today">
           <button type="button" className="nx-spend-main" onClick={spend.onOpen} aria-label={`Spent today ${spend.amount !== null ? money(spend.amount) : 'not reported'}. ${spend.source ? spendSourceLabel(spend.source) : ''} Open bank purchases`}>
             <small>Spent today</small>
@@ -599,11 +601,23 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
             {spend.checkedAt && !spend.loading ? <span>Checked {clock(spend.checkedAt)}</span> : null}<RotateCw size={15} aria-hidden="true" className={spend.loading ? 'is-spinning' : undefined} />
           </button>
         </div></TodaySpending>}
-        {showActivity && <button type="button" className="nx-spend nx-weightline" onClick={weightError ? signals.retrySignals : () => setWeighOpen(true)} aria-label={weightError ? "Weight · Couldn't load — Retry" : headlineW ? `Weight ${headlineW.valueLb.toFixed(1)} pounds, ${weightSub}. Log weigh-in or open history` : 'Weight, no weigh-in. Log weigh-in or open history'}>
-          <span className="nx-spend-main"><small>Weight</small><b>{headlineW ? headlineW.valueLb.toFixed(1) : '—'}{headlineW ? <i> lb</i> : null}</b>
-            <span>{weightSub}</span></span>
-          {weightError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
-        </button>}
+    </div>}
+    {missedCallsCount > 0 && (
+      <a className="nx-missed-calls" href={callHistoryUrl} onClick={event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault(); openMissedCalls();
+      }}>
+        <PhoneMissed size={14} aria-hidden="true" />
+        <span>{reviewCalls ? 'Review '+missedCallsCount+' missed '+(missedCallsCount === 1 ? 'call' : 'calls')+' →' : 'Missed calls · Read or listen →'}</span>
+      </a>
+    )}
+    <TodayScreenTime refreshDay={nutritionDay(new Date(nowMs))} />
+    {more && <UnavailableReadings metrics={metrics}/>}
+    {more && <button type="button" className="cc-secondary nx-today-more" aria-expanded={more.open} aria-controls="today-dashboard-details today-extra-details" onClick={more.toggle}>More on Today <ChevronRight size={16} aria-hidden="true"/></button>}
+    <div className="nx-today-details" id="today-dashboard-details" hidden={more ? !more.open : undefined}>
+    <div className="nx-today-top">
+      <div className="nx-today-dial">
+        {nextStepVisible && <TodayNextStep key={today} coachingStyle={coachingStyle} sassy={sassy} day={today} hour={hour} sleptMinutes={sleepMinutes} stepGoalMet={stepGoalMet} />}
         <div className="nx-minor" role="group" aria-label="More ways to log">
           <button type="button" onClick={event => { event.currentTarget.focus({ preventScroll: true }); onExercise(); }}><Dumbbell size={14} aria-hidden="true" />Exercise</button>
           <button type="button" onClick={onRecord}><Radio size={14} aria-hidden="true" />Record</button>

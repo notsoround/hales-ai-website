@@ -40,7 +40,7 @@ export async function checkDailyGoalDevices(open) {
     await goal(phone.page, migrated).waitFor();
     await reloadGoal(desktop.page);
     await goal(desktop.page, migrated).waitFor();
-    await other.page.getByRole('button', { name: 'Set today’s commitment' }).waitFor();
+    await other.page.getByRole('button', { name: 'Pick a goal for today', exact:true }).waitFor();
     assert.equal(writes.length, 1);
     assert.deepEqual(writes[0].commitment, { text: migrated, done: false });
     assert.equal(await phone.page.evaluate(key => localStorage.getItem(key), keyFor('a')), null);
@@ -51,7 +51,7 @@ export async function checkDailyGoalDevices(open) {
     await draft(desktop.page).fill('Draft from computer');
     await edit(phone.page).click();
     await phone.page.getByRole('button', { name: 'Clear commitment' }).click();
-    await phone.page.getByRole('button', { name: 'Set today’s commitment' }).waitFor();
+    await phone.page.getByRole('button', { name: 'Pick a goal for today', exact:true }).waitFor();
     await save(desktop.page).click();
     await desktop.page.getByText('Your goal changed elsewhere. Review it before saving again.').waitFor();
     assert.equal(await draft(desktop.page).inputValue(), 'Draft from computer');
@@ -85,7 +85,7 @@ export async function checkDailyGoalDevices(open) {
     await panel(phone.page).getByRole('button', { name: 'Close notifications' }).click();
     await edit(phone.page).click();
     await phone.page.getByRole('button', { name: 'Clear commitment' }).click();
-    await phone.page.getByRole('button', { name: 'Set today’s commitment' }).waitFor();
+    await phone.page.getByRole('button', { name: 'Pick a goal for today', exact:true }).waitFor();
     const count = writes.length;
     await phone.page.reload(); // Re-seeds the same legacy text. The server tombstone wins.
     await bell(phone.page).click();

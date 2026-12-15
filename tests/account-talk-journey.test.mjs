@@ -78,6 +78,7 @@ async function fixture(width, height) {
   let holdQuotes = false;
   const quoteReplies = [];
   let config = defaultQuote;
+  let linkedSessionId;
   let endResult = 'empty';
   let evidenceReady = false;
   await context.exposeFunction('syntheticVoiceServer', async (owner, route, body) => {
@@ -90,7 +91,10 @@ async function fixture(width, height) {
         if (holdQuotes) await new Promise(resolve => quoteReplies.push(resolve));
         return result(200, config);
       }
-      if (route === 'voice/list') return result(200, { sessions: rows.filter(row => row.owner === owner && row.session.state === 'ended').map(row => row.session) });
+      if (route === 'voice/list') return result(200, {
+        sessions: rows.filter(row => row.owner === owner && row.session.state === 'ended').map(row =>
+          row.session.sessionId === linkedSessionId ? { ...row.session, documentId: 'doc_' + 'a'.repeat(32) } : row.session),
+      });
       if (route === 'voice/start') {
         assert.match(String(body.request_id), /^[a-f0-9-]{36}$/);
         assert.equal(body.max_hold_micros, config.reservedMicros);
@@ -127,7 +131,8 @@ async function fixture(width, height) {
             providerCallId: callId, billing: 'provider-reported', billingReport: {},
             startedAt: new Date(row.session.createdAt * 1000).toISOString(), endedAt: new Date().toISOString(),
             transcript: null, messages: [] } };
-        if (endResult === 'saved') {
+        if (endResult === 'saved' || endResult === 'linked') {
+          if (endResult === 'linked') linkedSessionId = row.session.sessionId;
           row.session.result.messages = [{role:'user', message:`Exact conversation ${rows.indexOf(row) + 1}.`}];
           row.session.postCall = {version:1, followUpNotes:['Fictional follow-up for this conversation.']};
         } else if (endResult === 'noAudio') {
@@ -155,7 +160,7 @@ async function fixture(width, height) {
   page.on('pageerror', error => errors.push(error.message));
   return { page, context, phone, width, starts, holdNextStart: () => { hold = true; },
     release: () => { held?.(); },
-    endAs: value => { endResult = value; },
+    endAs: value => { endResult = value; }, linkedSession: () => linkedSessionId,
     releaseEvidence: () => { evidenceReady = true; },
     setQuote: value => { config = { ...defaultQuote, ...value }; },
     pauseQuotes: () => { holdQuotes = true; },
@@ -365,6 +370,161 @@ async function savedCallUpdate(view) {
   assert.equal(await receipt.count(),0);
   await page.goBack();
   assert.equal(page.url(),origin);
+}
+
+async function chatCallUpdate(view) {
+  const { page } = view;
+  await visit(view, 'tab=feed');
+  await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
+  await menu(page, 'Text chat');
+  const composer = page.getByLabel('Message Cupcake', { exact: true });
+  const draft = 'A fictional unsent question';
+  await composer.fill(draft);
+  const fromChat = page.getByRole('button', { name: 'Live voice', exact: true });
+  view.endAs(view.phone ? 'saved' : 'linked');
+  await tap(view, fromChat);
+  await active(view, 1);
+  await tap(view, end(page));
+  await overlay(page).waitFor({ state: 'hidden' });
+  const receipt = callUpdate(page);
+  const open = receipt.getByRole('button', { name: 'View this conversation', exact: true });
+  await open.waitFor();
+  await ticks(page);
+  assert.equal(await composer.inputValue(), draft);
+  assert.equal(new URL(page.url()).searchParams.get('tab'), 'chat');
+  // isVisible alone passes when the mobile assistant covers the entire receipt.
+  // Check the actual hit target before allowing Playwright to scroll.
+  await wasTouchable(view, open);
+  await wasTouchable(view, receipt.getByRole('button', { name: 'Dismiss call update', exact: true }));
+  if (view.width < 1280) {
+    const box = await receipt.boundingBox(), input = await composer.boundingBox();
+    assert.ok(box && input && box.y + box.height <= input.y, 'the receipt leaves the composer clear');
+  }
+  await tap(view, open);
+  const saved = page.getByRole('article', { name: 'Saved conversation', exact: true });
+  const line = saved.locator('.cc-voice-line').filter({ hasText: 'Exact conversation 1.' });
+  await line.waitFor();
+  await saved.getByText('Fictional follow-up for this conversation.', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('tab'), 'voice-history');
+  const source = saved.getByRole('link', { name: 'View source transcript', exact: true });
+  if (view.phone) {
+    assert.equal(await source.count(), 0, 'a follow-up is not evidence of a linked Library record');
+  } else {
+    assert.equal(await source.getAttribute('href'), '/cupcake/account?tab=library&document=doc_' + 'a'.repeat(32),
+      'the account list can confirm a source for this exact session when status omits it');
+  }
+  await saved.locator('#voice-suggested-updates').waitFor();
+  await wasTouchable(view, saved.getByRole('button', { name: 'Find updates to review', exact: true }));
+  assert.ok(await line.evaluate(el => document.getElementById('voice-suggested-updates').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING),
+    'review controls precede the transcript');
+  await saved.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  await page.locator('.cc-voice-history-topic').filter({ hasText: 'Exact conversation 1.' }).waitFor();
+  await page.goBack();
+  await composer.waitFor();
+  assert.equal(await composer.inputValue(), draft);
+  await noCapture(view, 1, 1);
+}
+
+async function linkedLibraryNote(view) {
+  const { page, context } = view;
+  const transcriptId = 'doc_' + 'a'.repeat(32), noteId = 'doc_' + 'b'.repeat(32);
+  const lookups = [];
+  await context.exposeFunction('syntheticCallLibrary', (owner, body) => {
+    assert.equal(owner, accountId('a'));
+    lookups.push(body);
+    const common = { status: 'ready', createdAt: '2026-12-05T14:00:00Z' };
+    const transcript = { ...common, id: transcriptId, sourceApp: 'Cupcake account voice', kind: 'conversation',
+      title: 'Original synthetic call', voiceSessionId: view.linkedSession() };
+    const note = { ...common, id: noteId, kind: 'note', sourceApp: 'Cupcake call notes', title: 'Call note · Fictional list',
+      sourceIds: [transcriptId], callNote: { source: 'app-voice', callId: view.linkedSession(), turnIndex: 2, turnIndices: [2] } };
+    if (body.action === 'list') {
+      const documents = [
+        { ...note, id: 'doc_' + 'c'.repeat(32), callNote: { source: 'app-voice', callId: randomUUID() } },
+        { ...note, id: 'doc_' + 'd'.repeat(32), sourceIds: ['doc_' + 'e'.repeat(32)] },
+        { ...note, id: 'doc_' + 'e'.repeat(32), callNote: { ...note.callNote, source: 'telephone' } },
+        { ...note, id: 'doc_' + 'f'.repeat(32), status: 'pending' }, note, transcript,
+      ];
+      return { documents, sourceFilter: 'artifacts', browseTotal: 800, libraryTotal: 800, projects: [],
+        hasMore: true, nextCursor: 'synthetic-next-page' };
+    }
+    if (body.id === noteId) return { document: { ...note, text: 'My fictional shopping list.' } };
+    assert.equal(body.id, transcriptId);
+    return { document: { ...transcript, transcript: 'Exact conversation 1.' } };
+  });
+  // Preserve the signed-in fixture and its identity checks across document navigation.
+  // Override only the two Library reads for this context.
+  await context.addInitScript(() => {
+    let handler;
+    Object.defineProperty(window, 'syntheticReceiptNavigation', {
+      configurable: true, get: () => handler,
+      set: next => {
+        handler = (owner, body) => body.action === 'fetch' || (body.action === 'list' && body.sourceFilter === 'artifacts')
+          ? window.syntheticCallLibrary(owner, body) : next(owner, body);
+      },
+    });
+  });
+  view.endAs('linked');
+  await visit(view, 'tab=feed');
+  await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
+  await tap(view, talk(page));
+  await active(view, 1);
+  await tap(view, end(page));
+  const open = callUpdate(page).getByRole('button', { name: 'View this conversation', exact: true });
+  await open.waitFor();
+  const prior = lookups.length;
+  await tap(view, open);
+  const saved = page.getByRole('article', { name: 'Saved conversation', exact: true });
+  const note = saved.getByRole('link', { name: /^Open Library note/ });
+  await note.first().waitFor();
+  assert.equal(await note.count(), 1, 'only the verified note for this exact call and source can appear');
+  assert.equal(await note.getAttribute('href'), '/cupcake/account?tab=library&document=' + noteId);
+  assert.equal(await saved.getByRole('link', { name: 'View source transcript' }).getAttribute('href'),
+    '/cupcake/account?tab=library&document=' + transcriptId);
+  assert.deepEqual(lookups.slice(prior), [{action: 'list', sourceFilter: 'artifacts'}], 'one page on explicit open');
+  await tap(view, note);
+  const sheet = page.getByRole('dialog', { name: 'Call note', exact: true });
+  await sheet.getByText('My fictional shopping list.', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('document'), noteId);
+  await tap(view, sheet.getByRole('button', { name: 'Open original call' }));
+  await page.getByRole('heading', { name: 'Original synthetic call', exact: true }).waitFor();
+  assert.deepEqual(lookups.filter(row => row.action === 'fetch').map(row => row.id), [noteId, transcriptId]);
+  assert.equal(view.starts().length, 1);
+}
+
+async function chatReceiptMoves(view) {
+  const { page } = view;
+  await visit(view, 'tab=feed');
+  await page.getByText(/Voice.*\$0.60 max hold/).waitFor();
+  await page.clock.install();
+  await menu(page, 'Text chat');
+  const start = page.getByRole('button', { name: 'Live voice', exact: true });
+  view.endAs('saved');
+  await tap(view, start);
+  await active(view, 1);
+  await tap(view, end(page));
+  const open = callUpdate(page).getByRole('button', { name: 'View this conversation', exact: true });
+  await open.waitFor();
+  await open.focus();
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.waitForFunction(() => !document.querySelector('.cc-assistant-receipt .cc-voice-receipt'));
+  await page.clock.fastForward(16000);
+  assert.ok(await open.evaluate(el => el === document.activeElement), 'focus survives a switch to desktop layout');
+  await open.press('Escape');
+  await callUpdate(page).waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Live voice');
+  await tap(view, start);
+  await active(view, 2);
+  await tap(view, end(page));
+  await open.waitFor();
+  await ticks(page);
+  // A pointer left over the new slot would correctly pause the timer.
+  await page.mouse.move(1, 1);
+  await page.clock.fastForward(10000);
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.locator('.cc-assistant-receipt .cc-voice-receipt').waitFor();
+  await page.clock.fastForward(6000);
+  await open.waitFor({ state: 'hidden', timeout: 1500 }); // Original timer, no extra 15s after moving.
+  await noCapture(view, 2, 2);
 }
 
 async function callUpdateOnHistory(view) {
@@ -685,6 +845,11 @@ try {
   await check('fast-start', 1280, 820, fastStart);
   await check('saved-call-update', 320, 560, savedCallUpdate);
   await check('saved-call-update', 1280, 820, savedCallUpdate);
+  await check('chat-call-update', 320, 560, chatCallUpdate);
+  await check('chat-call-update', 390, 760, chatCallUpdate);
+  await check('chat-call-update', 1280, 820, chatCallUpdate);
+  await check('chat-call-resize', 768, 800, chatReceiptMoves);
+  await check('call-library-note', 390, 760, linkedLibraryNote);
   await check('call-update-on-history', 390, 760, callUpdateOnHistory);
   await check('pending-call-update', 390, 760, pendingCallUpdate);
   await check('delayed-call-update', 390, 760, delayedCallUpdate);

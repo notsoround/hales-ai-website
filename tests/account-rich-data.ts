@@ -54,12 +54,18 @@ function feed() {
 }
 
 /** Returns a synthetic payload for a library action, or null to fall through to the plain fixture. */
-export function richData(action: string): Record<string, unknown> | null {
+export function richData(action: string, date: string): Record<string, unknown> | null {
   switch (action) {
     case 'food_history': { const m = meals(); return { meals: m, total: m.length, nextCursor: null, pendingCount: 0, undatedLoggedCount: 0 }; }
     case 'food_settings_get': return { settings: { calorieTarget: 2100, expenditureEstimate: 2450, effectiveFrom: dayOf(NOW - 60 * D), versions: [] } };
     case 'weight_list': { const w = weights(); return { measurements: [...w].reverse(), latestMeasurement: w[w.length - 1], total: w.length, nextCursor: null, coverage: { initialSince: null, lastSyncAt: null, lastObservedAt: null, resetCount: 0 } }; }
     case 'glucose_manual_list': return { entries: glucose(), latest: null };
+    case 'daily_recap': {
+      const night = nights().find(row => row.night_id === date);
+      return { recap: { date, timezone: TZ, sleep: night ? { status: 'recorded', source: 'ringconn', estimated: true,
+        reportedAt: night.captured_at, asleepMinutes: night.metrics.sleep.asleep_minutes,
+        sessionMinutes: night.metrics.sleep.session_duration_minutes } : { status: 'no_record' } } };
+    }
     case 'ringconn_night_list': return { entries: nights() };
     case 'steps_list': return { entries: steps() };
     case 'feed_get': return { items: feed(), nextCursor: null, totals: { calories: null, spendUsd: 16.4 }, daily: [], personalOutcomes: null, outcomes: { wins: null, losses: null, missed: null, unscored: null, interventions: null }, coverage: { start: dayOf(NOW), end: dayOf(NOW), source: 'owned-local-ledgers', complete: true, localComplete: true, notes: [] } };

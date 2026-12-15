@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { accountData, AccountRequestError, sessionSnapshot } from './accountSession';
 import type { FoodMeal } from './DashboardView';
+import { MealExplanationEditor } from './MealExplanationEditor';
 import { shortMealTitle } from './presentationText';
 import { readPhotoClarification, samePhotoMeal, type PhotoClarification, type PhotoDeclineReason, type PhotoQuestion } from './photoClarification';
 import './photo-clarification.css';
@@ -25,6 +26,7 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
 }) {
   const [question, setQuestion] = useState(prompt);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -112,7 +114,7 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
     }
   }
 
-  const dismiss = () => { if (!pending.current) callbacks.current.onClose(); };
+  const dismiss = () => { if (!busy && !pending.current) callbacks.current.onClose(); };
   const select = (id: string) => void run({ revision: question.revision, optionId: id });
   const decline = (reason: PhotoDeclineReason) => void run({ revision: question.revision, optionId: null, declineReason: reason });
   return <dialog className="cc-photo-clarification" ref={dialog} aria-labelledby={label} aria-describedby={description}
@@ -129,14 +131,24 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
     <h2 id={label} ref={heading} tabIndex={-1}>{question.question}</h2>
     <p id={description} className="cc-photo-clarification__meal">{shortMealTitle(meal.description || 'Your food photo')}</p>
     {notice && <p className="cc-photo-clarification__notice" role="status">{notice}</p>}
-    {busy && <p className="cc-photo-clarification__notice" role="status">Checking your saved meal…</p>}
-    {!unavailable && !recovery && <>
+    {!editing && busy && <p className="cc-photo-clarification__notice" role="status">Checking your saved meal…</p>}
+    {editing && <MealExplanationEditor meal={meal} locked={false} onBusy={setBusy}
+      onBack={() => { setEditing(false); heading.current?.focus(); }}
+      onSaved={updated => {
+        callbacks.current.onReadback(updated, 'Estimate updated.');
+        callbacks.current.onClose();
+      }}/>}
+    {!editing && !unavailable && !recovery && <>
       <div className="cc-photo-clarification__choices">
         {question.options.map(option => <button type="button" className="cc-photo-clarification__chip" key={option.id}
           disabled={busy} onClick={() => select(option.id)}>{option.label}</button>)}
       </div>
       <div className="cc-photo-clarification__decline">
-        <button type="button" disabled={busy} onClick={() => decline('other')}>Other</button>
+        <button type="button" disabled={busy} onClick={() => {
+          // A free-form answer is a preview, never an irreversible decline.
+          if (meal.adjustment?.editable) { setNotice(''); setEditing(true); }
+          else setNotice('Meal notes are unavailable for this entry. Choose a filling or skip.');
+        }}>Other</button>
         <button type="button" disabled={busy} onClick={() => decline('skip')}>Skip</button>
       </div>
     </>}

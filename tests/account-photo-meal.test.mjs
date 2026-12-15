@@ -62,6 +62,12 @@ async function followupCases() {
       await page.screenshot({path:path.join(screenshots,`${engine.name()}-camera-followup.png`)});
     }
     assert.ok(await followup(page).evaluate(node => node.getBoundingClientRect().width <= innerWidth && node.scrollWidth === node.clientWidth));
+    await followup(page).getByRole('button',{name:'Other',exact:true}).click();
+    const other = followup(page).getByRole('textbox',{name:'Tell Cupcake what changed'});
+    await other.fill('Mushrooms and peppers');
+    if (screenshots) await page.screenshot({path:path.join(screenshots,`${engine.name()}-other-filling.png`)});
+    await followup(page).getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal((await answers(page)).length,0,'a canceled filling must not discard the pending question');
     const original = (await page.evaluate(() => window.photoFixture.meals()))[0];
     await answerMode(page,'holdAnswer');
     await followup(page).getByRole('button',{name:'Black beans',exact:true}).dblclick({force:true});
@@ -106,17 +112,41 @@ async function followupCases() {
       await page.setViewportSize({width:1280,height:900});
       await page.screenshot({path:path.join(screenshots,`${engine.name()}-saved-followup-light.png`)});
     }
-    await followup(page).getByRole('button',{name:decline,exact:true}).click();
-    await followup(page).waitFor({state:'hidden'});
-    assert.equal((await answers(page)).length,1);
-    assert.equal((await answers(page))[0].body.optionId,null);
-    assert.equal((await answers(page))[0].body.declineReason,decline.toLowerCase());
-    assert.deepEqual((await page.evaluate(() => window.photoFixture.meals()))[0].photoClarification,
-      {status:'skipped',revision:1,selectedOptionId:null,declineReason:decline.toLowerCase()});
-    await details.getByText(decline === 'Other' ? 'Marked as something else. Estimate unchanged.' : 'Question skipped. Estimate unchanged.',{exact:true}).waitFor();
+    const sheet = followup(page);
+    await sheet.getByRole('button',{name:decline,exact:true}).click();
+    if (decline === 'Other') {
+      const entry = sheet.getByRole('textbox',{name:'Tell Cupcake what changed'});
+      await entry.waitFor();
+      assert.equal((await answers(page)).length,0,'Other is not a decline');
+      await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
+      await sheet.getByRole('button',{name:'Other',exact:true}).click();
+      await entry.fill('It was filled with mushrooms.');
+      await sheet.getByRole('button',{name:'Recalculate meal'}).click();
+      await sheet.getByText('Mushroom filling',{exact:true}).waitFor();
+      const [before] = await page.evaluate(() => window.photoFixture.meals());
+      assert.equal(before.photoClarification.status, 'pending');
+      assert.equal(before.total.calories, null, 'a preview must not change totals');
+      await sheet.getByRole('button',{name:'Save revised meal'}).click();
+      await sheet.waitFor({state:'hidden'});
+      const [after] = await page.evaluate(() => window.photoFixture.meals());
+      assert.equal(after.id,before.id);
+      assert.equal(after.total.calories,415);
+      assert.equal(after.adjustment.note,'It was filled with mushrooms.');
+      assert.equal((await answers(page)).length,0);
+      assert.equal((await uploads(page)).length,0);
+      await details.getByText('Estimate updated.',{exact:true}).waitFor();
+    } else {
+      await sheet.waitFor({state:'hidden'});
+      assert.equal((await answers(page)).length,1);
+      assert.equal((await answers(page))[0].body.optionId,null);
+      const [meal] = await page.evaluate(() => window.photoFixture.meals());
+      assert.deepEqual(meal.photoClarification, {status:'skipped',revision:1,selectedOptionId:null,declineReason:'skip'});
+      assert.equal(meal.total.calories,null);
+      await details.getByText('Question skipped. Estimate unchanged.',{exact:true}).waitFor();
+    }
     assert.equal(await details.getByRole('button',{name:'Quick question',exact:true}).count(),0);
     assert.deepEqual(test.errors,[]); await test.context.close();
-    console.log('PASS: previously saved meal resumes only on selection and '+decline+' records a no-typing decline');
+    console.log('PASS: saved meal resumes on selection and '+decline+' respects the saved estimate until confirmed');
   }
   for (const recovery of ['lostAnswer','beforeAnswer','conflict','unavailable']) {
     const test = await open('?followup'), page = test.page;
@@ -274,6 +304,16 @@ try {
     await p.getByText('Part of the same meal?', { exact: true }).waitFor();
     assert.equal((await uploads(p)).length, 0, 'no upload before the choice');
     const [draft] = await p.evaluate(() => window.photoFixture.choices());
+    if (decision === 'course') {
+      await p.keyboard.press('Escape');
+      const resumePhoto = p.getByRole('button',{name:/Review unsent meal photo/});
+      await resumePhoto.waitFor();
+      assert.ok(await resumePhoto.evaluate(el => el === document.activeElement));
+      assert.equal((await uploads(p)).length,0);
+      await resumePhoto.click();
+      await p.getByText('Part of the same meal?', { exact: true }).waitFor();
+      assert.equal((await uploads(p)).length,0);
+    }
     if (decision === 'new') {
       await p.evaluate(() => window.photoFixture.switchOwner('B'));
       assert.equal((await p.evaluate(() => window.photoFixture.choices())).length, 0);
@@ -317,7 +357,7 @@ try {
     await mode(p, interrupted === 'during lookup' ? 'holdHistory' : 'existing');
     await p.getByRole('button',{name:'Take meal photo',exact:true}).click();
     await choose(p, p.getByLabel('Choose meal photo from library'));
-    await p.getByRole('button',{name:'Save now'}).click();
+    await p.getByRole('button',{name:'Continue now'}).click();
     if (interrupted === 'during lookup') await p.waitForFunction(() => window.photoFixture.held === 'history');
     else await p.getByText('Photo of a meal you already logged?').waitFor();
     const [original] = await p.evaluate(() => window.photoFixture.choices());

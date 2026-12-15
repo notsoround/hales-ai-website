@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Smartphone, HeartPulse, Droplet, Landmark } from 'lucide-react';
+import { HealthUploadCheck } from '../NativeHealthControls';
 import { AccountBankConnection } from '../AccountBankConnection';
 import { AndroidInstallInstructions } from '../AccountInstallInstructions';
 import { isInstalledApp } from '../accountInstall';
@@ -35,9 +36,9 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
   const installAndroid: Row = { key: 'install-android', icon: <Smartphone size={18} aria-hidden="true" />, title: 'Android Home screen', note: 'Install from Chrome',
     detail: <AndroidInstallInstructions onAndroid={browserPlatform === 'android'} standalone={browserPlatform === 'android' && standalone} canInstall={canInstall} onInstall={onInstall}/> };
   const installIphone: Row = { key: 'install-ios', icon: <Smartphone size={18} aria-hidden="true" />, title: 'iPhone Home Screen', note: 'Add from Safari', detail: iphoneInstall };
-  const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · Health Auto Export', detail: appleHealth };
+  const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · Health Auto Export', detail: <>{appleHealth}<HealthUploadCheck source="ios_healthkit"/></> };
   const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · sleep, heart rate and steps',
-    detail: <p className="nx-connect-note">If you have the Cupcake Android preview, start Health Connect setup in that app and choose what to share on your phone. To check uploads, open <strong>Settings → Account &amp; security → Mobile app connections → Health uploads</strong>.</p> };
+    detail: <><p className="nx-connect-note">In the Cupcake Android preview, open Health Connect and choose what to share.</p><HealthUploadCheck source="android_health_connect"/></> };
   const cgm: Row = { key: 'cgm', icon: <Droplet size={18} aria-hidden="true" />, title: 'Libre glucose sensor', note: 'Shown on Today when connected', detail: <p className="nx-connect-note">Your latest saved sensor reading appears on Today. Manual readings always work alongside it.</p> };
   const bank: Row = { key: 'bank', icon: <Landmark size={18} aria-hidden="true" />, title: 'Bank connection', note: 'Connect transactions for receipt matching', detail: <AccountBankConnection/> };
   const rows = androidFirst ? [installAndroid, android, installIphone, health, cgm, bank] : [installIphone, health, installAndroid, android, cgm, bank];

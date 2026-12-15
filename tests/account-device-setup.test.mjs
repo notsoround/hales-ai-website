@@ -91,6 +91,10 @@ async function open(platform) {
     window.syntheticHealthServer = async (_owner, route) => {
       if (route === 'health/sync') return { status: 200, value: { ok: true, devices: [], metrics: [], last_received_at: null, last_observed_at: null, coverage_note: 'Synthetic empty connection' } };
       if (route === 'health/devices/list') return { status: 200, value: { ok: true, devices: [] } };
+      if (route === 'native/health/sync') {
+        const receipt = {ok:true,format:'cupcake.health.native-receipt.v1',request_id:'00000000-0000-4000-8000-000000000789',connection_id:'00000000-0000-4000-8000-000000000456',connection_epoch:1,installation_id:'00000000-0000-4000-8000-000000000123',epoch:1,body_sha256:'a'.repeat(64),received_at:'2026-11-08T13:00:00Z',observed_at:'2026-11-08T12:00:00Z',types:[{type:'sleep',status:'complete',record_count:1},{type:'heart_rate',status:'permission_required',record_count:0},{type:'steps',status:'complete',record_count:1}],record_count:2,upserted:2,deleted:0,coverage:'requested_window_only',source:'android_health_connect',estimated_sleep:true};
+        return {status:200, value:{ok:true, connections:[], receipts:[receipt], coverage:{available:true, scope:'owned_native_health'}}};
+      }
       throw Error('Unexpected health setup action ' + route);
     };
     window.syntheticReceiptNavigation = (owner, body) => {
@@ -195,6 +199,8 @@ try {
   assert.equal(await page.evaluate(index => window.accountFixture.requests.slice(index).some(row => /^native\/|^health\/devices\/(create|revoke)$/.test(row.route)), beforeSetup), false);
   await settingsGroup(page, 'Appearance').click();
   const simple = settings(page).getByRole('switch', { name: 'Simplified Today', exact: true });
+  assert.equal(await simple.isChecked(), true, 'new accounts start with a compact Today');
+  await simple.uncheck();
   await simple.check();
   await closeSettings(page);
   const more = page.getByRole('button', { name: 'More on Today', exact: true });
@@ -235,7 +241,7 @@ try {
   await page.getByRole('alertdialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }).click();
   await signIn(page, 'b');
   assert.equal(await setup.count(), 0);
-  assert.equal(await more.count(), 0);
+  assert.equal(await more.getAttribute('aria-expanded'), 'false', 'second account has its own default');
   await openSettings(page);
   await settingsGroup(page, 'Connections').click();
   assert.equal(await deviceSelect(page).inputValue(), 'auto');
@@ -264,6 +270,15 @@ try {
   await desktop.page.getByRole('link', { name: /^Add .+ to iPhone$/ }).waitFor();
   assert.equal(await desktop.page.evaluate(() => window.accountFixture.micRequests), 0);
   assert.deepEqual(desktop.errors, []);
+  const android = settings(desktop.page).getByRole('button', { name:'Check last Android app upload' });
+  const iphone = settings(desktop.page).getByRole('button', { name:'Check last iPhone app upload' });
+  assert.equal(await desktop.page.evaluate(() => window.accountFixture.requests.some(r => r.route.startsWith('native/'))), false);
+  await android.click();
+  await settings(desktop.page).getByRole('status').filter({hasText:/Received .*Sleep sessions, Step records/}).waitFor({timeout:5000});
+  await iphone.click();
+  await settings(desktop.page).getByText(/No saved iPhone upload found/).waitFor({timeout:5000});
+  assert.deepEqual(await desktop.page.evaluate(() => window.accountFixture.requests.filter(r => r.route.startsWith('native/')).map(r => r.route)),
+    ['native/health/sync', 'native/health/sync']);
   await desktop.context.close();
   console.log('PASS optional desktop setup stays in Settings and shows both phone install paths without starting capture.');
 } catch (error) {

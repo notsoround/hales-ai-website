@@ -44,8 +44,9 @@ try {
     const dial = page.locator('.nx-md');
     const cal = dial.getByRole('tab', { name: /Calories/ });
     if (value === null) {
-      await dial.locator('.nx-md-unavailable summary').click();
-      await dial.getByRole('region', { name: 'Calories', exact: true }).getByText(todayDetail, { exact: false }).waitFor();
+      const missing = page.locator('.nx-md-unavailable');
+      await missing.locator('summary').click();
+      await missing.getByRole('region', { name: 'Calories', exact: true }).getByText(todayDetail, { exact: false }).waitFor();
       assert.equal(await cal.count(), 0, scenario);
     } else {
       await cal.getByText(value, { exact: true }).waitFor();

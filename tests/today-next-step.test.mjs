@@ -46,7 +46,7 @@ async function showAppearance(page) {
   return dialog;
 }
 async function chooseCommitment(page, text) {
-  await page.getByRole('button', { name: 'Set today’s commitment' }).click();
+  await page.getByRole('button', { name: 'Pick a goal for today', exact:true }).click();
   await page.getByRole('textbox', { name: 'Custom commitment for today' }).fill(text);
   await page.locator('.nx-commit-form').getByRole('button', { name: 'Save', exact: true }).click();
 }
@@ -58,8 +58,8 @@ async function openRecap(page) {
 }
 function assertFocus(element) { return element === document.activeElement; }
 
-async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false, goalServer, goalSeed } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block', colorScheme: scheme });
+async function open({ width = 390, height = 800, scheme = 'dark', tab = 'feed', query = '', hour = 10, guidance = true, weighReminder = false, simplified = false, goalServer, goalSeed } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', colorScheme: scheme });
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     return url.origin === origin || url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
@@ -76,7 +76,7 @@ async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', ho
     sessionStorage.setItem('synthetic-legacy-seeded', '1');
     localStorage.setItem('cupcake-account-scheme-v1', scheme);
     if (weighReminder) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-morning-weigh-reminder', 'on');
-    if (simplified) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-simple-today', 'on');
+    if (simplified !== null) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-simple-today', simplified ? 'on' : 'off');
     if (!guidance) localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-today-guidance', 'off');
     window.syntheticVoiceServer = async (_owner, route) => {
       if (route === 'voice/config') return { status: 200, value: { ok: true, available: true, maxSeconds: 60, reservedMicros: 200000 } };
@@ -89,6 +89,31 @@ async function open({ width = 390, scheme = 'dark', tab = 'feed', query = '', ho
 }
 
 try {
+  // Real defaults, without a pre-seeded layout. Check position before any
+  // auto-scrolling browser interaction can mask a hidden control.
+  for (const [width, height] of [[320,640], [390,844], [1280,900]]) {
+    const {page, context, errors} = await open({width, height, simplified:null});
+    await page.locator('.nx-bell-preview').waitFor({ timeout: 15000 });
+    await page.evaluate(() => document.fonts.ready);
+    const goal = page.getByRole('button', {name:'Pick a goal for today', exact:true});
+    await goal.waitFor();
+    if (process.env.TODAY_SCREENSHOTS) await page.screenshot({path:join(process.env.TODAY_SCREENSHOTS, 'tap-' + width + '.png')});
+    for (const target of [goal, page.locator('.nx-last-meal'), camera(page)]) {
+      const point = await target.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return {name:el.className,hit:hit?.className,scrollY,top:r.y,bottom:r.bottom,reachable:el.contains(hit)};
+      });
+      assert.ok(point.scrollY === 0 && point.top >= 0 && point.bottom <= height && point.reachable,
+        'unreachable control at ' + width + 'px ' + JSON.stringify(point));
+    }
+    assert.equal(await page.getByRole('button', {name:'Try it'}).count(), 0);
+    await page.getByRole('button', {name:'Dismiss message'}).click();
+    await page.getByRole('button', {name:'More on Today'}).click();
+    await nextStep(page).waitFor();
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
   await checkDailyGoalDevices(open);
   {
     const { page, context, errors } = await open({width: 320, guidance: false, query: '&mixedMacros'});
@@ -158,7 +183,9 @@ try {
       assert.equal(await page.getByRole('group', { name: 'Today actions', exact: true }).count(), 0);
       assert.equal(await page.getByRole('region', { name: 'Set up your phone', exact: true }).count(), 0);
       await page.locator('#today-dashboard-details').waitFor({ state: 'hidden' });
-      await nextStep(page).waitFor();
+      assert.equal(await nextStep(page).count(), 0, 'quick reset waits behind More instead of competing with the goal');
+      await page.getByRole('button', {name:'Pick a goal for today', exact:true}).waitFor();
+      assert.ok(await page.locator('.nx-last-meal').isVisible(), 'saved meal is immediately available');
       await page.evaluate(() => document.fonts.ready);
       await meter(page).getByRole('tab', {name:/^Calories/}).waitFor();
       const missing = page.locator('.nx-md-unavailable');

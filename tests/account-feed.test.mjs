@@ -52,6 +52,7 @@ async function dashboard(page){await page.getByRole('button',{name:'All signals'
 async function safe(page){const s=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads}));assert.equal(s.reads,0);assert.deepEqual(s.blocked,[]);const feeds=s.requests.filter(r=>r.body.action==='feed_get');assert.ok(feeds.length);for(const r of feeds){assert.equal(r.route,'data');assert.equal(r.credentials,'include');assert.equal(r.headers['x-cupcake-request'],'account');assert.match(r.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(r.headers['x-cupcake-key'],undefined);assert.equal(r.headers.authorization,undefined);assert.equal(r.body.owner_id,undefined);assert.equal(r.body.account_id,undefined);}return feeds;}
 try{
   const context=await browser.newContext({viewport:{width:390,height:844}}),page=await open(context);await login(page,'a');
+  await page.getByRole('button',{name:'More on Today'}).click();
   await page.getByText('A saved local timeline',{exact:true}).waitFor();await page.locator('.cc-account-outcome-summary').getByText('2',{exact:true}).waitFor();
   assert.match(await page.locator('.cc-account-outcome-summary').innerText(),/1 personal losses/);assert.match(await page.locator('.cc-account-outcome-summary').innerText(),/Purchase-call saves are not part of account sign-in/);
   assert.equal(await page.getByText('B saved local timeline',{exact:true}).count(),0);
@@ -86,15 +87,15 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await safe(page);
   console.log('PASS: authoritative workouts and synthetic add/undo feed refresh; own range/history, nullable totals and unknown-currency drilldown');
 
-  await logout(page);const delayed=deferred();holdA=delayed;await login(page,'a');await page.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name:'Today',exact:true}).click();
+  await logout(page);const delayed=deferred();holdA=delayed;await login(page,'a');await page.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name:'Today',exact:true}).click();await page.getByRole('button',{name:'More on Today'}).click();
   await page.evaluate(()=>{window.feedResult=null;window.feedError='';void window.accountFixture.feed({start:'2026-11-01',end:'2026-11-01'}).then(value=>{window.feedResult=value;},error=>{window.feedError=error.name;});});
   await page.waitForFunction(()=>window.accountFixture.requests.some(r=>r.body.action==='feed_get'&&r.body.start==='2026-11-01'&&r.body.end==='2026-11-01'));
-  await logout(page);await login(page,'b');await page.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name:'Today',exact:true}).click();await page.getByText('B saved local timeline',{exact:true}).waitFor();await page.locator('.cc-account-outcome-summary').getByText('5',{exact:true}).waitFor();
+  await logout(page);await login(page,'b');await page.getByRole('navigation',{name:'Cupcake',exact:true}).getByRole('button',{name:'Today',exact:true}).click();await page.getByRole('button',{name:'More on Today'}).click();await page.getByText('B saved local timeline',{exact:true}).waitFor();await page.locator('.cc-account-outcome-summary').getByText('5',{exact:true}).waitFor();
   holdA=undefined;delayed.release();await page.waitForFunction(()=>window.feedError==='AbortError');assert.equal(await page.evaluate(()=>window.feedResult),null);assert.equal(await page.getByText('A saved local timeline',{exact:true}).count(),0);
   emptyB=true;await dashboard(page);await dash.getByRole('heading',{name:'Some saved records are unavailable',exact:true}).waitFor();assert.equal(await dash.getByRole('heading',{name:'Nothing saved in this range yet',exact:true}).count(),0);assert.equal(await dash.getByRole('button',{name:/Saves · times you resisted/}).count(),0);
   await safe(page);console.log('PASS: A/B late responses and cached summaries do not cross identities; unavailable empty ledgers do not become zero evidence');
 
-  emptyB=false;wrongSource=true;await page.getByRole('button',{name:'Back to Today',exact:true}).click();await page.locator('.cc-signals [role="alert"]').waitFor();
+  emptyB=false;wrongSource=true;await page.getByRole('button',{name:'Back to Today',exact:true}).click();await page.getByRole('button',{name:'More on Today'}).click();await page.locator('.cc-signals [role="alert"]').waitFor();
   assert.equal(await page.getByText('B saved REJECTED PRIVATE SOURCE',{exact:true}).count(),0);
   const rejected=await page.evaluate(async()=>{try{await window.accountFixture.feed({scope:'history'});return '';}catch(error){return error.message;}});assert.equal(rejected,'The account feed source was not confirmed.');
   wrongSource=false;unavailable=true;await page.locator('.cc-signals').getByRole('button',{name:'Retry',exact:true}).click();await page.locator('.cc-signals [role="alert"]').waitFor();assert.equal(await page.getByText('B saved local timeline',{exact:true}).count(),0);

@@ -54,6 +54,7 @@ const persist = () => sessionStorage.setItem('synthetic-photo-server', JSON.stri
 const manualPizza = {id:'meal_'+'1'.repeat(32),source:'manual-entry',description:'Two slices of synthetic pizza',logState:'logged',countedInTotals:true,
   consumedAt:new Date(Date.now()-15*60000).toISOString(),total:{calories:440},imageStored:false};
 const previousPhoto = { id: 'meal_' + '7'.repeat(32), description: 'Synthetic soup course', loggedAt: stamp, consumedAt: stamp };
+const revisions = new Map<string, { owner: string; mealId: string; note: string }>();
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
   answerMode: 'normal', held: null as 'upload' | 'get' | 'history' | 'answer' | null,
@@ -108,7 +109,10 @@ window.fetch = async (input, init) => {
     }
     const previous = saved[scope].get(intent.request_id);
     const entry: Entry = previous || { body: intent, status: fixture.mode === 'uncertain' ? 'uncertain' : fixture.mode === 'failed' ? 'failed' : 'queued', meal: { id: 'meal_' + intent.request_id.replaceAll('-', ''), status: 'ready', description, source: 'account-photo-estimate', logDestination: 'account-local', accountLoggedAt: new Date().toISOString(), consumedAt: intent.consumed_at, logState: 'logged', countedInTotals: true, total: { calories: null, protein_g: 20 }, totalIsPartial: true, imageStored: true } };
-    if (!previous && followup) entry.meal.photoClarification = question;
+    if (!previous && followup) {
+      entry.meal.photoClarification = question;
+      entry.meal.adjustment = { editable: true, blockedReason: null, revision: 'synthetic-1', note:'', summary:'', adjusted:false };
+    }
     if (intent.same_meal_as) Object.assign(entry.meal, { mealGroupId: intent.same_meal_as, sameMealAs: intent.same_meal_as });
     saved[scope].set(intent.request_id, entry); persist();
     if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw Error('Synthetic response lost after request committed'); }
@@ -125,6 +129,24 @@ window.fetch = async (input, init) => {
     return response(envelope(entry));
   }
   if (body.action === 'food_photo') return response({ photo: { dataUrl: [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.body.image } });
+  if (body.action === 'food_adjustment_preview' || body.action === 'food_adjustment_apply') {
+    const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId && entry.status === 'completed')?.meal;
+    if (!meal?.adjustment || !meal.photoClarification) throw Error('Unexpected synthetic correction');
+    const summary = 'Mushroom filling', total = { calories:415, protein_g:16 };
+    if (body.action === 'food_adjustment_preview') {
+      if (body.expectedRevision !== meal.adjustment.revision) throw Error('Mismatched revision');
+      revisions.set(body.request_id, { owner:scope, mealId:meal.id, note:body.note });
+      return response({request:{request_id:body.request_id,status:'completed'},
+        proposal:{mealId:meal.id,sourceRevision:body.expectedRevision,summary,total,needsClarification:false}});
+    }
+    const preview = revisions.get(body.request_id);
+    if (!preview || preview.owner !== scope || preview.mealId !== meal.id) throw Error('Unmatched preview');
+    meal.adjustment = { ...meal.adjustment, adjusted:true, revision:'synthetic-2', summary, note:preview.note };
+    meal.total = total;
+    delete meal.photoClarification;
+    persist();
+    return response({meal});
+  }
   if (body.action === 'food_photo_clarification_set') {
     const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId && entry.status === 'completed')?.meal;
     const clarification = meal?.photoClarification;

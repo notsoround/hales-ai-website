@@ -12,15 +12,22 @@ type CommitmentProgress = {
   steps?: { recorded: number; target: number; percentage: number };
 };
 
+/** A manual completion changes the score, never the goal or the day it belongs to. */
+export function stepCommitmentTarget(commitment: TodayCommitment | null, day: string): number | null {
+  if (commitment?.day !== day || typeof commitment.text !== 'string') return null;
+  const text = commitment.text.trim().toLowerCase();
+  const stepGoal = /^(?:walk )?(\d+|\d{1,3}(?:,\d{3})+) steps?(?: today)?$/.exec(text);
+  const count = stepGoal ? Number(stepGoal[1].replace(/,/g, '')) : 0;
+  return Number.isSafeInteger(count) && count > 0 ? count : null;
+}
+
 export function commitmentProgress(commitment: TodayCommitment | null, measured: Measurements): CommitmentProgress | null {
   if (!commitment) return null;
   if (commitment.done) return { points: 1, source: 'Marked complete by you' };
 
   const text = commitment.text.trim().toLowerCase();
-  const stepGoal = /^(?:walk )?(\d+|\d{1,3}(?:,\d{3})+) steps?(?: today)?$/.exec(text);
-  if (stepGoal) {
-    const count = Number(stepGoal[1].replace(/,/g, ''));
-    if (!Number.isSafeInteger(count) || count < 1) return null;
+  const count = stepCommitmentTarget(commitment, commitment.day);
+  if (count !== null) {
     if (measured.steps === null) return { points: null, source: 'Step data unavailable' };
     const done = measured.steps >= count;
     return {

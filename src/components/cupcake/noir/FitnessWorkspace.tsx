@@ -11,12 +11,10 @@ import { AccountWorkoutPlan } from '../AccountWorkoutPlan';
 import { SectionBoundary } from '../SectionBoundary';
 import { useDataChanged } from '../dataChanges';
 import { isUnknownAction } from '../exerciseApi';
-import {
-  hasRingconnMetrics,
-  latestRingconnNight,
-  RingconnUnavailableError,
-  type RingconnNight,
-} from '../ringconnApi';
+import { accountData, sessionSnapshot } from '../accountSession';
+import { useNowMinute } from '../useNowMinute';
+import { useTodayCommitment, type TodayCommitment } from './todayCommitment';
+import { stepCommitmentTarget } from './todayProgress';
 import {
   DAILY_STEP_GOAL,
   type StepsDay,
@@ -103,18 +101,35 @@ function InlineErrorLine({ message, onRetry }: { message: string; onRetry: () =>
   );
 }
 
+// Today follows the shared account store. Fetch an older goal only when the user opens that day.
+function useStepTargets(today: string, historyDay: string | null) {
+  const { commitment } = useTodayCommitment(today);
+  const generation = sessionSnapshot().generation;
+  const [history, setHistory] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!ACCOUNT_SESSIONS || !historyDay || historyDay === today) return;
+    const controller = new AbortController();
+    void accountData<{ day: string; commitment: TodayCommitment | null }>(
+      { action: 'daily_commitment_get', day: historyDay }, controller.signal,
+    ).then(reply => {
+      if (controller.signal.aborted || reply.day !== historyDay || generation !== sessionSnapshot().generation) return;
+      const goal = stepCommitmentTarget(reply.commitment, historyDay) ?? DAILY_STEP_GOAL;
+      setHistory(existing => ({ ...existing, [generation + ':' + historyDay]: goal }));
+    }).catch(() => { /* Keep the last known target or the ordinary baseline. */ });
+    return () => controller.abort();
+  }, [today, historyDay, generation]);
+  return (date: string) => (date === today ? stepCommitmentTarget(commitment, today) : history[generation + ':' + date]) ?? DAILY_STEP_GOAL;
+}
+
 export function FitnessWorkspace({
-  openSleep = false,
+  sleepDate,
   onOpenWeight,
 }: {
   onOpenWeight: () => void;
-  openSleep?: boolean;
+  sleepDate?: string | null;
 }) {
-  const sleepSource = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (openSleep) { sleepSource.current?.focus({preventScroll:true}); sleepSource.current?.scrollIntoView({block:"center"}); }
-  }, [openSleep]);
-  const today = nutritionDay();
+  const nowMs = useNowMinute(null);
+  const today = nutritionDay(new Date(nowMs));
   const nutrition = useNutritionData();
   const exercise = useTodayExercise();
   const [logExerciseRequest, setLogExerciseRequest] = useState(0);
@@ -131,11 +146,6 @@ export function FitnessWorkspace({
     page: WeightPage | null;
     body: BodyWeightSummary | null;
   }>({ loading: true, error: false, page: null, body: null });
-
-  const [sleepState, setSleepState] = useState<{
-    status: 'loading' | 'ready' | 'unavailable' | 'error';
-    night: RingconnNight | null;
-  }>({ status: 'loading', night: null });
 
   const [weighOpen, setWeighOpen] = useState(false);
   const [weighRaw, setWeighRaw] = useState('');
@@ -165,25 +175,11 @@ export function FitnessWorkspace({
     });
   }, []);
 
-  const loadSleep = useCallback(() => {
-    setSleepState(prev => ({ ...prev, status: 'loading' }));
-    latestRingconnNight(body => libraryRequest(body), addDays(today, -30), today)
-      .then(night => setSleepState({ status: 'ready', night }))
-      .catch(err =>
-        setSleepState(prev => ({
-          status: err instanceof RingconnUnavailableError ? 'unavailable' : 'error',
-          night: err instanceof RingconnUnavailableError ? null : prev.night,
-        })),
-      );
-  }, [today]);
-
   useEffect(() => {
     loadFeed();
     loadWeight();
-    loadSleep();
-  }, [loadFeed, loadWeight, loadSleep]);
+  }, [loadFeed, loadWeight]);
 
-  useDataChanged([], loadSleep);
   useDataChanged(['weight'], loadWeight);
   useDataChanged(['exercise', 'food', 'glucose'], loadFeed);
 
@@ -260,26 +256,14 @@ export function FitnessWorkspace({
     }
   };
 
-  const nowMs = Date.now();
-  const stepPct = activeSteps ? Math.min(100, Math.floor(activeSteps.count / DAILY_STEP_GOAL * 100)) : 0;
-  const stepGoalMet = Boolean(activeSteps && activeSteps.count >= DAILY_STEP_GOAL);
+  const targetFor = useStepTargets(today, activeSteps?.date ?? null);
+  const stepTarget = targetFor(activeDate);
+  const stepPct = activeSteps ? Math.min(100, Math.floor(activeSteps.count / stepTarget * 100)) : 0;
+  const stepGoalMet = Boolean(activeSteps && activeSteps.count >= stepTarget);
   const stepsStale = Boolean(!selectedStepDate && activeSteps && isOlderThan36h(activeSteps.date, activeSteps.updatedAt, nowMs));
-  const sleepNight = sleepState.night;
-  const validSleepNight = sleepNight && hasRingconnMetrics(sleepNight) ? sleepNight : null;
-  const sleepStale = Boolean(validSleepNight && isOlderThan36h(validSleepNight.nightId, validSleepNight.capturedAt, nowMs));
-  const hasConnectedHealthState = Boolean(
-    latestSteps ||
-    validSleepNight ||
-    measurements.some(m => m.basis === 'health_connect' || m.source.toLowerCase().includes('health')),
-  );
   const emptyStepsLabel = selectedStepDate
     ? `No step reading for ${stepsDayLabel(selectedStepDate)}.`
-    : validSleepNight
-      ? `Last synced ${shortMonthDay(validSleepNight.nightId)} · Check Health Connect in Settings`
-      : hasConnectedHealthState
-        ? 'No recent steps synced · Check Health Connect in Settings'
-        : 'No steps synced in the last 30 days. Connect Apple Health or Health Connect in Settings → Connections.';
-  const sleepMissingConnected = sleepState.status === 'ready' && !validSleepNight && hasConnectedHealthState;
+    : 'No steps synced in the last 30 days. Check Settings → Connections.';
 
   return (
     <section className="nx-fitness" aria-label="Fitness">
@@ -335,7 +319,7 @@ export function FitnessWorkspace({
                 <strong className="nx-steps-big">{fmtInt(activeSteps.count)}</strong>
                 <span className="nx-steps-goal">
                   {stepGoalMet && <Check size={14} aria-hidden="true" />}
-                  {stepGoalMet ? `${fmtInt(DAILY_STEP_GOAL)} goal reached` : `of ${fmtInt(DAILY_STEP_GOAL)} goal (${stepPct}%)`}
+                  {stepGoalMet ? `${fmtInt(stepTarget)} goal reached` : `of ${fmtInt(stepTarget)} goal (${stepPct}%)`}
                 </span>
               </div>
               <div className="nx-steps-meta">
@@ -345,7 +329,7 @@ export function FitnessWorkspace({
               </div>
             </div>
 
-            <div className="nx-steps-bar" role="progressbar" aria-valuenow={Math.min(activeSteps.count, DAILY_STEP_GOAL)} aria-valuetext={`${fmtInt(activeSteps.count)} of ${fmtInt(DAILY_STEP_GOAL)} steps`} aria-valuemin={0} aria-valuemax={DAILY_STEP_GOAL} aria-label="Daily step progress">
+            <div className="nx-steps-bar" role="progressbar" aria-valuenow={Math.min(activeSteps.count, stepTarget)} aria-valuetext={`${fmtInt(activeSteps.count)} of ${fmtInt(stepTarget)} steps`} aria-valuemin={0} aria-valuemax={stepTarget} aria-label="Daily step progress">
               <i style={{ width: `${stepPct}%` }} />
             </div>
 
@@ -355,7 +339,7 @@ export function FitnessWorkspace({
 
             {stepsStale && (
               <p className="nx-stale-note cc-muted cc-small" role="status" style={{ margin: 0 }}>
-                Last synced {shortMonthDay(activeSteps.date)} · Check Health Connect in Settings
+                Last synced {shortMonthDay(activeSteps.date)} · Check Settings → Connections
               </p>
             )}
 
@@ -377,7 +361,8 @@ export function FitnessWorkspace({
               {recent7.map(({ date, day }) => {
                 const label = date === today ? 'Today' : stepsDayLabel(date);
                 const weekday = date === today ? 'Today' : label.split(',')[0];
-                const reached = day !== null && day.count >= DAILY_STEP_GOAL;
+                const target = targetFor(date);
+                const reached = day !== null && day.count >= target;
                 return (
                   <button type="button" key={date} className="nx-steps-col"
                     data-goal-met={reached} data-no-reading={!day} aria-pressed={date === activeDate}
@@ -386,7 +371,7 @@ export function FitnessWorkspace({
                     <small>{weekday}</small>
                     <strong aria-hidden="true">{Number(date.slice(-2))}</strong>
                     <span className="nx-step-day-progress" aria-hidden="true">
-                      {day && day.count > 0 && <i style={{ width: `${Math.min(100, day.count / DAILY_STEP_GOAL * 100)}%` }} />}
+                      {day && day.count > 0 && <i style={{ width: `${Math.min(100, day.count / target * 100)}%` }} />}
                     </span>
                   </button>
                 );
@@ -477,23 +462,9 @@ export function FitnessWorkspace({
       </article>
       </div>
 
-      <section ref={sleepSource} aria-label="Sleep sync" tabIndex={-1}>
-      {openSleep && <><h2>Sleep sync</h2><p className="cc-muted">{validSleepNight ? `Last RingConn night · ${shortMonthDay(validSleepNight.nightId)}` : sleepState.status === 'loading' ? 'Checking your RingConn sleep source…' : 'No RingConn night available.'}</p></>}
-      {sleepState.status === 'error' ? (
-        <InlineErrorLine message="Couldn't load RingConn sleep sync right now." onRetry={loadSleep} />
-      ) : sleepStale && validSleepNight ? (
-        <p className="nx-stale-note cc-muted cc-small" role="status" style={{ margin: 0 }}>
-          RingConn last synced {shortMonthDay(validSleepNight.nightId)} · Open RingConn app to sync
-        </p>
-      ) : sleepMissingConnected ? (
-        <p className="nx-stale-note cc-muted cc-small" role="status" style={{ margin: 0 }}>
-          No recent RingConn sleep · Open RingConn app to sync
-        </p>
-      ) : null}
-      </section>
-
       <SectionBoundary label="Exercise & energy">
         <TodayEnergy
+          sleepDate={sleepDate}
           items={items}
           nutrition={nutrition}
           exercise={exerciseWithRefresh}

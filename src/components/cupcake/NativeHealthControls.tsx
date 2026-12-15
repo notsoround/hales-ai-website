@@ -41,6 +41,48 @@ function syncResult(result: unknown): Sync {
   return { receipts, available:result.coverage.available, truncated:result.coverage.truncated === true };
 }
 
+// Read a receipt only on request, using the same account and validation as Health uploads.
+export function HealthUploadCheck({ source }: { source: NativeHealthReceipt['source'] }) {
+  const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  return session.identity ? <ReceiptCheck key={session.generation + ':' + source + ':' + session.identity.account_id} source={source}/> : null;
+}
+
+function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const label = source === 'ios_healthkit' ? 'iPhone' : 'Android';
+  const read = async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await withTimeout(accountNativeHealth('sync', {}), REQUEST_TIMEOUT_MS);
+      const saved = syncResult(result);
+      if (!saved.available) throw Error('Upload history unavailable');
+      const latest = saved.receipts.filter(item => item.source === source)
+        .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at))[0];
+      if (!latest) {
+        setMessage(saved.truncated ? 'No ' + label + ' upload in the recent receipts.' :
+          'No saved ' + label + ' upload found. Check sharing in the Cupcake preview app.');
+      } else {
+        const records = latest.types.filter(row => row.record_count > 0).map(row => TYPE_LABELS[row.type]);
+        setMessage('Received ' + new Date(latest.received_at).toLocaleString() + ' · ' +
+          (records.length ? records.join(', ') : 'No readings in this upload'));
+      }
+    } catch {
+      setMessage('Couldn’t check saved uploads. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="nx-health-check">
+    <button type="button" className="cc-text-button" disabled={busy} onClick={read}>
+      {busy ? 'Checking…' : 'Check last ' + label + ' app upload'}
+    </button>
+    <p className="nx-connect-note" role="status">{message}</p>
+  </div>;
+}
+
 export function NativeHealthControls() {
   const session = useSyncExternalStore(subscribeSession,sessionSnapshot);
   return session.identity ? <HealthControls key={`${session.identity.account_id}:${session.generation}`} /> : null;

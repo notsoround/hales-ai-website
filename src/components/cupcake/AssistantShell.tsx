@@ -22,7 +22,8 @@ const readHidden = () => { try { const saved = personalStorage('localStorage').g
 const save = (key: string, value: string) => { try { personalStorage('localStorage').setItem(key, value); } catch { /* Still usable for this visit. */ } };
 const modes = [{ key: 'text', label: 'Text', Icon: MessageCircle }, { key: 'voice', label: 'Live voice', Icon: Headphones }, { key: 'record', label: 'Record', Icon: Mic }] as const;
 
-export function AssistantShell({ onHome, compactCallOpen = false, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+export function AssistantShell({ onReceiptHost, onHome, compactCallOpen = false, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+  onReceiptHost?: (host: HTMLDivElement | null) => void;
   compactCallOpen?: boolean; onHome?: () => void; historyView?: boolean; talkDisabled?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode, event?: React.MouseEvent<HTMLButtonElement>) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
   busy: boolean; activity: { kind: 'voice'|'record'|'library'|null; label: string }; persona: Persona; name: string; children: ReactNode;
 }) {
@@ -34,6 +35,20 @@ export function AssistantShell({ onHome, compactCallOpen = false, historyView = 
   const [dragging, setDragging] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const shell = useRef<HTMLElement>(null);
+  const receiptSlot = useRef<HTMLDivElement>(null);
+  // Narrow panels cover the floating receipt. Keep the update in the panel,
+  // above the scrollable chat and composer, even in a long conversation.
+  useLayoutEffect(() => {
+    if (!open || library || !ACCOUNT_SESSIONS || !onReceiptHost) return;
+    const docked = window.matchMedia('(min-width: 1280px)');
+    const place = () => onReceiptHost(docked.matches ? null : receiptSlot.current);
+    place();
+    docked.addEventListener('change', place);
+    return () => {
+      docked.removeEventListener('change', place);
+      onReceiptHost(null);
+    };
+  }, [open, library, onReceiptHost]);
   const drag = useRef<{ id: number; startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
   const ignoreClick = useRef(false);
   const latestPosition = useRef(position); latestPosition.current = position;
@@ -157,6 +172,7 @@ export function AssistantShell({ onHome, compactCallOpen = false, historyView = 
       ) : (
         <div className="cc-assistant-modes" role="group" aria-label="Assistant mode" hidden={library} style={{ '--mode-index': Math.max(0, modes.findIndex(m => m.key === mode)) } as CSSProperties}><span className="cc-assistant-modes-thumb" aria-hidden="true"/>{modes.map(({ key, label, Icon }) => <button key={key} type="button" aria-pressed={mode === key} disabled={busy && key !== 'text' && activity.kind !== key} onClick={() => onMode(key)}><Icon size={17}/>{label}</button>)}</div>
       )}
+      {ACCOUNT_SESSIONS && <div className="cc-assistant-receipt" ref={receiptSlot}/>}
       <div className="cc-assistant-body">{historyView && <h1>Voice history</h1>}{children}</div>
       <footer className="cc-assistant-footer" hidden={library}><button type="button" onClick={onLibrary}><Library size={15}/>Private Library & originals</button>{hidden && <button type="button" onClick={showCompanion}>Show floating companion</button>}<span>{ACCOUNT_SESSIONS ? 'Audio keeps running when minimized' : 'Minimizing keeps active audio running.'}</span></footer>
     </section>

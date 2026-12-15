@@ -289,9 +289,17 @@ try {
         }
       }
       await button(page, 'Today').click();
+      if (account) await page.getByRole('button', {name:'More on Today', exact:true}).click();
       await page.getByRole('button', {name: 'All signals', exact: true}).click();
       assert.equal(new URL(page.url()).searchParams.get('tab'), 'week');
       await assertPalette(page, paletteByAppearance.get('rose'), 'Today', false, account); weekChecks++;
+      if (account) {
+        await page.goBack();
+        const more = page.getByRole('button', {name:'More on Today', exact:true});
+        await more.waitFor();
+        assert.equal(await more.getAttribute('aria-expanded'), 'true', 'Back keeps the timeline open');
+        await page.getByRole('button', {name:'All signals', exact:true}).click();
+      }
       await button(page, 'Today').focus();
       await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
       if (account) {

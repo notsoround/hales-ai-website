@@ -32,3 +32,16 @@
 .cc-account-photo[data-compact] .cc-account-photo-adjustments[open],
 .cc-account-photo[data-compact] > [role=status] { flex-basis: 100%; }
 .nx-food-manual-host { display: contents; }
+
+.cc-photo-choice .cc-photo-clarification__top img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border: 1px solid var(--cc-border);
+  border-radius: 16px;
+}
+.cc-photo-choice .cc-photo-clarification__meal strong { color: var(--cc-text); }
+.cc-photo-choice-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cc-photo-choice-actions button { white-space: normal; overflow-wrap: anywhere; }
+.cc-photo-choice-footer { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
+.cc-photo-choice-footer .cc-text-button { font-size: .875rem; padding-inline: 4px; }

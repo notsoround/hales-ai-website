@@ -30,7 +30,7 @@ try {
   await page.goto(base + 'cupcake/account');
   assert.equal(await page.evaluate(() => window.bankFixture.load().calls.length), 0);
   await page.getByRole('button', { name: 'Check bank connections' }).click();
-  await page.getByText('No bank is connected to this account.').waitFor();
+  await page.getByText('No bank is connected through these account settings.').waitFor();
   await page.evaluate(() => window.bankFixture.mode('pending'));
   await page.getByRole('button', { name: 'Connect a bank' }).click();
   await page.getByText('Synthetic Plaid page').waitFor();

@@ -47,3 +47,14 @@
 @media (min-width: 1024px) {
   .cc-voice-receipt { bottom: 18px; right: 18px; }
 }
+
+.cc-assistant-receipt:has(.cc-voice-receipt) {
+  flex: none;
+  padding: 0 12px 8px;
+}
+.cc-assistant-receipt .cc-voice-receipt {
+  position: static;
+  width: 100%;
+  box-shadow: none;
+  background: var(--cc-accent-wash);
+}

@@ -39,7 +39,9 @@ try {
       await review.getByRole('button', { name: 'Retake' }).click();
       await page.waitForFunction(() => document.querySelector('.cc-cam-feed')?.videoWidth > 0);
       await camera.getByRole('button', { name: 'Take meal photo' }).click();
-      await review.getByRole('button', { name: 'Save now' }).click();
+      await review.getByText(/Checking your food log in [1-3]/).waitFor();
+      assert.doesNotMatch(await review.innerText(), /Saving to Food log/);
+      await review.getByRole('button', { name: 'Continue now' }).click();
     }
     await camera.waitFor({ state: 'detached' });
     await page.waitForFunction(() => window.photoFixture.requests.some(row => row.route.endsWith('/food/photo/analyze')));

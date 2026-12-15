@@ -22,3 +22,11 @@
 .cc-app[data-entry=account] .cc-meal-explanation-items strong{font-size:.85rem;font-weight:500}
 .cc-app[data-entry=account] .cc-meal-explanation-items small{grid-column:1/-1;color:var(--cc-text-2);font-size:.8rem;line-height:1.45}
 .cc-app[data-entry=account] .cc-meal-explanation-saved{display:flex;gap:8px;align-items:center;color:var(--cc-pink);font-size:.9rem}
+
+.cc-app[data-entry=account] .cc-photo-clarification .cc-meal-explanation,
+.cc-app[data-entry=account] .cc-meal-dialog .cc-portion + .cc-meal-explanation {
+  border: 0; padding: 0; margin: 8px 0 14px;
+}
+.cc-app[data-entry=account] .cc-photo-clarification .cc-meal-explanation-actions button {
+  min-height: 44px; white-space: normal;
+}

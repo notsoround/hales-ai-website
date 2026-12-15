@@ -15,7 +15,7 @@ import { speechDictationSupported, startDictation, type DictationSession } from 
 import './energy.css';
 import { MealDialog } from './MealDialog';
 import { useBackClose } from './nativeFeel';
-import { useDailySleep, recordedSleepMinutes, sleepSourceLabel } from './useDailySleep';
+import { useDailySleep, recordedSleepMinutes, sleepDuration, sleepSourceLabel } from './useDailySleep';
 import AccountCGMCard from './AccountCGMCard';
 import { ToneIcon } from './design/ToneIcon';
 import { exerciseCoverageNote, exerciseStat } from './dataState';
@@ -35,7 +35,7 @@ function useMinuteClock() {
 }
 
 /** Today: 6 PM sugar, energy-balance curve and exercise quick-log. `exercise` comes from useTodayExercise() so the Timeline shares it. */
-export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0 }: { items: FeedLike; nutrition: NutritionState; exercise: ExerciseState; openLogRequest?: number }) {
+export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0, sleepDate }: { sleepDate?: string | null; items: FeedLike; nutrition: NutritionState; exercise: ExerciseState; openLogRequest?: number }) {
   const now = useMinuteClock(), day = nutritionDay(now), dayStart = nutritionDayStart(day), dayEnd = nutritionDayStart(addDays(day, 1));
   const steps = useLatestSteps(day);
   const bought = useMemo<BoughtEvent[]>(() => preparedPurchases(items, dayStart, now.getTime(), ACCOUNT_SESSIONS).map(p => ({ id: p.id, at: p.at, label: p.merchant, amount: p.amount, currency: p.currency })), [items, dayStart, now]);
@@ -47,7 +47,7 @@ export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0 }: 
   return <section className="cc-energy" aria-label={ACCOUNT_SESSIONS ? undefined : 'Energy today'}>
     <SugarCard day={day} dayStart={dayStart} dayEnd={dayEnd} now={now.getTime()}/>
     <AccountCGMCard/>
-    <LastNightCard day={day}/>
+    <LastNightCard key={sleepDate ?? day} day={sleepDate ?? day} selected={!!sleepDate}/>
     <div className="cc-card cc-energy-curve" data-empty={nutrition.history && !series ? '' : undefined}>
       <div className="cc-heading-row"><h3 className="cc-card-title"><ToneIcon tone="energy"/>Energy balance today</h3></div>
       {!nutrition.history ? <p className="cc-muted">{nutrition.loading ? 'Loading food log…' : 'The curve needs your food log, which is not loaded.'}</p>
@@ -58,26 +58,49 @@ export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0 }: 
   </section>;
 }
 
-function LastNightCard({ day }: { day: string }) {
+function LastNightCard({ day, selected }: { day: string; selected: boolean }) {
+  const card = useRef<HTMLDivElement>(null);
+  const { sleep, loading, error, retry } = useDailySleep(day);
+  const minutes = sleepDuration(sleep);
+  const asleep = recordedSleepMinutes(sleep);
+  const readRing = !ACCOUNT_SESSIONS || (sleep?.status === 'recorded' && sleep.source === 'ringconn');
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'unavailable' | 'error'; night: RingconnNight | null }>({ status: 'loading', night: null });
   useEffect(() => {
+    if (!selected) return;
+    card.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView({ block: 'center' });
+  }, [selected]);
+  useEffect(() => {
+    if (!readRing) return;
     let live = true;
     setState({ status: 'loading', night: null });
-    latestRingconnNight(request, addDays(day, -1), day).then(night => { if (live) setState({ status: 'ready', night }); })
-      .catch(error => { if (live) setState({ status: error instanceof RingconnUnavailableError ? 'unavailable' : 'error', night: null }); });
+    latestRingconnNight(request, day, day).then(night => {
+      if (live) setState({ status: 'ready', night: night?.nightId === day ? night : null });
+    }).catch(error => {
+      if (live) setState({ status: error instanceof RingconnUnavailableError ? 'unavailable' : 'error', night: null });
+    });
     return () => { live = false; };
-  }, [day]);
+  }, [day, readRing, sleep?.reportedAt]);
+  // Detailed measurements may only enrich the exact RingConn result that won this date.
   const n = state.night;
-  const dailySleep = useDailySleep(day);
-  const fallbackMinutes = recordedSleepMinutes(dailySleep.sleep);
-  const fallback = fallbackMinutes !== null && (n?.asleepMinutes == null || dailySleep.sleep?.source !== 'ringconn' || Math.round(n.asleepMinutes) !== Math.round(fallbackMinutes));
-  return <div className="cc-card cc-last-night" aria-live="polite" data-empty={!fallback && (state.status === 'unavailable' || state.status === 'ready' && !n) ? '' : undefined}>
-    <span className="cc-eyebrow" role="heading" aria-level={3}><ToneIcon tone="sleep"/>Last night</span>
-    {fallback ? <><p className="cc-sleep-main">{hoursMinutes(fallbackMinutes!)} <small>asleep</small></p><p className="cc-muted">{sleepSourceLabel(dailySleep.sleep!)} · detailed sleep stages aren’t available for this reading.</p></> : state.status === 'loading' || dailySleep.loading ? <p className="cc-muted">Loading…</p>
-      : state.status === 'unavailable' ? <p className="cc-muted">RingConn nights are not available from the library yet.</p>
-        : state.status === 'error' ? <p className="cc-muted">RingConn night could not load.</p>
-          : !n ? <p className="cc-muted">{dailySleep.sleep?.reason === 'collecting' ? 'Phone sleep is still collecting.' : dailySleep.error || dailySleep.sleep?.status === 'unavailable' ? 'Sleep could not load.' : dailySleep.sleep?.status === 'recorded' ? 'A sleep session is saved; time asleep is unavailable. Open the dated Recap for details.' : 'No sleep recorded for last night.'}{dailySleep.error && <button type="button" className="cc-text-button" onClick={dailySleep.retry}>Retry sleep</button>}</p>
-            : <><SleepSummary n={n}/><p className="cc-muted cc-last-night-src">RingConn via Health Connect{n.nightId !== day ? ` · ${stepsDayLabel(n.nightId)}` : ''} · snapshot {clock(Date.parse(n.capturedAt))}{n.complete ? '' : ` · partial${n.failed.length ? `: ${n.failed.join(', ')} unavailable` : ''}`} · provider estimates; HRV not exported</p></>}
+  const ring = n && readRing && (!ACCOUNT_SESSIONS || (minutes !== null && n.asleepMinutes === asleep &&
+    (n.asleepMinutes ?? n.sessionMinutes) === minutes && (!sleep?.reportedAt || Date.parse(n.capturedAt) === Date.parse(sleep.reportedAt)))) ? n : null;
+  const checking = ACCOUNT_SESSIONS ? loading : state.status === 'loading';
+  const failed = ACCOUNT_SESSIONS ? error || sleep?.status === 'unavailable' : state.status === 'error' || state.status === 'unavailable';
+  const reported = sleep?.reportedAt ? Date.parse(sleep.reportedAt) : NaN;
+  const heading = selected ? `Sleep · ${stepsDayLabel(day)}, ${day.slice(0, 4)}` : 'Last night';
+  return <div ref={card} className="cc-card cc-last-night" role={selected ? 'region' : undefined}
+    aria-label={selected ? 'Sleep sync' : undefined} tabIndex={selected ? -1 : undefined}
+    aria-live="polite" data-empty={!selected && !checking && !ring && minutes === null ? '' : undefined}>
+    <span className="cc-eyebrow" role="heading" aria-level={3}><ToneIcon tone="sleep"/>{heading}</span>
+    {checking ? <p className="cc-muted">Checking sleep…</p>
+      : ring ? <><SleepSummary n={ring}/><p className="cc-muted cc-last-night-src">RingConn estimate · Health Connect · snapshot {clock(Date.parse(ring.capturedAt))}{ring.complete ? '' : ` · partial${ring.failed.length ? `: ${ring.failed.join(', ')} unavailable` : ''}`}</p></>
+      : sleep && minutes !== null ? <>
+          <p className="cc-sleep-main">{hoursMinutes(minutes)} <small>{asleep === null ? 'session' : 'asleep'}</small></p>
+          <p className="cc-muted">{sleepSourceLabel(sleep)}{Number.isFinite(reported) && ` · ${sleep.source === 'google_sleep_api_phone' ? 'ended' : 'reported'} ${clock(reported)} CT`}</p>
+        </>
+      : failed ? <p className="cc-muted">Sleep could not load. {ACCOUNT_SESSIONS && <button type="button" className="cc-text-button" onClick={retry}>Retry sleep</button>}</p>
+      : <p className="cc-muted">{sleep?.reason === 'collecting' ? 'Phone sleep is still collecting.' : sleep?.status === 'recorded' ? 'Sleep recorded. Duration unavailable.' : selected ? 'No sleep recorded for this date.' : 'No sleep recorded for last night.'}</p>}
   </div>;
 }
 
@@ -111,9 +134,9 @@ function SleepSummary({ n }: { n: RingconnNight }) {
   const main = n.asleepMinutes ?? n.sessionMinutes;
   const share = n.asleepMinutes !== null && n.sessionMinutes ? Math.min(1, n.asleepMinutes / n.sessionMinutes) : null;
   return <div className="cc-sleep" aria-label={nightSummary(n)}>
-    <b className="cc-sleep-main"><span>{main !== null ? hoursMinutes(main) : 'No sleep session'}</span>{main !== null && <> <small className="cc-sleep-unit">{n.asleepMinutes !== null ? 'asleep' : 'in bed (no stages)'}</small></>}</b>
+    <b className="cc-sleep-main"><span>{main !== null ? hoursMinutes(main) : 'No sleep session'}</span>{main !== null && <> <small className="cc-sleep-unit">{n.asleepMinutes !== null ? 'asleep' : 'session'}</small></>}</b>
     {share !== null && <><div className="cc-sleep-bar" aria-hidden="true"><i style={{ width: `${Math.round(share * 100)}%` }}/></div>
-      <span className="cc-sleep-of">of {hoursMinutes(n.sessionMinutes!)} in bed · {Math.round(share * 100)}% asleep</span></>}
+      <span className="cc-sleep-of">of {hoursMinutes(n.sessionMinutes!)} session · {Math.round(share * 100)}% asleep</span></>}
     {chips.length > 0 && <div className="cc-sleep-chips">{chips.map(c => <span key={c}>{c}</span>)}</div>}
   </div>;
 }
