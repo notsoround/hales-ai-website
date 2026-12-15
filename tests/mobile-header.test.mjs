@@ -29,17 +29,43 @@ try {
   await server.listen();
   const base = 'http://127.0.0.1:' + server.httpServer.address().port;
   browser = await chromium.launch();
-  for (const width of [320, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
+  for (const width of [320, 384, 390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, locale: width===384?'es-MX':'en-US', serviceWorkers: 'block' });
     page.setDefaultTimeout(10000);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      window.noteStarts = [];
+      window.SpeechRecognition = class extends EventTarget {
+        start() { window.noteStarts.push(this.lang); this.dispatchEvent(new Event('start')); }
+        stop() { this.dispatchEvent(new Event('end')); }
+        abort() {}
+      };
+    });
     await page.goto(base + '/cupcake/account?tab=feed&rich=1');
     const identity = page.locator('.cc-top .cc-account-identity');
     await identity.filter({ hasText: 'Synthetic A' }).waitFor();
     assert.equal((await identity.textContent()).trim(), 'MyCupcake — Synthetic A', 'the full label stays in the accessible name');
     assert.deepEqual(await identity.evaluate(el => [el.scrollWidth <= el.clientWidth, el.firstElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right]), [true, true], `no ellipsis at ${width} px`);
     assert.equal(await page.locator('.cc-top .cc-version').count(), 0, 'no build string in the header');
+    const top = page.locator('.cc-top');
+    const note = top.getByRole('button',{name:'Quick note',exact:true});
+    await note.waitFor();
+    assert.equal(await note.getAttribute('title'),'Quick note');
+    const gap = await note.evaluate(el => {
+      const r = el.getBoundingClientRect(), bell = el.nextElementSibling.querySelector('.nx-notif-btn').getBoundingClientRect();
+      return bell.x-r.right;
+    });
+    assert.ok(gap>=0 && gap<=16, 'Quick note sits immediately beside the bell');
+    if (process.env.CUPCAKE_LAYOUT_SHOTS) await top.screenshot({path:path.join(process.env.CUPCAKE_LAYOUT_SHOTS,'quick-note-'+width+'.png')});
+    await note.evaluate(el=>el.click());
+    assert.deepEqual(await page.evaluate(()=>window.noteStarts),[],'Programmatic clicks never start listening');
+    await note.click();
+    await page.getByRole('status').filter({hasText:'Listening'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.noteStarts),[width===384?'es-MX':'en-US']);
+    assert.equal(await page.evaluate(()=>window.accountFixture.requests.some(r=>r.route==='voice/start')),false);
+    await page.getByRole('button',{name:'Cancel quick log'}).click();
+    await page.locator('.cc-quick-capture').waitFor({state:'hidden'});
     // Card 15: Spent today reads as tappable like Steps and Weight (chevron inside its open button), refresh kept.
     const spend = page.getByRole('group', { name: 'Spent today', exact: true });
     assert.equal(await spend.getByRole('button', { name: /Open bank purchases$/ }).locator('svg.nx-spend-chevron').count(), 1);
@@ -68,7 +94,7 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log('PASS: at 320 and 390 px the header reads "MyCupcake" uncut (owner kept in the accessible name), the version sits in Settings → App & updates, Spent today carries a chevron beside refresh, and light-mode dial rings reach 3:1.');
+  console.log('PASS: single-tap Quick note opens browser dictation by the bell without starting a call. At 320–1280 px the header reads "MyCupcake" uncut (owner kept in the accessible name), the version sits in Settings → App & updates, Spent today carries a chevron beside refresh, and light-mode dial rings reach 3:1.');
 } finally {
   await browser?.close();
   await server.close();

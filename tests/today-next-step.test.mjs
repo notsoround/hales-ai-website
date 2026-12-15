@@ -166,8 +166,12 @@ try {
     await shortcut.click();
     const review = page.getByRole('region',{name:'Clock score',exact:true});
     await review.locator('.cc-period-ring').getByText('50',{exact:true}).waitFor();
-    await review.getByText('8 h 0 m since last meal',{exact:true}).waitFor();
+    await review.getByText('Meal timing only',{exact:true}).waitFor();
+    assert.equal(await review.getByText('8 h 0 m since last meal',{exact:true}).count(),0);
+    const fasting=page.locator('.cc-time-reading-panel > summary').filter({hasText:/^Fasting/});
+    await fasting.getByText('8 h 0 m',{exact:true}).waitFor();
     await review.locator('.cc-review-primary').click();
+    await review.getByText('8 h 0 m since last meal',{exact:true}).waitFor();
     await review.getByRole('progressbar',{name:'Meal timing credit'}).waitFor();
     assert.equal(await review.getByText('All caught up').count(),0);
     assert.deepEqual(errors,[]);

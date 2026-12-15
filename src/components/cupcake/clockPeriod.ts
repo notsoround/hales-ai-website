@@ -74,6 +74,10 @@ function validComparison(data:WeeklyPay|PeriodBudget, budget:number|null) {
     (spend===null || Number.isSafeInteger(spend)) && ratioMatches(percent,spend,budget) &&
     (spend===null || budget===null ? left===null : Number.isSafeInteger(left) && left===budget-spend);
 }
+export function hasSpendGuide(bank?:ClockSpending|null) {
+  return !!(bank?.weeklyPay || bank?.periodBudget?.coveredDays);
+}
+
 export function clockNet(bank:ClockSpending) {
   const {posted,refund,cash}=bank.counts;
   return bank.coverage.status==='complete' || posted>0 || refund>0 || cash>0 ? bank.netCents : null;

@@ -78,7 +78,7 @@ try {
 
   // Unmount Today. The previous hook-local state is gone by the time the rate limit hits.
   await nav.getByRole('button', { name: 'Clock', exact: true }).click();
-  await page.locator('.cc-time-latest').waitFor();
+  await page.locator('.cc-time-hero > details > summary').waitFor();
   await mode('throttle');
   await nav.getByRole('button', { name: 'Today', exact: true }).click();
   await page.waitForFunction(() => window.foodAttempts.includes('throttle'));

@@ -294,6 +294,11 @@ try {
     await page.getByRole('button', {name:'Previous period'}).click();
     const selectedDay = await page.locator('.cc-period-nav time').getAttribute('datetime');
     const period = page.getByRole('dialog', {name:'Clock update'});
+    await page.getByRole('button',{name:'Quick note',exact:true}).click();
+    await period.getByRole('textbox',{name:'Quick log text'}).fill('I walked 4500 steps');
+    assert.equal(await period.locator('input[type=date]').inputValue(),selectedDay,'Header retains the day in Clock');
+    await period.getByRole('button',{name:'Cancel quick log'}).click();
+    await period.waitFor({state:'hidden'});
     await talk.press('Shift+Enter');
     const transcript = period.getByRole('textbox',{name:'Quick log text'});
     await transcript.fill('I just ate soup for dinner');

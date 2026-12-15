@@ -58,6 +58,34 @@
 .cc-qlr strong { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .cc-qlr strong svg { color: var(--cc-pink); }
 .cc-qlr .cc-qlr-save { width: 100%; min-height: 48px; justify-content: center; }
+.cc-qlr-question {
+  display: grid;
+  gap: 8px;
+  background: var(--cc-accent-wash);
+  border-radius: 16px 16px 16px 4px;
+  padding: 11px 12px;
+}
+.cc-qlr .cc-qlr-question p { color: var(--cc-text); font-size: 15px; font-weight: 550; }
+.cc-qlr-question form, .cc-qlr-choices { display: flex; gap: 6px; }
+.cc-qlr-choices { flex-wrap: wrap; }
+.cc-app .cc-qlr-question button {
+  min-height: 42px;
+  padding: 5px 10px;
+  border-radius: 22px;
+  background: var(--cc-bg);
+  color: var(--cc-pink);
+  border: 1px solid var(--cc-border);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.cc-app .cc-qlr-question form button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  flex-shrink: 0;
+}
+.cc-qlr-question button:disabled { opacity: .55; }
 @media (max-width: 410px) {
   .cc-app .cc-qlr .cc-qlr-kinds button { font-size: 12px; letter-spacing: -.02em; }
 }

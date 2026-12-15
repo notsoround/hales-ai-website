@@ -25,6 +25,20 @@ function openDestination(destination: Destination) {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
+export function QuickNoteButton({ disabled }: { disabled: boolean }) {
+  return <button type="button" className="cc-header-note" title="Quick note" aria-label="Quick note"
+    aria-haspopup="dialog" disabled={disabled} onClick={event => {
+      if (event.isTrusted) openQuickLog(event.currentTarget, {}, 'note');
+    }}>
+    <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"
+      fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6.5 2.5h11a4 4 0 0 1 4 4V15L15 21.5H6.5a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4Z"/>
+      <path d="M15 21.5V18a3 3 0 0 1 3-3h3.5"/>
+      <path className="cc-header-wave" d="M6.6 10v2m3.5-5v8m3.5-6.5v5m3.5-3.5v2"/>
+    </svg>
+  </button>;
+}
+
 export function AccountMenu({ onChat, onHistory, onSettings, logDisabled }: {
   onChat: () => void; onHistory: () => void; onSettings: () => void; logDisabled?: boolean;
 }) {

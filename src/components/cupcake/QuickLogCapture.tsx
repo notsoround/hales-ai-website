@@ -9,9 +9,10 @@ import { useQuietDuringDictation } from './feedback';
 import { useScreenAwake } from './nativeFeel';
 import { bindQuickLog, type QuickLogContext } from './quickLog';
 import { speechDictationSupported, startDictation, type DictationSession } from './speechDictation';
+import { forgetWidget, widgetLinked } from './widgetProof';
 import './quick-log-capture.css';
 
-type Request = { startedAt: number; id: string; context: QuickLogContext; held: boolean; appending?: boolean };
+type Request = { startedAt: number; id: string; context: QuickLogContext; held: boolean; note: boolean; appending?: boolean };
 type Phase = 'ready' | 'starting' | 'listening' | 'stopping';
 type Capture = { session?: DictationSession; timeout?: number; stop: () => void };
 
@@ -102,7 +103,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
   useLayoutEffect(() => bindQuickLog((trigger, context, mode) => {
     if (request || !trigger.isConnected || !sessionSnapshot().identity || document.hidden) return;
     trigger.focus({ preventScroll: true });
-    setRequest({ id: crypto.randomUUID(), startedAt: Date.now(), context, held: mode === 'hold' });
+    setRequest({ id: crypto.randomUUID(), startedAt: Date.now(), context, held: mode === 'hold', note: mode === 'note' });
     if (mode !== 'type' && speechDictationSupported()) start('');
     const current = capture.current;
     if (mode !== 'hold') return;
@@ -139,7 +140,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
     ? dayLabel(selected, { month: 'short', day: 'numeric' }) + ' – ' + dayLabel(context.end)
     : dayLabel(selected);
   const Review = isClock ? ClockLogReview : QuickLogReview;
-  const title = context.transactionId ? 'Explain charge' : isClock ? 'Clock update' : 'Quick log';
+  const title = context.transactionId ? 'Explain charge' : isClock ? 'Clock update' : request.note ? 'Quick note' : 'Quick log';
   const supported = speechDictationSupported();
   const status = phase === 'starting' ? 'Starting mic…' : phase === 'stopping' ? 'Finishing…' : 'Listening';
   const notice = disabled ? 'Voice is in use. Type below or try later.' : !supported ? 'Browser dictation unavailable. Type or use your keyboard mic.' : hint;
@@ -175,6 +176,9 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
         {notice && !saved && <p role="status" className="cc-quick-capture-note">{notice}</p>}
         <Review requestId={id} startedAt={request.startedAt} context={context} text={draft} onTextChange={setDraft} onClose={close}
           onBusy={(value: boolean) => { setBusy(value); if (value) setMicLocked(true); }} onSaved={() => { setSaved(true); setHint(''); }}/>
+        {request.note && !saved && !busy && widgetLinked() && <button type="button" className="cc-text-button cc-note-unlink" onClick={() => {
+          setHint(forgetWidget() ? 'One-tap widget recording off.' : 'Couldn’t unlink this widget.');
+        }}>Turn off one-tap widget recording</button>}
       </div>}
     </div>
   </SignalSheet>;

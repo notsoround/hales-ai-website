@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, Footprints, Wallet } from 'lucide-react';
 import type { ClockDay, ClockSpending, PeriodBudget, WeeklyPay } from './clockPeriod';
-import { dateLabel, spendMoney } from './spendingSummary';
+import { openLibraryReceipts } from './library';
+import { bankCheckLabel, dateLabel, pendingActivity, spendMoney } from './spendingSummary';
 import { accountData } from './accountSession';
 import { notifyDataChanged } from './dataChanges';
 
@@ -38,16 +39,18 @@ function WeekDetail({week:w,bank}:{week:WeeklyPay;bank:ClockSpending}) {
     {(bank.start!==w.start || bank.end!==w.end) && share!==null && share>0 &&
       <p>{range(bank.start,bank.end)} accounted for {pct(share)} of this week’s net spending.</p>}
     {estimate && <p>Estimated from the median take-home pay for the last {w.sampleWeeks} weeks.</p>}
-    {w.partial && <p>Partial week data. {w.pendingCents>0 && (w.pendingCents!==bank.pendingCents || !bank.periodBudget || bank.periodBudget.days===7) && spendMoney(w.pendingCents)+' pending.'}</p>}
+    {w.partial && <p>Partial week data. {w.pendingCents>0 && w.pendingCents!==bank.pendingCents && spendMoney(w.pendingCents)+' pending.'}</p>}
   </>;
 }
 
-export function SpendGuide({bank}:{bank:ClockSpending}) {
+export function SpendGuide({bank,onOpenSpending}:{bank:ClockSpending;onOpenSpending?:()=>void}) {
+  const bankChecked=bankCheckLabel(bank.coverage.bankCheckedAt);
+  const pending=pendingActivity({...bank,period:'day'}).preview;
   const {periodBudget:b,weeklyPay:w}=bank;
   const fullWeek=!!w && !w.weekToDate && w.start===bank.start && w.end===bank.end;
   const selected=b && !fullWeek ? b : null;
   const main=selected ?? w;
-  if (!main || (selected && selected.budgetCents===null && !selected.coveredDays && !w)) return null;
+  if (!main) return null;
   const {spendCents:spend,spentPercent:percent,remainingCents:left}=main;
   const budget='budgetCents' in main ? main.budgetCents : main.payCents;
   const estimate='estimated' in main ? main.estimated : main.basis==='recentMedian';
@@ -80,8 +83,14 @@ export function SpendGuide({bank}:{bank:ClockSpending}) {
         {budget===null ? <p>Pay covers {selected.coveredDays} of {selected.days} days. There’s no guide for the full range.</p> :
           <p>{selected.days===1 ? 'The daily guide is weekly take-home pay divided by seven.' : 'Each day adds one-seventh of its week’s take-home pay.'}
             {estimate && !w && ' This week uses estimated pay.'}</p>}
-        {selected.partial && <p>{spend===null?'No settled total yet.':'The recorded total may change.'} {(bank.pendingCents??0)>0 && spendMoney(bank.pendingCents)+' pending for these dates.'}</p>}
+        {selected.partial && <p>{spend===null?'No settled total yet.':'The recorded total may change.'} </p>}
       </>}
+      <small>Bank breakdown · {range(bank.start,bank.end)}</small>
+      {([['Posted charges',bank.postedCents],['Cash',bank.cashCents],['Refunds',bank.refundCents]] as const)
+        .map(([label,cents])=>cents!=null && <div key={label}><span>{label}</span><strong>{spendMoney(cents)}</strong></div>)}
+      {pending && <p>{pending} · excluded</p>}
+      {bankChecked && <p>{bankChecked}</p>}
+      <button type="button" className="cc-secondary" onClick={onOpenSpending ?? (()=>openLibraryReceipts({bank:true}))}>Receipts and bank history</button>
       {w && <WeekDetail bank={bank} week={w}/>}
       <p>Posted spending and confirmed cash, less refunds. Pending charges and transfers stay out. This comparison doesn’t change your Clock score.</p>
     </div>

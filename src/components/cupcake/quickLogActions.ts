@@ -7,6 +7,7 @@ export type QuickLogWhen = { day: string; time: string };
 export type QuickLogDraft = QuickLogWhen & { stepCount?: string; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
 const compact = (value: string) => value.trim().replace(/\s+/g, ' ');
 const normalized = (value: string) => compact(value).toLowerCase().replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-');
+const trailingRequest = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap|steps))?(?: for me)?[.?!]*$/;
 
 // Suggestions are local. A question, plan, correction, transaction, or mixed
 // account of several activities should never turn into a new meal by itself.
@@ -14,13 +15,13 @@ export function quickLogKind(text: string): QuickLogKind {
   // A request to log a preceding statement is not a question about whether
   // the activity happened. Keep the full original wording in the saved row.
   const words = normalized(text);
-  const request = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap|steps))?(?: for me)?[.?!]*$/.exec(words);
+  const request = trailingRequest.exec(words);
   const value = request ? words.slice(0, request.index).trim() : words;
   if (!value || /\?|^(?:can|did (?:i|we|you)|do|what|when|why|how|will|is)\b/.test(value)
     || /\b(?:not|never|no|don't|didn't|haven't|hasn't|won't|should|would|could|might|if|tomorrow|plan(?:ning)?|going to|gonna|i'll|want to|need to|wish|thinking about|remind|remember|note|skipped)\b/.test(value)
     || /\b(?:remove|delete|reconcile|charged?|bought|paid|purchase|receipt)\b/.test(value)) return 'note';
   const nap = /\b(?:nap(?:s|ped)?|dozed off)\b/.test(value);
-  const meal = /\b(?:ate|eaten|drank|consumed|snacked|whey|protein (?:shake|bar|powder))\b/.test(value)
+  const meal = /\b(?:ate|eaten|drank|consumed|snacked|whey|protein (?:shake|bar|powder)|(?:log|record) (?:my )?food)\b/.test(value)
     || /\b(?:breakfast|lunch|dinner|supper|meal|snack)\b/.test(value.replace(/\b(?:after|before|until|since) (?:my )?(?:breakfast|lunch|dinner|supper|meal|snack)\b/g, ''))
     || /\b(?:had|finished|log)\b.{0,55}\b(?:bananas?|apples?|fruit|almonds?|nuts|cookies?|yogurt|eggs?|toasts?|oatmeal|coffee|smoothie|milk|pizza|tacos?|chicken|soup|salad|sandwich|bread|rice|beef|fish)\b/.test(value);
   // A walked step total is one daily observation, never a second workout.
@@ -30,7 +31,7 @@ export function quickLogKind(text: string): QuickLogKind {
     return 'steps';
   }
   if (/\b(?:instead|correct|change|update|edit)\b/.test(value)) return 'note';
-  const exercise = /\b(?:push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|planks?|jumping jacks?|deadlifts?|bench press|kettlebells?|work[ -]?out|worked out|lifted weights|exercised|jogged|walked|cycled|biked|swam|went (?:for a |on a )?(?:walk|run|ride|swim|hike)|(?:ran|walk|run|swim|hike) (?:for )?\w+ (?:miles?|km|minutes?|blocks?))\b/.test(value);
+  const exercise = /\b(?:push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|planks?|jumping jacks?|deadlifts?|bench press|kettlebells?|work[ -]?out|worked out|lifted weights|exercised|(?:log|record) (?:my |an? )?exercise|jogged|walked|cycled|biked|swam|went (?:for a |on a )?(?:walk|run|ride|swim|hike)|(?:ran|walk|run|swim|hike) (?:for )?\w+ (?:miles?|km|minutes?|blocks?))\b/.test(value);
   if (Number(nap) + Number(meal) + Number(exercise) !== 1) return 'note';
   const kind = nap ? 'nap' : meal ? 'meal' : 'exercise';
   if (request?.[1]) {
@@ -42,6 +43,12 @@ export function quickLogKind(text: string): QuickLogKind {
 
 const monthDate = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? (?:the )?(\d{1,2})(?:st|nd|rd|th)?\b(?:,? ((?:19|20)\d{2})\b(?! steps))?/;
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+const spokenClock = /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/;
+
+export function spokenQuickLogTime(text: string): string {
+  const clock = spokenClock.exec(normalized(text));
+  return clock ? String(Number(clock[1]) % 12 + (clock[3] === 'p' ? 12 : 0)).padStart(2, '0') + ':' + (clock[2] ?? '00') : '';
+}
 
 // Resolve a spoken date in the selected period when possible. Never pick
 // an arbitrary date in a multi-day range or quietly move a prior day to now.
@@ -83,11 +90,9 @@ export function quickLogWhen(text: string, context: QuickLogContext, now: number
     if (context.start && context.end && (day < context.start || day > context.end)) return { day: '', time: '' };
     return { day, time: chicagoTime(at) };
   }
-  const clock = /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/.exec(value);
   const day = entryDay(value, context, today);
   const earlier = /\b(?:earlier|morning|afternoon|evening|ago|at \d|noon|midnight)\b/.test(value);
-  const time = clock ? String(Number(clock[1]) % 12 + (clock[3] === 'p' ? 12 : 0)).padStart(2, '0') + ':' + (clock[2] ?? '00')
-    : day === today && !earlier ? chicagoTime(now) : '';
+  const time = spokenQuickLogTime(value) || (day === today && !earlier ? chicagoTime(now) : '');
   return { day, time };
 }
 
@@ -99,6 +104,64 @@ export function pastMealTime(text: string, day: string, now: number) {
   if (/\b(?:before|after|since|around|until|at \d|noon|midnight|ago)\b|\d:\d/.test(value)) return '';
   const meal = value.match(/\b(?:breakfast|lunch|dinner|supper)\b/g);
   return meal?.length === 1 ? meal[0] === 'breakfast' ? '08:00' : meal[0] === 'lunch' ? '12:00' : '18:00' : '';
+}
+
+export type QuickLogQuestion = {
+  field: 'detail' | 'day' | 'time' | 'steps';
+  prompt: string;
+  choices: { label: string; value: string }[];
+};
+
+// Ask only about missing evidence. A concrete description stays intact even
+// if we do not recognize the name of the food or activity.
+export function quickLogQuestion(draft: QuickLogDraft, context: QuickLogContext, now: number): QuickLogQuestion | null {
+  const { text, kind, day, time } = draft;
+  const today = nutritionDay(new Date(now));
+  const detail = kind === 'meal' || kind === 'exercise';
+  if (!text.trim() || text.trim().length > 2000 || (detail && compact(text).length > 300)) return null;
+  if (detail) {
+    const words = normalized(text).replace(trailingRequest, '').replace(monthDate, '').replace(spokenClock, '')
+      .replace(/\bat \d{1,2}(?::\d{2})?\b/g, '')
+      .replace(/\b(?:\d{4}-\d\d-\d\d|\d{1,2}\/\d{1,2}\/\d{2,4}|\d+ (?:minutes?|mins?|hours?|hrs?|days?) ago)\b/g, '')
+      .replace(/\b(?:today|yesterday|tonight|this (?:morning|afternoon|evening)|last (?:night|week|month)|sunday|monday|tuesday|wednesday|thursday|friday|saturday|earlier|noon|midnight)\b/g, '')
+      .replace(/\b(?:i|i've|just|had|did|have|finished|please|log|record|save|an?|my|some|on|at|for|the)\b|[.,!]/g, ' ');
+    const bare = compact(words);
+    const ask = (prompt: string, options: string[]): QuickLogQuestion => ({
+      field: 'detail', prompt, choices: options.map(label => ({ label, value: label.toLowerCase() })),
+    });
+    if (kind === 'meal') {
+      if (bare === 'drank') return ask('What did you drink?', ['Coffee', 'Water', 'Protein shake']);
+      if (/^(?:(?:ate|eaten|snacked|consumed) )?(?:food|breakfast|lunch|dinner|supper|snack|meal|something|it|that)$|^(?:ate|eaten|snacked|consumed)$/.test(bare))
+        return ask('What did you eat?', ['Eggs', 'Fruit', 'Chicken']);
+    }
+    if (kind === 'exercise' && /^(?:work[ -]?out|worked out|exercise|exercised)$/.test(bare))
+      return ask('What kind of workout?', ['Walking', 'Weights', 'Cycling']);
+  }
+  if (!validDay(day) || day < '1970-01-01' || day > today) {
+    const { start, end } = context;
+    const days = start && end && start !== end ? [start, end] : [addDays(today, -1), today];
+    return { field: 'day', prompt: 'Which day was that?', choices: days.filter(d => validDay(d) && d <= today)
+      .map(value => ({ value, label: dayLabel(value, { month:'short', day:'numeric' }) })) };
+  }
+  if (kind === 'steps' && !(draft.stepCount ?? stepTotal(text))) {
+    return { field: 'steps', prompt: 'How many steps in total?', choices: [] };
+  }
+  if (detail && !time) {
+    return { field: 'time', prompt: kind === 'meal' ? 'What time was that?' : 'When did you work out?',
+      choices: [{ label:'8 AM', value:'08:00' }, { label:'Noon', value:'12:00' }, { label:'6 PM', value:'18:00' }]
+        .filter(({value}) => chicagoWallTime(day, value) <= now) };
+  }
+  return null;
+}
+
+// Keep the original request at the end so a dictated "can you log that?"
+// still routes correctly after the owner fills in the missing detail.
+export function quickLogReply(text: string, answer: string) {
+  const words = compact(text);
+  const at = trailingRequest.exec(words.toLowerCase())?.index ?? words.length;
+  const lead = words.slice(0, at).trimEnd();
+  const tail = at === words.length ? '' : ', ' + words.slice(at);
+  return lead.replace(/,$/, '') + ' ' + answer.trim() + tail;
 }
 
 const amounts: Record<string, number> = {
@@ -152,10 +215,14 @@ export function stepTotal(text: string): string {
     || /\d[\d,]* steps?\s*(?:to|through|plus|\+|and|\/)\s*\d/.test(value)) return '';
   const [before, after] = value.split(marker);
   if (/\d,? \d[\d,]*\s*$/.test(before)) return '';
-  const following = after.replace(/^\s*(?:(?:for the day|today|yesterday|were|are|was|is|of|to|at|reached|totaled|total|:)\s*)*/, '');
+  // A second dictation often arrives as “Log my steps. Six thousand …”.
+  // A date, time or competing numeric answer is not the day's total.
+  const following = after.replace(/^\s*(?:[.!,:]\s+)?(?:(?:for the day|today|yesterday|were|are|was|is|of|to|at|reached|totaled|total|:)\s*)*/, '');
   const digits = /(?:^|\s)(\d{1,3},\d{3}|\d{1,6}|\d{1,3}(?:\.\d{1,3})?\s*k)\s*$/;
-  const figure = digits.exec(before)?.[1]
-    ?? /^(\d{1,3},\d{3}|\d{1,6})\b(?![.,]\d)/.exec(following)?.[1];
+  const prior = digits.exec(before)?.[1];
+  const next = /^(\d{1,3},\d{3}|\d{1,6})\b(?![.,:/-]\d|\s*(?:[ap]\.?m\b|hundred|thousand|\d))/.exec(following)?.[1];
+  if (prior && next) return '';
+  const figure = prior ?? next;
   if (figure) {
     const number = figure.endsWith('k') ? Math.round(Number(figure.slice(0,-1)) * 1000) : Number(figure.replace(',',''));
     return String(number);
@@ -203,7 +270,7 @@ function explicitMinutes(text: string): number | undefined {
 // Keep an exact rep count when stated. No inferred sets, body weight, exercise
 // duration, intensity, or calorie burn. The complete description is always kept.
 export function quickLogItems(text: string): ExerciseItem[] {
-  const value = normalized(text);
+  const value = normalized(text).replace(spokenClock, ' ');
   if (/\b(?:sets?|rounds?|each|times|hundred|thousand|x)\b|\d[.,:/-]\d/.test(value)) return [];
   const matches = value.matchAll(/\b(\w+) (push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/g);
   return Array.from(matches).flatMap(([raw, amount, activity]) => {
