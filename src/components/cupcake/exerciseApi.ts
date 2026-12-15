@@ -68,8 +68,8 @@ export function formatExerciseItem(item: ExerciseItem): string {
   const head = [shortName(item.activity), volume, load].filter(Boolean).join(' ');
   return [head, hold, item.side === 'each' ? 'each side' : '', time].filter(Boolean).join(' · ');
 }
-/** Exercise is energy burned: always shown as a positive number. */
-export const burnedLabel = (kcal: number) => `Burned ${Math.round(Math.abs(kcal)).toLocaleString('en-US')} kcal`;
+/** Quick logs store zero for unknown burn. Estimates use positive numbers. */
+export const burnedLabel = (kcal: number) => kcal === 0 ? 'No burn estimate' : `Burned ${Math.round(Math.abs(kcal)).toLocaleString('en-US')} kcal`;
 /** Stored description: what Matt wrote (or the routine name) plus notes like "partial (50%)", "first time"; max 300 chars. */
 export function exerciseDescription(text: string, notes: readonly string[], fallback = 'Workout'): string {
   const base = text.trim().replace(/\s+/g, ' ') || fallback;

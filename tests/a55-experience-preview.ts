@@ -38,6 +38,15 @@ host.syntheticReceiptNavigation = (owner, body) => {
   if (body.action === 'steps_list' && params.has('testedSteps')) {
     return { entries: [{ date: today, count: 500, source: 'galaxy_a55', windowBasis: 'calendar_day' }] };
   }
+  if (body.action === 'clock_period' && body.start === today && body.end === today) {
+    return { start:today, end:today, timeZone:'America/Chicago', spending:null,
+      history:{ coverage:{goals:true}, days:[{date:today, sleepSource:null, asleepMinutes:null, sessionMinutes:null,
+        screenMinutes:null, screenWindow:null, apps:[], steps:null, exerciseMinutes:null, goalDone:null, goalText:null, weighed:null}] } };
+  }
+  if (body.action === 'food_history' && params.has('overnightScore')) {
+    const consumedAt = new Date(Date.now()-8*3600000).toISOString();
+    return { meals:[{...meal, consumedAt, sheetLoggedAt:consumedAt}], total:1, nextCursor:null, pendingCount:0, undatedLoggedCount:0 };
+  }
   const coverage = params.get('calorieCase');
   if (coverage && body.action === 'food_settings_get') {
     return { settings: { calorieTarget: 2000, expenditureEstimate: 2200, effectiveFrom: '2026-01-01', versions: [] } };

@@ -105,3 +105,45 @@
   .nx-today-top { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); gap: 22px; align-items: start; }
   .nx-charts { grid-template-columns: 1fr 1fr; gap: 18px; }
 }
+
+/* The score opens the same period used on Clock, with no extra row above the dial. */
+.nx-today .nx-day-heading .nx-today-head { margin-inline-end: auto; }
+.cc-app .nx-day-heading .nx-today-score {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nx-ink-2);
+  font: 500 13px/1.2 var(--nx-text);
+  cursor: pointer;
+}
+.nx-today-score:focus-visible { outline: 2px solid var(--nx-a); outline-offset: 3px; border-radius: 22px; }
+.nx-today-score span {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--nx-ink);
+  font: 600 14px/1 var(--nx-text);
+  font-variant-numeric: tabular-nums;
+}
+.nx-today-score b { color: var(--nx-ink); text-align: start; font-weight: 550; }
+.nx-today-score small { display: block; color: var(--nx-ink-2); font: 400 11px/1.2 var(--nx-text); }
+.nx-today-score span svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.nx-today-score circle { fill: none; stroke: var(--cc-border); stroke-width: 3; }
+.nx-today-score circle + circle { stroke: var(--nx-a); stroke-linecap: round; }
+.nx-today-score > svg { color: var(--nx-a); margin-inline-start: -3px; }
+@media (max-width: 450px) {
+  .cc-app .nx-today .nx-day-heading { gap: 6px; }
+  .cc-app .nx-today .nx-day-heading .nx-today-score + .nx-edit-layout {
+    flex: 0 0 44px;
+    gap: 0;
+    font-size: 0;
+    padding: 0;
+  }
+}

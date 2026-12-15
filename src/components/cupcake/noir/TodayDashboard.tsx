@@ -44,6 +44,9 @@ import { useTodayCommitment } from './todayCommitment';
 import { useAccountSky } from '../accountSkyPreference';
 import { useMealEnergyClock } from '../useMealEnergyClock';
 import { useFastingSchedule } from '../useFastingSchedule';
+import { clockScore, singleDay } from '../clockPeriod';
+import { clockScoreMeals } from '../clockScoreMeals';
+import { useClockReport } from '../useClockReport';
 import { fastingWindow } from '../fastingScheduleModel';
 import { TodaySpending } from './TodaySpending';
 import { TodayScreenTime } from './TodayScreenTime';
@@ -222,10 +225,33 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
   </dialog>;
 }
 
-export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+function TodayClockScore({ today, now, history, targetMinutes, onOpen }: {
+  today: string; now: number; history: NutritionHistory | null; targetMinutes: number; onOpen: () => void;
+}) {
+  const { report } = useClockReport(singleDay(today));
+  const meals = useMemo(() => clockScoreMeals(history, today, today, now), [history, today, now]);
+  if (!report) return null;
+  const { points, provisional, fasting } = clockScore(report, meals, targetMinutes);
+  if (points === null) return null;
+  const label = fasting?.only ? 'Fasting progress' : provisional ? 'Provisional Clock score' : 'Clock score';
+  return <button type="button" className="nx-today-score" onClick={onOpen}
+    aria-label={label + ', ' + points + ' out of 100. Open Clock'}>
+    <span>
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r="19"/>
+        <circle cx="22" cy="22" r="19" pathLength="100" strokeDasharray={points + ' 100'}/>
+      </svg>
+      {points}
+    </span>
+    <b>Score<small>{fasting?.only ? 'Fasting' : provisional ? 'So far' : 'Clock'}</small></b>
+    <ChevronRight size={14} aria-hidden="true"/>
+  </button>;
+}
+
+export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: CoachingStyle | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   more?: { open: boolean; toggle: () => void };
-  onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
+  onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenClock?: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
   onRecapSnapshot?: (snapshot: TodayRecapSnapshot) => void;
   weighRequest?: number;
   onWeighRequestHandled?: () => void;
@@ -495,7 +521,14 @@ export function TodayDashboard({ spend, name, assistantName, sassy, coachingStyl
     <LivingSkyCanvas phase={sky.phase} mood={sky.mood} skyPref={skyPref} burstKey={burstKey} />
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} />}
-    <div className="nx-day-heading"><header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header><TodayLayout /></div>
+    <div className="nx-day-heading">
+      <header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header>
+      {showScore && onOpenClock && (dailyGoal.revision !== null || dailyGoal.message) &&
+        <TodayClockScore key={schedule.generation + '/' + today + '/' + dailyGoal.revision}
+          today={today} now={nowMs} history={foodError ? null : nutrition.history}
+          targetMinutes={FAST_GOAL} onOpen={onOpenClock}/>}
+      <TodayLayout />
+    </div>
     {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading || nutrition.refreshing} onClick={nutrition.reload}>{nutrition.loading || nutrition.refreshing ? 'Checking…' : 'Retry food log'}</button>}</p>}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30}
       onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} onSaved={() => setWeighSavedDay(today)} />

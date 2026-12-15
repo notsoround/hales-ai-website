@@ -8,9 +8,11 @@ export function exerciseTimelineItems(entries: readonly ExerciseEntry[]): PulseI
   return entries.map(e => {
     const detail = e.items.length ? e.items.map(formatExerciseItem).join(' · ') : '';
     const minutes = e.minutes ? `${Math.round(e.minutes)} min` : '';
-    return { id: `exercise-${e.id}`, type: 'exercise', title: e.description, body: ['Burned', minutes, detail].filter(Boolean).join(' · '),
+    const unestimated = e.basis === 'quick-log-unestimated';
+    return { id: `exercise-${e.id}`, type: 'exercise', title: e.description, body: [unestimated ? 'Logged' : 'Burned', minutes, detail].filter(Boolean).join(' · '),
       date: chicagoDate(e.at), time: new Date(e.at).toISOString(), ts: e.at, calories: null, icon: '🏋️',
-      details: { kcal: e.kcal, minutes: e.minutes, items: e.items, source: `Logged in Cupcake · ${burnedLabel(e.kcal)} (estimated, above resting)` } };
+      details: { kcal: unestimated ? null : e.kcal, minutes: e.minutes || null, items: e.items,
+        source: unestimated ? 'Quick log · No burn estimate' : `Logged in Cupcake · ${burnedLabel(e.kcal)} (estimated, above resting)` } };
   });
 }
 
