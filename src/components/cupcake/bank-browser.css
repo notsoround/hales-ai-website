@@ -15,6 +15,7 @@
   gap: 6px;
   padding: 10px clamp(12px, 4vw, 22px) 14px;
   margin-top: 0;
+  scroll-margin-top: 78px;
 }
 .cc-bank-purchases .cc-bank-top {
   display: flex;
@@ -64,12 +65,72 @@
   font-size: .9rem;
 }
 .cc-app[data-entry=account] .cc-bank-choices > p { color: var(--cc-text-2); }
-.cc-bank-choices > :is(button, a) { scroll-margin-block: 90px 145px; }
-.cc-app[data-entry=account] .cc-bank-choices > .cc-bank-receipt-upload {
-  justify-content: center;
-  gap: 7px;
-  text-align: center;
+.cc-bank-purchases .cc-bank-search-tools,
+.cc-bank-purchases .cc-receipt-find-filters {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: stretch;
+  gap: 6px;
 }
+.cc-app[data-entry=account] .cc-bank-search-tools > :is(button, a) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 4px;
+  gap: 5px;
+  text-align: center;
+  font-size: .9rem;
+  scroll-margin-block: 90px 145px;
+}
+.cc-bank-purchases .cc-receipt-finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  gap: 5px;
+}
+.cc-bank-purchases .cc-receipt-finder label { position: relative; min-width: 0; display: grid; }
+.cc-bank-purchases .cc-receipt-finder label svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 11px;
+  color: var(--cc-text-2);
+  pointer-events: none;
+}
+.cc-app[data-entry=account] .cc-bank-purchases .cc-receipt-finder input { padding-inline: 35px 6px; }
+.cc-bank-purchases .cc-receipt-find-filters {
+  grid-template-columns: .8fr 1.4fr 1.2fr;
+  padding: 2px;
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--nx-ink) 5%, transparent);
+  gap: 2px;
+}
+.cc-app[data-entry=account] .cc-receipt-find-filters button {
+  min-width: 0;
+  color: var(--cc-text-2);
+  font-size: .78rem;
+  font-weight: 500;
+  border-radius: 11px;
+  padding: 2px;
+  min-height: 44px;
+}
+.cc-app[data-entry=account] .cc-receipt-find-filters [aria-pressed=true] {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--nx-a) 32%, transparent);
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  font-weight: 600;
+}
+.cc-app[data-entry=account] .cc-receipt-find-filters span { color: var(--nx-a); }
+.cc-bank-purchases .cc-receipt-finder .cc-receipt-archive-label { color: var(--nx-warm); }
+.cc-bank-purchases .cc-receipt-exclusions { color: var(--cc-text-2); font-size: .84rem; }
+.cc-bank-purchases .cc-receipt-exclusions :is(summary,a) {
+  cursor: pointer;
+  min-height: 44px;
+  line-height: 44px;
+}
+.cc-bank-purchases .cc-receipt-exclusions a { display: inline-block; color: var(--nx-a); }
+.cc-app[data-entry=account] .cc-receipt-finder p { margin: 0; font-size: .85rem; }
 .cc-app[data-entry=account] .cc-bank-purchases .cc-bank-purchase-row {
   min-width: 0;
   gap: 6px 10px;
@@ -89,9 +150,6 @@
 .cc-bank-purchases .cc-bank-state[data-linked=true] { color: var(--nx-good, var(--cc-text)); }
 .cc-bank-purchases .cc-bank-state svg { vertical-align: -.12em; margin-right: 4px; }
 .cc-bank-purchases .cc-bank-state span { color: var(--nx-warm, var(--cc-text)); }
-@media (max-width: 360px) {
-  .cc-bank-choices > :is(.cc-primary,.cc-secondary) { padding-inline: 8px; }
-}
 @media (max-height: 690px) and (max-width: 600px) {
   .cc-app[data-entry=account] .cc-receipts .cc-bank-purchases[data-purchase-detail] {
     gap: 2px;

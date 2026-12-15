@@ -5,6 +5,8 @@ import { prepareFoodImage } from './prepareFoodImage';
 import { MealCamera } from './MealCamera';
 import { captureLabel, queueAccountMealPhoto, RECEIPT_PHOTO_QUEUED, takeQueuedReceiptPhoto } from './accountMealPhotoHandoff';
 import { removeReviewPhoto } from './camera/localCaptureReview';
+import { Archive, RotateCcw } from 'lucide-react';
+import './receipt-photo-recovery.css';
 import { flushSync } from 'react-dom';
 import { captureStorageScope } from './personalStorage';
 import { purchaseLinkClick, receiptWorkspaceUrl } from './receiptNavigation';
@@ -32,6 +34,9 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   const [store] = useState(receiptDraftStore);
   const [generation] = useState(() => sessionSnapshot().generation);
   const [drafts, setDrafts] = useState<ReceiptPhotoIntent[]>([]);
+  const [archived, setArchived] = useState<ReceiptPhotoIntent[]>([]);
+  const [confirmBatch, setConfirmBatch] = useState<ReceiptPhotoIntent[] | null>(null);
+  const [recoveryNote, setRecoveryNote] = useState('');
   const [intent, setIntent] = useState<ReceiptPhotoIntent | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -54,8 +59,11 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     if (!alive.current) throw new DOMException('The receipt screen was closed.', 'AbortError');
   }, [generation]);
   const reloadDrafts = useCallback(async () => {
-    const rows = await store.list();
+    const photos = await store.snapshot();
     active();
+    const rows = photos.filter(row => !row.archivedAt);
+    setArchived(photos.filter(row => row.archivedAt).sort((a,b) => b.archivedAt! - a.archivedAt!));
+    setConfirmBatch(null);
     setDrafts(rows);
     return rows;
   }, [active, store]);
@@ -74,13 +82,19 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     takePhoto.current?.scrollIntoView({ block: 'center' });
   }, [focusUpload, loading]);
 
-  async function finishSavedDraft(original: ReceiptPhotoIntent, receiptId: string) {
-    const { receipt } = await accountData<{ receipt: SavedReceipt }>({ action: 'receipt_get', receiptId });
+  async function finishSavedDraft(original: ReceiptPhotoIntent, receiptId: string, compareOriginal = false) {
+    // A direct upload has server-side hash verification. A lost response needs independent evidence.
+    const { receipt, image } = await accountData<{ receipt: SavedReceipt; image?: string }>({
+      action: 'receipt_get', receiptId, ...(compareOriginal ? { includeImage: true } : {}),
+    });
     active();
+    if (compareOriginal && (!image || image.split(',')[1] !== original.image.split(',')[1])) {
+      throw Error('The saved original differs from this photo.');
+    }
     if (receipt?.id !== receiptId || !['saved_unread', 'extracting', 'extraction_failed', 'extracted', 'matched'].includes(receipt.status)) {
       throw Error('The saved receipt could not be confirmed.');
     }
-    await store.remove(original.request_id);
+    await store.removeConfirmed(original);
     active();
     void removeReviewPhoto(original.request_id, captureStorageScope()).catch(() => undefined);
     const remaining = await reloadDrafts();
@@ -103,7 +117,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
           (response.duplicate !== true && (receiptId !== requestedId || response.receipt.status !== 'saved_unread'))) {
         throw Error('The saved receipt could not be confirmed. Retry this same photo.');
       }
-      await finishSavedDraft(original, receiptId);
+      await finishSavedDraft(claimed, receiptId);
       setSaved({ id: receiptId, image: original.image });
       savedCallback.current(receiptId);
     } catch (cause) {
@@ -125,7 +139,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       if (!stored || stored.image !== original.image) throw Error('Reopen the pending photo to see its current version.');
       setIntent(stored);
       sending.current = false;
-      await upload(original);
+      await upload(stored);
     } catch (cause) {
       if (alive.current && sessionSnapshot().generation === generation) setError(cause instanceof Error ? cause.message : 'The receipt photo could not be prepared.');
     } finally { sending.current = false; if (alive.current) setBusy(false); }
@@ -138,7 +152,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     const receiptId = receiptIdFor(original.request_id);
     setChecking(true); setError('');
     try {
-      await finishSavedDraft(original, receiptId);
+      await finishSavedDraft(original, receiptId, true);
       setSaved({ id: receiptId, image: original.image });
       showReceipt(receiptId);
     } catch {
@@ -146,6 +160,28 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     } finally { sending.current = false; if (alive.current) setChecking(false); }
   }
 
+  async function filePhotos(rows: ReceiptPhotoIntent[], archive: boolean) {
+    if (!rows.length || sending.current || busy || checking) return;
+    sending.current = true;
+    setChecking(true); setError(''); setRecoveryNote('');
+    try {
+      active();
+      await store.setArchived(rows, archive);
+      active();
+      const pending = await reloadDrafts();
+      const focus = archive ? intent?.request_id : rows[0].request_id;
+      setIntent(pending.find(row => row.request_id === focus) || pending[pending.length - 1] || null);
+      setSaved(null);
+      setRecoveryNote(archive
+        ? (rows.length === 1 ? 'Photo archived on this device.' : rows.length + ' photos archived on this device.')
+        : 'Restored to pending. Nothing uploaded.');
+    } catch (e) {
+      if (alive.current && sessionSnapshot().generation === generation) {
+        setError(e instanceof Error ? e.message : 'Could not update these photos.');
+        setConfirmBatch(null);
+      }
+    } finally { sending.current = false; if (alive.current) setChecking(false); }
+  }
   const chooseRef = useRef(choose); chooseRef.current = choose;
   const uploadRef = useRef(upload); uploadRef.current = upload;
   useEffect(() => {
@@ -165,6 +201,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   const canCollapse = compact && !busy && !checking && !error && !cameraOpen;
   const collapsed = canCollapse && !focusUpload && !expanded && !saved;
   const toggle = (open: boolean) => {
+    setConfirmBatch(null); setRecoveryNote('');
     flushSync(() => {
       if (!open) setSaved(null);
       (onExpand ?? setExpanded)(open);
@@ -202,9 +239,18 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       </div>
     </div>}
     {error && <p role="alert" className="cc-error">{error}</p>}
-    {!collapsed && intent && <div>
-      <img className="cc-receipt-photo" src={intent.image} alt="Receipt photo waiting to save" />
-      <p className="cc-muted">{intent.localOnly ? 'On this device · ready to send.' : 'The original may already be saved. Open the receipt to check its details, or retry the same photo.'}</p>
+    {!collapsed && recoveryNote && <p className="cc-muted" role="status">{recoveryNote}</p>}
+    {!collapsed && intent && <div className="cc-photo-pending">
+      <div className="cc-photo-actions">
+        <strong>{drafts.length} pending</strong>
+        <button type="button" className="cc-text-button" disabled={checking || busy} onClick={() => void filePhotos([intent], true)}>
+          <Archive size={15} aria-hidden="true"/>Archive photo
+        </button>
+      </div>
+      <details className="cc-photo-pending-preview">
+        <summary><img className="cc-receipt-photo" src={intent.image} alt="Receipt photo waiting to save" /><span>Tap to zoom</span></summary>
+      </details>
+      <p className="cc-muted">{intent.localOnly ? 'On this device · ready to send.' : 'Save unconfirmed. Open receipt to check before retrying.'}</p>
       <div className="cc-action-row">
         <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void upload(intent)}>{intent.localOnly ? 'Send receipt photo' : 'Retry this photo'}</button>
         {intent.localOnly
@@ -212,9 +258,35 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
           : <button className="cc-secondary" type="button" disabled={busy || checking} onClick={() => void openPending(intent)}>{checking ? 'Checking…' : 'Open receipt'}</button>}
       </div>
     </div>}
-    {!collapsed && drafts.filter(row => row.request_id !== intent?.request_id).length > 0 && <details>
-      <summary>Other pending receipt photos ({drafts.filter(row => row.request_id !== intent?.request_id).length})</summary>
-      {drafts.filter(row => row.request_id !== intent?.request_id).map((row, index) => <button key={row.request_id} type="button" className="cc-text-button" disabled={busy || checking} onClick={() => { setIntent(row); setError(''); setSaved(null); }}>Pending photo {index + 1}</button>)}
+    {!collapsed && drafts.length > 1 && <>
+      <details className="cc-photo-shelf">
+        <summary>Other pending receipt photos ({drafts.length - 1})</summary>
+        <div className="cc-photo-tiles">{drafts.filter(row => row.request_id !== intent?.request_id).map((row, index) =>
+          <button key={row.request_id} type="button" disabled={busy || checking} onClick={() => {
+            setIntent(row); setError(''); setSaved(null); setRecoveryNote(''); setConfirmBatch(null);
+            recovery.current?.scrollIntoView({ block: 'start' });
+          }}>
+            <img src={row.image} alt="" loading="lazy"/>
+            <span>Photo {index + 1}</span>
+          </button>)}</div>
+      </details>
+      {confirmBatch ? <div className="cc-photo-batch" role="group" aria-label="Archive pending photos">
+        <p>Keep {confirmBatch.length} photos on this device? Restore them anytime under Archived photos. Nothing will be sent.</p>
+        <div className="cc-action-row">
+          <button type="button" className="cc-secondary" onClick={() => setConfirmBatch(null)} disabled={checking || busy}>Cancel</button>
+          <button type="button" className="cc-primary" onClick={() => void filePhotos(confirmBatch, true)} disabled={checking || busy}>Archive {confirmBatch.length} photos</button>
+        </div>
+      </div> : <button type="button" className="cc-text-button" disabled={busy || checking} onClick={() => setConfirmBatch(drafts)}>Archive all pending photos</button>}
+    </>}
+    {!collapsed && archived.length > 0 && <details className="cc-photo-shelf">
+      <summary>Archived photos ({archived.length})</summary>
+      <p className="cc-muted">Only on this device. Restoring a photo won’t upload it.</p>
+      <div className="cc-photo-tiles">{archived.map((row, index) =>
+        <button key={row.request_id} type="button" aria-label={'Restore photo ' + (index+1)} disabled={busy || checking}
+          onClick={() => void filePhotos([row], false)}>
+          <img src={row.image} loading="lazy" alt=""/>
+          <span><RotateCcw size={13} aria-hidden="true"/>Restore</span>
+        </button>)}</div>
     </details>}
   </section>;
 }

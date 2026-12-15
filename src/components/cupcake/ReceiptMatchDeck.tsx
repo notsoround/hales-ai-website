@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, HelpCircle, Link2, Minus, PartyPopper } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, HelpCircle, Link2, Minus, PartyPopper, Search } from 'lucide-react';
 import { libraryRequest } from './library';
 import { notifyDataChanged } from './dataChanges';
 import { dateText, purchaseMoney } from './bankPurchaseModel';
@@ -22,7 +22,7 @@ type Props = {
   /** False while the deck is off screen, so it does not search the bank for a receipt nobody is looking at. */
   active: boolean; receipts: Receipt[]; matchedCount: number; busy?: boolean;
   prepare: () => Promise<{ notice: string; incomplete: boolean }>;
-  onOpen: (receipt: Receipt, where: DeckOpen) => void;
+  onOpen: (receipt: Receipt, where: DeckOpen, transactionId?: string) => void;
   onCash: (receipt: Receipt) => void;
   onChanged: () => Promise<unknown>;
 };
@@ -51,9 +51,9 @@ async function findOptions(receipt: Receipt, prepare: Props['prepare']): Promise
           : review ? 'Review the saved details before linking this purchase.' : undefined,
       };
     });
-  for (const lead of data.suggestedPurchases || []) if (!lead.pending) options.push({ purchase: lead, kind: 'lead', why: 'Suggested bank purchase · review before linking', caution: 'This is a possible lead, not a verified match.' });
+  for (const lead of data.suggestedPurchases || []) if (!lead.pending && !lead.removed && !lead.matchedReceiptId && !lead.matchConflict) options.push({ purchase: lead, kind: 'lead', why: 'Check the merchant and total before linking.' });
   if (!options.length) for (const { purchase, sameMerchant, sameAmount } of await nearbyPurchases(fresh))
-    options.push({ purchase, kind: 'lead', caution: 'Similar saved purchase only. Review the amount, currency and purchase date before linking.', why: sameMerchant && sameAmount ? 'Same merchant name and amount' : sameMerchant ? 'Same merchant name' : 'Same amount' });
+    options.push({ purchase, kind: 'lead', why: sameMerchant && sameAmount ? 'Same merchant name and amount' : sameMerchant ? 'Same merchant name' : 'Same amount' });
   return { at: Date.now(), options };
 }
 
@@ -176,7 +176,7 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
           : <div className="cc-deck-side is-bank is-empty">
             <span className="cc-deck-label">Possible match</span>
             <strong className="cc-deck-name">{state.error ? 'Couldn’t check this one' : options.length ? 'None of those' : 'Nothing yet'}</strong>
-            <small>{state.error || (options.length ? 'Search your bank purchases for it, or mark the receipt as cash.' : 'No saved bank purchase has this merchant or amount. It may not have posted yet.')}</small>
+            <small>{state.error || (options.length ? 'Search your bank purchases for it, or mark the receipt as cash.' : 'Try a saved purchase or check after the charge posts.')}</small>
           </div>}
       </div>
 
@@ -190,17 +190,20 @@ export function ReceiptMatchDeck({ active, receipts, matchedCount, busy, prepare
       {error && <p className="cc-deck-caution" role="alert">{error}</p>}
 
       <div className="cc-deck-actions">
-        {option && option.kind !== 'exact' ? <button type="button" className="cc-secondary" disabled={saving || busy} data-receipt-control={receipt.id + '-review'} onClick={() => onOpen(receipt, option.kind === 'lead' ? 'manual' : 'reconcile')}>Review differences</button>
+        {option && option.kind !== 'exact' ? <button type="button" className="cc-secondary" disabled={saving || busy} data-receipt-control={receipt.id + '-review'} onClick={() => onOpen(receipt, option.kind === 'lead' ? 'manual' : 'reconcile', option.purchase.transactionId)}>Review differences</button>
           : option ? <button type="button" className="cc-primary" disabled={saving || busy} onClick={() => void confirm()}>{saving ? 'Linking…' : 'Yes, it’s a match'}</button>
           : state && !state.error ? <button type="button" className="cc-primary" disabled={busy} data-receipt-control={receipt.id + '-search-bank'} onClick={() => onOpen(receipt, 'manual')}>Search bank purchases</button>
           : state?.error ? <button type="button" className="cc-primary" onClick={() => load(receipt, true)}>Check again</button> : null}
         {option && <button type="button" className="cc-secondary" disabled={saving} onClick={() => { setError(''); setPick(all => ({ ...all, [receipt.id]: optionIndex + 1 })); }}>{optionIndex + 1 < options.length ? 'Not this one' : 'Not a match'}</button>}
+        {option && <button type="button" className="cc-secondary cc-deck-search" disabled={saving || busy}
+          aria-label="Search bank purchases" title="Search bank purchases" data-receipt-control={receipt.id + '-search'}
+          onClick={() => onOpen(receipt, 'manual')}><Search size={18} aria-hidden="true" /></button>}
         {!option && options.length > 0 && <button type="button" className="cc-secondary" onClick={() => setPick(all => ({ ...all, [receipt.id]: 0 }))}>Show them again</button>}
         {several && !option && <button type="button" className="cc-secondary" onClick={() => go(1)}>Next receipt</button>}
       </div>
       <div className="cc-deck-more">
         <button type="button" className="cc-text-button" data-receipt-control={receipt.id + '-open'} onClick={() => onOpen(receipt, 'receipt')}>Open receipt</button>
-        <button type="button" className="cc-text-button" data-receipt-control={receipt.id + '-search'} onClick={() => onOpen(receipt, 'manual')}>Search myself</button>
+        {state?.error && <button type="button" className="cc-text-button" data-receipt-control={receipt.id + '-search'} onClick={() => onOpen(receipt, 'manual')}>Search bank purchases</button>}
         <button type="button" className="cc-text-button" disabled={saving || busy} onClick={() => { setLastMatched(''); onCash(receipt); }}>Paid with cash</button>
       </div>
     </div>

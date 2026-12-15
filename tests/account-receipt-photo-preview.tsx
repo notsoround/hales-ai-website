@@ -33,7 +33,7 @@ window.fetch = async (input, init) => {
   }
   if (url.pathname.endsWith('/data') && body.action === 'receipt_get') {
     const receipt = data.get(owner.account_id + ':' + body.receiptId);
-    return response(receipt ? { ok: true, receipt } : { ok: false }, receipt ? 200 : 404);
+    return response(receipt ? { ok: true, receipt, image: body.includeImage ? receipt.image : undefined } : { ok: false }, receipt ? 200 : 404);
   }
   throw Error('Unexpected synthetic request: ' + url.pathname);
 };

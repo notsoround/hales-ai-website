@@ -113,6 +113,11 @@ try {
       await bank.getByText('Possible match · 1 of 2').waitFor();   // found by merchant and amount although the automatic search suggested nothing
       await deck.getByText('Same merchant name and amount', { exact: false }).first().waitFor();
       await tidy(page, 'deck leads');
+      if (width === 384) {
+        const nav = await page.locator('nav.cc-nav').boundingBox();
+        const magnifier = await deck.getByRole('button',{name:'Search bank purchases'}).boundingBox();
+        assert.ok(magnifier && nav && magnifier.y + magnifier.height <= nav.y, 'browse is visible even with several receipts');
+      }
       await deck.getByRole('button', { name: 'Next receipt' }).click();
       await card.getByText('Cash only fixture').waitFor();
       await bank.getByText('Nothing yet').waitFor();
@@ -123,7 +128,10 @@ try {
       await page.keyboard.press('ArrowRight');
       await card.getByText('Cash only fixture').waitFor();
       // Swipe back with a finger or a mouse drag.
-      const box = await deck.locator('.cc-deck-pair').boundingBox();
+      await bank.getByText('Nothing yet').waitFor();
+      const pair = deck.locator('.cc-deck-pair');
+      await pair.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+      const box = await pair.boundingBox();
       await page.mouse.move(box.x + 40, box.y + 20); await page.mouse.down(); await page.mouse.move(box.x + 180, box.y + 24, { steps: 4 }); await page.mouse.up();
       await card.getByText('Marina Market').first().waitFor();
       // Both tries exhausted: the card offers search instead of a dead end.
@@ -137,13 +145,21 @@ try {
       await deck.getByRole('button', { name: 'Show them again' }).click();
       assert.equal(await deck.getByRole('button', { name: 'Yes, it’s a match' }).count(), 0);
       await deck.getByRole('button', { name: 'Review differences' }).click();
+      const review = workspace.getByRole('region', { name: 'Confirm a manual match' });
+      await review.waitFor();
+      assert.match(await review.innerText(), /Ref c-a-1041/);
+      assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms), []);
+      await tidy(page, 'lead selected');
+      await review.getByRole('button', { name: 'Choose another purchase' }).click();
       const manual = workspace.getByRole('search', { name: 'Find a bank purchase' });
       await manual.waitFor();
-      assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms), []);
+      const first = workspace.locator('button.cc-bank-purchase-row').filter({hasText:'1041'});
+      await first.waitFor();
+      await tidy(page, 'recent purchases');
+      assert.equal(await workspace.locator('button.cc-bank-purchase-row:disabled').filter({hasText:'Already linked'}).count(),1);
       await manual.getByRole('searchbox').fill('marina');
       await manual.getByRole('button', { name: 'Search purchases' }).click();
-      await workspace.locator('button.cc-bank-purchase-row').filter({hasText:'1041'}).click();
-      const review = workspace.getByRole('region', { name: 'Confirm a manual match' });
+      await first.click();
       await review.getByRole('button', { name: 'Confirm this match' }).click();
       assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms), ['synthetic-a-1041']);
       await workspace.getByRole('button', { name: 'Close receipt' }).click();
@@ -165,9 +181,52 @@ try {
       assert.equal(await deck.getByRole('button', {name:'Yes, it’s a match'}).count(), 0);
       const review = deck.getByRole('button', {name:'Review differences'});
       assert.equal(await review.evaluate(el=>el.classList.contains('cc-primary')),false);
+      await deck.getByRole('button', {name:'Not this one'}).click();
       await review.click();
-      await workspace.getByRole('search', {name:'Find a bank purchase'}).waitFor();
+      const picked = workspace.getByRole('region', { name:'Confirm a manual match' });
+      await picked.waitFor();
+      assert.match(await picked.innerText(), /Ref c-b-1042/);
+      assert.match(await picked.innerText(), /Amount differs/);
+      assert.match(await picked.innerText(), /13 days apart/);
+      await tidy(page, 'weak lead selected');
       assert.deepEqual(await page.evaluate(()=>window.receiptNavFixture.confirms),[]);
+      assert.deepEqual(failures,[]); await context.close();
+    }
+
+    if (width === 320 || width === 384) {
+      // Browsing a suggested candidate preserves its identity, even before acknowledgment.
+      const { context, page, workspace, deck, failures } = await open('picker');
+      await deck.getByRole('button',{name:'Not this one'}).click();
+      await deck.getByRole('button',{name:'Review differences'}).click();
+      const checked = workspace.getByRole('radio',{checked:true});
+      await checked.waitFor();
+      assert.match(await checked.evaluate(e => e.closest('label').innerText), /1042/);
+      assert.equal(await workspace.getByRole('button',{name:'Confirm selected match'}).isDisabled(), true);
+      await workspace.getByRole('button',{name:'Close receipt'}).click();
+      await deck.getByRole('button',{name:'Search bank purchases'}).click();
+      const manual = workspace.getByRole('search',{name:'Find a bank purchase'});
+      const rows = workspace.getByRole('group',{name:'Matching bank purchases'});
+      const row = ref => rows.getByRole('button').filter({hasText:ref});
+      await row('1041').waitFor();
+      for (const reason of ['Pending','Already linked','Removed by bank','Link needs review'])
+        assert.equal(await row(reason).isDisabled(),true,reason+' may not be linked');
+      await rows.getByRole('button',{name:'Show more results'}).click();
+      await row('1042').waitFor();
+      assert.equal(await row('1041').count(),1,'repeated rows from pagination stay unique');
+      for (const [label,term,count] of [['Amount','24.00',2],['Merchant','Marina Market',2],['Date',new Date().toISOString().slice(0,10),3]]) {
+        const chip = manual.getByRole('button',{name:label});
+        assert.equal(await chip.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.clientHeight <= 46),true,label+' shortcut fits');
+        await chip.click();
+        await manual.getByRole('button',{name:label,pressed:true}).waitFor();
+        assert.equal(await manual.getByRole('searchbox').inputValue(),term);
+        assert.equal(await rows.getByRole('button').count(),count);
+      }
+      await row('1042').click();
+      await workspace.getByRole('button',{name:'Back to results'}).click();
+      await row('1042').and(page.locator(':focus')).waitFor();
+      await manual.getByRole('searchbox').fill('changed');
+      assert.equal(await rows.count(),0,'changing the search removes stale selectable rows');
+      assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms),[]);
       assert.deepEqual(failures,[]); await context.close();
     }
 

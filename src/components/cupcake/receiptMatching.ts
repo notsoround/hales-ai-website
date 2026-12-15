@@ -8,7 +8,7 @@ export type Receipt = {
   merchant: string | null; date: string | null; currency: string | null; total: number | null;
   grandTotal?: number | null; subtotal?: number | null; totalIncludesTip?: boolean | null;
   tax: number | null; tip: number | null; lineItems: LineItem[]; matchedTransactionId: string | null;
-  matchRevision?: number; expectedTotal?: number | null; amountBasis?: string; amountWarning?: string | null; alternativeTotalWithTip?: number | null;
+  reviewArchivedAt?: string; matchRevision?: number; expectedTotal?: number | null; amountBasis?: string; amountWarning?: string | null; alternativeTotalWithTip?: number | null;
   printedPaymentMethod?: 'card' | 'cash' | 'mixed' | 'other' | null; matchMethod?: 'automatic' | 'confirmed' | null; paymentMethod?: string | null; paidWithCash?: boolean | null;
 };
 export type Candidate = {

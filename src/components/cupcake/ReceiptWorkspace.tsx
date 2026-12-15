@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Banknote, CheckCircle2, ChevronRight, Package, ShoppingBasket, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Banknote, CheckCircle2, ChevronRight, Package, Search, ShoppingBasket, X } from 'lucide-react';
 import { libraryRequest } from './library';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { AccountReceiptPhoto } from './AccountReceiptPhoto';
@@ -22,7 +22,7 @@ import './receipts.css';
 
 registerPantryStorage(personalStorage);
 
-type ReceiptFilter = 'unmatched' | 'matched' | 'cash' | 'all';
+type ReceiptFilter = 'archived' | 'unmatched' | 'matched' | 'cash' | 'all';
 const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
 const PANTRY_ROUTED_KEY = 'cupcake-receipt-pantry-routed-v1';
 
@@ -55,6 +55,7 @@ const dateLabel = (value: string | null | undefined) => dayText(value) || 'Date 
 function receiptState(receipt: Receipt, matched: boolean, cash: boolean) {
   if (matched) return 'Matched';
   if (cash) return 'Cash';
+  if (receipt.reviewArchivedAt) return 'Archived';
   if (receipt.status === 'saved_unread') return 'Awaiting reading';
   if (receipt.status === 'extraction_failed') return 'Needs another read';
   if (receipt.status === 'extracting') return 'Reading';
@@ -97,6 +98,9 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const [pantryRoutedIds, setPantryRoutedIds] = useState<Set<string>>(() => readIdSet(PANTRY_ROUTED_KEY));
   const [pantryNotice, setPantryNotice] = useState('');
   const [uploadExpanded, setUploadExpanded] = useState(false);
+  const [reviewSelection, setReviewSelection] = useState<string[] | null>(null);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const savingReview = useRef(false);
   const [filterChoice, setFilterChoice] = useState<ReceiptFilter | null>(null);
   const [route, setRoute] = useState(currentReceiptRoute);
   const [bankListOpened, setBankListOpened] = useState(false);
@@ -117,24 +121,25 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const isMatched = useCallback((r: Receipt) => r.status === 'matched' || !!r.matchedTransactionId, []);
   const isCash = useCallback((r: Receipt) => !isMatched(r) && (r.paymentMethod === 'cash' || r.paidWithCash === true || cashIds.has(r.id)), [cashIds, isMatched]);
   const counts = useMemo(() => {
-    let unmatched = 0, matched = 0, cash = 0;
+    let unmatched = 0, matched = 0, cash = 0, archived = 0;
     for (const r of receipts) {
       if (isMatched(r)) matched++;
       else if (isCash(r)) cash++;
+      else if (r.reviewArchivedAt) archived++;
       else unmatched++;
     }
-    return { unmatched, matched, cash, all: receipts.length };
+    return { unmatched, matched, cash, archived, all: receipts.length };
   }, [receipts, isMatched, isCash]);
   const activeFilter: ReceiptFilter = filterChoice ?? (counts.unmatched > 0 ? 'unmatched' : 'all');
   const visibleReceipts = useMemo(() => receipts.filter(r => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'matched') return isMatched(r);
     if (activeFilter === 'cash') return isCash(r);
-    return !isMatched(r) && !isCash(r);
+    return !isMatched(r) && !isCash(r) && (activeFilter === 'archived' ? !!r.reviewArchivedAt : !r.reviewArchivedAt);
   }), [receipts, activeFilter, isMatched, isCash]);
 
   // Receipts the deck can match right now: read, not yet linked, not cash, and with an amount to compare.
-  const deckReceipts = useMemo(() => receipts.filter(r => r.status === 'extracted' && !isMatched(r) && !isCash(r) && expectedTotal(r) != null), [receipts, isMatched, isCash]);
+  const deckReceipts = useMemo(() => receipts.filter(r => !r.reviewArchivedAt && r.status === 'extracted' && !isMatched(r) && !isCash(r) && expectedTotal(r) != null), [receipts, isMatched, isCash]);
 
   const toggleCash = (receipt: Receipt) => {
     if (isMatched(receipt)) return;
@@ -185,6 +190,31 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const resetMatches = useCallback(() => {
     clearResults(); setUnlinkPrompt(false); setReconciling(false); setManual(false);
   }, [clearResults]);
+  const reviewable = visibleReceipts.filter(r => r.status === 'extracted' && !isMatched(r) && !isCash(r) &&
+    r.printedPaymentMethod !== 'cash' && !r.reviewArchivedAt).slice(0, 50);
+  async function changeReview(receiptIds: string[], archived: boolean) {
+    if (busy || savingReview.current || !receiptIds.length) return;
+    savingReview.current = true;
+    work(true); setError(''); setReviewNotice('');
+    try {
+      const data = await accountData<{ receipts: Receipt[] }>({ action: 'receipt_review_archive', receiptIds, archived });
+      const rows = data.receipts;
+      if (!Array.isArray(rows) || rows.length !== receiptIds.length ||
+          !rows.every((row, i) => row.id === receiptIds[i] && !!row.reviewArchivedAt === archived)) throw Error('Receipt status could not be confirmed.');
+      const latest = new Map(rows.map(r => [r.id, r]));
+      setReceipts(current => current.map(r => latest.get(r.id) ?? r));
+      setSelected(current => current && (latest.get(current.id) ?? current));
+      setReviewSelection(null);
+      setReviewNotice(archived ? (rows.length === 1 ? 'Receipt archived.' : rows.length + ' receipts archived.') : 'Receipt restored to Unmatched.');
+      setStatus('');
+      setFilterChoice(archived ? 'archived' : 'unmatched');
+      notifyDataChanged('purchase');
+    } catch {
+      setReviewSelection(null);
+      setError('Couldn’t confirm the change. Refresh Receipts to check the latest status.');
+    } finally { savingReview.current = false; work(false); }
+  }
+
   const refreshBank = useCallback(() => {
     if (!ACCOUNT_SESSIONS) return Promise.resolve({ notice: '', incomplete: false });
     if (bankRefresh.current) return bankRefresh.current;
@@ -278,11 +308,14 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     navigate({ receipt: receipt.id });
   };
   // From the match deck: open the full receipt, optionally straight into its reconcile or manual-search step.
-  const openFromDeck = (receipt: Receipt, where: DeckOpen) => {
+  const openFromDeck = (receipt: Receipt, where: DeckOpen, transactionId?: string) => {
     openReceipt(receipt);
     if (where === 'receipt') return;
     setReconciling(true);
-    if (where === 'manual') setManual(true); else void findMatches(receipt);
+    if (where === 'manual') {
+      setLeadId(transactionId);
+      setManual(true);
+    } else void findMatches(receipt, transactionId);
   };
   const photoSaved = async (receiptId: string) => {
     const version = ++selectionVersion.current;
@@ -342,7 +375,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     } catch (e) { if (selectionVersion.current === version) setError((e as Error).message); }
     finally { work(false); }
   }
-  async function findMatches(receipt: Receipt) {
+  async function findMatches(receipt: Receipt, preferredId?: string) {
     const version = selectionVersion.current;
     const context = currentReceiptRoute();
     const stillHere = () => {
@@ -358,12 +391,15 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
       if (data.receipt.matchedTransactionId) { setSelected(data.receipt); resetMatches(); setStatus(''); return; }
       const target = ACCOUNT_SESSIONS && !route.manual && route.receipt === receipt.id ? route.transaction : undefined;
       const options = target ? data.candidates.filter(item => item.transactionId === target) : data.candidates;
+      const preferred = preferredId && options.find(item => item.transactionId === preferredId);
+      if (preferred) options.sort((a, b) => Number(b === preferred) - Number(a === preferred));
       const others = ACCOUNT_SESSIONS && !target && !options.length && !data.suggestedPurchases?.length ? await nearbyPurchases(data.receipt) : [];
       if (!stillHere()) return;
       setNearby(others);
       setSelected(data.receipt); setCandidates(options); setLeads(data.suggestedPurchases || []); setBankNotice(notice);
       setCoverage(incomplete ? { ...data.coverage, complete: false } : data.coverage || { complete: false, warnings: ['Search coverage was not provided. Refresh before choosing a different amount.'] });
       setSummary(target ? null : data.matchSummary || null); setSearchedAt(Date.now());
+      if (preferred && !preferred.pending) setChoice(preferred.transactionId);
       if (target) {
         setChoice(options.length === 1 && !options[0].pending ? target : '');
         setStatus(options.length ? 'Compare this receipt with the selected bank purchase before confirming.' : 'This purchase is unavailable for matching with this receipt.');
@@ -445,7 +481,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
     const receiptId = route.receipt, version = selectionVersion.current;
     setReconciling(true); setManual(!!route.manual);
     if (route.manual) {
-      clearResults(); setStatus('');
+      clearResults(); setLeadId(reverseId); setStatus('');
       return;
     }
     void libraryRequest<MatchResponse>({ action: 'receipt_match_candidates', receiptId }).then(data => {
@@ -493,9 +529,10 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const panelOpen = !!selected && ACCOUNT_SESSIONS && reconciling && !selected.matchedTransactionId && !selectedIsCash && !['saved_unread', 'extracting', 'extraction_failed'].includes(selected.status);
   const step = panelOpen && manual ? 'manual' : panelOpen ? 'reconcile' : 'receipt';
   const hasSuggestions = searched && (candidates.length + leads.length + nearby.length > 0);
-  const backLabel = step === 'manual' ? (hasSuggestions ? 'Back to suggestions' : 'Back to reconcile') : step === 'reconcile' ? 'Back to receipt' : route.transaction ? 'Back to bank purchase' : 'Close receipt';
+  const directBankReview = step === 'manual' && !!route.manual && !!route.transaction;
+  const backLabel = directBankReview ? 'Back to bank purchase' : step === 'manual' ? (hasSuggestions ? 'Back to suggestions' : 'Back to reconcile') : step === 'reconcile' ? 'Back to receipt' : route.transaction ? 'Back to bank purchase' : 'Close receipt';
   const stepBack = () => {
-    if (!selected || step === 'receipt') { goBack(); return; }
+    if (!selected || step === 'receipt' || directBankReview) { goBack(); return; }
     if (step === 'manual') { setManual(false); if (!searched && !busy && canSearch) void findMatches(selected); return; }
     setManual(false); setLeadId(undefined); setReconciling(false);
   };
@@ -533,31 +570,42 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
       </div>}
     </div>
     {(bankListOpened || bankListVisible) && <div hidden={!bankListVisible}><BankPurchaseBrowser onNavigate={navigate} onBack={goBack} /></div>}
-    {active && bankView && route.transaction && <BankPurchaseBrowser key={route.transaction} transaction={route.transaction} cashReceiptIds={cashIds} onNavigate={navigate} onBack={goBack} />}
+    {active && bankView && route.transaction && <BankPurchaseBrowser key={route.transaction} transaction={route.transaction} returnTarget={returnControl.current} cashReceiptIds={cashIds} onNavigate={navigate} onBack={goBack} />}
     {!bankView && <>
     {error && <div className="cc-error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss error">×</button></div>}
     <div hidden={receiptDetail}>
     {!listLoading && !listFailed && receipts.length > 0 && (
       <div className="cc-receipt-status-bar">
-        <div className="cc-receipt-filters" role="group" aria-label="Filter saved receipts">
+        <div className="cc-receipt-filters" data-with-archive={counts.archived > 0 || activeFilter === 'archived' || undefined} role="group" aria-label="Filter saved receipts">
           {([
             ['unmatched', 'Unmatched', counts.unmatched],
             ['matched', 'Matched', counts.matched],
             ['cash', 'Cash', counts.cash],
+            ...(counts.archived || activeFilter === 'archived' ? [['archived', 'Archived', counts.archived] as const] : []),
             ['all', 'All', counts.all],
           ] as const).map(([key, label, count]) => (
-            <button key={key} type="button" aria-pressed={activeFilter === key} onClick={() => { setFilterChoice(key); toggleUpload(false); }}>
+            <button key={key} type="button" aria-pressed={activeFilter === key} onClick={() => { setFilterChoice(key); toggleUpload(false); setReviewSelection(null); setReviewNotice(''); }}>
               {label}<span>{count}</span>
             </button>
           ))}
         </div>
       </div>
     )}
+    {reviewNotice && <p className="cc-muted" role="status">{reviewNotice}</p>}
     {ACCOUNT_SESSIONS && !listFailed && <ReceiptMatchDeck active={active && !receiptDetail && (filterChoice === null || activeFilter === 'unmatched')} receipts={deckReceipts} matchedCount={counts.matched} busy={busy} prepare={refreshBank} onOpen={openFromDeck} onCash={toggleCash} onChanged={refresh} />}
     <div className={ACCOUNT_SESSIONS && activeFilter !== 'unmatched' ? 'cc-receipt-sr-only' : 'cc-receipt-saved-heading'}>
       <h3>Saved receipts</h3>
       {!listLoading && !listFailed && <span className="cc-muted">{visibleReceipts.length} of {receipts.length}</span>}
     </div>
+    {ACCOUNT_SESSIONS && !listFailed && activeFilter === 'unmatched' && reviewable.length > 0 &&
+      (reviewSelection ? <div className="cc-photo-batch" role="group" aria-label="Archive saved receipts">
+        <p>Move {reviewSelection.length} to Archived? Photos and purchases stay saved. You can restore them anytime.</p>
+        <div className="cc-action-row">
+          <button type="button" disabled={busy} className="cc-secondary" onClick={() => setReviewSelection(null)}>Cancel</button>
+          <button type="button" disabled={busy} className="cc-primary" onClick={() => void changeReview(reviewSelection, true)}>Archive {reviewSelection.length}</button>
+        </div>
+      </div> : <button className="cc-text-button cc-archive-reviewed" disabled={busy || listLoading} type="button"
+          onClick={() => setReviewSelection(reviewable.map(r => r.id))}><Archive size={15} aria-hidden="true"/>Archive {reviewable.length} from review</button>)}
     {listLoading && !receipts.length ? <p className="cc-muted" role="status">Loading receipts…</p> : listFailed && !receipts.length ? <div><p className="cc-muted">Receipts could not load.</p><button className="cc-secondary" onClick={() => void refresh().catch(e => setError((e as Error).message))}>Retry</button></div> : !receipts.length ? <p className="cc-muted">Your saved receipts will appear here.</p> : !visibleReceipts.length ? <div className="cc-receipt-filter-empty"><p className="cc-muted">{activeFilter === 'unmatched' ? 'All saved receipts are matched or marked cash.' : activeFilter === 'cash' ? 'No receipts marked as paid with cash.' : 'No matched receipts yet.'}</p><button type="button" className="cc-secondary" onClick={() => setFilterChoice('all')}>Show all receipts ({counts.all})</button></div> : <div className="cc-receipt-saved">{visibleReceipts.map(receipt => {
       const cash = isCash(receipt), matched = isMatched(receipt);
       const badgeLabel = receiptState(receipt, matched, cash);
@@ -580,7 +628,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
         <button type="button" className="cc-text-button cc-receipt-back" onClick={stepBack}>{step === 'receipt' && !route.transaction ? <X size={15} aria-hidden="true" /> : <ArrowLeft size={15} aria-hidden="true" />}{backLabel}</button>
         {step !== 'receipt' && <button type="button" className="cc-receipt-x" aria-label="Close receipt" title="Close receipt" onClick={goBack}><X size={18} aria-hidden="true" /></button>}
       </div>
-      <div className="cc-receipt-heading"><div><span className="cc-kind">Saved receipt · {searched && !reconciling && !candidates.length && !isMatched(selected) && !selectedIsCash ? 'No bank match yet' : receiptState(selected, isMatched(selected), selectedIsCash)}</span><h3 ref={merchantHeading} tabIndex={-1}>{selected.merchant || 'Merchant not read'}</h3><p className="cc-muted cc-receipt-fact"><FactText fact={whileChecking(dateFact)} /></p></div><div className="cc-receipt-total"><small>Expected charge</small><strong>{amountFact.text}</strong>{whileChecking(amountFact).tag && <span className="cc-receipt-tag">{amountFact.tag}</span>}</div></div>
+      <div className="cc-receipt-heading"><div><span className="cc-kind">Saved receipt · {!selected.reviewArchivedAt && searched && !reconciling && !candidates.length && !isMatched(selected) && !selectedIsCash ? 'No bank match yet' : receiptState(selected, isMatched(selected), selectedIsCash)}</span><h3 ref={merchantHeading} tabIndex={-1}>{selected.merchant || 'Merchant not read'}</h3><p className="cc-muted cc-receipt-fact"><FactText fact={whileChecking(dateFact)} /></p></div><div className="cc-receipt-total"><small>Expected charge</small><strong>{amountFact.text}</strong>{whileChecking(amountFact).tag && <span className="cc-receipt-tag">{amountFact.tag}</span>}</div></div>
       {ACCOUNT_SESSIONS && ['saved_unread', 'extracting', 'extraction_failed'].includes(selected.status) ? <AccountReceiptReader key={selected.id} receiptId={selected.id} autoStart={autoReadId === selected.id} canStart={selected.status !== 'extracting'} onFinished={() => void readingFinished(selected.id)}/> : selected.status === 'extraction_failed' ? <><p className="cc-notice">The photo is saved. Reading it needs another try.</p><button className="cc-primary" disabled={busy} onClick={() => void retry()}>Retry saved receipt</button></> : selected.matchedTransactionId ? <div className="cc-receipt-confirmed"><strong>{selected.matchMethod === 'automatic' ? 'Automatically matched to a bank purchase.' : selected.matchMethod === 'confirmed' ? 'Matched to the transaction you confirmed.' : 'Matched to a bank purchase.'}</strong>
         {bank && <p className="cc-receipt-bank-line">Bank purchase: {bank.merchant || 'Merchant unavailable'} · {bank.authorizedDate && bank.authorizedDate !== bank.date && <>Bought {dateText(bank.authorizedDate)} · </>}{bank.pending ? 'Pending' : 'Posted'} {dateText(bank.date)} · <span className="cc-receipt-nowrap">{purchaseMoney(bank.amount, bank.currency)}</span> · <span className="cc-receipt-nowrap">Ref {bank.transactionId.slice(-8)}</span></p>}
         {ACCOUNT_SESSIONS && <a className="cc-secondary" href={receiptWorkspaceUrl({transaction:selected.matchedTransactionId})} onClick={e => purchaseLinkClick(e, () => navigate({ transaction: selected.matchedTransactionId! }))}>Open matched bank purchase</a>}<details className="cc-receipt-evidence cc-receipt-source"><summary>Bank reference</summary><code>{selected.matchedTransactionId}</code></details>
@@ -597,8 +645,16 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
           }}>
           Reconcile
         </button>}
+        {ACCOUNT_SESSIONS && !reconciling && selected.status === 'extracted' && !isMatched(selected) && !selectedIsCash && selected.printedPaymentMethod !== 'cash' &&
+          <button type="button" className="cc-text-button" disabled={busy} onClick={() => void changeReview([selected.id], !selected.reviewArchivedAt)}>
+            {selected.reviewArchivedAt ? <><ArchiveRestore size={16} aria-hidden="true"/>Restore to Unmatched</> : <><Archive size={16} aria-hidden="true"/>Archive receipt</>}
+          </button>}
         {(!ACCOUNT_SESSIONS || reconciling) && <section id={panelId} className="cc-receipt-reconcile" aria-label={manual ? 'Find a purchase manually' : 'Reconcile receipt'}>
           {!manual && <>
+            {ACCOUNT_SESSIONS && <button type="button" className="cc-secondary cc-receipt-browse" disabled={busy}
+              aria-label="Find a purchase manually" onClick={() => { setLeadId(undefined); setManual(true); setChoice(''); setAcknowledged(false); setStatus(''); }}>
+              <Search size={16} aria-hidden="true" /> Browse bank purchases
+            </button>}
             {busy && !searched && <p className="cc-muted" role="status">Looking for the bank purchase…</p>}
             {!completeDetails && <p className="cc-muted">{canSearch ? 'Checking the merchant and printed amount. Review the bank date and currency before linking.' : 'Choose a saved purchase manually. This receipt needs more detail for a suggested match.'}</p>}
             {selected.amountWarning && <p className="cc-receipt-caution">{selected.amountWarning}</p>}
@@ -614,11 +670,11 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
                 <strong>{purchaseMoney(p.amount, p.currency)}</strong>
               </button>)}
               {nearbyTwins.size > 0 && <p className="cc-receipt-hint cc-receipt-twins">{LOOK_ALIKE_NOTE}</p>}
-              {ACCOUNT_SESSIONS && !leads.length && !candidates.length && !nearby.length && <p className="cc-muted">No saved bank purchase has this receipt’s merchant name or amount. Search for another detail, or check again after the charge posts.</p>}
+              {ACCOUNT_SESSIONS && !leads.length && !candidates.length && !nearby.length && <p className="cc-muted">Browse recent purchases or check again after the charge posts.</p>}
               {bankNotice && <p className="cc-muted">{bankNotice}</p>}
               {!!exactCandidates.length && <fieldset className="cc-receipt-options"><legend>Exact amount transactions</legend>{candidateList(exactCandidates)}</fieldset>}
               {ACCOUNT_SESSIONS && candidateTwins.size > 0 && <p className="cc-receipt-hint cc-receipt-twins">{LOOK_ALIKE_NOTE}</p>}
-              {!!otherCandidates.length && <details className="cc-receipt-alternatives" open={!exactCandidates.length}><summary>Other transactions to review ({otherCandidates.length})</summary><p className="cc-muted">These amounts or currencies differ. Review the receipt’s final total and the bank’s settled charge before linking.</p><fieldset className="cc-receipt-options"><legend className="cc-receipt-sr-only">Other transactions to review</legend>{candidateList(otherCandidates)}</fieldset></details>}
+              {!!otherCandidates.length && <details className="cc-receipt-alternatives" open={!exactCandidates.length || otherCandidates.some(item => item.transactionId === choice)}><summary>Other transactions to review ({otherCandidates.length})</summary><p className="cc-muted">These amounts or currencies differ. Review the receipt’s final total and the bank’s settled charge before linking.</p><fieldset className="cc-receipt-options"><legend className="cc-receipt-sr-only">Other transactions to review</legend>{candidateList(otherCandidates)}</fieldset></details>}
 
               {selectedCandidate && <div className="cc-receipt-confirm"><p>Selected <strong>{selectedCandidate.merchant || 'Merchant unavailable'}</strong> · {money(selectedCandidate.amount, selectedCandidate.currency)} · {dateLabel(selectedCandidate.authorizedDate || selectedCandidate.date)}</p>{needsReview(selectedCandidate, selected, coverage) && <label className="cc-receipt-ack"><input type="checkbox" checked={acknowledged} disabled={busy} onChange={e => setAcknowledged(e.target.checked)} /><span>I reviewed the amount, tip, date, merchant and search coverage. This is the purchase on my receipt.</span></label>}<button className="cc-primary" disabled={busy || selectedCandidate.pending || needsReview(selectedCandidate, selected, coverage) && !acknowledged} onClick={() => void confirm()}>Confirm selected match</button></div>}
               <details className="cc-receipt-evidence cc-receipt-search-info">
@@ -629,13 +685,12 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
               </details>
             </div>}
             <div className="cc-receipt-more-actions">
-              {ACCOUNT_SESSIONS && <button type="button" className="cc-secondary" disabled={busy} onClick={() => { setLeadId(undefined); setManual(true); setChoice(''); setAcknowledged(false); setStatus(''); }}>Find a purchase manually</button>}
               {canSearch && <button type="button" className={ACCOUNT_SESSIONS ? 'cc-text-button' : 'cc-primary'} disabled={busy} onClick={() => void findMatches(selected)}>{searched ? 'Refresh matches' : ACCOUNT_SESSIONS ? 'Retry bank search' : 'Find transaction matches'}</button>}
               <button type="button" className="cc-text-button cc-receipt-cash-btn" disabled={busy} onClick={() => toggleCash(selected)}><Banknote size={16} aria-hidden="true" />Paid with Cash</button>
             </div>
           </>}
           {manual && <>
-            <ManualPurchasePicker receipt={selected} initialTransaction={leadId || (route.manual ? route.transaction : undefined)} onMatched={() => void manualMatchSaved(selected.id)} />
+            <ManualPurchasePicker receipt={selected} key={selected.id} initialTransaction={leadId} onMatched={() => void manualMatchSaved(selected.id)} />
           </>}
         </section>}
       </>}

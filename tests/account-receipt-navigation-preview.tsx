@@ -7,10 +7,11 @@ const transactions = ['synthetic-a-1041', 'synthetic-b-1042', 'synthetic-c-1043'
 const original = { id: receiptId, merchant: 'Marina Market', date: today, createdAt: today + 'T11:00:00Z', subtotal: 21, tax: 1, total: 22, tip: 2, totalIncludesTip: false, grandTotal: 24, currency: 'USD', lineItems: [{ description:'Lunch',quantity:1,amount:24 }], status: 'extracted' };
 const standard = { id: matchedAtStart, merchant: 'Harbor Bakery', date: today, createdAt: today + 'T08:00:00Z', total: 8, currency:'USD',tax:null,tip:null,lineItems:[{description:'Feta croissant',quantity:1,amount:8}],status:'matched',matchedTransactionId:transactions[2],matchMethod:'automatic' };
 const partial = new URLSearchParams(location.search).get('reconcile') === 'partial';
+const picker = new URLSearchParams(location.search).get('reconcile') === 'picker';
 const weak = new URLSearchParams(location.search).get('reconcile') === 'weak';
 const oldDay = new Date(Date.parse(today + 'T12:00:00Z') - 13 * 86400000).toISOString().slice(0, 10);
 const chosen = () => sessionStorage.getItem('synthetic-receipt-match');
-const receipts = () => [{ ...original, ...(partial && {date:null, currency:null}), status: chosen() ? 'matched' : 'extracted', matchedTransactionId: chosen(), matchMethod: chosen() ? 'confirmed' : null },standard];
+const receipts = () => [{ ...original, reviewArchivedAt: sessionStorage.getItem('synthetic-review-archive') || undefined, ...(partial && {date:null, currency:null}), status: chosen() ? 'matched' : 'extracted', matchedTransactionId: chosen(), matchMethod: chosen() ? 'confirmed' : null },standard];
 const purchases = () => transactions.map((transactionId, index) => ({ transactionId, merchant: index < 2 ? 'Marina Market' : 'Harbor Bakery', date: weak && index < 2 ? oldDay : today, amount:index < 2 ? weak ? 31 : 24 : 8,currency:'USD',pending:false,matchedReceiptId:index === 2 ? matchedAtStart : chosen() === transactionId ? receiptId : null }));
 const confirms: string[] = [];
 const noSuggestedMatch = ['empty','weak'].includes(new URLSearchParams(location.search).get('reconcile') || '');
@@ -18,6 +19,12 @@ const scope = new URLSearchParams(location.search).get('syntheticOwner') === 'B'
 function respond(owner: string, body: Record<string, unknown>): object | undefined {
   if (owner !== scope) return;
   if (body.action === 'bank_connection_status') return { configured:true,connections:[] };
+  if (body.action === 'receipt_review_archive') {
+    if (JSON.stringify(body.receiptIds) !== JSON.stringify([receiptId]) || typeof body.archived !== 'boolean' || chosen()) throw Error('Unexpected review change');
+    if (body.archived) sessionStorage.setItem('synthetic-review-archive',new Date().toISOString());
+    else sessionStorage.removeItem('synthetic-review-archive');
+    return { receipts:[receipts()[0]] };
+  }
   if (body.action === 'receipt_list') {
     const list = receipts();
     if (!noSuggestedMatch) return {receipts:list};
@@ -34,6 +41,18 @@ function respond(owner: string, body: Record<string, unknown>): object | undefin
   }
   if (body.action === 'bank_purchase_list') {
     const term = String(body.query || '').trim().toLowerCase();
+    if (picker) {
+      const [a,b,linked] = purchases();
+      const pending = {...a,transactionId:'pending-005',merchant:'Not yet posted',pending:true};
+      const removed = {...a,transactionId:'removed-006',merchant:'Previous card charge',removed:true};
+      const conflict = {...a,transactionId:'conflict-007',merchant:'Conflicting receipt',matchConflict:true};
+      if (body.cursor) {
+        if (term || body.cursor !== 'saved-page-2') throw Error('Unexpected synthetic page');
+        return { purchases:[a,b], nextCursor:null };
+      }
+      if (!term) return { purchases:[a,linked,pending,removed,conflict], nextCursor:'saved-page-2' };
+      return {purchases:[a,b,linked].filter(p=>[p.merchant,p.date,p.transactionId,p.amount.toFixed(2)].some(value=>value.toLowerCase().includes(term))),nextCursor:null};
+    }
     const latest = sessionStorage.getItem('simulateAlertRefresh') ? [{receivedAt:new Date().toISOString(),merchant:'Blue Sky Cafe'}] : [];
     return {cardActivity:{alerts:[...latest,{receivedAt:new Date(Date.now()-120000).toISOString(),merchant:null},
       {receivedAt:new Date(Date.now()-180000).toISOString(),merchant:'Silver Cafe'}],more:false},
@@ -59,6 +78,8 @@ function respond(owner: string, body: Record<string, unknown>): object | undefin
     if(!noSuggestedMatch || body.receiptId!=='receipt_'+'e'.repeat(32)) throw Error('Unknown synthetic receipt');
     return {receipt:other,candidates:[],coverage:{complete:true}};
   }
+  if(body.action==='receipt_match_candidates' && picker)
+    return {receipt:receipts()[0],candidates:purchases().slice(0,2).map(p=>({...p,exactAmount:true,exactCurrency:true,requiresAcknowledgment:true})),coverage:{complete:true}};
   if(body.action==='receipt_match_candidates' && partial) return {receipt:receipts()[0], candidates:[], suggestedPurchases:[purchases()[0]],coverage:{complete:false}};
   if(body.action==='receipt_match_candidates') return {receipt:receipts()[0], candidates:noSuggestedMatch ? [] : purchases().slice(0,2).map(p=>({...p,exactAmount:true,exactCurrency:true})),coverage:{complete:true,startDate:today,endDate:today}};
   if(body.action==='receipt_confirm_match') {

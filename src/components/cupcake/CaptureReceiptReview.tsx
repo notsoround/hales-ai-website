@@ -6,7 +6,7 @@ import { libraryRequest } from './library';
 import { personalStorage } from './personalStorage';
 import { purchaseLinkClick, receiptWorkspaceUrl } from './receiptNavigation';
 
-type ReceiptSummary = { id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
+type ReceiptSummary = { reviewArchivedAt?: string; id: string; status?: string; matchedTransactionId?: string | null; paymentMethod?: string | null; paidWithCash?: boolean | null };
 const CASH_RECEIPTS_KEY = 'cupcake-receipt-cash-v1';
 function countUnmatchedReceipts(receipts: ReceiptSummary[] | undefined): number {
   if (!Array.isArray(receipts) || !receipts.length) return 0;
@@ -18,7 +18,7 @@ function countUnmatchedReceipts(receipts: ReceiptSummary[] | undefined): number 
   } catch { /* Ignore unavailable storage. */ }
   let count = 0;
   for (const r of receipts) {
-    if (r.status === 'matched' || !!r.matchedTransactionId) continue;
+    if (r.reviewArchivedAt || r.status === 'matched' || !!r.matchedTransactionId) continue;
     if (r.paymentMethod === 'cash' || r.paidWithCash === true || cashIds.has(r.id)) continue;
     count++;
   }

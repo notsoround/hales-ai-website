@@ -312,3 +312,32 @@
   .cc-app[data-entry=account] .cc-receipt-import .cc-primary[aria-expanded=false] { font-size: 13px; padding-inline: 5px; }
   .cc-app[data-entry=account] .cc-receipt-toolbar:not([hidden]) { gap: 5px; }
 }
+
+/* Keep the receipt, bank chooser and first result within reach on a phone. */
+.cc-app[data-entry=account] .cc-receipts .cc-receipt-browse { width: 100%; gap: 6px; }
+@media (max-width: 600px) {
+  .cc-app[data-entry=account] .cc-receipts:has(.cc-receipt-selected) > .cc-receipt-top-row {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .cc-app[data-entry=account] .cc-receipts .cc-receipt-selected { margin-top: 0; padding: 12px 14px; }
+  .cc-app[data-entry=account] .cc-receipt-selected .cc-receipt-nav { margin-bottom: 4px; }
+  .cc-app[data-entry=account] .cc-receipt-selected .cc-receipt-heading { gap: 8px; }
+  .cc-app[data-entry=account] .cc-receipt-selected .cc-receipt-heading > div:first-child { flex-basis: 8rem; }
+  .cc-app[data-entry=account] .cc-receipt-selected .cc-receipt-heading h3 { font-size: 1.1rem; margin: 4px 0; }
+  .cc-app[data-entry=account] .cc-receipt-selected .cc-receipt-heading p { font-size: .8rem; }
+}
+
+.cc-app[data-entry=account] .cc-receipt-filters[data-with-archive] {
+  grid-template-columns: 1.38fr 1.09fr .75fr 1.17fr .61fr;
+  gap: 3px;
+}
+.cc-app[data-entry=account] .cc-receipts .cc-archive-reviewed { margin: 0 0 6px; gap: 7px; }
+@media(max-width: 700px) {
+  .cc-app[data-entry=account] .cc-receipt-filters[data-with-archive] button {
+    flex-direction: column-reverse;
+    font-size: clamp(11px, 3.3vw, 13px);
+    gap: 3px;
+    padding-inline: 1px;
+    overflow-wrap: anywhere;
+  }
+}

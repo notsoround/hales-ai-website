@@ -85,8 +85,77 @@ try {
       const searchY = await visibleBeforeScrolling(search);
       const addY = await visibleBeforeScrolling(add);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
-      await search.click();
-      await bank.getByRole('searchbox').and(page.locator(':focus')).waitFor();
+      await page.evaluate(() => {
+        const respond = window.syntheticReceiptNavigation;
+        window.syntheticReceiptNavigation = (owner, body) => {
+          const data = respond(owner,body);
+          if (body.action !== 'receipt_list' || !data) return data;
+          const fresh = data.receipts[0];
+          const extra = (i,fields) => ({...fresh, id:'receipt_' + String(i).padStart(32,'0'),
+            total:5, grandTotal:5, subtotal:5, tip:0, ...fields});
+          return { receipts:[
+            extra(1,{merchant:'Café North'}),
+            extra(2,{merchant:'Currency unknown',currency:null,total:24,grandTotal:24}),
+            extra(3,{merchant:'Different currency',currency:'EUR',total:24,grandTotal:24}),
+            extra(4,{merchant:'Excluded fixture',excludeFromTotals:true}),
+            extra(5,{merchant:'Mixed fixture',paymentMethod:'mixed'}),
+            extra(6,{merchant:'Duplicate fixture',duplicateOf:fresh.id}),
+            extra(25,{merchant:'Old Pier',reviewArchivedAt:'2026-09-01T00:00:00Z'}),
+            ...Array.from({length:10},(_,i)=>extra(i+7,{merchant:'Older market ' + i,date:'2020-01-01'})),
+            ...data.receipts,
+          ] };
+        };
+      });
+      if (width < 600) await search.tap(); else await search.click();
+      const input = bank.getByRole('searchbox');
+      const pick = bank.getByRole('link',{name:/Marina Market/});
+      await pick.waitFor();
+      assert.equal(await input.evaluate(e=>e===document.activeElement),width>=600,'allow touch browsing before opening the keyboard');
+      await shot('picker');
+      await visibleBeforeScrolling(pick);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+      const options=bank.locator('.cc-receipt-finder .cc-bank-purchase-row');
+      assert.equal(await options.count(),12);
+      assert.match(await options.first().innerText(),/Marina Market/);
+      const hidden=bank.locator('.cc-receipt-exclusions summary');
+      await hidden.click();
+      assert.match(await bank.locator('.cc-receipt-exclusions').innerText(),/Search to include archived receipts/);
+      assert.match(await bank.locator('.cc-receipt-exclusions').innerText(),/1 already matched/);
+      assert.match(await bank.locator('.cc-receipt-exclusions').innerText(),/1 awaiting a complete read/);
+      assert.match(await bank.locator('.cc-receipt-exclusions').innerText(),/2 cash or other payment/);
+      assert.match(await bank.locator('.cc-receipt-exclusions').innerText(),/2 duplicate or excluded/);
+      await hidden.click();
+      await button('Show more receipts').click();
+      assert.equal(await options.count(),14);
+      assert.equal(await bank.getByRole('link',{name:/Old Pier/}).count(),0);
+      await input.fill('old pier');
+      await bank.getByRole('link',{name:/Archived.*Old Pier/}).waitFor();
+      await input.fill('');
+      await button('Same total 1').click();
+      assert.equal(await options.count(),1);
+      await button('±3 days 4').click();
+      assert.equal(await options.count(),4);
+      await button('All 14').click();
+      await input.fill('cafe north');
+      assert.equal(await options.count(),1);
+      await input.fill('Marina $22.00');
+      await pick.waitFor();
+      assert.match(await pick.innerText(),/Printed \$22/);
+      await input.fill('marina $21');
+      await pick.waitFor();
+      await input.fill('marina $24.00');
+      await pick.click();
+      const manual=page.getByRole('region',{name:'Confirm a manual match'});
+      await manual.getByRole('button',{name:'Confirm this match'}).waitFor();
+      await manual.getByRole('button',{name:'Choose another purchase'}).waitFor();
+      await shot('review');
+      await visibleBeforeScrolling(manual.getByRole('button',{name:'Confirm this match'}));
+      await visibleBeforeScrolling(manual.getByRole('button',{name:'Choose another purchase'}));
+      assert.deepEqual(await page.evaluate(() => window.receiptNavFixture.confirms),[]);
+      if (width === 384) await page.getByRole('button',{name:'Back to bank purchase',exact:true}).click();
+      else await page.goBack();
+      await pick.and(page.locator(':focus')).waitFor();
+      assert.equal(await input.inputValue(),'');
       await button('Back to purchase').click();
       await button('Reconcile').and(page.locator(':focus')).waitFor();
       await button('Reconcile').click();
