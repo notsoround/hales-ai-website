@@ -301,7 +301,11 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
       try {
         response = await fetch('https://automate.hales.ai/api/account/' + route, {
-          method: body === undefined ? 'GET' : 'POST', credentials: 'include', cache: 'no-store',
+          method: body === undefined ? 'GET' : 'POST', credentials: 'include',
+          // Chromium bypasses the CORS preflight cache with request no-store.
+          // The server marks every account response no-store. Only allowlisted
+          // POST reads can reuse its OPTIONS grant. Each still goes to the server.
+          cache: dataRead && body !== undefined ? 'default' : 'no-store',
           headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Cupcake-Request': 'account',
             ...(expectedAccount ? {'X-Cupcake-Account-Context':expectedAccount} : {}) },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: controller.signal,
