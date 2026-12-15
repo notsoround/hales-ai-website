@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import './noir/noir-pages.css';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { MealCaloriesEditor } from './MealCaloriesEditor';
+import { QuickWorkoutRecovery } from './QuickWorkoutRecovery';
 import { MealExplanationEditor } from './MealExplanationEditor';
 import { DescriptionNutrition } from './DescriptionNutrition';
 import { notifyDataChanged, useDataChanged } from './dataChanges';
@@ -165,6 +166,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       {ACCOUNT_SESSIONS && originalPhoto}
       <h3 ref={mealHeading} tabIndex={-1}>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
+      {ACCOUNT_SESSIONS && manual && logged && <QuickWorkoutRecovery key={currentMeal.id} meal={currentMeal}/>}
       {portion && <div className="cc-portion" role="group" aria-label="Portion you ate" aria-describedby={!portion.editable && portion.blockedReason ? 'cc-portion-note' : undefined}>
         <span className="cc-portion-label">{portion.ratio?.numerator === 2 && portion.ratio.denominator === 3 && portion.label === 'two_thirds'
           ? 'Portion eaten · ⅔ of the plate'

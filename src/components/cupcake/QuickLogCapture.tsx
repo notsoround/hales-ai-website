@@ -31,6 +31,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
   const [micLocked, setMicLocked] = useState(false);
+  const [multi, setMulti] = useState(false);
   const [saved, setSaved] = useState(false);
   const capture = useRef<Capture | null>(null);
   const scroll = useRef<HTMLParagraphElement>(null);
@@ -55,6 +56,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
     setHint('');
     setBusy(false);
     setMicLocked(false);
+    setMulti(false);
     setSaved(false);
   }, [abort]);
 
@@ -149,7 +151,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
     <div className="cc-quick-capture">
       <header>
         <h2>{title}</h2>
-        {!recording && !saved && !micLocked && !disabled && supported &&
+        {!recording && !saved && !multi && !micLocked && !disabled && supported &&
           <button type="button" disabled={busy} className="cc-quick-capture-mic" onClick={() => {
             setRequest({ ...request, held: false, appending: true });
             start(draft);
@@ -174,7 +176,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
       {/* Preserve reviewed date, category and charge while adding more words. */}
       {(!recording || request.appending) && <div hidden={recording}>
         {notice && !saved && <p role="status" className="cc-quick-capture-note">{notice}</p>}
-        <Review requestId={id} startedAt={request.startedAt} context={context} text={draft} onTextChange={setDraft} onClose={close}
+        <Review onMulti={setMulti} requestId={id} startedAt={request.startedAt} context={context} text={draft} onTextChange={setDraft} onClose={close}
           onBusy={(value: boolean) => { setBusy(value); if (value) setMicLocked(true); }} onSaved={() => { setSaved(true); setHint(''); }}/>
         {request.note && !saved && !busy && widgetLinked() && <button type="button" className="cc-text-button cc-note-unlink" onClick={() => {
           setHint(forgetWidget() ? 'One-tap widget recording off.' : 'Couldn’t unlink this widget.');

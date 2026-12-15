@@ -272,9 +272,10 @@ function explicitMinutes(text: string): number | undefined {
 export function quickLogItems(text: string): ExerciseItem[] {
   const value = normalized(text).replace(spokenClock, ' ');
   if (/\b(?:sets?|rounds?|each|times|hundred|thousand|x)\b|\d[.,:/-]\d/.test(value)) return [];
-  const matches = value.matchAll(/\b(\w+) (push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/g);
-  return Array.from(matches).flatMap(([raw, amount, activity]) => {
-    if (/\b(?:twenty|thirty|forty|fifty|sixty)[ -]$/.test(value.slice(0, value.indexOf(raw)))) return [];
+  const matches = value.matchAll(/\b(\w+) (?:more )?(push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/g);
+  return Array.from(matches).flatMap(match => {
+    if (/\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -]$/.test(value.slice(0, match.index))) return [];
+    const [, amount, activity] = match;
     const reps = count(amount);
     return Number.isInteger(reps) && reps > 0 && reps <= 1000 ? [{ activity, reps }] : [];
   }).slice(0, 20);
