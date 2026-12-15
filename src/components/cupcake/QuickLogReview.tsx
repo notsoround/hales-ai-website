@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } from 'lucide-react';
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
@@ -6,11 +6,14 @@ import { cue } from './feedback';
 import { nutritionDay, validDay } from './nutritionModel';
 import type { QuickLogContext } from './quickLog';
 import {
-  pastMealTime, spokenQuickLogTime, stepTotal, validStepReading, type StepReading,
+  pastMealTime, spokenQuickLogTime, stepTotal,
   quickLogQuestion, quickLogReply, type QuickLogQuestion,
   quickLogKind, quickLogProblem, quickLogRequest, quickLogWhen, saveQuickLog,
   type QuickLogKind, type QuickLogReceipt, type QuickLogRequest, type QuickLogWhen,
 } from './quickLogActions';
+import { MixedQuickReview } from './MixedQuickReview';
+import { splitQuickLog } from './quickLogSplit';
+import { useStepReading } from './useQuickSteps';
 import './quick-log-review.css';
 
 export type QuickLogReviewProps = {
@@ -21,6 +24,7 @@ export type QuickLogReviewProps = {
   onTextChange: (text: string) => void;
   onClose: () => void;
   onBusy?: (value: boolean) => void;
+  onMulti?: (active: boolean) => void;
   onSaved?: () => void;
 };
 
@@ -51,24 +55,7 @@ const kinds = {
   note: { label: 'Note', icon: NotebookPen, save: 'Save note', hint: 'Save as an unscored note in your account.' },
 };
 
-function useStepReading(day: string) {
-  const [reload, reset] = useState(0);
-  const request = useMemo(() => ({day, reload}), [day, reload]);
-  const [state, set] = useState<{ request: typeof request; result: StepReading | null }>();
-  useEffect(() => {
-    if (!day) return;
-    const controller = new AbortController();
-    accountData<StepReading>({ action: 'clock_steps_get', day }, controller.signal)
-      .then(result => {
-        if (!controller.signal.aborted) set({ request, result: validStepReading(result, day) ? result : null });
-      })
-      .catch(() => { if (!controller.signal.aborted) set({ request, result: null }); });
-    return () => controller.abort();
-  }, [day, request]);
-  return { entry: state?.request === request ? state.result : undefined, refresh: () => reset(n => n+1) };
-}
-
-export function QuickLogReview({ startedAt, text, context, requestId, onTextChange, onBusy, onClose, onSaved }: QuickLogReviewProps) {
+export function QuickLogReview({ startedAt, text, context, requestId, onTextChange, onBusy, onClose, onSaved, onMulti }: QuickLogReviewProps) {
   const [stamp] = useState(() => ({ now: startedAt ?? Date.now(), generation: sessionSnapshot().generation }));
   const [selected, setSelected] = useState<QuickLogKind>();
   const [when, setWhen] = useState<Partial<QuickLogWhen>>({});
@@ -77,6 +64,14 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const [retry, setRetry] = useState<QuickLogRequest>();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const [typed, setTyped] = useState('');
+  const [mode, setMode] = useState<'single' | 'split'>();
+  const parts = useMemo(() => splitQuickLog(text), [text]);
+  const multi = !retry && !receipt && (mode === 'split' || (!mode && typed !== text && parts.length > 1));
+  useLayoutEffect(() => {
+    onMulti?.(multi);
+    return () => onMulti?.(false);
+  }, [multi, onMulti]);
   const kind = selected ?? quickLogKind(text);
   const suggested = quickLogWhen(text, context, stamp.now);
   const day = when.day ?? suggested.day;
@@ -84,7 +79,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const approximate = kind === 'meal' && !explicit && when.time === undefined ? pastMealTime(text, day, stamp.now) : '';
   const time = explicit || approximate;
   const steps = kind === 'steps';
-  const { entry, refresh } = useStepReading(steps && validDay(day) && day <= nutritionDay() ? day : '');
+  const { entry, refresh } = useStepReading(!multi && steps && validDay(day) && day <= nutritionDay() ? day : '');
   const stepCount = editedCount?.text === text ? editedCount.count : stepTotal(text);
   const draft = { text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedRevision: entry?.revision };
   const problem = quickLogProblem(draft, Date.now());
@@ -119,6 +114,9 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
       onBusy?.(false);
     }
   }
+  if (multi) return <MixedQuickReview parts={parts} text={text} context={context} requestId={requestId}
+    now={stamp.now} generation={stamp.generation} onBusy={onBusy} onClose={onClose} onSaved={onSaved}
+    together={() => { setMode('single'); setSelected('note'); }}/>;
   if (receipt) return <div className="cc-qlr">
     <div role="status">
       <strong><Check size={18} aria-hidden="true"/> {receipt.title}</strong>
@@ -128,7 +126,9 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   </div>;
   return <div className="cc-qlr">
     <textarea aria-label="Quick log text" placeholder="I just did 10 push-ups…" rows={question ? 2 : 3} value={text}
-      disabled={busy || !!retry} onChange={event => onTextChange(event.target.value)}/>
+      disabled={busy || !!retry} onChange={event => { setTyped(event.target.value); onTextChange(event.target.value); }}/>
+    {!!text.trim() && !busy && !retry && <button type="button" className="cc-text-button cc-split-note"
+      onClick={() => setMode('split')}>{parts.length ? 'Review ' + parts.length + ' entries' : 'Split note'}</button>}
     <div role="group" aria-label="Save as" className="cc-qlr-kinds">
       {(Object.keys(kinds) as QuickLogKind[]).map(key => {
         const { icon: Icon, label } = kinds[key];

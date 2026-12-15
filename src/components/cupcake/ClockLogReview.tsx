@@ -19,6 +19,7 @@ export function ClockLogReview(props:QuickLogReviewProps) {
   const [purchase,choose]=useState(!!context.transactionId || purchaseIntent(text));
   const [id,select]=useState<string>();
   const [saved,finish]=useState('');
+  const [locked,setLocked]=useState(false);
   const [logged,setLogged]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
@@ -58,8 +59,8 @@ export function ClockLogReview(props:QuickLogReviewProps) {
     <button type="button" className="cc-primary cc-qlr-save" onClick={onClose}>Done</button>
   </div>;
   if (!purchase) return <>
-    <QuickLogReview {...props} onBusy={b=>{setBusy(b);onBusy?.(b);}} onSaved={()=>{onSaved?.();setLogged(true);}}/>
-    {!logged && !busy && items.length>0 && <button className="cc-log-switch" type="button" onClick={()=>choose(true)}>
+    <QuickLogReview {...props} onBusy={b=>{if(b)setLocked(true);setBusy(b);onBusy?.(b);}} onSaved={()=>{onSaved?.();setLogged(true);}}/>
+    {!logged && !busy && !locked && items.length>0 && <button className="cc-log-switch" type="button" onClick={()=>choose(true)}>
       <ReceiptText size={16}/> Explain a charge
     </button>}
   </>;

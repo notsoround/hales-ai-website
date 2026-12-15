@@ -1,0 +1,32 @@
+.cc-qlr .cc-split-note { justify-self: end; min-height: 36px; margin: -8px 0; font-size: .875rem; }
+.cc-multi { gap: 10px; overflow-wrap: anywhere; }
+.cc-multi-row, .cc-recover-workout { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 7px;
+  padding: 7px 14px 13px; border: 1px solid var(--cc-border); border-radius: 18px; background: var(--cc-surface-2); }
+.cc-multi-row[data-selected=true] { border-color: color-mix(in srgb, var(--cc-pink) 36%, var(--cc-border)); }
+.cc-multi-head, .cc-multi-head label, .cc-multi-head .cc-text-button {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px; min-height: 42px; margin: 0;
+}
+.cc-multi-head label { font-weight: 650; gap: 9px; cursor: pointer; }
+.cc-multi-head .cc-text-button, .cc-multi-head small { font-size: .82rem; color: var(--cc-pink); }
+.cc-multi-head .cc-text-button { justify-content: end; padding: 0; text-align: right; }
+.cc-multi .cc-multi-head input[type=checkbox] { appearance: auto; width: 20px; height: 20px; padding: 0;
+  margin: 0; accent-color: var(--cc-pink); cursor: pointer; }
+.cc-multi-head label svg { color: var(--cc-pink); }
+.cc-multi .cc-multi-copy { font-weight: 500; font-size: 1rem; color: var(--cc-text); white-space: pre-wrap; }
+.cc-multi .cc-multi-row[data-selected=false] .cc-multi-copy { color: var(--cc-text-2); }
+.cc-multi .cc-multi-row :is(textarea,select,input:not([type=checkbox])) {
+  padding: 9px; box-sizing: border-box; display: block; background: var(--cc-bg); font: inherit;
+  color: var(--cc-text); border-radius: 12px; border: 1px solid var(--cc-border);
+  min-height: 44px; font-size: 16px; min-width: 0; width: 100%;
+}
+.cc-multi .cc-multi-row p .cc-text-button { text-align: left; font-size: inherit; padding: 0; min-height: 38px; }
+.cc-multi summary { cursor: pointer; color: var(--cc-text-2); font-size: .87rem; padding-block: 10px; }
+.cc-multi .cc-qlr-save { position: sticky; bottom: 0; z-index: 1; }
+.cc-recover-workout { margin-block: 12px; padding-top: 13px; overflow-wrap: anywhere; }
+.cc-recover-workout p { margin: 0; }
+.cc-recover-workout .cc-primary { min-height: 44px; justify-content: center; }
+@media (max-width: 360px) {
+  .cc-multi-row { padding-inline: 10px; }
+  .cc-multi .cc-multi-head .cc-text-button { font-size: .78rem; }
+  .cc-multi > .cc-multi-head { flex-wrap: wrap; gap: 0; }
+}
