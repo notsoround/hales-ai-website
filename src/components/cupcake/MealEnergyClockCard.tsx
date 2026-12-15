@@ -1,20 +1,17 @@
 import { useId, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, Utensils } from 'lucide-react';
-import { elapsedLabel, mealTimeLabel, nutritionDay } from './nutritionModel';
+import { elapsedLabel, nutritionDay } from './nutritionModel';
 import { clockDuration, type MealClockRow, type MealEnergyClock as ClockEstimate } from './mealEnergyClock';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { useLab } from './labsFlags';
 import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
 import { mealIllustration } from './noir/mealIllustration';
-import { ClockMeter } from './MealClockDialBand';
+import { ClockMeter, MealClockEntrySummary } from './MealClockDialBand';
 import { useMealThumbnails } from './noir/useDialMealPhotos';
-import { mealDialColor } from './mealClockDial';
+import { clockKcal as kcal, mealClockEntry, mealClockFraction } from './mealClockDial';
 import './meal-energy-clock.css';
 
 const PAGE_SIZE = 4;
-function kcal(value: number) {
-  return value > 0 && value < 1 ? '<1' : Math.round(value).toLocaleString();
-}
 
 function MealRow({ row, now, photo, generation, illustrated, onOpenMeal, showProtein }: {
   row: MealClockRow; now: number; photo?: string; generation: number; illustrated: boolean; showProtein: boolean; onOpenMeal: (id: string, trigger: HTMLButtonElement) => void;
@@ -25,18 +22,12 @@ function MealRow({ row, now, photo, generation, illustrated, onOpenMeal, showPro
   const art = useSavedMealIllustration(described && meal.illustrationRequested ? meal.id : null, generation);
   const illustration = art?.url || (described && illustrated ? mealIllustration(meal.description) : undefined);
   const image = photo || illustration;
-  const amount = remainingKcal !== null ? `~${kcal(remainingKcal)} kcal left`
-    : row.kcal === null ? (meal.nutritionEstimateStatus==='pending' ? 'Estimating calories' : 'Calories needed') : 'Burn estimate unavailable';
   return <li><details className="cc-meal-clock-entry">
     <summary className="cc-meal-clock-row">
       <span className="cc-meal-clock-photo">
         {image ? <img src={image} alt={photo ? '' : art?.url ? 'AI meal illustration' : 'Meal illustration'} width="40" height="40" loading="lazy" decoding="async"/> : <Utensils size={17} aria-hidden="true"/>}
       </span>
-      <span className="cc-meal-clock-detail">
-        <strong>{meal.sameMealAs && 'Another course · '}{meal.description || 'Logged meal'}</strong>
-        <span className="cc-meal-clock-meta"><time dateTime={meal.consumedAt ?? undefined}>{mealTimeLabel(meal.consumedAt, false)}</time> · {amount}</span>
-        {remainingKcal !== null && row.kcal !== null && row.kcal > 0 && <span className="cc-meal-clock-track" aria-hidden="true"><span style={{ backgroundColor: mealDialColor(meal.id), width: Math.min(100, remainingKcal / row.kcal * 100) + '%' }}/></span>}
-      </span>
+      <MealClockEntrySummary entry={mealClockEntry(row)}/>
       <ChevronDown className="cc-meal-clock-arrow" size={15} aria-hidden="true"/>
     </summary>
     <div className="cc-meal-clock-entry-body">
@@ -85,7 +76,6 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
   if (!historyComplete || clock.partial) emptyMessage = 'No active meals in the available entries.';
   else if (clock.recentMealCount > 0) emptyMessage = 'Estimated burn has covered the logged calories from these meals.';
 
-  const knownKcal = clock.rows.reduce((sum, row) => sum + (row.remainingKcal === null ? 0 : row.kcal ?? 0), 0);
   const partial = !historyComplete || clock.partial;
   const eta = clock.finish;
   let headline = emptyMessage;
@@ -101,7 +91,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
   return <section id="meal-energy-clock" tabIndex={-1} className="cc-card cc-meal-clock" aria-labelledby={heading}>
     <details className="cc-meal-clock-disclosure" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="cc-meal-clock-heading">
-        <ClockMeter fraction={knownKcal && balance !== null ? balance / knownKcal : 0}/>
+        <ClockMeter fraction={mealClockFraction(clock)}/>
         <span className="cc-meal-clock-detail"><strong id={heading}>{compact ? 'Meal details' : 'Meal energy clock'}</strong>{!compact && <span>{headline}</span>}</span>
         <ChevronDown className="cc-meal-clock-arrow" size={17} aria-hidden="true"/>
       </summary>

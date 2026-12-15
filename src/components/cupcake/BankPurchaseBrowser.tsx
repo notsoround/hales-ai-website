@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, FilePlus2, Search } from 'lucide-react';
 import { accountData } from './accountSession';
 import { useDataChanged } from './dataChanges';
 import { purchaseLinkClick, receiptWorkspaceUrl, type ReceiptRoute } from './receiptNavigation';
@@ -8,6 +8,7 @@ import { SavedReceiptPicker } from './SavedReceiptPicker';
 import { linkedTo, lookAlikes, LOOK_ALIKE_NOTE, receiptAmountFact, receiptDateFact } from './receiptFacts';
 import { CardActivity, type AlertHistory } from './CardActivity';
 import { FactText } from './ReceiptFact';
+import './bank-browser.css';
 
 type PossibleReceipt = { receiptId: string; manualOnly?: boolean; merchant: string | null; date: string | null; total: number | null; currency: string | null; exactAmount: boolean; exactCurrency: boolean };
 type PurchaseDetail = { purchase: Purchase; receiptCandidates: PossibleReceipt[]; candidatesComplete?: boolean };
@@ -21,6 +22,8 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
   const [reconciling, setReconciling] = useState(false), [finding, setFinding] = useState(false);
   const [receipt, setReceipt] = useState<LinkedReceipt | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const choices = useRef<HTMLDivElement>(null);
+  const reconcile = useRef<HTMLButtonElement>(null);
   const listHeader = useRef<HTMLDivElement>(null);
   const [activity, setActivity] = useState<AlertHistory>();
   const refresh = () => { setCursor(null); setRetry(value => value + 1); };
@@ -57,6 +60,10 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
     return () => abort.abort();
   }, [transaction, cursor, retry]);
   useEffect(() => { if (transaction) heading.current?.focus(); }, [transaction]);
+  useEffect(() => {
+    if (finding) choices.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+    else if (reconciling) choices.current?.focus({ preventScroll: true });
+  }, [reconciling, finding]);
   // Show what the linked receipt says, so the link reads the same from the bank side as from the receipt side.
   const linkedReceiptId = detail?.purchase.matchConflict ? null : detail?.purchase.matchedReceiptId || null;
   useEffect(() => {
@@ -71,9 +78,22 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
   const linked = (route: ReceiptRoute, text: string, cls = 'cc-secondary') =>
     <a className={cls} href={receiptWorkspaceUrl(route)} onClick={event => purchaseLinkClick(event, () => onNavigate(route))}>{text}</a>;
   const purchase = detail?.purchase;
-  return <section className="cc-card cc-bank-purchases" aria-label={transaction ? 'Bank purchase' : 'Bank purchases'}>
-    {transaction && <button type="button" className="cc-text-button cc-receipt-back" onClick={() => { if (reconciling) { setReconciling(false); setFinding(false); } else onBack(); }}><ArrowLeft size={15} aria-hidden="true" />{reconciling ? 'Back to purchase' : 'Back'}</button>}
-    {transaction ? <h3 ref={heading} tabIndex={-1}>Bank purchase</h3> :
+  const twins = list ? lookAlikes(list) : new Set<string>();
+  const back = () => {
+    if (!reconciling) { onBack(); return; }
+    setReconciling(false);
+    setFinding(false);
+    requestAnimationFrame(() => reconcile.current?.focus({ preventScroll: true }));
+  };
+
+  return <section className="cc-card cc-bank-purchases" data-purchase-detail={transaction ? 'true' : undefined}
+    aria-label={transaction ? 'Bank purchase' : 'Bank purchases'}>
+    {transaction ? <div className="cc-bank-top">
+      <button type="button" className="cc-text-button cc-receipt-back" onClick={back}>
+        <ArrowLeft size={16} aria-hidden="true" />{reconciling ? 'Back to purchase' : 'Back'}
+      </button>
+      <h3 ref={heading} tabIndex={-1}>{reconciling ? 'Reconcile' : 'Bank purchase'}</h3>
+    </div> :
       <div ref={listHeader} className="cc-bank-activity">
         <CardActivity activity={error ? undefined : activity} revision={retry} loading={loading} refresh={refresh} />
       </div>}
@@ -81,31 +101,54 @@ export function BankPurchaseBrowser({ transaction, cashReceiptIds, onNavigate, o
     {error && <p role="alert">{error} <button type="button" className="cc-text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
     {!transaction && !error && list && <>
       {list.length === 0 && !loading && <p>No saved bank purchases yet.</p>}
-      {list.map(p => <a key={p.transactionId} className="cc-bank-purchase-row" href={receiptWorkspaceUrl({ transaction: p.transactionId })} onClick={e => purchaseLinkClick(e, () => onNavigate({ transaction: p.transactionId }))}>
-        <span><strong>{p.merchant || 'Merchant unavailable'}</strong><small>{dateText(p.date)} · {p.matchConflict ? 'Receipt link needs review' : p.pending ? 'Pending' : p.matchedReceiptId ? 'Receipt matched' : 'No receipt matched'} · <span className="cc-receipt-nowrap">Ref {p.transactionId.slice(-8)}</span></small></span>
-        <span>{purchaseMoney(p.amount,p.currency)} <ChevronRight size={15} aria-hidden="true" /></span>
-      </a>)}
-      {lookAlikes(list).size > 0 && <p className="cc-receipt-hint cc-receipt-twins">{LOOK_ALIKE_NOTE}</p>}
+      {list.map(p => {
+        const status = p.matchConflict ? 'Receipt link needs review' : p.removed ? 'Removed by bank'
+          : p.pending ? 'Pending' : p.matchedReceiptId ? 'Receipt matched' : 'No receipt matched';
+        const twin = twins.has(p.transactionId);
+        return <a key={p.transactionId} className="cc-bank-purchase-row cc-bank-ledger-row"
+          href={receiptWorkspaceUrl({ transaction: p.transactionId })}
+          onClick={e => purchaseLinkClick(e, () => onNavigate({ transaction: p.transactionId }))}>
+          <span>
+            <strong>{p.merchant || 'Merchant unavailable'}</strong>
+            <small>{dateText(p.date)} · <span className="cc-receipt-nowrap">Ref {p.transactionId.slice(-8)}</span></small>
+            <small className="cc-bank-state" data-linked={status === 'Receipt matched' || undefined}>
+              {status === 'Receipt matched' && <CheckCircle2 size={13} aria-hidden="true"/>}{status}
+              {twin && <span> · Similar purchase</span>}
+            </small>
+          </span>
+          <span>{purchaseMoney(p.amount,p.currency)} <ChevronRight size={15} aria-hidden="true" /></span>
+        </a>;
+      })}
+      {twins.size > 0 && <p className="cc-receipt-hint cc-receipt-twins">{LOOK_ALIKE_NOTE}</p>}
       {nextCursor && <button className="cc-secondary" type="button" disabled={loading} onClick={() => setCursor(nextCursor)}>Show more purchases</button>}
     </>}
     {transaction && purchase && <>
-      <div className="cc-receipt-heading"><div><h4>{purchase.merchant || 'Merchant unavailable'}</h4><p>{purchase.removed ? 'Removed by bank' : purchase.pending ? 'Pending' : 'Posted'} · {dateText(purchase.date)}</p></div><strong className="cc-receipt-nowrap">{purchaseMoney(purchase.amount,purchase.currency)}</strong></div>
+      <div className="cc-receipt-heading cc-bank-summary"><div><h4>{purchase.merchant || 'Merchant unavailable'}</h4><p>{purchase.removed ? 'Removed by bank' : purchase.pending ? 'Pending' : 'Posted'} · {dateText(purchase.date)}</p></div><strong className="cc-receipt-nowrap">{purchaseMoney(purchase.amount,purchase.currency)}</strong></div>
       {purchase.authorizedDate && purchase.authorizedDate !== purchase.date && <p>Authorized {dateText(purchase.authorizedDate)}</p>}
-      <details className="cc-receipt-evidence"><summary>Bank reference</summary><code>{purchase.transactionId}</code></details>
+      <details className="cc-receipt-evidence">
+        <summary>Bank reference <span className="cc-bank-ref">…{purchase.transactionId.slice(-8)}</span></summary>
+        <code>{purchase.transactionId}</code>
+      </details>
       {purchase.matchConflict ? <p role="status">The saved receipt links disagree. Review the original receipts before changing a match.</p> : purchase.matchedReceiptId ? <>{receipt && <p className="cc-receipt-bank-line">Matched receipt: {receipt.merchant || 'Merchant not read'} · <FactText fact={receiptDateFact(receipt.date, linkedTo(receipt.id, transaction, purchase))} /> · <FactText fact={receiptAmountFact(receipt.expectedTotal ?? receipt.grandTotal ?? receipt.total, receipt.currency, linkedTo(receipt.id, transaction, purchase))} /></p>}{linked({ receipt: purchase.matchedReceiptId, transaction }, 'Open matched receipt')}</> : purchase.removed ? <p>The bank removed this purchase. It is unavailable for new matches.</p> : purchase.pending ? <p>Match a receipt once this purchase posts.</p> : <>
-        {!reconciling && <button type="button" className="cc-primary" aria-expanded={false}
+        {!reconciling && <button ref={reconcile} type="button" className="cc-primary" aria-expanded={false}
           onClick={() => { setReconciling(true); setFinding(false); }}>Reconcile</button>}
-        {reconciling && <>
+        {reconciling && <div className="cc-bank-choices" role="region" aria-label="Receipt options" tabIndex={-1} ref={choices}>
         {detail.receiptCandidates.length === 0 ? <p role="status">{detail.candidatesComplete === false ? 'No match found among the receipts checked.' : 'No matching saved receipt found for this purchase.'}</p> : <h4>Suggested receipts</h4>}
         {detail.candidatesComplete === false && !!detail.receiptCandidates.length && <p className="cc-muted">Suggestions cover part of your receipt history.</p>}
         {detail.receiptCandidates.map(r => <a key={r.receiptId} className="cc-bank-purchase-row" href={receiptWorkspaceUrl({receipt:r.receiptId,transaction,manual:r.manualOnly})} onClick={e => purchaseLinkClick(e, () => onNavigate({receipt:r.receiptId,transaction,manual:r.manualOnly}))}>
           <span><strong>{r.merchant || 'Merchant unavailable'}</strong><small>{dateText(r.date)} · {r.manualOnly ? 'Check receipt details' : r.exactCurrency && r.exactAmount ? 'Exact amount' : 'Check amount and currency'}</small></span>
           <span>{purchaseMoney(r.total,r.currency)} <ChevronRight size={15} aria-hidden="true" /></span>
         </a>)}
-        <button type="button" className="cc-secondary" aria-expanded={finding} onClick={() => setFinding(value => !value)}>Find a saved receipt</button>
+        <button type="button" className={detail.receiptCandidates.length ? 'cc-secondary' : 'cc-primary'}
+          aria-expanded={finding} onClick={() => setFinding(value => !value)}>
+          <Search size={17} aria-hidden="true"/>Find a saved receipt
+        </button>
         {finding && <SavedReceiptPicker transaction={transaction} cashReceiptIds={cashReceiptIds} onNavigate={onNavigate}/>}
-        {linked({}, 'Add a receipt in Receipts', 'cc-text-button')}
-        </>}
+        <a className="cc-text-button cc-bank-receipt-upload" href={receiptWorkspaceUrl({uploads:true})}
+          onClick={event => purchaseLinkClick(event, () => onNavigate({uploads:true}))}>
+          <FilePlus2 size={17} aria-hidden="true"/>Add a receipt
+        </a>
+        </div>}
       </>}
     </>}
   </section>;

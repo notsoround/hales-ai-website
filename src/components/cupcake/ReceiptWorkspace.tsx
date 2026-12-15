@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Banknote, CheckCircle2, Package, ShoppingBasket, X } from 'lucide-react';
+import { ArrowLeft, Banknote, CheckCircle2, ChevronRight, Package, ShoppingBasket, X } from 'lucide-react';
 import { libraryRequest } from './library';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { AccountReceiptPhoto } from './AccountReceiptPhoto';
@@ -96,6 +96,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   const [cashIds, setCashIds] = useState<Set<string>>(() => readIdSet(CASH_RECEIPTS_KEY));
   const [pantryRoutedIds, setPantryRoutedIds] = useState<Set<string>>(() => readIdSet(PANTRY_ROUTED_KEY));
   const [pantryNotice, setPantryNotice] = useState('');
+  const [uploadExpanded, setUploadExpanded] = useState(false);
   const [filterChoice, setFilterChoice] = useState<ReceiptFilter | null>(null);
   const [route, setRoute] = useState(currentReceiptRoute);
   const [bankListOpened, setBankListOpened] = useState(false);
@@ -261,6 +262,10 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
       merchantHeading.current.focus();
     }
   }, [active, route.receipt, route.transaction, receiptId]);
+  const toggleUpload = (open: boolean) => {
+    setUploadExpanded(open);
+    if (!open && route.uploads) navigate({}, true);
+  };
   const goBack = () => {
     if (history.state?.ccReceiptPage === location.pathname + location.search && history.state?.ccReceiptParent) history.back();
     else navigate(route.receipt && route.transaction ? { transaction: route.transaction } : route.transaction ? { bank: true } : {}, true);
@@ -513,27 +518,25 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
         {!ACCOUNT_SESSIONS && <p className="cc-muted">Save a receipt photo and match it to a bank purchase.</p>}
       </div>
     </div>
-    {ACCOUNT_SESSIONS && !route.receipt && !route.transaction && <div className="cc-receipt-views" role="group" aria-label="Receipt workspace">
-      <button type="button" aria-pressed={!bankView} onClick={() => navigate({})}>Receipts</button>
-      <button type="button" aria-pressed={!!bankView} onClick={() => navigate({ bank: true })}>Bank purchases</button>
-    </div>}
+    <div className="cc-receipt-toolbar" hidden={!!route.receipt || !!route.transaction}>
+      {ACCOUNT_SESSIONS && !route.receipt && !route.transaction && <div className="cc-receipt-views" role="group" aria-label="Receipt workspace">
+        <button type="button" aria-pressed={!bankView} onClick={() => navigate({})}>Receipts</button>
+        <button type="button" aria-pressed={!!bankView} onClick={() => navigate({ bank: true })}>Bank purchases</button>
+      </div>}
+      {!bankView && <div className="cc-card cc-import-card cc-receipt-import">
+        {ACCOUNT_SESSIONS ? <AccountReceiptPhoto onSaved={receiptId => void photoSaved(receiptId)} compact={receipts.length > 0}
+          focusUpload={active && (!!route.uploads || uploadExpanded)} onExpand={toggleUpload} /> : <>
+        <div><strong>Add a receipt</strong><p className="cc-muted">Include the entered tip and final total in the photo.</p></div>
+        <div className="cc-action-row"><label className="cc-primary cc-file">Choose image<input disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label><label className="cc-secondary cc-file">Take photo<input disabled={busy} type="file" accept="image/*" capture="environment" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
+        {preview && !selected && <img className="cc-receipt-photo" src={preview} alt="Receipt being read" />}
+        </>}
+      </div>}
+    </div>
     {(bankListOpened || bankListVisible) && <div hidden={!bankListVisible}><BankPurchaseBrowser onNavigate={navigate} onBack={goBack} /></div>}
     {active && bankView && route.transaction && <BankPurchaseBrowser key={route.transaction} transaction={route.transaction} cashReceiptIds={cashIds} onNavigate={navigate} onBack={goBack} />}
     {!bankView && <>
     {error && <div className="cc-error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss error">×</button></div>}
     <div hidden={receiptDetail}>
-    {ACCOUNT_SESSIONS && !listFailed && <ReceiptMatchDeck active={active && !receiptDetail} receipts={deckReceipts} matchedCount={counts.matched} busy={busy} prepare={refreshBank} onOpen={openFromDeck} onCash={toggleCash} onChanged={refresh} />}
-    <div className="cc-card cc-import-card cc-receipt-import">
-      {ACCOUNT_SESSIONS ? <AccountReceiptPhoto onSaved={receiptId => void photoSaved(receiptId)} compact={receipts.length > 0} focusUpload={active && !!route.uploads}/> : <>
-      <div><strong>Add a receipt</strong><p className="cc-muted">Include the entered tip and final total in the photo.</p></div>
-      <div className="cc-action-row"><label className="cc-primary cc-file">Choose image<input disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label><label className="cc-secondary cc-file">Take photo<input disabled={busy} type="file" accept="image/*" capture="environment" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
-      {preview && !selected && <img className="cc-receipt-photo" src={preview} alt="Receipt being read" />}
-      </>}
-    </div>
-    <div className="cc-receipt-saved-heading">
-      <h3>Saved receipts</h3>
-      {!listLoading && !listFailed && <span className="cc-muted">{receipts.length} total</span>}
-    </div>
     {!listLoading && !listFailed && receipts.length > 0 && (
       <div className="cc-receipt-status-bar">
         <div className="cc-receipt-filters" role="group" aria-label="Filter saved receipts">
@@ -543,13 +546,18 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
             ['cash', 'Cash', counts.cash],
             ['all', 'All', counts.all],
           ] as const).map(([key, label, count]) => (
-            <button key={key} type="button" aria-pressed={activeFilter === key} onClick={() => setFilterChoice(key)}>
+            <button key={key} type="button" aria-pressed={activeFilter === key} onClick={() => { setFilterChoice(key); toggleUpload(false); }}>
               {label}<span>{count}</span>
             </button>
           ))}
         </div>
       </div>
     )}
+    {ACCOUNT_SESSIONS && !listFailed && <ReceiptMatchDeck active={active && !receiptDetail && (filterChoice === null || activeFilter === 'unmatched')} receipts={deckReceipts} matchedCount={counts.matched} busy={busy} prepare={refreshBank} onOpen={openFromDeck} onCash={toggleCash} onChanged={refresh} />}
+    <div className={ACCOUNT_SESSIONS && activeFilter !== 'unmatched' ? 'cc-receipt-sr-only' : 'cc-receipt-saved-heading'}>
+      <h3>Saved receipts</h3>
+      {!listLoading && !listFailed && <span className="cc-muted">{visibleReceipts.length} of {receipts.length}</span>}
+    </div>
     {listLoading && !receipts.length ? <p className="cc-muted" role="status">Loading receipts…</p> : listFailed && !receipts.length ? <div><p className="cc-muted">Receipts could not load.</p><button className="cc-secondary" onClick={() => void refresh().catch(e => setError((e as Error).message))}>Retry</button></div> : !receipts.length ? <p className="cc-muted">Your saved receipts will appear here.</p> : !visibleReceipts.length ? <div className="cc-receipt-filter-empty"><p className="cc-muted">{activeFilter === 'unmatched' ? 'All saved receipts are matched or marked cash.' : activeFilter === 'cash' ? 'No receipts marked as paid with cash.' : 'No matched receipts yet.'}</p><button type="button" className="cc-secondary" onClick={() => setFilterChoice('all')}>Show all receipts ({counts.all})</button></div> : <div className="cc-receipt-saved">{visibleReceipts.map(receipt => {
       const cash = isCash(receipt), matched = isMatched(receipt);
       const badgeLabel = receiptState(receipt, matched, cash);
@@ -557,8 +565,11 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
         <span>
           <strong>{receipt.merchant || (receipt.status === 'saved_unread' ? 'Receipt photo' : 'Merchant not read')}</strong>
           <small>{dateLabel(receipt.date)} · <em className={`cc-receipt-pill is-${matched ? 'matched' : cash ? 'cash' : 'unmatched'}`}>{badgeLabel}</em></small>
+          {ACCOUNT_SESSIONS && matched && receipt.matchedTransactionId &&
+            <small className="cc-receipt-link-detail">{receipt.matchMethod === 'confirmed' ? 'Confirmed' : receipt.matchMethod === 'automatic' ? 'Automatic' : 'Bank purchase'} · Ref {receipt.matchedTransactionId.slice(-8)}</small>}
         </span>
         <span className="cc-receipt-row-amount"><FactText fact={receiptAmountFact(expectedTotal(receipt), receipt.currency)} /></span>
+        {ACCOUNT_SESSIONS && <ChevronRight size={15} aria-hidden="true" />}
       </button>;
     })}</div>}
     </div>

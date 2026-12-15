@@ -177,6 +177,25 @@ test('expiry with unspent calories is distinguished from burning to zero and fre
   assert.deepEqual(result.finish, { inMs:3.5*HOUR, clipped:true });
 });
 
+test('the same course, time, remaining energy and proportions drive each clock and meal bar', async () => {
+  const { mealClockBand, mealClockEntry, mealClockFraction } = await importCupcakeSource('mealClockDial.ts');
+  const main = meal('main', noon - HOUR, 400);
+  const side = { ...meal('side', noon - HOUR / 2, 125), sameMealAs: main.id };
+  const result = clock([main, side], noon);
+  const {preview, segments, fraction} = mealClockBand(result);
+  assert.deepEqual(preview, result.rows.map(mealClockEntry).reverse());
+  assert.deepEqual(segments, [...preview].reverse());
+  assert.equal(preview[0].name, 'Another course · side');
+  assert.equal(preview[0].consumedAt, side.consumedAt);
+  near(preview[0].fraction, 100 / 125);
+  near(preview[1].fraction, 325 / 400);
+  near(fraction, 425 / 525);
+  assert.equal(fraction, mealClockFraction(result));
+  assert.equal(mealClockEntry({...result.rows[0], remainingKcal: null}).fraction, null);
+  assert.equal(mealClockEntry({...result.rows[0], remainingKcal: 0}).fraction, 0);
+  assert.equal(mealClockEntry({...result.rows[0], kcal: 0, remainingKcal: 0}).fraction, null);
+});
+
 test('crowded dials keep genuine individual rings and every meal remains reachable, including unknown calories', async () => {
   const { mealClockBand } = await importCupcakeSource('mealClockDial.ts');
   const meals = Array.from({length: 11}, (_, i) => meal('bowl-' + i, noon - (11-i)*60000, 100+i));

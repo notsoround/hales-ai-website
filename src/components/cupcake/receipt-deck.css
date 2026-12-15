@@ -82,8 +82,30 @@
   .cc-deck-meter span { transition: none; }
 }
 
-@media(max-width:600px) {
-  .cc-app[data-entry=account] .cc-deck-actions { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 3; padding: 10px 0; background: var(--nx-surface, var(--cc-bg)); border-top: 1px solid var(--nx-hair, var(--cc-border)); }
-  .cc-app[data-entry=account] .cc-deck-name { font-size: 17px; line-height: 1.25; }
+/* Keep comparison evidence and decisions in reading order above the fixed dock. */
+@media (max-width: 600px) {
+  .cc-app[data-entry=account] .cc-deck { padding: 8px; gap: 6px; border-radius: 18px; }
+  .cc-app[data-entry=account] .cc-deck-card { gap: 7px; }
+  .cc-app[data-entry=account] .cc-deck-actions button { min-height: 44px; padding: 8px 7px; font-size: 14px; }
+  .cc-app[data-entry=account] .cc-deck-link { display: none; }
+  .cc-app[data-entry=account] .cc-deck-pair { gap: 5px; }
+  .cc-app[data-entry=account] .cc-deck-pair .cc-deck-side { padding: 8px; row-gap: 4px; border-radius: 14px; }
+  .cc-app[data-entry=account] .cc-deck-side small { line-height: 1.2; }
+  .cc-app[data-entry=account] .cc-deck-side .cc-deck-name { font-size: 15px; line-height: 1.25; }
+  .cc-app[data-entry=account] .cc-deck-side .cc-deck-label { font-size: 10px; letter-spacing: .03em; }
   .cc-app[data-entry=account] .cc-deck-amount { font-size: 24px; }
+  .cc-app[data-entry=account] .cc-deck-head h3 { font-size: 16px; }
+  .cc-app[data-entry=account] .cc-deck-status:empty { display: none; }
+  .cc-app[data-entry=account] .cc-deck-head:has(.cc-deck-title:only-child):not(:has(.cc-deck-streak)) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .cc-app[data-entry=account] .cc-deck .cc-deck-checks li { font-size: 11.5px; padding-inline: 4px; line-height: 1.1; }
+  .cc-app[data-entry=account] .cc-deck-checks svg { width: 12px; }
+  .cc-app[data-entry=account] .cc-deck .cc-deck-why { font-size: 12px; line-height: 1.3; }
+}
+@media (min-width: 365px) and (max-width: 600px) {
+  .cc-app[data-entry=account] .cc-deck-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cc-app[data-entry=account] .cc-deck-pair .cc-deck-side { grid-template-columns: minmax(0, 1fr); }
+  .cc-app[data-entry=account] .cc-deck-pair .cc-deck-side > .cc-deck-amount { grid-row: auto; grid-column: 1; text-align: left; }
+  .cc-app[data-entry=account] .cc-deck-pair .cc-deck-side .cc-receipt-tag { margin-inline-start: 0; }
 }

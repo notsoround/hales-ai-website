@@ -33,7 +33,7 @@
 .cc-receipt-coverage.is-incomplete { border-color: #d8b075; background: rgba(216,176,117,.05); color: #e1c8a4; }
 .cc-receipt-options { padding: 0; border: 0; margin: 22px 0; min-width: 0; }
 .cc-receipt-options legend { font-size: .8rem; color: #b6a7bf; margin-bottom: 10px; }
-.cc-receipt-options legend.cc-receipt-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.cc-receipt-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .cc-receipt-candidate { border: 1px solid var(--receipt-line); border-radius: 15px; padding: 0 15px; margin-top: 10px; transition: border-color .15s, background .15s; }
 .cc-receipt-candidate.is-selected { border-color: #b697d0; background: rgba(182,151,208,.07); }
 .cc-receipt-choice { display: flex; align-items: center; gap: 12px; padding: 17px 0; cursor: pointer; }
@@ -261,3 +261,54 @@
 .cc-card-alerts li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--cc-border); padding: 7px 0; overflow-wrap: anywhere; }
 .cc-card-alerts time { font-variant-numeric: tabular-nums; }
 .cc-bank-activity .cc-card-alerts p { font-size: .8rem; color: var(--cc-text-2); margin: 0; }
+
+/* Keep the active receipt filter and its results together above the review queue. */
+.cc-app[data-entry=account] .cc-receipt-toolbar:not([hidden]) {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+}
+.cc-app[data-entry=account] .cc-receipt-toolbar .cc-receipt-views { margin: 0; flex: 1; flex-wrap: nowrap; }
+.cc-app[data-entry=account] .cc-receipt-views button { flex: auto; padding-inline: 8px; white-space: nowrap; }
+.cc-app[data-entry=account] .cc-receipt-toolbar .cc-receipt-import { margin: 0; width: 100%; }
+.cc-app[data-entry=account] .cc-receipt-toolbar .cc-receipt-import:has(> section > .cc-action-row > button[aria-expanded=false]) {
+  padding: 0; border: none; width: auto; background: none; box-shadow: none;
+}
+.cc-app[data-entry=account] .cc-receipt-import .cc-action-row:has(> button[aria-expanded=false]) { display: flex; margin: 0; }
+.cc-app[data-entry=account] .cc-receipt-import .cc-primary[aria-expanded=false] {
+  display: flex; flex-direction: column; gap: 2px; line-height: 1.1; padding: 0 14px; height: 44px; min-height: 44px; font-size: 14px; border-radius: 13px; white-space: nowrap;
+}
+.cc-app[data-entry=account] .cc-receipt-import .cc-primary[aria-expanded=false] span { font-size: 12px; font-weight: 500; }
+.cc-receipt-upload-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-receipt-upload-heading button { min-width: 44px; min-height: 44px; }
+.cc-app[data-entry=account] .cc-receipt-status-bar { margin-bottom: 10px; }
+.cc-app[data-entry=account] .cc-receipt-filters {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+}
+.cc-app[data-entry=account] .cc-receipt-filters button {
+  justify-content: center; border-radius: 12px; gap: 7px; padding: 5px 3px; line-height: 1.1; min-height: 44px;
+}
+.cc-app[data-entry=account] .cc-receipt-filters button span { font-size: 15px; line-height: 1; font-weight: 600; color: var(--nx-ink); }
+.cc-app[data-entry=account] .cc-receipt-filters button[aria-pressed=true] span { color: var(--nx-a); opacity: 1; }
+.cc-app[data-entry=account] .cc-receipt-saved { max-height: none; overflow: visible; }
+.cc-app[data-entry=account] .cc-receipt-saved .cc-library-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center;
+  margin: 0; min-height: 68px; padding: 14px 4px; border-radius: 0; border: none;
+  border-bottom: 1px solid var(--nx-hair); background: transparent; text-align: left;
+}
+.cc-app[data-entry=account] .cc-receipt-saved .cc-library-item small { margin-top: 4px; }
+.cc-app[data-entry=account] .cc-receipt-saved .cc-library-item strong { overflow-wrap: anywhere; }
+.cc-app[data-entry=account] .cc-receipt-saved .cc-library-item > svg { color: var(--nx-ink-3); }
+.cc-app[data-entry=account] .cc-receipt-saved .cc-library-item .cc-receipt-row-amount {
+  font-variant-numeric: tabular-nums; color: var(--nx-ink); font-size: 17px; font-weight: 500;
+}
+.cc-app[data-entry=account] .cc-receipt-saved .cc-library-item:focus-visible { outline: 2px solid var(--nx-a); outline-offset: -2px; }
+@media (max-width: 560px) {
+  .cc-app[data-entry=account] .cc-receipt-toolbar .cc-receipt-views { padding: 2px; gap: 1px; }
+  .cc-app[data-entry=account] .cc-receipt-views button { font-size: 14px; padding-inline: 5px; }
+  .cc-app[data-entry=account] .cc-receipt-filters { grid-template-columns: 1.35fr 1.1fr .85fr .75fr; }
+  .cc-app[data-entry=account] .cc-receipt-filters button { flex-direction: column-reverse; gap: 3px; font-size: 12px; }
+}
+@media (max-width: 364px) {
+  .cc-app[data-entry=account] .cc-receipt-views button,
+  .cc-app[data-entry=account] .cc-receipt-import .cc-primary[aria-expanded=false] { font-size: 13px; padding-inline: 5px; }
+  .cc-app[data-entry=account] .cc-receipt-toolbar:not([hidden]) { gap: 5px; }
+}
