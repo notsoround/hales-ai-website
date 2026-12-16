@@ -215,6 +215,7 @@ try {
     const course = page.locator('.nx-last-meal');
     await course.getByText('Lime sorbet').waitFor({timeout: 9000});
     assert.match(await course.textContent(), /Latest course · 90 kcal/);
+    await course.getByText('Meal · 2 courses · ≈630 kcal', { exact:true }).waitFor();
     assert.deepEqual(await page.locator('.nx-nutrient b').allTextContents(), ['23 g', '89 g', '17 g']);
     assert.match(await page.locator('.nx-macro-heading').innerText(), /Partial/i);
     await page.locator('.nx-md').getByText('1 meal logged', {exact:true}).waitFor({timeout: 5000});

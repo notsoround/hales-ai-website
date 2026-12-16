@@ -1,0 +1,49 @@
+.cc-app .cc-meal-courses {
+  clear: both;
+  border: 1px solid var(--cc-border);
+  border-radius: 16px;
+  margin: 12px 0;
+  background: var(--cc-accent-wash);
+  color: var(--nx-ink, var(--cc-text));
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.cc-meal-courses summary, .cc-meal-courses button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 18px minmax(0,1fr) minmax(0,max-content) 16px;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  padding: 10px 12px;
+  min-height: 48px;
+  font: 500 14px/1.35 var(--nx-text, system-ui);
+  color: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cc-meal-courses summary { list-style: none; }
+.cc-meal-courses summary::-webkit-details-marker { display: none; }
+.cc-meal-courses summary strong { font-weight: 650; text-align: right; max-width: 9em; }
+.cc-meal-courses summary svg:first-child, .cc-meal-courses button[aria-current] svg { color: var(--nx-a, var(--cc-accent)); }
+.cc-meal-courses[open] summary svg:last-child { transform: rotate(180deg); }
+.cc-meal-courses ol { list-style: none; padding: 0; margin: 0; }
+.cc-meal-courses li { margin: 0; padding: 0; border-top: 1px solid var(--cc-border); }
+.cc-meal-courses button span:first-child, .cc-meal-courses button span:last-of-type {
+  font-size: 12px; text-align: right; color: var(--nx-ink-2, var(--cc-muted)); max-width: 7em;
+}
+.cc-meal-courses button span:first-child { text-align: center; }
+.cc-meal-courses button span:nth-child(2) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cc-app .cc-meal-courses button[aria-current] { opacity: 1; cursor: default; background: var(--cc-accent-wash); }
+.cc-meal-courses button:enabled:hover, .cc-meal-courses summary:hover { background: var(--cc-accent-wash); }
+.cc-meal-courses :is(summary,button):focus-visible { outline: 2px solid var(--nx-a, var(--cc-accent)); outline-offset: -3px; border-radius: 12px; }
+.cc-app .cc-course-receipt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; justify-content: space-between;
+  border-top: 1px solid var(--cc-border); margin-top: 10px; padding-top: 9px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cc-app .cc-course-receipt b { font-weight: 650; }
+.cc-course-actions { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.cc-app .cc-course-actions .cc-secondary { flex: 1 1 auto; display: inline-flex; gap: 8px; justify-content: center; align-items: center; }
+.cc-app .cc-course-actions .cc-text-button { min-width: 56px; min-height: 46px; justify-content: center; }
+@media (max-width: 360px) {
+  .cc-meal-courses summary, .cc-meal-courses button { font-size: 13px; gap: 5px; padding-inline: 8px; }
+  .cc-meal-courses summary strong { max-width: 8em; }
+}

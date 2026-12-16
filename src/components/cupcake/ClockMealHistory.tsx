@@ -1,10 +1,10 @@
 import { useId, useMemo, useState } from 'react';
 import { ChevronRight, Moon, Utensils } from 'lucide-react';
 import { canReplayIntake, clockMealDays, eatenAt, replayMealEnergy, type ClockMealDay } from './clockMealHistory.ts';
-import { clockKcal, mealDialColor } from './mealClockDial';
+import { clockKcal, clockMealGroups, clockMealName, mealDialColor } from './mealClockDial';
 import { durationLabel } from './noir/dialReadings';
 import {
-  addDays, countMealGroups, dayLabel, mealTimeLabel, nutritionDay, nutritionDayStart, settingsForDay,
+  addDays, dayLabel, mealGroupKey, mealTimeLabel, nutritionDay, nutritionDayStart, settingsForDay,
   type NutritionHistory, type NutritionSettings,
 } from './nutritionModel';
 import './clock-meal-history.css';
@@ -15,7 +15,6 @@ type HistoryProps = {
   onOpenMeal: (id: string, trigger: HTMLElement) => void;
 };
 
-const mealCount = (n: number) => n === 1 ? '1 meal' : n + ' meals';
 const shortDay = (date: string) => dayLabel(date, { month: 'short', day: 'numeric' });
 const dayTotal = (day: ClockMealDay) => day.calories === null ? day.count ? 'Unestimated' : 'No log'
   : clockKcal(day.calories) + (day.complete ? ' kcal' : ' kcal · partial');
@@ -46,7 +45,7 @@ function DayPicker({ days, onPickDay }: { days: ClockMealDay[]; onPickDay: Histo
       <span>{shortDay(days[0].date)}</span><span>Slide to explore</span><span>{shortDay(days[days.length - 1].date)}</span>
     </div>
     <button type="button" className="cc-past-row" onClick={() => onPickDay(day.date)}>
-      <span><strong>{label}</strong>{day.count > 0 && <small>{mealCount(day.count)}</small>}</span>
+      <span><strong>{label}</strong>{day.count > 0 && <small>{clockMealGroups(day.meals).label}</small>}</span>
       <b>{dayTotal(day)}</b><ChevronRight size={16} aria-hidden="true" />
     </button>
   </>;
@@ -94,7 +93,7 @@ export function ClockMealHistory({ start, end, history, settings, onOpenMeal, on
   if (!meals.length) return null;
   return <section key={start + end} className="cc-past-energy cc-card" aria-labelledby={heading}>
     <header><h2 id={heading}><Utensils size={16} aria-hidden="true" />Meal energy</h2>
-      <small>{mealCount(countMealGroups(meals))}</small></header>
+      <small>{clockMealGroups(meals).label}</small></header>
     {known.length > 0 && <div className="cc-past-total">
       <strong>{clockKcal(total)}</strong> kcal logged
       {days.some(d => (d.count || history.pendingByDay?.[d.date]) && !d.complete) && <small>Partial</small>}
@@ -113,8 +112,8 @@ export function ClockMealHistory({ start, end, history, settings, onOpenMeal, on
         const energy = meal.total?.calories;
         const knownEnergy = typeof energy === 'number' && Number.isFinite(energy) && energy >= 0;
         return <button type="button" key={meal.id} className="cc-past-row" onClick={event => onOpenMeal(meal.id, event.currentTarget)}>
-          <span><strong>{meal.mealKind === 'snack' ? 'Snack · ' : meal.sameMealAs && 'Another course · '}{meal.description || 'Logged meal'}</strong>
-            <small><i style={{ background: mealDialColor(meal.id) }} />{eatenAt(meal) === null ? 'Time unknown' : mealTimeLabel(meal.consumedAt, false)}</small></span>
+          <span><strong>{clockMealName(meal)}</strong>
+            <small><i style={{ background: mealDialColor(mealGroupKey(meal)) }} />{eatenAt(meal) === null ? 'Time unknown' : mealTimeLabel(meal.consumedAt, false)}</small></span>
           <b>{knownEnergy ? clockKcal(energy) + ' kcal' : meal.nutritionEstimateStatus === 'pending' ? 'Estimating' : 'No estimate'}</b>
           <ChevronRight size={16} aria-hidden="true" />
         </button>;
