@@ -109,6 +109,10 @@ window.fetch = async (input, init) => {
     }
     const previous = saved[scope].get(intent.request_id);
     const entry: Entry = previous || { body: intent, status: fixture.mode === 'uncertain' ? 'uncertain' : fixture.mode === 'failed' ? 'failed' : 'queued', meal: { id: 'meal_' + intent.request_id.replaceAll('-', ''), status: 'ready', description, source: 'account-photo-estimate', logDestination: 'account-local', accountLoggedAt: new Date().toISOString(), consumedAt: intent.consumed_at, logState: 'logged', countedInTotals: true, total: { calories: null, protein_g: 20 }, totalIsPartial: true, imageStored: true } };
+    if (!previous && params.has('serving')) {
+      entry.meal.needsClarification = true;
+      entry.meal.clarification = 'How many servings did you eat?';
+    }
     if (!previous && followup) {
       entry.meal.photoClarification = question;
       entry.meal.adjustment = { editable: true, blockedReason: null, revision: 'synthetic-1', note:'', summary:'', adjusted:false };

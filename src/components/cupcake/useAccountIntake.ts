@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { accountData, AccountRequestError } from './accountSession';
+import { accountData, AccountRequestError, assertGeneration } from './accountSession';
 
 export type CoachingStyle = 'gentle' | 'direct' | 'practical';
 type Answers = {
@@ -15,6 +15,40 @@ export type Intake = {
   answers: Answers;
 };
 export type IntakeResponse = { intake: Intake };
+
+type IntakeSave = {
+  expectedRevision: number;
+  status: 'draft' | 'complete';
+  answers: Answers;
+  requestId: string;
+  voiceSessionId?: string;
+};
+
+function matches(intake: Intake, body: IntakeSave) {
+  if (intake?.schemaVersion !== 1 || intake.status !== body.status || !intake.answers ||
+      !Number.isSafeInteger(intake.revision) || intake.revision < Math.max(body.expectedRevision, 1)) return false;
+  const saved = intake.answers;
+  return saved.goal === body.answers.goal && saved.coachingStyle === body.answers.coachingStyle
+    && (['dietaryPreferences', 'foodsToAvoid'] as const).every(key =>
+      Array.isArray(saved[key]) && saved[key].length === body.answers[key].length
+      && saved[key].every((value, i) => value === body.answers[key][i].replace(/\s+/g, ' ')));
+}
+
+// The server can return the latest profile on an idempotent replay. Require
+// both the receipt and a fresh owner-scoped read to match before confirming.
+export async function saveVerifiedIntake(body: IntakeSave, generation: number, signal?: AbortSignal) {
+  assertGeneration(generation);
+  const { intake: receipt } = await accountData<IntakeResponse>({
+    ...body, action: 'intake_save', schemaVersion: 1, confirmed: true,
+  }, signal);
+  assertGeneration(generation);
+  if (!matches(receipt, body)) throw Error('Unconfirmed setup receipt');
+  const { intake } = await accountData<IntakeResponse>({ action: 'intake_get' }, signal);
+  assertGeneration(generation);
+  if (intake?.revision > receipt.revision) throw new AccountRequestError('Your setup changed.', 'intake_changed');
+  if (!matches(intake, body) || intake.revision !== receipt.revision) throw Error('Unconfirmed setup readback');
+  return intake;
+}
 
 export function useAccountIntake(enabled: boolean) {
   const [profile, setProfile] = useState<Intake | null>(null);

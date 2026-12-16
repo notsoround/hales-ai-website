@@ -6,11 +6,12 @@ import {mkdtempSync,realpathSync,rmSync,mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {createServer} from 'vite';
 const require=createRequire(import.meta.url);
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir=mkdtempSync(path.join(tmpdir(),'cupcake-invite-'));
 const server=await createServer({cacheDir,plugins:[{name:'synthetic-invite-root',configureServer(server){server.middlewares.use((req,_res,next)=>{if(['/cupcake/account','/cupcake/account/'].includes(req.url?.split('?')[0]))req.url='/tests/account-browser-preview.html';next();});}}],define:{'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS':'"true"'},server:{host:'127.0.0.1',port:0,hmr:false,fs:{allow:[process.cwd(),realpathSync('node_modules')]}}});
 await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;
-const browser=await chromium.launch({headless:true});
+const engine=process.env.PLAYWRIGHT_BROWSER==='webkit'?webkit:chromium;
+const browser=await engine.launch({headless:true});
 const A='acc_synthetic_a',B='acc_synthetic_b',TOKEN='ci_'+'a'.repeat(43),NEW='ci_'+'b'.repeat(43),now=Math.floor(Date.now()/1000);
 const invite=(id,email,status='pending',expires_at=now+604800)=>({id,email,status,expires_at,persona:'matthieu',created_at:now});
 const invitations=[invite('expired','expired@example.invalid','pending',now-1),invite('revoked','revoked@example.invalid','revoked')];
@@ -53,7 +54,10 @@ async function lifecycle(owner,route,body){
 async function context(viewport={width:390,height:844}){
   const context=await browser.newContext({viewport});await context.exposeFunction('syntheticCoachServer',coach);await context.exposeFunction('syntheticInvitationServer',lifecycle);
   await context.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
-  const page=await context.newPage();page.setDefaultTimeout(10000);page.on('dialog',dialog=>dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});return {context,page};
+  // Playwright's private WebKit context cannot seed the unrelated legacy
+  // recorder Blob in IndexedDB. Chromium retains that full isolation check.
+  if (engine === webkit) await context.addInitScript(() => sessionStorage.setItem('synthetic-legacy-seeded','1'));
+  const page=await context.newPage();page.setDefaultTimeout(15000);page.on('dialog',dialog=>dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});return {context,page};
 }
 async function openReports(page) {
   const settings = await openAccountSettings(page);
@@ -78,6 +82,7 @@ try{
   assert.equal(new URL(client.url()).hash,'');assert.equal(new URL(client.url()).search,'');assert.equal(relationships.length,0);assert.equal(grantCount,0);
   await client.getByRole('button',{name:'I already have an account',exact:true}).click();await client.getByLabel('Invited email',{exact:true}).fill('a@example.invalid');await client.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');await client.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');await client.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
   await client.getByRole('button',{name:'Sign in to accept',exact:true}).click();await client.getByRole('button',{name:'Accept invitation',exact:true}).click();await client.getByRole('heading',{name:'You’re connected',exact:true}).waitFor();assert.equal(relationships.length,1);assert.equal(grantCount,0);
+  assert.equal(await client.getByRole('form',{name:'Optional personal setup'}).count(),0);
   assert.equal(await client.locator('form form').count(),0);assert.equal(await client.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await client.getByRole('button',{name:'Open my Cupcake',exact:true}).click();await openReports(client);await client.locator('.cc-pilot-disclosure > summary').click();await client.getByRole('button',{name:'Sharing controls',exact:true}).click();
   const recipient=client.getByLabel('Share my data with',{exact:true});await recipient.selectOption('relationship-one');
   const report=client.getByLabel('Share my clean health report',{exact:true}),photos=client.getByLabel('Share original meal photos (separate permission)',{exact:true});assert.equal(await report.isChecked(),false);assert.equal(await photos.isChecked(),false);assert.equal(await client.getByRole('button',{name:'Share selected data',exact:true}).isEnabled(),false);
@@ -89,12 +94,101 @@ try{
   await safe(client);console.log('PASS: anonymous POST preview strips fragment, existing intended account accepts, membership shares nothing; clean/photo scopes start off, expire and revoke independently');
 
   const wrongBrowser=await context(),wrong=wrongBrowser.page;await wrong.addInitScript(()=>localStorage.setItem('synthetic-account-server','acc_synthetic_b'));await wrong.goto(link);await wrong.getByText('Synthetic B',{exact:true}).waitFor();await wrong.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');await wrong.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();await wrong.getByRole('button',{name:'Accept invitation',exact:true}).click();await wrong.getByText('This invitation is for a different account. Sign in with the intended email.',{exact:true}).waitFor();assert.equal(new URL(wrong.url()).hash,'');assert.equal(grantCount,3);await safe(wrong);
-  const newBrowser=await context(),fresh=newBrowser.page;await fresh.goto(base+'/cupcake/account?strict=1#invite='+NEW);await fresh.getByLabel('Invited email',{exact:true}).fill('b@example.invalid');await fresh.getByLabel('Your name',{exact:true}).fill('My chosen name');await fresh.getByLabel('Choose your own password',{exact:true}).fill('Synthetic password 123!');await fresh.getByLabel('Confirm assistant preset',{exact:true}).selectOption('matthieu');await fresh.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
+  async function register(fresh) {
+    await fresh.addInitScript(() => {
+      const blank = { schemaVersion: 1, revision: 0, status: 'not_started',
+        answers: { goal: null, coachingStyle: null, dietaryPreferences: [], foodsToAvoid: [] } };
+      let saved, id;
+      window.syntheticReceiptNavigation = (owner, body) => {
+        if (owner !== 'acc_synthetic_b') return;
+        if (body.action === 'intake_save') {
+          if (id && body.requestId !== id) throw Error('Duplicate write');
+          id = body.requestId;
+          saved = { schemaVersion: 1, revision: 1, status: body.status, answers: body.answers };
+          return { intake: saved, saved: true };
+        }
+        if (body.action === 'intake_get') {
+          if (window.badRead && saved) {
+            window.badRead = false;
+            return { intake: { ...saved, answers: { ...saved.answers, goal: 'Different goal' } } };
+          }
+          return { intake: saved || blank };
+        }
+      };
+    });
+    await fresh.goto(base+'/cupcake/account?strict=1#invite='+NEW);
+    await fresh.getByLabel('Invited email',{exact:true}).fill('b@example.invalid');
+    await fresh.getByLabel('Your name',{exact:true}).fill('My chosen name');
+    await fresh.getByLabel('Choose your own password',{exact:true}).fill('Synthetic password 123!');
+    await fresh.getByLabel('Confirm assistant preset',{exact:true}).selectOption('matthieu');
+    await fresh.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
+  }
+  const newBrowser=await context(),fresh=newBrowser.page;
+  await register(fresh);
   await fresh.evaluate(()=>{window.accountFixture.failSignIn=true;});await fresh.getByRole('button',{name:'Create account and accept',exact:true}).click();
   await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).waitFor();assert.equal(await fresh.getByRole('heading',{name:'You’re connected',exact:true}).count(),0);assert.equal(await fresh.getByRole('button',{name:'Create account and accept',exact:true}).count(),0);assert.equal(await fresh.getByLabel('Your password',{exact:true}).inputValue(),'');assert.equal(await fresh.getByLabel('Created account email',{exact:true}).inputValue(),'b@example.invalid');await fresh.getByText(/If you need recovery, leave this invitation/).waitFor();
   await fresh.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).click();await fresh.getByRole('heading',{name:'You’re connected',exact:true}).waitFor();
   const signupRequests=await fresh.evaluate(()=>window.accountFixture.requests);assert.equal(signupRequests.filter(item=>item.route==='invitations/redeem').length,1);assert.equal(signupRequests.filter(item=>item.route==='sign-in').length,2);await safe(fresh);
   console.log('PASS: confirmed signup with failed sign-in clears password, offers sign-in/recovery and retries sign-in without redeeming again');
+  const setup = page => page.getByRole('form', {name:'Optional personal setup'});
+  const writes = page => page.evaluate(() => window.accountFixture.requests.filter(item => item.body.action === 'intake_save'));
+  const interview = setup(fresh);
+  await interview.waitFor();
+  const save = interview.getByRole('button', {name:'Save and continue'});
+  assert.equal(await save.isDisabled(), true);
+  assert.equal(await interview.locator('[aria-pressed=true]').count(), 0);
+  await interview.getByRole('button', {name:'Activity'}).click();
+  assert.equal(await interview.getByLabel('Your goal').inputValue(), 'Move more often');
+  await interview.getByRole('button', {name:'Gentle'}).click();
+  await interview.getByText(/Nice work/).waitFor();
+  assert.equal((await writes(fresh)).length, 0);
+  for (const width of [320,390,1280]) {
+    await fresh.setViewportSize({width,height:width===320?640:844});
+    await fresh.evaluate(() => document.fonts.ready);
+    assert.equal(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(await interview.locator('button').evaluateAll(nodes => nodes.every(n => n.clientWidth >= 44 && n.clientHeight >= 44)), true);
+    await fresh.screenshot({path:'/tmp/cupcake-invitation-evidence/first-visit-'+engine.name()+'-'+width+'.png', animations:'disabled', fullPage:true});
+  }
+  await interview.getByLabel('Your goal').fill('Walk with my dog');
+  await fresh.evaluate(() => {window.badRead = true;});
+  await save.click();
+  await interview.getByRole('alert').getByText(/Couldn’t verify/).waitFor();
+  assert.equal(await interview.getByLabel('Your goal').inputValue(), 'Walk with my dog');
+  await save.click();
+  await fresh.getByRole('button',{name:'Go to Today'}).first().waitFor();
+  const posts = await writes(fresh);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].body.requestId, posts[1].body.requestId);
+  assert.ok(posts.every(({headers,body}) => headers['x-cupcake-account-context'] === B
+    && body.expectedRevision === 0 && body.status === 'complete' && body.confirmed === true && !('voiceSessionId' in body)));
+  assert.deepEqual(posts[0].body.answers, {goal:'Walk with my dog',coachingStyle:'gentle',dietaryPreferences:[],foodsToAvoid:[]});
+  assert.equal(await fresh.evaluate(() => window.accountFixture.micRequests), 0);
+  assert.equal(grantCount,3);
+  const settings = await openAccountSettings(fresh);
+  const group = settings.locator('.cc-settings-group').filter({has:fresh.getByText('Personal setup',{exact:true})});
+  if (!await group.evaluate(details => details.open)) await group.locator('summary').click();
+  await group.getByRole('button',{name:'Review my preferences'}).click();
+  const review = fresh.getByRole('dialog',{name:'Personal setup'});
+  assert.equal(await review.getByLabel('Your goal').inputValue(),'Walk with my dog');
+  assert.equal(await review.getByLabel('Coaching style').inputValue(),'gentle');
+  await safe(fresh);
+  console.log('PASS: opt-in first visit with editable focus, tone preview, owner-confirmed readback and idempotent retry');
+  for (const mode of ['skip','interrupted']) {
+    const {context:ctx,page}=await context();
+    await register(page);
+    await page.getByRole('button',{name:'Create account and accept',exact:true}).click();
+    await setup(page).getByRole('button',{name:'Meals'}).click();
+    if (mode==='skip') await setup(page).getByRole('button',{name:'Skip for now'}).click();
+    else await page.reload();
+    await page.getByRole('button',{name:'Go to Today'}).first().waitFor();
+    assert.equal(await setup(page).count(),0);
+    assert.equal((await writes(page)).length,0);
+    assert.equal(await page.evaluate(() => window.accountFixture.micRequests),0);
+    assert.equal(grantCount,3);
+    await safe(page);
+    await ctx.close();
+  }
+  console.log('PASS: skipped and interrupted setup opens Today without saving, nagging or sharing');
   const invalidBrowser=await context(),invalid=invalidBrowser.page;await invalid.goto(base+'/cupcake/account#invite=bad');await invalid.getByText('This invitation link is incomplete or invalid. Ask your coach for a new link.',{exact:true}).waitFor();assert.equal(new URL(invalid.url()).hash,'');assert.equal(await invalid.evaluate(()=>window.accountFixture.requests.filter(item=>item.route==='invitations/preview').length),0);await safe(invalid);
   for(const pair of [coachBrowser,clientBrowser,wrongBrowser,newBrowser,invalidBrowser])await pair.context.close();
   console.log('PASS: wrong signed-in account refuses; new account chooses own password and confirmed preset; invalid token clears without preview; both themes at320/390/1280 have no overflow or nested forms');

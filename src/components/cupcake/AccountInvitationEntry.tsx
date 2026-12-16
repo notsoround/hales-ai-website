@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountControl, accountInvitation, acceptAccountInvitation, AccountRequestError, signIn, type AccountIdentity } from './accountSession';
+import { accountControl, accountInvitation, acceptAccountInvitation, AccountRequestError, sessionSnapshot, signIn, type AccountIdentity } from './accountSession';
+import { FirstVisitSetup } from './FirstVisitSetup';
 
 type Persona = 'cupcake'|'matthieu';
 type Preview = {invitation:{id:string;coach_name:string;email_hint:string;expires_at:number;persona:Persona};disclosure:{version:string;text:string}};
@@ -11,6 +12,14 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const [existing,setExisting]=useState(false),[email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState('');
   const [persona,setPersona]=useState<Persona|''>(''),[consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[complete,setComplete]=useState(false);
   const [createdEmail,setCreatedEmail]=useState<string|null>(null);
+  const [newSession,setNewSession]=useState<number|null>(null);
+  const firstVisit=complete && newSession!==null && newSession===sessionSnapshot().generation
+    && !!identity && !!createdEmail && identity.email.trim().toLowerCase()===createdEmail.trim().toLowerCase();
+  const finishSignup=async(address:string)=>{
+    await signIn(address,password,false);
+    setNewSession(sessionSnapshot().generation);
+    setComplete(true);
+  };
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{heading.current?.focus();},[complete]);
   useEffect(()=>{
@@ -37,22 +46,22 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
         // Redemption has succeeded even if the following sign-in fails. Never
         // offer to consume this one-time invitation again on a sign-in retry.
         setCreatedEmail(email);
-        await signIn(email,password,false);setComplete(true);
+        await finishSignup(email);
       }
     }catch(reason){if(reason instanceof AccountRequestError&&reason.code==='invitation_sign_in_required')setExisting(true);setError(message(reason));}
     finally{setBusy(false);setPassword('');}
   };
   const retryCreatedSignIn=async(event:React.FormEvent)=>{
     event.preventDefault();if(busy||!createdEmail)return;setBusy(true);setError('');
-    try{await signIn(createdEmail,password,false);setComplete(true);}
+    try{await finishSignup(createdEmail);}
     catch(reason){setError(message(reason));}
     finally{setBusy(false);setPassword('');}
   };
   const signOut=async()=>{setBusy(true);setError('');try{await accountControl('sign-out',{});}catch(reason){setError(message(reason));}finally{setBusy(false);}};
-  return <main className="cc-app cc-account-gate" data-appearance={(persona||preview?.invitation.persona)==='matthieu'?'rose':'caribbean'}><section className="cc-unlock cc-invitation-entry" aria-label="Pilot invitation">
+  return <main className="cc-app cc-account-gate" data-appearance={(persona||preview?.invitation.persona)==='matthieu'?'rose':'caribbean'}><section className="cc-unlock cc-invitation-entry" data-first-visit={firstVisit || undefined} aria-label="Pilot invitation">
     <span className="cc-eyebrow">INVITATION ONLY · ADULT PILOT</span>
     <h1 ref={heading} tabIndex={-1}>{complete?'You’re connected':'Your Cupcake invitation'}</h1>
-    {complete?<><p>Your personal Cupcake is yours. Accepting this invitation did not share any health report or meal photos.</p><p>Open Reports → Sharing controls whenever you want to authorize a specific report, choose an expiry or revoke access.</p><button className="cc-primary" onClick={onClose}>Open my Cupcake</button></>:
+    {firstVisit ? <FirstVisitSetup generation={newSession} onDone={onClose}/> : complete?<><p>Your personal Cupcake is yours. Accepting this invitation did not share any health report or meal photos.</p><p>Open Reports → Sharing controls whenever you want to authorize a specific report, choose an expiry or revoke access.</p><button className="cc-primary" onClick={onClose}>Open my Cupcake</button></>:
       <>{(checking||loading)&&<p role="status">Checking invitation…</p>}{preview&&<>
         <p><strong>{preview.invitation.coach_name}</strong> invited <strong>{preview.invitation.email_hint}</strong>.</p>
         <p className="cc-muted">Expires {new Date(preview.invitation.expires_at*1000).toLocaleString()}. The link is private and can be accepted once.</p>

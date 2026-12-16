@@ -3,10 +3,19 @@ import { assertStorageScope, captureStorageScope } from './personalStorage';
 
 export type CaptureKind = 'meal' | 'receipt' | 'other';
 export type CaptureIntent = 'auto' | 'meal' | 'receipt';
+export type PreviewKind = CaptureKind | 'package';
+export type LabelPortion = 'half' | 'one' | 'two' | 'whole';
+const labelAmounts = {
+  half: 'half a labeled serving', one: '1 labeled serving', two: '2 labeled servings', whole: 'the whole package',
+};
+// Only explicit taps can create this note. Never pass OCR output as user instructions.
+export function portionNote(portion: LabelPortion) {
+  return `Packaged food. I ate ${labelAmounts[portion]}. Use Nutrition Facts per serving.`;
+}
 type Scope = ReturnType<typeof captureStorageScope>;
-const labels = new WeakMap<File, { kind: CaptureKind; reviewId?: string; snack?: boolean }>();
-export function labelCapture(file: File, kind: CaptureKind, reviewId?: string, snack = false) {
-  labels.set(file, { kind, reviewId, ...(snack && kind === 'meal' ? { snack: true } : {}) });
+const labels = new WeakMap<File, { kind: CaptureKind; reviewId?: string; snack?: boolean; portion?: LabelPortion }>();
+export function labelCapture(file: File, kind: CaptureKind, reviewId?: string, snack = false, portion?: LabelPortion) {
+  labels.set(file, { kind, reviewId, ...(kind === 'meal' ? { snack, portion } : {}) });
 }
 export const captureLabel = (file: File) => labels.get(file);
 export const MEAL_PHOTO_QUEUED = 'cc-account-meal-photo-queued';
