@@ -15,7 +15,7 @@ export function MealClockEntrySummary({ entry }: { entry: MealClockBandData['pre
       <span>{amount}</span>
     </span>
     {entry.fraction !== null && <span className="cc-meal-clock-track" aria-hidden="true">
-      <span style={{ backgroundColor: mealDialColor(entry.id), width: `${entry.fraction * 100}%` }}/>
+      <span style={{ backgroundColor: mealDialColor(entry.mealGroupId), width: `${entry.fraction * 100}%` }}/>
     </span>}
   </span>;
 }
@@ -42,7 +42,7 @@ export function MealClockDialBand({ band, size, radius, onOpenMeal }: {
     {band.segments.map((meal, index) => {
       const r = radius - (count - 1 - index) * spacing;
       const d = `M ${endpoint(r, 3 * Math.PI / 4)} A ${r} ${r} 0 1 1 ${endpoint(r, Math.PI / 4)}`;
-      return <g key={meal.id} data-meal-id={meal.id} data-radius={r} data-remaining-kcal={meal.remaining} stroke={mealDialColor(meal.id)}>
+      return <g key={meal.id} data-meal-id={meal.id} data-radius={r} data-remaining-kcal={meal.remaining} stroke={mealDialColor(meal.mealGroupId)}>
         <path className="cc-clock-band-track" d={d}/>
         <path className="cc-clock-band-fill" d={d} opacity={count < 2 ? 1 : .64 + .36 * index / (count - 1)} pathLength={1} strokeDasharray={`${meal.fraction} 1`}/>
         {onOpenMeal && <path className="cc-clock-ring-hit" d={d} stroke="transparent" strokeWidth={count === 1 ? size * .049 : spacing}
@@ -56,18 +56,19 @@ export function MealClockDialBand({ band, size, radius, onOpenMeal }: {
 export function MealClockDialSummary({ band, id, onOpen, onOpenMeal, href }: {
   band: MealClockBandData; id: string; onOpen?: () => void; onOpenMeal?: (id: string) => void; href?: string;
 }) {
-  const label = band.count === 1 ? '1 meal' : `${band.count} meals`;
+  const { label, ringCount } = band;
+  const clipped = ringCount > band.segments.length ? `Showing ${band.segments.length} of ${ringCount} rings.` : '';
   const calories = clockKcal(band.remaining ?? 0);
   const estimate = band.remaining === null ? 'Estimate unavailable' : `${band.partial ? 'Known balance' : label} · ≈${calories} kcal`;
   const words = band.remaining === null ? 'Estimated balance unavailable.' : `${label} with an estimated balance of ${calories} kilocalories.`;
-  const ringHint = band.count ? ` Tap a meal ring or choose a meal from the clock.${band.count > band.segments.length ? ` Showing ${band.segments.length} of ${band.count} rings.` : ''}` : '';
+  const ringHint = ringCount ? ` Tap a ring or choose an entry from the clock.${clipped ? ' ' + clipped : ''}` : '';
   const description = `View meal clock. ${words}${band.partial ? ' Based on available amounts.' : ''}${ringHint}`;
   const duration = band.finish && !band.finish.clipped ? ` · ~${clockDuration(band.finish.inMs)} left` : '';
   const content = <><ClockMeter fraction={band.fraction}/><span>Meal clock</span><strong>{estimate}{duration}</strong></>;
   if (onOpen) return <details className="cc-dial-clock-disclosure">
     <summary id={id} className="cc-clock-band-link" aria-label={description + duration}>{content}<ChevronDown size={14} aria-hidden="true"/></summary>
     <div className="cc-dial-clock-panel">
-      {band.count > band.segments.length && <p>Showing {band.segments.length} of {band.count} rings.</p>}
+      {clipped && <p>{clipped}</p>}
       {band.preview.length > 0 && <ul aria-label="Recent meals on the clock">{band.preview.map(row => <li key={row.id}>
         <button type="button" className="cc-clock-meal-choice" onClick={() => onOpenMeal?.(row.id)}>
           <MealClockEntrySummary entry={row}/>

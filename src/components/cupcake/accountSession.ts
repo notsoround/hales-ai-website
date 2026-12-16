@@ -368,6 +368,12 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       if (dataRead && [502, 503, 504].includes(response.status) && !result?.error) {
         throw new AccountRequestError('Cupcake could not refresh right now.', 'account_read_unavailable');
       }
+      // The server may have accepted the photo before the gateway lost its reply.
+      // The caller can check this request ID. Never replay a write in the transport.
+      if (route === 'food/photo/analyze' && !body?.attach_to_meal_id && !result?.error &&
+          ([502, 503, 504].includes(response.status) || (response.ok && result === null))) {
+        throw new AccountRequestError('The photo upload could not be confirmed.', 'photo_upload_unconfirmed');
+      }
       // Transient gateway/service hiccups during session restore/revalidation should retry quietly.
       if (route === 'session' && [502, 503, 504].includes(response.status) && sessionTransientAttempt < sessionRetryDelays.length) {
         const retryWait = sessionRetryDelays[sessionTransientAttempt++]!;

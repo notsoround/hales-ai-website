@@ -10,7 +10,9 @@ import { MealDialog } from './MealDialog';
 import { shortMealTitle, sourceLabel } from './presentationText';
 import type { FoodMeal } from './DashboardView';
 import { libraryRequest } from './library';
-import { dayLabel, mealGroupKey, mealIsCounted, mealNeighbors, mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
+import { MealCourseBreakdown } from './MealCourseBreakdown';
+import { mealCourses } from './mealCourses';
+import { dayLabel, mealIsCounted, mealNeighbors, mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { PhotoViewer } from './PhotoViewer';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } from './accountSession';
@@ -133,8 +135,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
     return () => { current = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [mealId, legacy, photoRetry, currentMeal, noPhoto]);
   const adjacent = mealNeighbors(meals, mealId || '');
-  const group = currentMeal ? mealGroupKey(currentMeal) : null;
-  const related = group ? meals.filter(row => row.id !== mealId && mealIsCounted(row) && mealGroupKey(row) === group) : [];
+  const courses = currentMeal ? mealCourses(currentMeal, meals) : null;
   const navigationNoun = meals.some(row => row.sameMealAs) ? 'entry' : 'meal';
   // Portion is always a fraction of the original estimate; the server rescales and returns the saved meal.
   // Chips always show in the account app so the feature is discoverable; a meal the server did not
@@ -166,10 +167,13 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       {ACCOUNT_SESSIONS && originalPhoto}
       <h3 ref={mealHeading} tabIndex={-1}>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.mealKind === 'snack' && 'Snack · '}{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
+      {courses && <MealCourseBreakdown key={currentMeal.id} group={courses} currentId={currentMeal.id}
+        locked={portionBusy || explanationOpen} onSelect={onSelect}/>}
       {ACCOUNT_SESSIONS && manual && logged && <QuickWorkoutRecovery key={currentMeal.id} meal={currentMeal}/>}
       {portion && <div className="cc-portion" role="group" aria-label="Portion you ate" aria-describedby={!portion.editable && portion.blockedReason ? 'cc-portion-note' : undefined}>
         <span className="cc-portion-label">{portion.ratio?.numerator === 2 && portion.ratio.denominator === 3 && portion.label === 'two_thirds'
           ? 'Portion eaten · ⅔ of the plate'
+          : courses || currentMeal.sameMealAs ? 'Portion of this course only'
           : currentMeal.adjustment?.adjusted ? 'Portion of your revised meal' : 'Quick portion · same fraction of every food'}</span>
         <div className="cc-portion-chips">{portion.choices.map(choice => { const [short, long] = PORTION_TEXT[String(choice)] || [`${Math.round(choice * 100)}%`, `${Math.round(choice * 100)} percent`]; return <button key={choice} type="button" aria-label={long} aria-pressed={portion.fraction === choice} disabled={!portion.editable || portionBusy || explanationOpen} onClick={() => void setPortion(choice)}>{short}</button>; })}</div>
         {portionBusy && <p role="status" className="cc-muted cc-small">Saving portion…</p>}
@@ -179,7 +183,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       </div>}
       {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={'meal-explanation-'+currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
         onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
-      {currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
+      {!courses && currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
       {question && <button ref={followupButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog"
         disabled={portionBusy || explanationOpen} onClick={() => setFollowupMeal(currentMeal.id)}>Quick question</button>}
       {question && followupMeal === currentMeal.id && <PhotoClarificationSheet meal={currentMeal} prompt={question}
@@ -188,10 +192,6 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
           setMeal(previous => previous?.id === updated.id ? updated : previous);
           setEditNotice(message || ''); notifyDataChanged('food'); onUpdated?.();
         }}/>}
-      {related.length > 0 && <details className="cc-meal-description"><summary>Other courses in this meal</summary>
-          <ul>{related.map(course => <li key={course.id}><button type="button" className="cc-text-button"
-            onClick={() => onSelect(course.id)}>{shortMealTitle(course.description || 'Saved course')}</button></li>)}</ul>
-        </details>}
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
       {photoBusy && <p role="status">Opening private photo…</p>}
       {photoError && <div role="alert"><p className="cc-error">{photoError}</p><button className="cc-secondary" onClick={() => setPhotoRetry(n => n + 1)}>Retry photo</button></div>}
@@ -208,7 +208,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         />
       )}
       <div className="cc-meal-macros">
-        {[[currentMeal.calorieSource==='user_corrected' ? 'Calories (edited)' : manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g']].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
+        {[[currentMeal.calorieSource==='user_corrected' ? 'Calories (edited)' : manual && (!estimatedDescription || reportedCalories) ? 'Calories (entered)' : courses || currentMeal.sameMealAs ? 'This course · est. calories' : 'Est. calories', currentMeal.total?.calories, 'kcal'], ['Protein', currentMeal.total?.protein_g, 'g'], ['Total carbs', currentMeal.total?.carbs_g, 'g'], ['Fat', currentMeal.total?.fat_g, 'g'], ['Fiber', currentMeal.total?.fiber_g, 'g'], ['Sugar', currentMeal.total?.sugar_g, 'g']].map(([label, value, unit]) => <div key={String(label)}><small>{label}</small><strong>{value == null ? 'Unknown' : `${Number(value).toLocaleString()} ${unit}`}</strong></div>)}
       </div>
       {currentMeal.calorieRange && <p className="cc-muted">Estimated range: {currentMeal.calorieRange.low}–{currentMeal.calorieRange.high} kcal.</p>}
       {ACCOUNT_SESSIONS && currentMeal.source==='manual-entry' && logged && <MealCaloriesEditor key={'calories-'+currentMeal.id} meal={currentMeal}

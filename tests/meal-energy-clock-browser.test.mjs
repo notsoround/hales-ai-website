@@ -23,7 +23,8 @@ const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIG
 await server.listen();
 const base = 'http://127.0.0.1:' + server.httpServer.address().port;
 const browser = await (process.env.CUPCAKE_TEST_BROWSER === 'webkit' ? webkit : chromium).launch();
-const coursesOnly = process.argv.includes('--meal-courses');
+const receiptOnly = process.argv.includes('--course-receipt');
+const coursesOnly = receiptOnly || process.argv.includes('--meal-courses');
 async function run() {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await page.route('**/*', route => {
@@ -203,6 +204,8 @@ async function run() {
     await page.goto(base + '/cupcake/account' + (grouped ? '?tab=feed&groupNextPhoto=1' : '?tab=snap'));
     let fileInput = page.getByLabel('Choose meal photo file');
     if (grouped) {
+      await page.locator('.nx-md-face').waitFor();
+      await setLab(true);
       await page.locator('button[data-nav="snap"]').click();
       const camera = page.getByRole('dialog', { name:'Camera', exact:true });
       await page.waitForFunction(() => window.cameraMealReads === 1);
@@ -249,6 +252,24 @@ async function run() {
       await choice.getByRole('button', { name:'Add as another course', exact:true }).click();
     }
     await page.getByText('Photo saved. Waiting to estimate your meal…',{exact:true}).waitFor();
+    if (receiptOnly) {
+      await page.evaluate(()=>window.finishPhotoAnalysis());
+      const receipt = page.locator('.cc-account-photo-receipt');
+      await receipt.getByText('This course · 330 kcal (estimate)', {exact:true}).waitFor({timeout:10000});
+      await receipt.getByText('Meal · 2 courses', {exact:true}).waitFor();
+      await receipt.getByText('≈520 kcal', {exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.photoUploads),1);
+      if (process.env.SHOTS) await page.screenshot({path:join(process.env.SHOTS, 'receipt.png')});
+      await page.getByRole('button',{name:'Log another photo',exact:true}).click();
+      const next = page.getByRole('dialog',{name:'Meal camera',exact:true});
+      await next.getByRole('button',{name:'Close camera'}).click();
+      await receipt.getByText('≈520 kcal', {exact:true}).waitFor();
+      await page.locator('.cc-course-actions').getByRole('button',{name:'Done',exact:true}).click();
+      await receipt.waitFor({state:'hidden'});
+      assert.equal(await page.evaluate(()=>window.photoUploads),1);
+      console.log('PASS camera confirms course and meal, reopens in a tap and keeps receipt on cancel.');
+      return;
+    }
     await page.locator('button[data-nav="feed"]').click();
     await page.waitForFunction(()=>document.querySelector('.nx-md-face .nx-big')?.textContent==='1,660kcal');
     await page.getByRole('status').filter({hasText:'Estimating meal photo…'}).waitFor();
@@ -259,6 +280,15 @@ async function run() {
     if (grouped) {
       // First render after the write, before a minute tick could hide a stale link.
       assert.match(await page.locator('.nx-last-meal').innerText(), /Synthetic soup photo/);
+      const courseRings = page.locator('.cc-clock-band g[data-meal-id]');
+      await courseRings.nth(6).waitFor();
+      assert.match(await page.locator('.cc-dial-clock-disclosure summary').innerText(), /6 meals/);
+      const [priorRing, addedRing] = await courseRings.evaluateAll(rows => rows.slice(-2).map(row => ({
+        id: row.dataset.mealId, color: row.getAttribute('stroke'), fraction: row.querySelector('.cc-clock-band-fill').getAttribute('stroke-dasharray'),
+      })));
+      assert.notEqual(priorRing.id, addedRing.id);
+      assert.equal(priorRing.color, addedRing.color);
+      assert.notEqual(priorRing.fraction, addedRing.fraction, 'The linked course must retain its own eating time');
       for (const advance of [0, 61000]) {
         if (advance) await page.clock.fastForward(advance);
         await page.locator('.nx-notif-btn').click();
@@ -275,10 +305,27 @@ async function run() {
       await page.getByRole('group', { name:'Weekly food calendar' }).getByRole('button', { name:/6 meals, 1,990 kcal/ }).click();
       await page.getByRole('button', { name:/Another course.*Synthetic soup photo/ }).click();
       const details = page.getByRole('dialog', { name:'Meal details' });
-      await details.getByText('Logged as another course.', { exact:true }).waitFor();
-      await details.getByText('Other courses in this meal', { exact:true }).click();
+      const group = details.locator('.cc-meal-courses');
+      await group.getByText('2 courses', {exact:true}).waitFor({timeout:4000});
+      await group.getByText('≈520 kcal', {exact:true}).waitFor();
+      await details.getByText('Portion of this course only', {exact:true}).waitFor();
+      await group.locator('summary').click();
+      assert.equal(await group.getByRole('button').count(),2);
+      assert.match(await group.locator('[aria-current]').innerText(), /330 kcal/);
+      for (const [width,height] of [[320,668],[390,844],[1280,900],[390,844]]) {
+        await page.setViewportSize({width,height});
+        assert.ok(await group.evaluate(el=> el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth));
+        if (process.env.SHOTS) await page.screenshot({animations:'disabled', path:join(process.env.SHOTS, 'courses-'+width+'.png')});
+      }
       await details.getByRole('button', { name:/Blackberry tart/ }).click();
       await details.getByRole('heading', { name:'Blackberry tart', exact:true }).waitFor();
+      await setLab(false);
+      await details.getByRole('button', {name:'Half',exact:true}).click();
+      await group.getByText('≈425 kcal', {exact:true}).waitFor({timeout:5000});
+      await group.locator('summary').click();
+      assert.match(await group.locator('[aria-current]').innerText(), /95 kcal/);
+      assert.match(await group.getByRole('button',{name:/Synthetic soup/}).innerText(), /330 kcal/);
+      assert.equal(await page.evaluate(()=>window.photoUploads),1);
       console.log('Signed-in camera adds one course, refreshes Today calories without raising the meal count, and links to the prior original in Food.');
     }
   }

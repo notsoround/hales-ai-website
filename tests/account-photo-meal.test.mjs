@@ -80,7 +80,7 @@ async function followupCases() {
     await page.evaluate(() => window.photoFixture.release());
     await followup(page).waitFor({state:'hidden'});
     await page.getByText('Estimate updated.',{exact:true}).waitFor();
-    await page.getByText('520 kcal (estimate)',{exact:true}).waitFor();
+    await page.getByText('This course · 520 kcal (estimate)',{exact:true}).waitFor();
     await page.waitForFunction(() => document.activeElement?.textContent === 'Course added to the same meal');
     const revised = (await page.evaluate(() => window.photoFixture.meals()))[0];
     assert.equal(revised.id,original.id);
@@ -292,10 +292,108 @@ async function snackCases() {
     console.log('PASS synthetic snack photo',route);
   }
 }
+async function dinnerCases() {
+  const reconnect = p => p.evaluate(() => window.dispatchEvent(new Event('online')));
+  for (const scenario of ['course', 'snack', 'gateway', 'truncated', 'readback', 'missing', 'switch']) {
+    const {page:p, context, errors} = await open('?count=0');
+    await mode(p,'course'); await choose(p);
+    const sheet = p.getByRole('dialog',{name:'Part of the same meal?'});
+    await sheet.waitFor();
+    const modes = { gateway:'gateway', truncated:'truncated', readback:'offlineGet', missing:'beforeUpload' };
+    await mode(p,modes[scenario] || 'lost');
+    const snack = scenario === 'snack';
+    await sheet.getByRole('button',{name:snack ? 'Log as a snack' : 'Add as another course'}).click();
+    await p.getByRole('alert').filter({hasText:'Rechecking your food log'}).waitFor();
+    assert.equal(await p.evaluate(() => window.photoFixture.savedCallbacks),0);
+    const [original] = await p.evaluate(() => window.photoFixture.drafts());
+    assert.deepEqual((await uploads(p)).map(r => r.body),[original]);
+    assert.ok(snack ? original.meal_kind === 'snack' : original.same_meal_as);
+    if (scenario === 'switch') {
+      await p.evaluate(() => window.photoFixture.switchOwner('B'));
+      await reconnect(p);
+      await p.waitForTimeout(2050);
+      assert.equal(await p.evaluate(() => window.photoFixture.requests.filter(r => r.body.action === 'food_photo_status').length),0);
+      assert.equal(await p.getByRole('alert').count(),0);
+      assert.equal(await p.evaluate(() => window.photoFixture.savedCallbacks),0);
+    } else if (scenario === 'missing') {
+      await reconnect(p);
+      await p.getByRole('button',{ name:'Retry same upload' }).waitFor();
+      assert.deepEqual((await uploads(p)).map(r => r.body),[original],'a missing server request requires manual upload');
+      assert.deepEqual(await p.evaluate(() => window.photoFixture.drafts()),[original]);
+    } else {
+      if (scenario === 'readback') await mode(p,'normal');
+      // Snack recovers on its timer even if the browser never signaled offline.
+      if (!snack) await reconnect(p);
+      await p.getByRole('heading',{name:snack ? 'Snack saved to your food log' : 'Course added to the same meal'}).waitFor();
+      await p.waitForFunction(() => window.photoFixture.savedCallbacks === 1);
+      const requests = await p.evaluate(() => window.photoFixture.requests);
+      assert.deepEqual((await uploads(p)).map(r => r.body),[original]);
+      assert.equal(requests.filter(r => r.body.action === 'food_photo_retry').length,0);
+      assert.ok(requests.some(r => r.body.action === 'food_photo_status' && r.body.request_id === original.request_id));
+      assert.equal((await p.evaluate(() => window.photoFixture.drafts())).length,0);
+      assert.equal((await p.evaluate(() => window.photoFixture.meals())).length,1);
+    }
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS synthetic reconnect',scenario);
+  }
+  {
+    const {page:p, context, errors} = await open('?count=0');
+    await mode(p,'offlineStatus'); await choose(p);
+    // Exhaust a sustained outage with explicit online events. Each read can
+    // make one extra network attempt in the account transport.
+    for (let i=0;i<3;i++) {
+      await p.getByRole('alert').filter({hasText:'Rechecking your food log'}).waitFor();
+      await reconnect(p);
+      await p.waitForFunction(n => window.photoFixture.requests.filter(r => r.body.action === 'food_photo_status').length >= n, 3 + i*2);
+    }
+    await p.getByRole('alert').filter({hasText:'Check it again when'}).waitFor();
+    await mode(p,'normal'); await reconnect(p);
+    await p.waitForTimeout(450);
+    assert.equal(await p.evaluate(() => window.photoFixture.requests.filter(r => r.body.action === 'food_photo_status').length),8);
+    assert.equal(await p.evaluate(() => window.photoFixture.savedCallbacks),0);
+    await p.getByRole('button',{name:'Check saved photo'}).click();
+    await saved(p);
+    assert.equal((await uploads(p)).length,1);
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS synthetic outage stops after three status rechecks and leaves the manual check available');
+  }
+  {
+    const {page:p, context, errors} = await open('?count=0');
+    await p.getByText('Portions, meal time & how it works').click();
+    await p.getByLabel('Portion or meal note (optional)').fill('Half the rice');
+    await p.getByLabel('Use photo file time for when I ate').uncheck();
+    await p.getByRole('button',{name:'Ate just now'}).click();
+    await choose(p); await saved(p);
+    await mode(p,'course');
+    // The center camera can hand off another shot without using "Log another photo".
+    await p.evaluate(async () => {
+      const {queueAccountMealPhoto} = await import('/src/components/cupcake/accountMealPhotoHandoff.ts');
+      const canvas = document.createElement('canvas'); canvas.width=16; canvas.height=16;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
+      queueAccountMealPhoto(new File([blob],'course.png',{type:'image/png',lastModified:Date.now()}));
+    });
+    const add = p.getByRole('button',{name:'Add as another course'});
+    await add.waitFor();
+    assert.equal(await p.locator('.cc-account-photo-progress').count(),0,'the previous receipt must not become a pending request');
+    await add.click();
+    await p.waitForFunction(() => window.photoFixture.savedCallbacks === 2);
+    const [first, second] = (await uploads(p)).map(r => r.body);
+    assert.equal(first.note,'Half the rice');
+    assert.equal(second.note,undefined);
+    assert.notEqual(second.consumed_at,first.consumed_at);
+    assert.equal(second.consumed_at,second.photo_taken_at);
+    assert.ok(second.same_meal_as);
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS second course resets the first meal’s note and time on a direct camera handoff');
+  }
+}
 try {
-  if (!process.argv.includes('--snack-only')) await followupCases();
-  if (!process.argv.includes('--followup-only')) await snackCases();
-  if (!process.argv.includes('--followup-only') && !process.argv.includes('--snack-only')) {
+  const dinnerOnly = process.argv.includes('--dinner-only');
+  const full = !dinnerOnly && !process.argv.includes('--followup-only') && !process.argv.includes('--snack-only');
+  if (dinnerOnly || full) await dinnerCases();
+  if (!dinnerOnly && !process.argv.includes('--snack-only')) await followupCases();
+  if (!dinnerOnly && !process.argv.includes('--followup-only')) await snackCases();
+  if (full) {
   const normal = await open(), page = normal.page;
   await page.evaluate(() => {
     window.confirmedMealIds = [];

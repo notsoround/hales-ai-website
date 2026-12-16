@@ -91,7 +91,7 @@ window.fetch = async (input, init) => {
   }
   if (url.pathname.endsWith('/food/photo/analyze')) {
     fixture.persistedBeforeUpload &&= (await photoDraftStore().list()).some(item => JSON.stringify(item) === JSON.stringify(body));
-    if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw Error('Synthetic upload lost before persistence'); }
+    if (fixture.mode === 'beforeUpload') { fixture.mode = 'normal'; throw new TypeError('Synthetic upload lost before persistence'); }
     const intent = body as PhotoIntent;
     if (fixture.mode === 'courseStale' && intent.same_meal_as) {
       fixture.mode = 'normal';
@@ -116,12 +116,18 @@ window.fetch = async (input, init) => {
     if (intent.same_meal_as) Object.assign(entry.meal, { mealGroupId: intent.same_meal_as, sameMealAs: intent.same_meal_as });
     if (!previous && intent.meal_kind === 'snack') entry.meal.mealKind = 'snack';
     saved[scope].set(intent.request_id, entry); persist();
-    if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw Error('Synthetic response lost after request committed'); }
+    if (fixture.mode === 'gateway' || fixture.mode === 'truncated') {
+      const status = fixture.mode === 'gateway' ? 502 : 200;
+      fixture.mode = 'normal';
+      return new Response('incomplete reply', {status});
+    }
+    if (fixture.mode === 'lost') { fixture.mode = 'normal'; throw new TypeError('Synthetic response lost after request committed'); }
     if (fixture.mode === 'holdUpload') await hold('upload');
     if (fixture.mode === 'wrongReceipt') return response({ request: { ...envelope(entry).request, request_id: crypto.randomUUID() } });
     return response(envelope(entry));
   }
   if (body.action === 'food_photo_status' || body.action === 'food_photo_retry') {
+    if (fixture.mode === 'offlineStatus') throw new TypeError('Synthetic outage during status read');
     const entry = saved[scope].get(String(body.request_id));
     if (!entry) return Response.json({ ok: false, error: 'photo_request_not_found' }, { status: 404 });
     if (body.action === 'food_photo_retry') entry.status = 'queued';
@@ -184,6 +190,7 @@ window.fetch = async (input, init) => {
     return response({ meal: labelMeal, unchanged: current === fraction });
   }
   if (body.action === 'food_get') {
+    if (fixture.mode === 'offlineGet') return new Response(null,{status:502});
     if (fixture.mode === 'holdGet') await hold('get');
     if (fixture.mode === 'missingSnackTag') {
       const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.meal;

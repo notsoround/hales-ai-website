@@ -220,6 +220,7 @@ function LiveMealEnergy({ clock, meal, now, partialHistory, openMeal, children }
   const amount = measured ? (balance >= 1 ? '~' : '') + clockKcal(balance) : null;
   const protein = meal.total?.protein_g;
   const description = meal.description || 'Logged meal';
+  const entryLabel = meal.mealKind === 'snack' ? 'Last logged snack' : meal.sameMealAs ? 'Last logged course' : 'Last logged meal';
   const status = expired ? 'Outside the 16-hour view' : !clock ? 'Checking meal energy…' : 'Energy estimate unavailable';
   return <section className="cc-time-hero" aria-label="Meal energy">
     <details className="cc-time-reading-panel cc-card" onToggle={event => setOpen(event.currentTarget.open)}>
@@ -244,7 +245,7 @@ function LiveMealEnergy({ clock, meal, now, partialHistory, openMeal, children }
         {typeof protein === 'number' && Number.isFinite(protein) && protein >= 0 &&
           <p className="cc-time-meal-summary">{Math.round(protein * 10) / 10} g protein logged</p>}
         <button className="cc-time-latest" type="button" onClick={event => openMeal(meal.id, event.currentTarget)}>
-          <span><small>{partialHistory ? 'Latest timed entry' : 'Last logged meal'}</small><strong>{description}</strong></span>
+          <span><small>{partialHistory ? 'Latest timed entry' : entryLabel}</small><strong>{description}</strong></span>
           <time dateTime={meal.consumedAt ?? undefined}>{mealTimeLabel(meal.consumedAt, false)}</time>
           <ChevronRight size={17} aria-hidden="true" />
         </button>

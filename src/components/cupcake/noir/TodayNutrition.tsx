@@ -1,5 +1,6 @@
 import { ChevronRight, Utensils } from 'lucide-react';
-import { mealGroupKey, type FoodHistoryMeal, type NutritionDay } from '../nutritionModel';
+import { mealCourses } from '../mealCourses';
+import { type FoodHistoryMeal, type NutritionDay } from '../nutritionModel';
 import { shortMealTitle } from '../presentationText';
 
 const nutrients = [
@@ -22,8 +23,8 @@ export function TodayNutrition({ day, latest, preview, incomplete, onMeal, onFoo
   });
   const hasMacros = totals.some(item => item.grams !== null);
   const partial = incomplete || totals.some(item => item.missing);
-  const course = latest && (latest.sameMealAs || day.meals.some(meal =>
-    meal.id !== latest.id && mealGroupKey(meal) === mealGroupKey(latest)));
+  const group = latest && mealCourses(latest, day.meals);
+  const label = latest?.sameMealAs || group ? 'Latest course' : latest?.mealKind === 'snack' ? 'Latest snack' : 'Latest meal';
   const kcal = latest?.total?.calories;
   const estimate = latest?.nutritionEstimateStatus === 'pending' ? 'Estimating…'
     : typeof kcal === 'number' && Number.isFinite(kcal) && kcal >= 0 ? Math.round(kcal).toLocaleString() + ' kcal' : null;
@@ -32,8 +33,9 @@ export function TodayNutrition({ day, latest, preview, incomplete, onMeal, onFoo
     {latest && <button type="button" className="nx-last-meal" onClick={() => onMeal(latest.id)}>
       {preview ? <img alt="" src={preview}/> : <span className="nx-meal-symbol"><Utensils size={19} aria-hidden="true"/></span>}
       <span className="nx-meal-copy">
-        <small>{course ? 'Latest course' : 'Latest meal'}{estimate && ' · ' + estimate}{latest.totalIsPartial && ' · Partial'}</small>
+        <small>{label}{estimate && ' · ' + estimate}{latest.totalIsPartial && ' · Partial'}</small>
         <strong>{shortMealTitle(latest.description || 'View meal')}</strong>
+        {group && <small>Meal · {group.count} · {group.amount}</small>}
       </span>
       <ChevronRight size={16} aria-hidden="true"/>
     </button>}

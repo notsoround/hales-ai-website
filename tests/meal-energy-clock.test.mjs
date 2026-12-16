@@ -22,6 +22,51 @@ test('counts a multi-course meal once and retains each course’s real time and 
   near(result.remainingKcal, clock([starter, course], noon).remainingKcal);
 });
 
+test('the dial counts a meal once and links each ring to the correct course, with snacks separate', async () => {
+  const { mealClockBand, clockMealGroups } = await importCupcakeSource('mealClockDial.ts');
+  const starter = meal('starter', noon - HOUR, 300);
+  const main = { ...meal('main', noon - HOUR / 2, 450), mealGroupId: starter.id, sameMealAs: starter.id };
+  const dessert = { ...meal('dessert', noon - HOUR / 4, 220), mealGroupId: starter.id, sameMealAs: main.id };
+  const snack = { ...meal('candy', noon, 50), mealKind: 'snack' };
+  const grouped = mealClockBand(clock([starter, main, main, dessert], noon));
+  assert.equal(grouped.label, '1 meal');
+  assert.equal(grouped.count, 1);
+  assert.equal(grouped.ringCount, 3);
+  assert.deepEqual(grouped.segments.map(row => [row.id, row.mealGroupId]),
+    [['starter', 'starter'], ['main', 'starter'], ['dessert', 'starter']]);
+  assert.equal(new Set(grouped.segments.map(row => row.fraction)).size, 3, 'each course has its own clock');
+  const withSnack = mealClockBand(clock([starter, main, dessert, snack], noon));
+  assert.equal(withSnack.label, '1 meal · 1 snack');
+  assert.equal(withSnack.count, 2);
+  assert.equal(withSnack.ringCount, 4);
+  near(withSnack.remaining, grouped.remaining + 50);
+  assert.equal(withSnack.preview[0].name, 'Snack · candy');
+  assert.equal(withSnack.preview[1].name, 'Another course · dessert');
+  assert.deepEqual(clockMealGroups([snack, snack]), { count: 1, label: '1 snack' });
+  const pending = { ...snack, total: { calories: null }, nutritionEstimateStatus: 'pending' };
+  const partial = mealClockBand(clock([starter, main, pending], noon));
+  assert.equal(partial.partial, true);
+  assert.equal(partial.count, 1);
+  assert.equal(partial.preview[0].estimating, true);
+  assert.equal(partial.ringCount, 2);
+  const cleared = mealClockBand(clock([{...starter, total:{calories:1}}, main], noon));
+  assert.equal(cleared.ringCount, 1);
+  assert.equal(cleared.segments[0].mealGroupId, starter.id);
+});
+
+test('course ring limits are independent of the meal count', async () => {
+  const { mealClockBand } = await importCupcakeSource('mealClockDial.ts');
+  const courses = Array.from({length:9}, (_, i) => ({
+    ...meal('c' + i, noon - HOUR + i * 60000, 100),
+    ...(i > 0 && { sameMealAs: 'c' + (i-1), mealGroupId: 'c0' }),
+  }));
+  const band = mealClockBand(clock(courses, noon));
+  assert.equal(band.count, 1);
+  assert.equal(band.ringCount, 9);
+  assert.equal(band.segments.length, 8);
+  assert.equal(band.preview.length, 9);
+});
+
 test('anchors sharing to eaten time, crosses midnight and never banks idle burn', () => {
   const late = Date.parse('2026-11-27T23:00:00-06:00');
   const meals = [meal('second', late + 2 * HOUR, 550), meal('first', late, 320), meal('older', late - 10 * HOUR, 100)];

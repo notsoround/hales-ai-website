@@ -97,7 +97,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
       </summary>
       {expanded && <div className="cc-meal-clock-expanded">
         {compact && !clock.rows.length && <p className="cc-meal-clock-note">{headline}</p>}
-        <p className="cc-meal-clock-note">Last 16 hours{unknownMeals > 0 && ` · ${unknownMeals} ${unknownMeals === 1 ? 'meal needs' : 'meals need'} calories`}</p>
+        <p className="cc-meal-clock-note">Last 16 hours{unknownMeals > 0 && ` · ${unknownMeals} ${unknownMeals === 1 ? 'entry needs' : 'entries need'} calories`}</p>
         {visible.length > 0 && <ul className="cc-meal-clock-list">
           {visible.map(row => <MealRow key={row.meal.id} row={row} now={now} photo={photos.get(row.meal.id)} generation={generation} illustrated={illustrated} onOpenMeal={onOpenMeal} showProtein={compact}/>)}
         </ul>}
@@ -115,7 +115,7 @@ export function MealEnergyClock({ clock, now, onOpenMeal, onOpenHistory, activit
           <summary>How the clock works</summary>
           <p>A finish time projects the current baseline without additional meals or activity. New walking or workout records can bring it forward. A meal that reaches the 16-hour cutoff leaves the view with any remaining balance.</p>
           <p>Estimated burn is shared equally among active food entries. A separately timed course joins at its own logged time. When an entry reaches zero, its share goes to the others.</p>
-          <p>Each colored segment shows how much of a meal’s logged calories are still on the clock. Meals with unknown calories are excluded. After 16 hours a meal leaves the clock and stays in your food log.</p>
+          <p>Each ring shows the remaining share of one entry’s calories. Courses in the same meal share a color and count as one meal. Entries with unknown calories have no ring. After 16 hours an entry leaves the clock and stays in your food log.</p>
           {clock.baseline === 'resting' && <>
             <p>{activity.restingSource === 'scale'
               ? 'Resting burn uses the basal metabolic rate from your recent scale check-in.'

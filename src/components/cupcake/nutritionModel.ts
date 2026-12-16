@@ -62,7 +62,7 @@ export function loggedMeals(meals: FoodHistoryMeal[]): FoodHistoryMeal[] {
     .sort((a, b) => a.day.localeCompare(b.day) || (a.meal.consumedAt && b.meal.consumedAt ? Date.parse(a.meal.consumedAt) - Date.parse(b.meal.consumedAt) : a.meal.consumedAt ? -1 : b.meal.consumedAt ? 1 : 0) || a.meal.id.localeCompare(b.meal.id)).map(({ meal }) => meal);
 }
 export function mealGroupKey(meal: Pick<FoodHistoryMeal, 'id' | 'mealGroupId'>): string { return meal.mealGroupId || meal.id; }
-export function countMealGroups(meals: readonly FoodHistoryMeal[]): number {
+export function countMealGroups(meals: readonly Pick<FoodHistoryMeal, 'id' | 'mealGroupId'>[]): number {
   return new Set(meals.map(mealGroupKey)).size;
 }
 export function mealDay(meal: FoodHistoryMeal): string { return meal.consumedAt && /(Z|[+-]\d\d:\d\d)$/.test(meal.consumedAt) ? nutritionDay(meal.consumedAt) : meal.date && validDay(meal.date) ? meal.date : ''; }
