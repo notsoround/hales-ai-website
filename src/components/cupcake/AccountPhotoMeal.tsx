@@ -10,12 +10,13 @@ import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { prepareFoodImage } from './prepareFoodImage';
 import { MealTimeInput } from './MealTimeInput';
 import { MealCamera } from './MealCamera';
-import { captureLabel, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queuePreparedReceipt, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
+import { captureLabel, labelCapture, portionNote, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queuePreparedReceipt, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
+import { CapturePreview } from './camera/CapturePreview';
 import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
 import { cue } from './feedback';
 import { notifyMealLogged, notifyDataChanged } from './dataChanges';
-import { pendingPhotoQuestion } from './photoClarification';
+import { pendingPhotoQuestion, photoDetailQuestion } from './photoClarification';
 import { shortMealTitle } from './presentationText';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 import type { FoodMeal } from './DashboardView';
@@ -37,6 +38,26 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : '
 function validTime(value: string) { const now = Date.now(), time = Date.parse(value); return Number.isFinite(time) && time >= now - 400 * 86400000 && time <= now + 300000; }
 
 type PhotoChoice = { photo: PhotoIntent; meals: FoodHistoryMeal[] | null; course: AccountMealCourse | null };
+type PickedPrint = { file: File; kind: 'package' | 'receipt' | null };
+
+/** File picker only. Reuse the same review controls without starting a camera. */
+function PickedPrintReview({ photo, close, choose }: { photo: PickedPrint; close: () => void; choose: (file: File) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return <dialog ref={dialog} className="cc-cam" aria-label="Review food photo"
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <CapturePreview file={photo.file} intent="auto" replaceReceipt={false} paused initialKind={photo.kind}
+      initialSnack={photo.kind === 'package'} retakeText="Cancel" onRetake={close}
+      onChoose={(kind, snack, portion) => {
+        labelCapture(photo.file, kind, undefined, snack, portion);
+        close(); choose(photo.file);
+      }}/>
+  </dialog>;
+}
 
 // This decision blocks submission. Keep the original staged locally even if the
 // person dismisses the sheet, then check the candidates again when they resume.
@@ -94,11 +115,13 @@ function SavedPhotoTotals({ receipt }: { receipt: FoodMeal }) {
   const rows = history?.meals || [];
   const entry = stale ? receipt : rows.find(row => row.id === receipt.id) ?? receipt;
   const group = mealCourses(entry, rows, !history?.complete || stale);
+  // History is a compact summary. Only the saved record has the question.
+  const detail = entry.total?.calories === receipt.total?.calories ? photoDetailQuestion(receipt) : null;
   return <>
     <strong>{entry.description}</strong>
     <p>{(entry.sameMealAs || group) && <span>This course · </span>}{entry.total?.calories == null ? 'Calories unknown' : `${entry.total.calories} kcal (estimate)`}</p>
     {group && <div className="cc-course-receipt"><span>Meal · {group.count}</span><b>{group.amount}</b></div>}
-    {entry.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}
+    {detail ? <p className="cc-muted">{detail}</p> : entry.totalIsPartial && <p className="cc-muted">Some nutrition is unknown. Open meal details for the estimate.</p>}
   </>;
 }
 
@@ -116,6 +139,8 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const rechecks = useRef(new Map<string, number>()), checking = useRef(new Set<string>());
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [missing, setMissing] = useState(false);
   const [choice,setChoice] = useState<PhotoChoice | null>(null);
+  const [pickedPrint,setPickedPrint] = useState<PickedPrint | null>(null);
+  const readingPrint = useRef<AbortController | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [followupMeal, setFollowupMeal] = useState<string | null>(null);
   const [followupNotice, setFollowupNotice] = useState('');
@@ -208,7 +233,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   useEffect(() => {
     alive.current = true;
     void reloadDrafts().catch(cause => { if (alive.current) setError(errorText(cause)); }).finally(() => { if (alive.current) setLoading(false); });
-    return () => { alive.current = false; clearTimeout(timer.current); };
+    return () => { alive.current = false; readingPrint.current?.abort(); clearTimeout(timer.current); };
   }, [reloadDrafts]);
   useEffect(() => { if (!followupActive) setFollowupMeal(null); }, [followupActive]);
   // Only move focus for a new foreground submission. Never scroll a waiting
@@ -323,7 +348,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     catch (cause) { if (alive.current) setError(errorText(cause)); }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
-  const chooseFile = async (file: File) => {
+  const chooseFile = async (file: File, fromPicker = false) => {
     if (sending.current || choice) return;
     // A direct camera handoff can bypass the receipt's normal dismiss action.
     // Hide controls for the finished photo even if the new file needs review.
@@ -336,9 +361,33 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     if (!validTime(eatenAt)) { setError('Choose when you ate this meal, then select the photo again. Its file time is missing or outside the last 400 days.'); return; }
     sending.current = true; setBusy(true);
     try {
+      if (fromPicker && /^image\/(jpeg|png|webp)$/.test(file.type)) {
+        // Meals from the direct file picker skip the camera. Review packages and
+        // likely receipts locally before committing a meal or uploading anything.
+        const abort = new AbortController();
+        readingPrint.current = abort;
+        const timeout = setTimeout(() => abort.abort(), 20_000);
+        try {
+          const result = await Promise.race([
+            import('./camera/classifyCapture').then(m => m.classifyCapture(file, abort.signal, true)).catch(() => null),
+            new Promise<null>(resolve => abort.signal.addEventListener('abort', () => resolve(null), {once:true})),
+          ]);
+          active();
+          if (result === 'package' || result === 'receipt' || result === null) {
+            setPickedPrint({file, kind:result});
+            return;
+          }
+        } finally { clearTimeout(timeout); readingPrint.current = null; }
+      }
       const image = await prepareFoodImage(file); active();
-      const original: PhotoIntent = { request_id: captureLabel(file)?.reviewId || crypto.randomUUID(), image, consumed_at: eatenAt, photo_taken_at: photoAt, photo_time_basis: photoAt ? 'file_last_modified' : 'unknown', confirm_consumed: true, estimate_visible_portion: true, ...(note.trim() ? { note: note.trim() } : {}) };
+      const label = captureLabel(file);
+      const mealNote = [label?.portion && portionNote(label.portion), note.trim()].filter(Boolean).join(' ');
+      if (mealNote.length > 1000) throw Error('Shorten the meal note so the serving size fits, then select the photo again.');
+      const original: PhotoIntent = { request_id: label?.reviewId || crypto.randomUUID(), image, consumed_at: eatenAt, photo_taken_at: photoAt, photo_time_basis: photoAt ? 'file_last_modified' : 'unknown', confirm_consumed: true, estimate_visible_portion: true, ...(mealNote ? { note: mealNote } : {}) };
       const staged = await store.stage(original); active();
+      if (label?.portion && (staged.photo.note !== original.note || (staged.submitted && !!label.snack !== (staged.photo.meal_kind === 'snack')))) {
+        throw Error('This photo already has a saved request. Review it in Food before changing the serving. Nothing new was sent.');
+      }
       // The draft owns its note and meal time now. A second photo may arrive
       // through the center camera without tapping "Log another photo" first.
       setNote(''); setFileTime(true); setConsumedAt('');
@@ -349,16 +398,16 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
         return;
       }
       offerQuestionFor.current = staged.photo.request_id;
-      await checkNearby(staged.photo, true, !!captureLabel(file)?.snack);
+      await checkNearby(staged.photo, true, !!label?.snack);
     } catch (cause) { if (alive.current) setError(errorText(cause)); }
     finally { sending.current = false; if (alive.current) setBusy(false); }
   };
   // A photo taken from Today's one-tap camera continues here with the default file time.
   const chooseRef = useRef(chooseFile); chooseRef.current = chooseFile;
   // Food opened from the tab bar starts in the live camera.
-  useEffect(() => { if (loading || busy || choice) return; const open = () => { const intent = takeFoodCameraRequest(); if (intent) { setCameraIntent(intent); setCameraOpen(true); } }; open(); window.addEventListener(FOOD_CAMERA_REQUESTED, open); return () => window.removeEventListener(FOOD_CAMERA_REQUESTED, open); }, [loading, busy, choice]);
+  useEffect(() => { if (loading || busy || choice || pickedPrint) return; const open = () => { const intent = takeFoodCameraRequest(); if (intent) { setCameraIntent(intent); setCameraOpen(true); } }; open(); window.addEventListener(FOOD_CAMERA_REQUESTED, open); return () => window.removeEventListener(FOOD_CAMERA_REQUESTED, open); }, [loading, busy, choice, pickedPrint]);
   // The live camera can also hand over a photo while Food is already open.
-  useEffect(() => { if (loading || busy || choice) return; const take = () => { if (sending.current) return; const file = takeQueuedAccountMealPhoto(); if (file) void chooseRef.current(file); }; take(); window.addEventListener(MEAL_PHOTO_QUEUED, take); return () => window.removeEventListener(MEAL_PHOTO_QUEUED, take); }, [loading, busy, choice]);
+  useEffect(() => { if (loading || busy || choice || pickedPrint) return; const take = () => { if (sending.current) return; const file = takeQueuedAccountMealPhoto(); if (file) void chooseRef.current(file); }; take(); window.addEventListener(MEAL_PHOTO_QUEUED, take); return () => window.removeEventListener(MEAL_PHOTO_QUEUED, take); }, [loading, busy, choice, pickedPrint]);
   const resume = (original: PhotoIntent) => { terminal.current.delete(original.request_id); current.current = original; setIntent(original); setRequest(null); setReceipt(null); setMissing(false); if (original.attach_to_meal_id) void upload(original); else void check(original); };
   const another = () => { current.current = null; offerQuestionFor.current = null; setFollowupMeal(null); setFollowupNotice(''); setIntent(null); setRequest(null); setReceipt(null); setError(''); setMissing(false); setNote(''); setFileTime(true); setConsumedAt(''); };
   const retry = async () => {
@@ -388,8 +437,13 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   };
   const receiptOnly = request?.status === 'failed' && request.error === 'photo_receipt_only';
   const nonfood = request?.status === 'failed' && request.error === 'photo_nonfood';
-  const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file); }}/>;
-  const isActive = !!(intent || receipt || choice || busy || error || savedChoices.length);
+  const input = (ref: typeof picker) => <input ref={ref} aria-label="Choose meal photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (file) void chooseFile(file, true); }}/>;
+  const isActive = !!(intent || receipt || choice || pickedPrint || busy || error || savedChoices.length);
+  const deliver = (file: File) => {
+    active();
+    if (captureLabel(file)?.kind && captureLabel(file)?.kind !== 'meal') queueAccountMealPhoto(file);
+    else void chooseFile(file);
+  };
   const resumable = drafts.filter(row => row.request_id !== intent?.request_id);
   const keepChoice = () => {
     if (!choice || sending.current) return;
@@ -406,17 +460,15 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     {!choice && !intent && !receipt && <>
       <div className="cc-snap-actions">{!compact && <button type="button" className="cc-primary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => setCameraOpen(true)}><Camera size={17}/>Take meal photo</button>}<button type="button" className="cc-secondary" disabled={busy || loading || !fileTime && !validTime(consumedAt)} onClick={() => picker.current?.click()}>Choose meal photo</button></div>
       <details className="cc-account-photo-adjustments"><summary>{compact ? 'Portion & meal time' : 'Portions, meal time & how it works'}</summary><div>
-        <p className="cc-muted cc-small">Full photo = full meal. Uses the photo’s file time by default. Nutrition is estimated; unknown values stay unknown.</p>
+        <p className="cc-muted cc-small">For packaged food, tap Food label in the camera or include the serving amount below. Nutrition is estimated. The photo’s file time is used by default.</p>
         <label className="cc-account-photo-option"><input type="checkbox" checked={fileTime} disabled={busy} onChange={event => setFileTime(event.target.checked)}/>Use photo file time for when I ate</label>
         <p className="cc-muted cc-small">File metadata is a time suggestion, not verified capture time.</p>
         {!fileTime && <MealTimeInput value={consumedAt} onChange={setConsumedAt} disabled={busy}/>}
         <label>Portion or meal note (optional)<textarea maxLength={1000} value={note} disabled={busy} rows={2} onChange={event => setNote(event.target.value)} placeholder="For example: half the rice, unsweetened drink…"/></label>
       </div></details>
     </>}
-    {input(picker)}<MealCamera open={cameraOpen} intent={cameraIntent} onOpenFoodLog={() => undefined} onClose={() => { setCameraOpen(false); setCameraIntent('meal'); }} onPhoto={file => {
-      if (captureLabel(file)?.kind && captureLabel(file)?.kind !== 'meal') queueAccountMealPhoto(file);
-      else void chooseFile(file);
-    }}/>
+    {pickedPrint && followupActive && <PickedPrintReview photo={pickedPrint} close={() => setPickedPrint(null)} choose={deliver}/>}
+    {input(picker)}<MealCamera open={cameraOpen} intent={cameraIntent} onOpenFoodLog={() => undefined} onClose={() => { setCameraOpen(false); setCameraIntent('meal'); }} onPhoto={deliver}/>
     {loading && <p role="status">Checking this device’s saved photo requests…</p>}
     {busy && <p role="status">Preserving your photo and checking its saved meal…</p>}
     {intent && <div className="cc-account-photo-progress" tabIndex={-1} ref={progress} role="group" aria-label="Meal photo status">

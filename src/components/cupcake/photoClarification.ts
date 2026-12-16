@@ -40,6 +40,17 @@ export function pendingPhotoQuestion(meal: FoodMeal | null | undefined) {
   return clarification?.status === 'pending' ? clarification : null;
 }
 
+/** A free-text request, e.g. missing serving size, has no structured answer
+ * options. Display a short question as plain text only. No new submission. */
+export function photoDetailQuestion(meal: FoodMeal | null | undefined) {
+  if (meal?.source !== 'account-photo-estimate' || meal.logState !== 'logged' || meal.countedInTotals !== true
+    || meal.needsClarification !== true || meal.photoClarification || meal.adjustment?.adjusted) return null;
+  const text = meal.clarification;
+  if (visibleText(text, 140) && /^(?:how|what|which|did|was|were|is|are)\b[^?<>@/:]*\?$/i.test(text)
+    && !/\p{Cf}|\w\.\w/u.test(text)) return text;
+  return 'Check the serving size and ingredients before relying on this estimate.';
+}
+
 export function samePhotoMeal(original: FoodMeal, returned: FoodMeal | undefined): returned is FoodMeal {
   return !!returned && returned.id === original.id && returned.source === original.source
     && returned.sameMealAs === original.sameMealAs && returned.mealGroupId === original.mealGroupId

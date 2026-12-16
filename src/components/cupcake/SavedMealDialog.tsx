@@ -20,7 +20,7 @@ import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } f
 import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
 import { mealIllustration } from './noir/mealIllustration';
 import { useLab } from './labsFlags';
-import { pendingPhotoQuestion } from './photoClarification';
+import { pendingPhotoQuestion, photoDetailQuestion } from './photoClarification';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 
 function SavedMealArtwork({ mealId, description }: { mealId: string; description: string }) {
@@ -109,6 +109,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const noPhoto = currentMeal?.imageStored === false || (manual && currentMeal?.imageStored !== true);
   const logged = !!currentMeal && mealIsCounted(currentMeal);
   const question = ACCOUNT_SESSIONS ? pendingPhotoQuestion(currentMeal) : null;
+  const detailQuestion = ACCOUNT_SESSIONS ? photoDetailQuestion(currentMeal) : null;
   useEffect(() => {
     let current = true;
     setMeal(previous=>previous?.id===mealId ? previous : null); setError('');
@@ -181,6 +182,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         {!portion.editable && portion.blockedReason && <p id="cc-portion-note" className="cc-muted cc-small">{PORTION_BLOCKED[portion.blockedReason]}</p>}
         {portionError && <p role="alert" className="cc-error">{portionError}</p>}
       </div>}
+      {detailQuestion && <p className="cc-muted">{detailQuestion}</p>}
       {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={'meal-explanation-'+currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
         onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
       {!courses && currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { captureStorageScope } from '../personalStorage';
-import { labelCapture, LOCAL_PHOTOS_CHANGED, queueAccountMealPhoto } from '../accountMealPhotoHandoff';
+import { labelCapture, LOCAL_PHOTOS_CHANGED, queueAccountMealPhoto, type LabelPortion } from '../accountMealPhotoHandoff';
+import { FoodLabelPortion } from './FoodLabelPortion';
 import { listReviewPhotos, readReviewFile, removeReviewPhoto, type ReviewPhoto } from './localCaptureReview';
 
 function ReviewItem({ row, scope }: { row:ReviewPhoto; scope:ReturnType<typeof captureStorageScope> }) {
   const [url,setUrl]=useState(''), [error,setError]=useState('');
-  const mounted=useRef(true);
+  const [packaged,setPackaged]=useState(false), [snack,setSnack]=useState(true), [busy,setBusy]=useState(false);
+  const mounted=useRef(true), sending=useRef(false);
   useEffect(()=>{
     mounted.current=true;
     let image='';
@@ -14,20 +16,28 @@ function ReviewItem({ row, scope }: { row:ReviewPhoto; scope:ReturnType<typeof c
     }).catch(()=>{if(mounted.current)setError('Could not open the saved photo.');});
     return ()=>{mounted.current=false;if(image)URL.revokeObjectURL(image);};
   },[row,scope]);
-  async function fileAs(kind:'meal'|'receipt'){
+  async function fileAs(kind:'meal'|'receipt', portion?:LabelPortion){
+    if(sending.current)return;
+    sending.current=true; setBusy(true); setError('');
     try {
       const file=await readReviewFile(row,scope);
       if(!mounted.current)return;
-      labelCapture(file,kind,row.id);queueAccountMealPhoto(file);
-    } catch {setError('Could not open the saved photo.');}
+      labelCapture(file,kind,row.id,!!portion&&snack,portion);queueAccountMealPhoto(file);
+    } catch {if(mounted.current)setError('Could not open the saved photo.');}
+    finally {sending.current=false;if(mounted.current)setBusy(false);}
   }
   return <article>
     {url && <img src={url} alt="Saved photo to review" style={{maxWidth:'9rem',maxHeight:'7rem',objectFit:'contain'}}/>}
-    <p>{new Date(row.modified || row.savedAt).toLocaleString()}</p><div className="cc-action-row">
-    <button type="button" className="cc-secondary" onClick={()=>void fileAs('meal')}>Estimate and log meal</button>
-    <button type="button" className="cc-secondary" onClick={()=>void fileAs('receipt')}>Read as receipt</button>
-    <button type="button" className="cc-text-button" onClick={()=>void removeReviewPhoto(row.id,scope).catch(()=>setError('Could not remove the photo.'))}>Remove</button>
-    </div>{error&&<p role="alert">{error}</p>}</article>;
+    <p>{new Date(row.modified || row.savedAt).toLocaleString()}</p>
+    {packaged ? <>
+      <FoodLabelPortion snack={snack} change={setSnack} disabled={busy} submit={portion=>void fileAs('meal',portion)}/>
+      <button type="button" className="cc-text-button" disabled={busy} onClick={()=>setPackaged(false)}>Change type</button>
+    </> : <div className="cc-action-row">
+      <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void fileAs('meal')}>Estimate and log meal</button>
+      <button type="button" className="cc-secondary" disabled={busy} onClick={()=>setPackaged(true)}>Food label</button>
+      <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void fileAs('receipt')}>Read as receipt</button>
+      <button type="button" className="cc-text-button" disabled={busy} onClick={()=>void removeReviewPhoto(row.id,scope).catch(()=>setError('Could not remove the photo.'))}>Remove</button>
+    </div>}{error&&<p role="alert">{error}</p>}</article>;
 }
 export function LocalCapturePhotos() {
   const [scope] = useState(captureStorageScope);

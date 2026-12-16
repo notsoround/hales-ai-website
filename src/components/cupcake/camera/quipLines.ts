@@ -16,7 +16,7 @@ export const QUIPS: Record<'cupcake' | 'calm', Lines> = {
     booze: ['Happy hour, huh? It still counts.', 'Cheers. Those calories count too.'],
     drink: ['Liquid calories count too, cowboy.', 'A drink? Log it. It counts.'],
     kitchen: ['Getting warmer. Where’s the food?', 'Nice. Now show me what’s in it.'],
-    paper: ['Paperwork? I eat food, not receipts.', 'Reading material. Not dinner.'],
+    paper: ['Food label? Hold it steady.', 'Zoom in on the good stuff.'],
     screen: ['Screens have zero protein.', 'That’s a screen, cowboy. Not lunch.'],
     dog: ['Hi, pup. You’re not on the menu.', 'Good dog. Still not lunch.'],
     cat: ['Hi, kitty. Not on the menu.', 'The cat is not a snack.'],
@@ -25,7 +25,7 @@ export const QUIPS: Record<'cupcake' | 'calm', Lines> = {
     gym: ['Look at you go. Protein after.', 'Lift it, then eat something good.'],
     store: ['Shopping? Stick to the list.', 'Snack aisle? I’m watching you.', 'Buy the protein. Skip the regret.'],
     restaurant: ['Eating out? Show me the plate.', 'Fancy. Order like you mean it.'],
-    notfood: ['That’s not food.', 'I don’t think you can eat that.', 'Nope. Not food, cowboy.', 'Can’t eat that. Try again.'],
+    notfood: ['A little closer, cowboy.', 'Show me the plate or the label.'],
   },
   calm: {
     named: ['Looks like {food}.', '{Food} in view.'],
@@ -34,7 +34,7 @@ export const QUIPS: Record<'cupcake' | 'calm', Lines> = {
     booze: ['A drink. Worth logging.'],
     drink: ['A drink. It counts too.'],
     kitchen: ['Kitchen in view. Show the plate.'],
-    paper: ['Paper in view. Point at the food.'],
+    paper: ['Hold the label or receipt steady.'],
     screen: ['That’s a screen. Point at the meal.'],
     dog: ['A dog. Point at the meal.'],
     cat: ['A cat. Point at the meal.'],
@@ -43,7 +43,7 @@ export const QUIPS: Record<'cupcake' | 'calm', Lines> = {
     gym: ['Nice work. Log a meal after.'],
     store: ['A shop. Your grocery list is in Food.'],
     restaurant: ['Eating out. Show the plate when it comes.'],
-    notfood: ['That doesn’t look like food.', 'Point the camera at your meal.'],
+    notfood: ['Move closer for a clear photo.', 'Show the food or its label.'],
   },
 };
 

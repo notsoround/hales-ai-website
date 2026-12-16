@@ -9,7 +9,7 @@ import { useStillness } from './camera/useStillness';
 import { clockTime, mealForTime, wholeNumber } from './camera/mealContext';
 import { cue } from './feedback';
 import { useScreenAwake } from './nativeFeel';
-import { labelCapture, openCaptureReview, type CaptureKind, type CaptureIntent } from './accountMealPhotoHandoff';
+import { labelCapture, openCaptureReview, type PreviewKind, type CaptureIntent } from './accountMealPhotoHandoff';
 import { CapturePreview } from './camera/CapturePreview';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
@@ -62,7 +62,7 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   const [preview, setPreview] = useState<File | null>(null);
   const [reviewMode, setReviewMode] = useState<'normal' | 'retaking' | 'paused'>('normal');
   const [previousSnack, setPreviousSnack] = useState(false);
-  const [previousKind, setPreviousKind] = useState<CaptureKind | null>(null);
+  const [previousKind, setPreviousKind] = useState<PreviewKind | null>(null);
   const reviewing = !!preview && reviewMode !== 'retaking';
   const shutter = useRef<HTMLButtonElement>(null);
   const captureCycle = useRef<number>(0);
@@ -216,9 +216,9 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
   return <dialog ref={dialog} className="cc-cam" aria-label={reviewing ? 'Review capture' : intent === 'meal' ? 'Meal camera' : intent === 'receipt' ? 'Receipt camera' : 'Camera'} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); cancelShot(); } }} onClick={event => { if (event.target === event.currentTarget) cancelShot(); }}>
     {reviewing && preview ? <CapturePreview file={preview} intent={intent} replaceReceipt={replaceReceipt} initialKind={previousKind} initialSnack={previousSnack} paused={reviewMode === 'paused'} onRetake={(kind, snack) => {
       setPreviousSnack(!!snack); setPreviousKind(kind); setReviewMode('retaking'); setTaking(false); setCapturing(false);
-    }} onChoose={(kind, snack) => {
+    }} onChoose={(kind, snack, portion) => {
       if (ACCOUNT_SESSIONS) assertGeneration(ownerGeneration.current);
-      labelCapture(preview, kind, undefined, snack); onPhoto(preview); setPreview(null); onClose();
+      labelCapture(preview, kind, undefined, snack, portion); onPhoto(preview); setPreview(null); onClose();
     }}/> :
     <div className="cc-cam-panel" data-state={state} data-track={track} data-capturing={capturing} data-taking={taking} data-facing={camera.facing}
       onPointerDown={swipeStart} onPointerMove={swipeMove} onPointerUp={swipeEnd} onPointerCancel={swipeEnd}>

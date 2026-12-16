@@ -1,0 +1,14 @@
+.cc-food-label { display: grid; gap: .7rem; min-width: 0; }
+.cc-food-label > strong { display: flex; align-items: center; gap: .5rem; font-size: 1.05rem; }
+.cc-food-label > strong svg { color: var(--cc-pink); }
+.cc-label-amounts { display: grid; gap: .45rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cc-label-amounts > button, .cc-capture-preview .cc-label-start {
+  min-height: 46px; font-size: .93rem; justify-content: center; padding-inline: .35rem;
+}
+.cc-app .cc-capture-preview .cc-label-start { color: var(--cc-pink); background: var(--cc-accent-wash); }
+.cc-capture-preview:has(.cc-food-label) > img { height: min(36dvh, 17rem); }
+@media (max-height: 720px) {
+  .cc-capture-preview:has(.cc-label-start) > img { height: min(26dvh, 12rem); }
+  .cc-app .cc-capture-preview:has(.cc-label-start) { gap: .55rem; padding: .75rem; }
+  .cc-app .cc-capture-preview:has(.cc-label-start) .cc-capture-actions > button { padding-inline: .65rem; font-size: .9rem; }
+}

@@ -4,7 +4,7 @@ import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } f
 import { MealDialog } from './MealDialog';
 import { personalStorage } from './personalStorage';
 import type { VoiceSession } from './accountVoice';
-import type { CoachingStyle, Intake, IntakeResponse } from './useAccountIntake';
+import { saveVerifiedIntake, type CoachingStyle, type Intake, type IntakeResponse } from './useAccountIntake';
 import './account-intake.css';
 
 const laterKey = 'intake-v1-remind-later';
@@ -64,16 +64,15 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
       setError('Use up to 12 entries per list, with 80 characters or fewer per entry.'); return;
     }
     if (status === 'complete' && !goal.trim()) { setError('Add a goal, or save a draft to come back later.'); return; }
-    const body = { action: 'intake_save', expectedRevision: base.revision, schemaVersion: 1, confirmed: true, status,
+    const body = { expectedRevision: base.revision, status,
       answers: { goal: goal.trim() || null, coachingStyle: style || null, dietaryPreferences, foodsToAvoid },
       ...(interview ? { voiceSessionId: interview.sessionId } : {}) };
     const payload = JSON.stringify(body);
     if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() };
     lock.current = true; setSaving(true); setError('');
     try {
+      const intake = await saveVerifiedIntake({ ...body, requestId: request.current.id }, generation.current);
       assertGeneration(generation.current);
-      const { intake } = await accountData<IntakeResponse>({ ...body, requestId: request.current.id });
-      if (intake?.schemaVersion !== 1 || intake.status !== status) throw Error();
       onSaved(intake);
     } catch (cause) {
       if (cause instanceof AccountRequestError && cause.code === 'intake_changed') {

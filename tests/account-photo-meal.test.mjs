@@ -204,6 +204,37 @@ async function followupCases() {
   }
 }
 async function snackCases() {
+  {
+    const { page, context, errors } = await open('?layout&count=0&serving');
+    await page.setViewportSize({width:320,height:568});
+    await page.evaluate(() => {
+      window.TextDetector = class { async detect(){return [{rawValue:'Nutrition Facts Serving size Calories 200'}];} };
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value:() => { throw Error('The gallery must not start a camera'); }});
+    });
+    await page.locator('.cc-account-photo-adjustments summary').first().click();
+    await page.getByLabel('Portion or meal note (optional)').fill('Sea salt flavor');
+    await choose(page);
+    const gallery = page.getByRole('dialog',{name:'Review food photo'});
+    await gallery.waitFor();
+    assert.ok(await gallery.locator('.cc-capture-preview').evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight));
+    await gallery.getByRole('button',{name:'Cancel'}).click();
+    assert.equal((await uploads(page)).length,0);
+    assert.deepEqual(await page.evaluate(() => window.photoFixture.drafts()),[]);
+    await choose(page);
+    await gallery.getByRole('button',{name:'1 serving',exact:true}).click();
+    await page.getByRole('heading',{name:'Snack saved to your food log'}).waitFor();
+    const submitted=await uploads(page);
+    assert.equal(submitted.length,1);
+    assert.equal(submitted[0].body.note,'Packaged food. I ate 1 labeled serving. Use Nutrition Facts per serving. Sea salt flavor');
+    assert.equal(submitted[0].body.meal_kind,'snack');
+    await page.getByText('How many servings did you eat?',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'View saved meal'}).click();
+    await page.getByRole('dialog',{name:'Meal details'}).getByText('How many servings did you eat?',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Quick question'}).count(),0);
+    assert.deepEqual(errors,[]);
+    await context.close();
+    console.log('PASS synthetic gallery label, cancel, note preservation, saved serving question and readback');
+  }
   for (const route of ['countdown', 'radio', 'previous', 'attachment', 'retry', 'missingTag']) {
     const { page, context, errors } = await open('?layout&count=0');
     await page.setViewportSize({width:320,height:700});
