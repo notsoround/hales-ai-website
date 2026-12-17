@@ -24,7 +24,8 @@ const browser = await chromium.launch();
 for (const p of selected) for (const [size, maskable] of [[192, false], [512, false], [512, true], ...(p.key === 'cupcake' ? [[180, true]] : [])]) {
   const page = await browser.newPage({ viewport: { width: size, height: size } });
   await page.setContent(html(p, size, maskable)); await page.waitForFunction(() => [...document.images].every(i => i.complete && i.naturalWidth > 0));
-  const name = size === 180 ? `${p.key}-app-touch-180.png` : `${p.key}-app-${maskable ? 'maskable-' : ''}${size}.png`;
+  const prefix = p.key === 'cupcake' ? 'cupcake-mascot-v1' : 'matthieu-app';
+  const name = size === 180 ? `${prefix}-touch-180.png` : `${prefix}-${maskable ? 'maskable-' : ''}${size}.png`;
   await page.screenshot({ path: pub + name, omitBackground: true }); await page.close(); console.log(name);
 }
 await browser.close();

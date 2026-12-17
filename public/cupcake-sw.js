@@ -1,5 +1,5 @@
 const CACHE = 'cupcake-shell-v1';
-const PUBLIC = ['/cupcake','/cupcake-avatar.jpg','/cupcake.webmanifest'];
+const PUBLIC = ['/cupcake','/cupcake-mascot-v1-192.png','/cupcake-mascot-v1-touch-180.png','/cupcake.webmanifest'];
 // Entry-specific behavior, never a browser-wide mode changed by another tab.
 // Account PWA/share support is staged: no cookie identity can own an OS share.
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(c => c.addAll(PUBLIC))); });

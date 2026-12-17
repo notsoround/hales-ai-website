@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 import type { Persona } from './assistantAppearance';
-import { accountInstallIcon } from './accountInstall';
+import { accountInstallIcon, CUPCAKE_LAUNCH_ICON, CUPCAKE_ACCOUNT_INSTALL_ICON } from './accountInstall';
 
 /** A public presentation hint only. Accounts and saved preferences remain server-bound. */
 export function publicAssistantBrand() {
@@ -8,7 +8,7 @@ export function publicAssistantBrand() {
   return { persona, name: persona === 'matthieu' ? 'Matthieu' : 'Cupcake', appearance: persona === 'matthieu' ? 'rose' as const : 'caribbean' as const };
 }
 
-export const assistantIcon = (persona: Persona) => persona === 'matthieu' ? '/matthieu-avatar.png' : '/cupcake-app-192.png';
+export const assistantIcon = (persona: Persona) => persona === 'matthieu' ? '/matthieu-avatar.png' : CUPCAKE_LAUNCH_ICON;
 export const personalAssistantName = (name: string) => name === 'Cupcake' ? 'MyCupcake' : name;
 export const personalAssistantLabel = (name: string, owner: string) => `${personalAssistantName(name)} — ${owner}`;
 
@@ -22,7 +22,8 @@ export function useAssistantDocumentBrand(name: string, persona: Persona, enable
       const existing = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
       const link = existing || document.createElement('link');
       const before = { href: link.getAttribute('href'), type: link.getAttribute('type') };
-      const installIcon = rel === 'apple-touch-icon' ? accountInstallIcon() : null;
+      const installIcon = rel === 'apple-touch-icon'
+        ? accountInstallIcon() ?? (persona === 'cupcake' ? CUPCAKE_ACCOUNT_INSTALL_ICON : null) : null;
       link.rel = rel; link.href = installIcon || assistantIcon(persona);
       link.type = 'image/png';
       if (!existing) document.head.appendChild(link);

@@ -78,7 +78,7 @@ try{
     assert.equal(await matt.page.locator('link[rel="manifest"]').count(),0);
     assert.equal(await matt.page.locator('meta[name="apple-mobile-web-app-title"]').count(),0);
     assert.equal(await matt.page.locator('meta[name="apple-mobile-web-app-capable"]').count(),0);
-    assert.equal(await matt.page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-app-192.png');
+    assert.equal(await matt.page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-mascot-v1-touch-180.png');
     assert.equal(await matt.page.title(),'Cupcake — Your private companion');
     assert.deepEqual(await matt.page.evaluate(()=>window.installRegistrations),[]);
   };
@@ -88,6 +88,18 @@ try{
   await defaultAccountMetadata();await safe(matt.page);await matt.context.close();
   console.log('PASS: default Matt/Cupcake account keeps its existing title/icon and no Matthieu install metadata before sign-in, after sign-in and after reload');
 
+  const cupcake=await open('/cupcake/account?assistant=cupcake');
+  assert.equal(await cupcake.page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-mascot-v1-touch-180.png');
+  assert.equal(await cupcake.page.locator('link[rel="manifest"]').getAttribute('href'),'/cupcake-account.webmanifest');
+  const urls=await cupcake.page.evaluate(async()=>{
+    const manifests=await Promise.all(['/cupcake-account.webmanifest','/cupcake.webmanifest'].map(path=>fetch(path).then(r=>r.json())));
+    return manifests.map(m=>[...m.icons,...(m.shortcuts||[]).flatMap(item=>item.icons)].map(icon=>icon.src));
+  });
+  for(const paths of urls){
+    assert.ok(paths.includes('/cupcake-mascot-v1-192.png') && paths.includes('/cupcake-mascot-v1-512.png'));
+    assert.ok(paths.includes('/cupcake-mascot-v1-maskable-512.png') && paths.every(path=>path.startsWith('/cupcake-mascot-v1-')));
+  }
+  await cupcake.context.close();
   const beforeGuest=requests.length;const {context,page}=await open();await metadata(page);
   const manifest=await page.evaluate(async()=>{const response=await fetch('/matthieu-account.webmanifest');return {status:response.status,value:await response.json()};});
   assert.equal(manifest.status,200);assert.equal(manifest.value.id,'/cupcake/account?assistant=matthieu');assert.equal(manifest.value.start_url,'/cupcake/account?assistant=matthieu');assert.equal(manifest.value.scope,'/cupcake/account');assert.equal(manifest.value.name,'Matthieu');assert.equal(manifest.value.short_name,'Matthieu');assert.equal(manifest.value.display,'standalone');assert.equal(manifest.value.share_target,undefined);assert.ok(manifest.value.icons.some(icon=>icon.src==='/matthieu-avatar.png'&&icon.type==='image/png'));

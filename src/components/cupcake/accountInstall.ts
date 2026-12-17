@@ -7,7 +7,9 @@ export const ACCOUNT_INSTALL_MANIFEST = '/matthieu-account.webmanifest';
 export const ACCOUNT_INSTALL_ICON = '/matthieu-avatar.png';
 export const CUPCAKE_ACCOUNT_INSTALL_URL = '/cupcake/account?assistant=cupcake';
 export const CUPCAKE_ACCOUNT_INSTALL_MANIFEST = '/cupcake-account.webmanifest';
-export const CUPCAKE_ACCOUNT_INSTALL_ICON = '/cupcake-app-touch-180.png';
+// Separate filenames from the portrait-era PNGs cached by browsers and installed apps.
+export const CUPCAKE_LAUNCH_ICON = '/cupcake-mascot-v1-192.png';
+export const CUPCAKE_ACCOUNT_INSTALL_ICON = '/cupcake-mascot-v1-touch-180.png';
 const requested = () => ACCOUNT_SESSIONS ? new URLSearchParams(window.location.search).get('assistant') : null;
 /** Opt-in branding must not replace Matt's ordinary Cupcake account installation. */
 export const isMatthieuAccountInstall = () => requested() === 'matthieu';

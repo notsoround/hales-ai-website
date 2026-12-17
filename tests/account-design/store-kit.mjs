@@ -74,7 +74,7 @@ await c.close();
 process.env.SCHEME='light';const l=await phone(await signedIn(390,'caribbean'));l.p.on('pageerror',e=>errors.push(e.message));delete process.env.SCHEME;
 await nav(l.p,'Today');await l.p.evaluate(()=>scrollTo(0,0));await shot(l.p,'06-today-light','Today in the light theme');await l.c.close();
 // Feature graphic 1024x500: app icon, name, one plain line, and the synthetic Today screenshot in a phone frame.
-const icon=readFileSync(`${repo}/public/cupcake-app-512.png`).toString('base64');
+const icon=readFileSync(`${repo}/public/cupcake-mascot-v1-512.png`).toString('base64');
 const g=await newContext({viewport:{width:1024,height:500},deviceScaleFactor:1});const gp=await g.newPage();
 await gp.setContent(`<!doctype html><html><body style="margin:0;width:1024px;height:500px;overflow:hidden;font-family:Inter,'Helvetica Neue',Arial,sans-serif;background:radial-gradient(120% 140% at 85% 10%,#0f3b3a 0%,#071414 45%,#050808 100%);color:#eaf6f4">
 <div style="position:absolute;left:72px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;width:520px">

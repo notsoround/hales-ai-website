@@ -19,7 +19,7 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ headless: true });
 let finishDownload, finishSession;
 const slowDownload = new Promise(resolve => { finishDownload = resolve; });
-const slowSession = new Promise(resolve => { finishSession = resolve; });
+let slowSession = new Promise(resolve => { finishSession = resolve; });
 
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
@@ -63,8 +63,29 @@ try {
   await page.getByRole('heading', { name: 'Sign in to Matthieu' }).waitFor();
   assert.equal(new URL(page.url()).search, '?assistant=matthieu&tab=snap');
   finishSession();
-  await page.goto(origin + '/cupcake/account?assistant=cupcake');
-  await page.getByRole('heading', { name: 'Sign in to Cupcake' }).waitFor();
+  const mascot = '/cupcake-mascot-v1-192.png';
+  for (const search of ['?assistant=cupcake', '']) {
+    // Hold the anonymous session lookup so even a cached build shows the public launch screen.
+    const start = loaded.length;
+    holdSession = true;
+    slowSession = new Promise(resolve => { finishSession = resolve; });
+    await page.goto(origin + '/cupcake/account' + search, { waitUntil: 'domcontentloaded' });
+    await launch.getByText('Checking your sign-in…').waitFor();
+    assert.equal(await launch.getAttribute('data-persona'), 'cupcake');
+    const icon = launch.locator('img');
+    assert.equal(await icon.getAttribute('src'), mascot);
+    assert.deepEqual(await icon.evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }), [192, 192]);
+    holdSession = false;
+    finishSession();
+    await page.getByRole('heading', { name: 'Sign in to Cupcake' }).waitFor();
+    assert.equal(await page.getByRole('img', { name: 'Cupcake', exact: true }).getAttribute('src'), mascot);
+    const assets = loaded.slice(start);
+    assert.ok(assets.includes(mascot));
+    assert.ok(!assets.includes('/cupcake-app-192.png') && !assets.includes('/cupcake-avatar.jpg'));
+  }
   assert.ok(!loaded.includes('/src/App.tsx'));
   console.log('PASS: direct account entry, both brands, light launch, module failure/reload, pending session retry and preserved destination');
 } finally {
