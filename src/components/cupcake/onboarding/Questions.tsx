@@ -1,0 +1,184 @@
+import { useState, type ReactNode } from 'react';
+import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, Clock3, Footprints,
+  Equal, Heart, Moon, Pencil, Plus, Scale, Sparkles, Sun, Sunrise, Utensils, X } from 'lucide-react';
+import { MeasurePicker } from './MeasurePicker';
+import { Fridge, Spot, Tile, Timeline, Week } from './Scenes';
+import { actions, activity, availableIdeas, shelf, clean, guides, ideas, picture, pounds, reminderTimes, review,
+  type Answers, type Guided, type Step } from './model';
+
+const groups = {
+  foodsToAvoid: [
+    ['Dairy','Milk, yogurt, butter and cheese.'],['Gluten','Foods with wheat, barley or rye.'],
+    ['Peanuts','Peanuts and ingredients made from them.'],['Tree nuts','For example, almonds, cashews or walnuts.'],
+    ['Eggs','Eggs and egg-based ingredients.'],['Shellfish','Includes shrimp, crabs and mussels.'],
+    ['Fish','Includes salmon and tuna.'],['Soy','Includes tofu and soy milk.'],['Red meat','Includes pork, beef and lamb.'],
+  ],
+  dietaryPreferences: [
+    ['Balanced','A mix of different foods across the week.'],['Plant-forward','Mostly plants, with room for other foods.'],
+    ['Vegetarian','Meat-free meals that can include eggs or dairy.'],['Vegan','Meals made entirely with plants.'],
+    ['Higher protein','Emphasize protein-rich ingredients.'],['Mediterranean','Vegetables, grains, beans and olive oil.'],
+    ['Quick to cook','Simple dishes with short prep times.'],['Budget-friendly','Favor pantry staples and reusable ingredients.'],
+  ],
+};
+const goals = [
+  ['Log my meals','Build a food diary',Utensils],['Move more often','Find time for activity',Footprints],
+  ['Keep a steady bedtime','Get into a sleep routine',Moon],['Track my weight','Follow changes over time',Scale],
+] as const;
+const suggestions = ['I cook for two.', 'Lunch in 15 minutes.', 'I work nights.', 'I like spicy food.', 'Use leftovers.'];
+const measures = {age:'age',height:'heightIn',weight:'weightLb',target:'targetWeightLb'} as const;
+const entries = <T extends object>(v:T)=>Object.entries(v) as [keyof T,T[keyof T]][];
+const toggle = <T,>(a:T[], x:T)=>a.includes(x) ? a.filter(t=>t!==x) : [...a,x];
+type Props = {
+  step: Step; a: Answers; preview:boolean; edit:(answers:Partial<Answers>)=>void;
+  picks:string[]; setPicks:(items:string[])=>void;
+  extra:boolean; setExtra:(v:boolean)=>void; go:(step:Step)=>void;
+};
+function IconBox({children}:{children:ReactNode}) { return <span className="gs-iconbox" aria-hidden>{children}</span>; }
+function FoodList({field, a, edit}: Pick<Props,'a'|'edit'> & {field:keyof typeof groups}) {
+  const [text,setText] = useState('');
+  const values = a[field];
+  const choices = groups[field];
+  const added = values.filter(v=>!choices.some(([label])=>label.toLowerCase()===v.toLowerCase()));
+  const update = (next:string[])=>edit({[field]:next});
+  const next = text.trim().replace(/\s+/g,' ');
+  const canAdd = next && !values.some(v=>v.toLowerCase()===next.toLowerCase()) && values.length<12;
+  return <div className="gs-stack">
+    <Tile selected={!values.length} onClick={()=>update([])}>{field==='foodsToAvoid' ? 'Nothing to avoid' : 'I’m flexible'}</Tile>
+    {[...added.map(v=>[v,'']), ...choices].map(([label,help])=>{
+      const key = values.find(v=>v.toLowerCase()===label.toLowerCase());
+      return <Tile key={label} label={label} detail={help} selected={!!key}
+        onClick={()=>{if (key || values.length < 12) update(toggle(values,key || label));}}>{label}</Tile>;
+    })}
+    {values.length>=12 ? <p role="status">Remove a selection to add another.</p> :
+      <form className="gs-add" onSubmit={e=>{e.preventDefault(); if(canAdd){update([...values,next]);setText('');}}}>
+        <input aria-label="Add your own" value={text} maxLength={80} placeholder="Add your own" onChange={e=>setText(e.target.value)}/>
+        <button aria-label="Add" disabled={!canAdd}><Plus/></button>
+      </form>}
+  </div>;
+}
+
+export function Questions({step, a, preview, edit, extra, setExtra, go, picks, setPicks}: Props) {
+  const g = a.guided || {};
+  const set = (patch:Partial<Guided>)=>edit({guided:{...g,...patch}});
+  const metric = g.units==='metric';
+  const avatar = picture(g.avatar || 'jade');
+  const guide = guides.find(t=>t[0]===g.avatar);
+  const [prompt, setPrompt] = useState(0);
+  switch(step){
+    case 'name': return <div className="gs-name">
+      <img src="/cupcake-mascot-v1-192.png" alt=""/>
+      <input aria-label="First name" placeholder="First name" autoComplete="off" maxLength={40} value={g.firstName||''}
+        onChange={e=>set({firstName:e.target.value})}/>
+      <p role="status">{clean(g.firstName) ? 'Nice to meet you, '+clean(g.firstName)+'!' : 'A nickname works, too.'}</p>
+    </div>;
+    case 'guide': return <>
+      <div className="gs-portraits">{guides.map(([id,name,tone,style])=>
+        <Tile selected={id===g.avatar} key={id} label={name+' · '+tone}
+          onClick={()=>edit({coachingStyle:id===g.avatar ? null : style,guided:{...g,avatar:id===g.avatar?undefined:id}})}>
+          <img src={picture(id)} alt=""/>{name}<small>{tone}</small>
+        </Tile>)}</div>
+      <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Tap a guide to preview their style.'}</p>
+    </>;
+    case 'goal': return <div className="gs-stack">
+      {goals.map(([goal,sub,Icon])=>
+        <Tile selected={a.goal===goal} key={goal} art={<IconBox><Icon/></IconBox>} onClick={()=>edit({goal})}>{goal}<small>{sub}</small></Tile>)}
+      <label className="gs-custom">Your own words
+        <input value={a.goal||''} onChange={e=>edit({goal:e.target.value})} maxLength={300} placeholder="Or write your own goal"/>
+      </label>
+    </div>;
+    case 'age': case 'height': case 'weight': case 'target': {
+      const key = measures[step];
+      return <div className="gs-measure">
+        <MeasurePicker kind={step} value={g[key]} preview={step==='target'?g.weightLb:undefined}
+          onChange={v=>set({[key]:v})} metric={metric} onMetric={v=>set({units:v?'metric':'imperial'})} avatar={avatar}/>
+        {g[key]!==undefined && <button className="gs-link" onClick={()=>set({[key]:undefined})}>Clear answer</button>}
+      </div>;
+    }
+    case 'activity': return <div className="gs-stack">{entries(activity).map(([key,[title,sub]])=>
+      <Tile key={key} selected={g.activity===key} art={<img alt="" src={picture(key)}/>}
+        onClick={()=>set({activity:g.activity===key?undefined:key})}>{title}<small>{sub}</small></Tile>)}</div>;
+    case 'direction': return <div className="gs-stack">
+      {([['lose','Lose weight',ArrowDownRight],['maintain','Maintain weight',Equal],['gain','Gain weight',ArrowUpRight],
+        ['skip','Leave weight out',Heart]] as const).map(([key,label,Icon])=>
+        <Tile key={key} selected={g.direction===key} art={<IconBox><Icon/></IconBox>}
+          onClick={()=>set({direction:key,targetWeightLb:key===g.direction ? g.targetWeightLb : undefined,
+            weightLb:key==='skip'?undefined:g.weightLb})}>{label}</Tile>)}
+    </div>;
+    case 'difference': return <div className="gs-change">
+      <span>Difference</span><strong>{pounds(Math.abs(g.weightLb! - g.targetWeightLb!),metric)}</strong>
+      <svg viewBox="0 0 300 104" aria-hidden style={{transform:g.direction==='gain'?'scaleY(-1)':undefined}}>
+        <path d="M10 20 H290 M10 84 H290" stroke="#b6d8cd" strokeDasharray="5 5"/>
+        <path className="gs-path" pathLength="1" d="M10 20 C145 20 135 84 290 84" fill="none" stroke="currentColor" strokeWidth="4"/>
+        <circle cx="10" cy="20" r="7" fill="currentColor"/><circle cx="290" cy="84" r="7" fill="currentColor"/>
+      </svg>
+      <div><span>Start<b>{pounds(g.weightLb!,metric)}</b></span><span>Target<b>{pounds(g.targetWeightLb!,metric)}</b></span></div>
+      <p>These are the two weights you chose. There’s no deadline.</p>
+    </div>;
+    case 'days': return <Week days={g.days??3} change={days=>set({days})}/>;
+    case 'week': return <Timeline days={g.days??3}/>;
+    case 'meals': return <div className="gs-stack">
+      {(['breakfast','lunch','dinner','snack'] as const).map((key,i)=>
+        <Tile key={key} selected={!!g.meals?.includes(key)} art={<Spot id={i}/>}
+          onClick={()=>set({meals:toggle(g.meals||[],key)})}>{key==='snack'?'Snacks':key[0].toUpperCase()+key.slice(1)}</Tile>)}
+    </div>;
+    case 'avoid': case 'diet': return <FoodList field={step==='avoid'?'foodsToAvoid':'dietaryPreferences'} a={a} edit={edit}/>;
+    case 'fridge': return <Fridge picks={picks} setPicks={items=>{
+      setPicks(items);
+      if (g.mealIdea && !availableIdeas(items).includes(g.mealIdea)) set({mealIdea:undefined});
+    }}/>;
+    case 'ideas': return <div className="gs-stack">
+      <img className="gs-shelf" alt="Sample ingredients" src={picture('fridge')}/>
+      {!availableIdeas(picks).length && <p>Try pairing tomatoes with cucumber or chickpeas to see a recipe.</p>}
+      {picks.length < shelf.length && <button className="gs-link" onClick={()=>setPicks(shelf)}>Restore all ingredients</button>}
+      {entries(ideas).filter(([key])=>availableIdeas(picks).includes(key)).map(([key,[name,recipe,time]])=>
+        <Tile key={key} selected={g.mealIdea===key} onClick={()=>set({mealIdea:g.mealIdea===key?undefined:key})}>
+          {name}<small>{recipe}</small><small className="gs-clock"><Clock3 size={14}/>{time}</small>
+        </Tile>)}
+    </div>;
+    case 'reminder': return <div className="gs-stack">
+      {entries(reminderTimes).map(([key,v],i)=>{
+        const Icon = [Sunrise,Sun,Moon,X][i];
+        return <Tile key={key} selected={g.reminder===key} art={<IconBox><Icon/></IconBox>} onClick={()=>set({reminder:key})}>
+          {['Morning','Midday','Evening','No reminder'][i]}{key!=='none'&&<small>{v} · local time</small>}
+        </Tile>;
+      })}
+    </div>;
+    case 'details': return <div className="gs-stack">
+      <Tile selected={!extra} art={<IconBox><Check/></IconBox>} onClick={()=>{setExtra(false);set({notes:undefined});}}>
+        I’m all set{g.notes && <small>Remove my note</small>}</Tile>
+      <Tile selected={extra} art={<IconBox><Pencil/></IconBox>} onClick={()=>setExtra(true)}>Add a personal note</Tile>
+    </div>;
+    case 'notes': return <div className="gs-notes">
+      <div>{suggestions.map(text=><button key={text} disabled={(g.notes||'').includes(text) || (g.notes||'').length+text.length+1>500}
+        onClick={()=>set({notes:[clean(g.notes),text].filter(Boolean).join(' ')})}><Plus size={16}/>{text}</button>)}</div>
+      <textarea aria-label="Personal note" value={g.notes||''} maxLength={500} rows={5} onChange={e=>set({notes:e.target.value})}
+        placeholder="What works for you on a busy day?"/>
+      <small>{g.notes?.length||0} / 500</small>
+    </div>;
+    case 'chat': return <div className="gs-chat">
+      <div className="gs-face"><img alt="" src={avatar}/></div>
+      <p>{clean(g.firstName)?'Hi, '+clean(g.firstName)+'! ':''}You picked “{a.goal}”. {guide?.[4] || 'What would you like to try first?'}</p>
+      <div>{['How do I start?', 'What if I miss a day?'].map((t,i)=>
+        <button key={t} aria-pressed={prompt===i} onClick={()=>setPrompt(i)}>{t}</button>)}</div>
+      <p key={prompt}>{prompt ? 'Just pick up with the next check-in. There’s no need to fill in every gap.' :
+        'Try a quick note '+(g.reminder && g.reminder!=='none'?'at '+reminderTimes[g.reminder].toLowerCase():'when you have a moment')+
+        '. Tell me one thing you did today.'}</p>
+    </div>;
+    case 'action': return <div className="gs-stack">{entries(actions).map(([key,[label]],i)=>{
+      return <Tile selected={g.firstAction===key} key={key} art={<Spot id={i+4}/>}
+        onClick={()=>set({firstAction:key})}>{label}</Tile>;
+    })}</div>;
+    case 'review': return <div className="gs-review">
+      <div className="gs-focus"><Sparkles size={22}/><span>{g.days} {g.days===1?'check-in':'check-ins'} this week<small>{a.goal}</small></span></div>
+      {review(a).map(([id,label,value])=>value && <button key={label} onClick={()=>go(id)}>
+        <span>{label}</span><b>{value}</b><ChevronRight size={17}/></button>)}
+      <details className="gs-disclosure"><summary>How your answers are used</summary>
+        {preview ? <p>This preview keeps your choices on this page. Leaving or refreshing clears them.</p> :
+          <><p>Saving adds a version of your answers to your Cupcake account. You can change them in Settings → Personal setup.</p>
+          <p>Your goal, tone and food preferences can guide coaching. These measurements won’t create diary entries.
+            Saving doesn’t share a report or start a subscription.</p></>}
+      </details>
+    </div>;
+    default: return null;
+  }
+}

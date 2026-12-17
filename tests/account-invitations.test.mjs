@@ -132,6 +132,7 @@ try{
   console.log('PASS: confirmed signup with failed sign-in clears password, offers sign-in/recovery and retries sign-in without redeeming again');
   const setup = page => page.getByRole('form', {name:'Optional personal setup'});
   const writes = page => page.evaluate(() => window.accountFixture.requests.filter(item => item.body.action === 'intake_save'));
+  await fresh.getByRole('dialog',{name:'Guided setup'}).getByRole('button',{name:'Quick setup'}).click();
   const interview = setup(fresh);
   await interview.waitFor();
   const save = interview.getByRole('button', {name:'Save and continue'});
@@ -177,6 +178,7 @@ try{
     const {context:ctx,page}=await context();
     await register(page);
     await page.getByRole('button',{name:'Create account and accept',exact:true}).click();
+    await page.getByRole('dialog',{name:'Guided setup'}).getByRole('button',{name:'Quick setup'}).click();
     await setup(page).getByRole('button',{name:'Meals'}).click();
     if (mode==='skip') await setup(page).getByRole('button',{name:'Skip for now'}).click();
     else await page.reload();

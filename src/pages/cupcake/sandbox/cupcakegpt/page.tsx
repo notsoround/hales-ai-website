@@ -1,3 +1,5 @@
+import GuidedSetup from '../../../../components/cupcake/onboarding/GuidedSetup';
+import { targetTab } from '../../../../components/cupcake/onboarding/model';
 import { AccountIntake } from '../../../../components/cupcake/AccountIntake';
 import { useAccountIntake, type CoachingStyle } from '../../../../components/cupcake/useAccountIntake';
 import { AccountTimeWorkspace } from '../../../../components/cupcake/AccountTimeWorkspace';
@@ -297,6 +299,11 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const talkPreview = shortcut?.kind === 'talk';
   const [tab, setTabState] = useState<TabKey>(() => shortcut ? 'feed' : tabFromSearch(location.search));
   const intake = useAccountIntake(ACCOUNT_SESSIONS && !!accountIdentity);
+  const [guided, setGuided] = useState<'personal'|'billing'|null>(() => {
+    if (!ACCOUNT_SESSIONS || !accountIdentity || shortcut) return null;
+    const params = new URLSearchParams(location.search);
+    return params.get('billing')==='return' ? 'billing' : params.get('setup')==='personal' ? 'personal' : null;
+  });
   const [setupOpen, setSetupOpen] = useState(false);
   const [interviewMode, setInterviewMode] = useState(false);
   const [reviewInterview, setReviewInterview] = useState<VoiceSession>();
@@ -556,6 +563,8 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     if (ACCOUNT_SESSIONS && tabRef.current === 'reports') openSettings('sharing');
     if (url.searchParams.get('shortcut')==='note' || url.hash.startsWith('#cq1.')) url.hash='';
     url.searchParams.delete('shortcut');
+    url.searchParams.delete('billing');
+    url.searchParams.delete('setup');
     const previousRestoration = 'scrollRestoration' in history ? history.scrollRestoration : undefined;
     if (previousRestoration) history.scrollRestoration = 'manual';
     history.replaceState({ ...historyBase(), scroll: initialReturn?.scroll ?? window.scrollY }, '', `${url.pathname}${url.search}${url.hash}`);
@@ -618,6 +627,8 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {ACCOUNT_SESSIONS && accountIdentity && access === 'ready' && <QuickNoteButton disabled={logDisabled}/>}
       {ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover ownerName={(accountIdentity?.name || accountIdentity?.email || 'there').split(/[\s@]/)[0]} previewSurface={!quickAction && !compactCall && !setupOpen && !callBusy && (tab==='feed' || tab==='snap') ? tab : undefined} recap={{assistantName, snapshot:recap, onCamera:button=>{if(launchCamera)launchCamera(button);else setTab('snap');}, onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu logDisabled={logDisabled} onChat={() => openAssistantMode('text')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
       {accountIdentity && (intake.profile || intake.loadError) && <SettingsGroup title="Personal setup">
+        {intake.profile && <button className="cc-secondary" disabled={mediaBusy} onClick={()=>{setGuided('personal'); setSettingsCloseReq(n=>n+1);}}>Guided setup</button>}
+        <button className="cc-secondary" disabled={mediaBusy} onClick={()=>{setGuided('billing'); setSettingsCloseReq(n=>n+1);}}>Account access</button>
         {intake.profile ? <button className="cc-secondary" onClick={() => {setReviewInterview(undefined); setSetupOpen(true); setSettingsCloseReq(n => n + 1);}}>{intake.profile.status === 'complete' ? 'Review my preferences' : intake.profile.status === 'draft' ? 'Continue setup' : 'Personalize Cupcake'}</button> :
           <button className="cc-secondary" onClick={intake.reload}>Retry loading preferences</button>}
       </SettingsGroup>}
@@ -635,6 +646,16 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {access==='opening'&&<p className="cc-card" role="status">Opening Cupcake…</p>}
       {access==='retry'&&<div className="cc-card" role="alert"><p>Couldn't connect. Your saved sign-in is still on this device. Try again.</p><button type="button" className="cc-secondary" onClick={retrySavedSignIn}>Try again</button></div>}
       {setupNotice && <p role="status" className="cc-muted">{setupNotice}</p>}
+      {guided && accountIdentity && (intake.profile || guided==='billing') &&
+        <GuidedSetup profile={intake.profile || undefined} generation={sessionSnapshot().generation}
+          membership={guided==='billing'} onDone={(action,saved)=>{
+            setGuided(null);
+            if (saved) {
+              intake.setProfile(saved);
+              setSetupNotice(saved.status==='draft'?'Your setup draft is saved.':'Your preferences are saved.');
+            } else if (guided==='personal') intake.reload();
+            if (action) setTab(targetTab[action]);
+          }}/>}
       {setupOpen && intake.profile && <AccountIntake profile={intake.profile} interview={reviewInterview} busy={mediaBusy}
         onInterview={() => {setSetupOpen(false); setInterviewMode(true); setTab('talk');}}
         onClose={() => setSetupOpen(false)} onSaved={profile => {intake.setProfile(profile); setSetupOpen(false); setSetupNotice(profile.status === 'complete' ? 'Your preferences are saved.' : 'Your setup draft is saved.');}}/>}

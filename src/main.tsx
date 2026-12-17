@@ -8,6 +8,8 @@ import './index.css';
 const isRobynView = /^\/cupcake\/robyn\/?$/.test(window.location.pathname);
 const RobynPage = lazy(() => import('./pages/cupcake/robyn/page.tsx'));
 const App = lazy(() => import('./App.tsx'));
+const SetupPreview = lazy(() => import('./components/cupcake/onboarding/GuidedSetup'));
+const preview = ACCOUNT_SESSIONS && !location.hash && location.search === '?setup=preview';
 const AccountPage = lazy(() => import('./pages/cupcake/sandbox/cupcakegpt/page.tsx')
   .catch(() => ({ default: () => <AccountSplash unavailable/> })));
 
@@ -20,7 +22,8 @@ if (ACCOUNT_SESSIONS) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {ACCOUNT_SESSIONS ? <div className="min-h-screen bg-[#020410] text-white relative">
+    {preview ? <Suspense fallback={<AccountSplash/>}><SetupPreview onDone={()=>location.replace('/cupcake/account')}/></Suspense>
+      : ACCOUNT_SESSIONS ? <div className="min-h-screen bg-[#020410] text-white relative">
       <Suspense fallback={<AccountSplash/>}><AccountPage/></Suspense>
     </div> : <Suspense fallback={null}>{isRobynView ? <RobynPage/> : <App/>}</Suspense>}
   </StrictMode>

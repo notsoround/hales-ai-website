@@ -1,8 +1,10 @@
+import type { Guided } from './onboarding/model';
 import { useEffect, useState } from 'react';
 import { accountData, AccountRequestError, assertGeneration } from './accountSession';
 
 export type CoachingStyle = 'gentle' | 'direct' | 'practical';
 type Answers = {
+  guided?: Guided;
   goal: string | null;
   dietaryPreferences: string[];
   foodsToAvoid: string[];
@@ -28,6 +30,12 @@ function matches(intake: Intake, body: IntakeSave) {
   if (intake?.schemaVersion !== 1 || intake.status !== body.status || !intake.answers ||
       !Number.isSafeInteger(intake.revision) || intake.revision < Math.max(body.expectedRevision, 1)) return false;
   const saved = intake.answers;
+  if (body.answers.guided) {
+    const expected = JSON.parse(JSON.stringify(body.answers.guided));
+    const actual = intake.answers.guided;
+    if (!actual || Object.keys(actual).length !== Object.keys(expected).length ||
+        Object.entries(actual).some(([key,value]) => JSON.stringify(expected[key]) !== JSON.stringify(value))) return false;
+  }
   return saved.goal === body.answers.goal && saved.coachingStyle === body.answers.coachingStyle
     && (['dietaryPreferences', 'foodsToAvoid'] as const).every(key =>
       Array.isArray(saved[key]) && saved[key].length === body.answers[key].length
