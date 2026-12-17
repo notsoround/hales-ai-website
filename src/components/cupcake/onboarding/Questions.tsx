@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, Clock3, Footprints,
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, Footprints, CalendarCheck, Zap,
   Equal, Heart, Moon, Pencil, Plus, Scale, Sparkles, Sun, Sunrise, Utensils, X } from 'lucide-react';
 import { MeasurePicker } from './MeasurePicker';
 import { Fridge, Spot, Tile, Timeline, Week } from './Scenes';
-import { actions, activity, availableIdeas, shelf, clean, guides, ideas, picture, pounds, reminderTimes, review,
-  type Answers, type Guided, type Step } from './model';
+import { actions, activity, availableIdeas, shelf, clean, guides, ideas, picture, pounds, reasons, reminderTimes, review,
+  type Answers, type Guided, type Step, type Reason } from './model';
 
 const groups = {
   foodsToAvoid: [
@@ -16,20 +16,23 @@ const groups = {
   dietaryPreferences: [
     ['Balanced','A mix of different foods across the week.'],['Plant-forward','Mostly plants, with room for other foods.'],
     ['Vegetarian','Meat-free meals that can include eggs or dairy.'],['Vegan','Meals made entirely with plants.'],
+    ['Keto','A very low-carb, higher-fat eating style.'],
+    ['Raw food','A preference for mostly uncooked foods.'],
+    ['Intermittent fasting','An eating schedule with a preferred window for meals. This choice won’t start a timer.'],
     ['Higher protein','Emphasize protein-rich ingredients.'],['Mediterranean','Vegetables, grains, beans and olive oil.'],
     ['Quick to cook','Simple dishes with short prep times.'],['Budget-friendly','Favor pantry staples and reusable ingredients.'],
   ],
 };
 const goals = [
-  ['Log my meals','Build a food diary',Utensils],['Move more often','Find time for activity',Footprints],
-  ['Keep a steady bedtime','Get into a sleep routine',Moon],['Track my weight','Follow changes over time',Scale],
+  ['meals',Utensils],['movement',Footprints],['sleep',Moon],
+  ['weight',Scale],['energy',Zap],['consistency',CalendarCheck],
 ] as const;
 const suggestions = ['I cook for two.', 'Lunch in 15 minutes.', 'I work nights.', 'I like spicy food.', 'Use leftovers.'];
 const measures = {age:'age',height:'heightIn',weight:'weightLb',target:'targetWeightLb'} as const;
 const entries = <T extends object>(v:T)=>Object.entries(v) as [keyof T,T[keyof T]][];
 const toggle = <T,>(a:T[], x:T)=>a.includes(x) ? a.filter(t=>t!==x) : [...a,x];
 type Props = {
-  step: Step; a: Answers; preview:boolean; edit:(answers:Partial<Answers>)=>void;
+  step: Step; onTick:()=>void; a: Answers; preview:boolean; edit:(answers:Partial<Answers>)=>void;
   picks:string[]; setPicks:(items:string[])=>void;
   extra:boolean; setExtra:(v:boolean)=>void; go:(step:Step)=>void;
 };
@@ -57,7 +60,72 @@ function FoodList({field, a, edit}: Pick<Props,'a'|'edit'> & {field:keyof typeof
   </div>;
 }
 
-export function Questions({step, a, preview, edit, extra, setExtra, go, picks, setPicks}: Props) {
+function Reasons({a, edit}:Pick<Props,'a'|'edit'>) {
+  const original = goals.find(([id])=>reasons[id]===a.goal);
+  const selected: Reason[] = a.guided?.reasons ?? (original ? [original[0]] : []);
+  const lead = selected[0] && reasons[selected[0]];
+  // Keep typed text independent of the lead while editing. A prefix can match a preset.
+  const [custom,setCustom] = useState(()=>a.goal===lead ? '' : a.goal || '');
+  return <div className="gs-stack gs-reasons">
+    {goals.map(([id,Icon])=>
+      <Tile selected={selected.includes(id)} key={id} art={<IconBox><Icon/></IconBox>} onClick={()=>{
+        const changed=toggle(selected,id);
+        edit({guided:{...a.guided,reasons:changed},goal:clean(custom) || reasons[changed[0]] || null});
+      }}>{reasons[id]}{selected[0]===id && !clean(custom) && <small>Main focus</small>}</Tile>)}
+    <label className="gs-custom">Or set your own main focus
+      <input value={custom} onChange={e=>{
+        setCustom(e.target.value);
+        edit({goal:clean(e.target.value)||lead||null, guided:{...a.guided,reasons:selected}});
+      }}
+        maxLength={300} placeholder="Write your own goal"/>
+    </label>
+  </div>;
+}
+
+function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
+  const current = a.guided?.avatar;
+  const guide = guides.find(t=>t[0]===current);
+  const row = useRef<HTMLDivElement>(null);
+  const [position,setPosition] = useState(0);
+  const [end,setEnd] = useState(false);
+  const move = (by:number)=>{
+    const el=row.current;
+    if(!el) return;
+    const size=el.children[0].clientWidth+12;
+    el.scrollBy({left:by*size,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  };
+  useLayoutEffect(()=>{
+    const el=row.current!;
+    const selected = el.querySelector<HTMLElement>('[aria-pressed=true]');
+    if(selected) selected.scrollIntoView({block:'nearest',inline:'center', behavior:'instant'});
+    const update=()=>{
+      setPosition(el.scrollLeft);
+      setEnd(el.scrollLeft+el.clientWidth>=el.scrollWidth-2);
+    };
+    update();
+    const observer=new ResizeObserver(update);
+    observer.observe(el);
+    el.addEventListener('scroll',update);
+    return ()=>{observer.disconnect();el.removeEventListener('scroll',update);};
+  },[]);
+  return <div className="gs-coaches">
+    <div ref={row} className="gs-portraits" role="group" aria-label="Choose a coach">
+      {guides.map(([id,name,tone,style])=>
+        <Tile selected={id===current} key={id} label={name+' · '+tone}
+          onClick={()=>edit({coachingStyle:id===current?null:style,guided:{...a.guided,avatar:id===current?undefined:id}})}>
+          <img src={picture(id)} alt=""/>{name}<small>{tone}</small>
+        </Tile>)}
+    </div>
+    <div className="gs-browse">
+      <button aria-label="Previous coach" disabled={position<2} onClick={()=>move(-1)}><ChevronLeft/></button>
+      <span>{guide ? guide[1]+' · '+guide[2] : '5 coaching styles'}</span>
+      <button aria-label="Next coach" disabled={end} onClick={()=>move(1)}><ChevronRight/></button>
+    </div>
+    <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Who would you want in your corner on a tough day?'}</p>
+  </div>;
+}
+
+export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, picks, setPicks}: Props) {
   const g = a.guided || {};
   const set = (patch:Partial<Guided>)=>edit({guided:{...g,...patch}});
   const metric = g.units==='metric';
@@ -71,27 +139,14 @@ export function Questions({step, a, preview, edit, extra, setExtra, go, picks, s
         onChange={e=>set({firstName:e.target.value})}/>
       <p role="status">{clean(g.firstName) ? 'Nice to meet you, '+clean(g.firstName)+'!' : 'A nickname works, too.'}</p>
     </div>;
-    case 'guide': return <>
-      <div className="gs-portraits">{guides.map(([id,name,tone,style])=>
-        <Tile selected={id===g.avatar} key={id} label={name+' · '+tone}
-          onClick={()=>edit({coachingStyle:id===g.avatar ? null : style,guided:{...g,avatar:id===g.avatar?undefined:id}})}>
-          <img src={picture(id)} alt=""/>{name}<small>{tone}</small>
-        </Tile>)}</div>
-      <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Tap a guide to preview their style.'}</p>
-    </>;
-    case 'goal': return <div className="gs-stack">
-      {goals.map(([goal,sub,Icon])=>
-        <Tile selected={a.goal===goal} key={goal} art={<IconBox><Icon/></IconBox>} onClick={()=>edit({goal})}>{goal}<small>{sub}</small></Tile>)}
-      <label className="gs-custom">Your own words
-        <input value={a.goal||''} onChange={e=>edit({goal:e.target.value})} maxLength={300} placeholder="Or write your own goal"/>
-      </label>
-    </div>;
+    case 'guide': return <CoachPicker a={a} edit={edit}/>;
+    case 'goal': return <Reasons a={a} edit={edit}/>;
     case 'age': case 'height': case 'weight': case 'target': {
       const key = measures[step];
       return <div className="gs-measure">
         <MeasurePicker kind={step} value={g[key]} preview={step==='target'?g.weightLb:undefined}
-          onChange={v=>set({[key]:v})} metric={metric} onMetric={v=>set({units:v?'metric':'imperial'})} avatar={avatar}/>
-        {g[key]!==undefined && <button className="gs-link" onClick={()=>set({[key]:undefined})}>Clear answer</button>}
+          onChange={v=>{onTick();set({[key]:v});}} metric={metric} onMetric={v=>set({units:v?'metric':'imperial'})} avatar={avatar}/>
+        <button className="gs-link" style={{visibility:g[key]===undefined?'hidden':'visible'}} onClick={()=>set({[key]:undefined})}>Clear answer</button>
       </div>;
     }
     case 'activity': return <div className="gs-stack">{entries(activity).map(([key,[title,sub]])=>
@@ -160,7 +215,11 @@ export function Questions({step, a, preview, edit, extra, setExtra, go, picks, s
       <p>{clean(g.firstName)?'Hi, '+clean(g.firstName)+'! ':''}You picked “{a.goal}”. {guide?.[4] || 'What would you like to try first?'}</p>
       <div>{['How do I start?', 'What if I miss a day?'].map((t,i)=>
         <button key={t} aria-pressed={prompt===i} onClick={()=>setPrompt(i)}>{t}</button>)}</div>
-      <p key={prompt}>{prompt ? 'Just pick up with the next check-in. There’s no need to fill in every gap.' :
+      <p key={prompt}>{g.avatar==='knox' ? (prompt ? 'Missed yesterday? Fine. Today is still yours. Get one check-in on the board.' :
+        'Pick one action you can finish in two minutes. Do it. Then come back and tell me what you did.') :
+        g.avatar==='roxy' ? (prompt ? 'Darling, your streak isn’t your entire personality. Come back for the next check-in.' :
+        'Let’s give that overthinking a day off. Send one sentence about how today went.') :
+        prompt ? 'Just pick up with the next check-in. There’s no need to fill in every gap.' :
         'Try a quick note '+(g.reminder && g.reminder!=='none'?'at '+reminderTimes[g.reminder].toLowerCase():'when you have a moment')+
         '. Tell me one thing you did today.'}</p>
     </div>;

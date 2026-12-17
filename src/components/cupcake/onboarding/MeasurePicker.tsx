@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Minus, Pencil, Plus } from 'lucide-react';
 import './measure-picker.css';
 
@@ -44,6 +44,24 @@ function scaleFor(kind: Props['kind'], metric: boolean) {
 }
 type Scale = ReturnType<typeof scaleFor>;
 
+function heightScene(inches: number, avatar: string) {
+  // Give half-inch changes more room near the middle while keeping the full
+  // 24–108 inch range on stage. The numeric ruler remains linear.
+  const offset = inches - 63;
+  const stature = 0.64 + 0.2 * Math.tanh(offset / 20) + 0.001 * offset;
+  // Alpha bounds in the 340 × 680 portraits. Anchor the shoes instead of
+  // scaling transparent padding, so every coach meets the same head line.
+  const [hair,sole] = avatar.endsWith('/knox.webp') ? [2,676] :
+    avatar.endsWith('/roxy.webp') ? [2,673] : avatar.endsWith('/sunny.webp') ? [34,671] :
+    avatar.endsWith('/sam.webp') ? [10,670] : [10,671];
+  const occupied = (sole-hair)/680;
+  return {
+    '--cmp-head': (0.98 - stature) * 100 + '%',
+    '--cmp-scale': stature / occupied,
+    '--cmp-sole': (sole/680*100)+'%',
+  } as CSSProperties;
+}
+
 function Ruler({ scale, tick, selected, avatar, choose }: {
   scale: Scale; tick: number; selected: boolean; avatar: string; choose: (tick: number) => void;
 }) {
@@ -55,7 +73,7 @@ function Ruler({ scale, tick, selected, avatar, choose }: {
   const property = horizontal ? 'scrollLeft' : 'scrollTop';
   const size = horizontal ? 'width' : 'height';
   const offset = horizontal ? 'left' : 'top';
-  const marker = height ? 23 : 50;
+  const heightMarks = useRef<HTMLDivElement>(null);
   const position = (n: number) => (height ? end - n : n - start) * step;
   const nearest = (pos: number) => clamp(height ? end - Math.round(pos / step) : start + Math.round(pos / step), start, end);
   const index = height ? end - tick : tick - start;
@@ -85,7 +103,7 @@ function Ruler({ scale, tick, selected, avatar, choose }: {
     const middle = !major && n % (height ? divisions : 5) === 0;
     const text = height && divisions === 2 ? Math.floor(amount / 12) + '′ ' + amount % 12 + '″' : amount;
     marks.push(<span key={n} data-size={major ? 'major' : middle ? 'mid' : 'minor'}
-      data-current={tick === n} style={{ [offset]: 'calc(' + marker + '% + ' + position(n) + 'px)' }}>
+      data-current={tick === n} style={{ [offset]: height ? position(n) : 'calc(50% + ' + position(n) + 'px)' }}>
       {major && <b>{text}</b>}
     </span>);
   }
@@ -136,12 +154,15 @@ function Ruler({ scale, tick, selected, avatar, choose }: {
         mouse.current = null;
         if (dragged) return;
         const rect = e.currentTarget.getBoundingClientRect();
-        const drift = (horizontal ? e.clientX : e.clientY) - rect[offset] - rect[size] * marker / 100;
-        choose(e.detail ? nearest(e.currentTarget[property] + drift) : tick);
+        // Use the rendered marks for hit testing even during a height transition.
+        const pos = heightMarks.current
+          ? e.clientY - heightMarks.current.getBoundingClientRect().top
+          : e.currentTarget[property] + (horizontal ? e.clientX : e.clientY) - rect[offset] - rect[size] / 2;
+        choose(e.detail ? nearest(pos) : tick);
       }}>
       <div aria-hidden="true" className="cmp-marks">
         <div style={{ [size]: 'calc(100% + ' + (end - start) * step + 'px)' }} />
-        {marks}
+        {height ? <div className="cmp-height-marks" ref={heightMarks}>{marks}</div> : marks}
       </div>
     </div>
     {!age && <div className="cmp-needle" aria-hidden="true" />}
@@ -210,7 +231,8 @@ function Picker({ kind, metric, onMetric, value, preview, onChange, avatar }: Pr
     {up ? <Plus size={20} aria-hidden /> : <Minus size={20} aria-hidden />}
   </button>;
 
-  return <div className="cc-measure" data-kind={kind} data-selected={selected}>
+  return <div className="cc-measure" data-kind={kind} data-selected={selected}
+    style={height ? heightScene(value ?? preview ?? example, avatar) : undefined}>
     {!age && <div className="cmp-units" role="group" aria-label={label + ' units'}>
       <button type="button" aria-pressed={!metric} onClick={() => onMetric(false)}>{height ? 'ft / in' : 'lb'}</button>
       <button type="button" aria-pressed={metric} onClick={() => onMetric(true)}>{height ? 'cm' : 'kg'}</button>

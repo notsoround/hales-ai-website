@@ -5,6 +5,7 @@ import { AccountRequestError, assertGeneration } from '../accountSession';
 import { saveVerifiedIntake, type Intake } from '../useAccountIntake';
 import { CalendarLink, Celebration, MealScan, Spot } from './Scenes';
 import { Membership } from './Membership';
+import { useSetupSound } from './Sound';
 import { Questions } from './Questions';
 import { actions, blank, clean, guides, normalized, picture, pounds, sequence, shelf, order, type Answers, type Guided, type Step } from './model';
 import './guided.css';
@@ -12,8 +13,8 @@ import './guided.css';
 const headings: Record<Step,[string,string?]> = {
   welcome:['Make every meal count.'],
   name:['What should we call you?', 'Your first name is enough.'],
-  guide:['Who’s in your corner?', 'Choose a coaching tone for your daily check-ins.'],
-  goal:['What matters most?', 'Pick one focus or write your own.'],
+  guide:['Who’s in your corner?', 'Swipe to browse. Tap a coach to preview your Today check-ins.'],
+  goal:['What brings you here?', 'Pick all that fit. Your first pick sets your main focus.'],
   age:['How old are you?', 'Scroll to your age or leave this blank.'],
   height:['How tall are you?', 'Slide the ruler or enter your height.'],
   activity:['How do you spend your day?', 'Choose what feels closest on a typical day.'],
@@ -49,6 +50,7 @@ type Props = {
 const clearKeys = {age:'age',height:'heightIn',weight:'weightLb',target:'targetWeightLb'} as const;
 
 export default function GuidedSetup({profile=blank, generation, membership=false, onDone, onQuick}: Props) {
+  const {play, toggleButton} = useSetupSound();
   const preview = generation===undefined;
   const initial = profile.answers.guided || {};
   const [picks, setPicks] = useState(shelf);
@@ -91,6 +93,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
       g.direction==='lose' && g.targetWeightLb>=g.weightLb ? 'Choose a target below your starting weight, or change your goal.' : '');
   const edit = (patch:Partial<Answers>)=>{set(prev=>({...prev,...patch})); setFailure('');};
   const go = (next:Step)=>{
+    play(next==='finish'?'success':'next');
     setBack(steps.indexOf(next)<index);setStep(next);setFailure('');setClosing(false);
   };
   const leave = ()=>onDone(undefined,saved.current);
@@ -185,16 +188,21 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const showIntro = !started && !closing;
   return createPortal(<dialog className="gs" ref={dialog} aria-label="Guided setup" onCancel={e=>{e.preventDefault();close();}}>
     <div className="gs-page" data-step={step}>
-      <header className="gs-top">
+      <header className="gs-top" data-center={showIntro || membership || closing}>
         {started && !committed && !closing
           ? <button aria-label="Back" disabled={saving} onClick={()=>{if(returning && !invalid && clean(a.goal)){setReturning(false);go('review');}else {setReturning(false);go(steps[index-1]);}}}><ArrowLeft/></button>
           : <span/>}
         {showIntro || membership || closing ? <div className="gs-brand"><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</div>
           : <div className="gs-track" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={order.length-1}
               aria-valuenow={progress}><div style={{width:100*progress/(order.length-1)+'%'}}/></div>}
-        <button aria-label={closing?'Keep editing':'Close setup'} disabled={saving} onClick={close}><X size={21}/></button>
+        <div className="gs-tools">{toggleButton}
+        <button aria-label={closing?'Keep editing':'Close setup'} disabled={saving} onClick={close}><X size={21}/></button></div>
       </header>
-      <main ref={main} className="gs-main">
+      <main ref={main} className="gs-main"
+        onChange={e=>{if(e.target instanceof HTMLInputElement && e.target.type==='range') play('tick');}}
+        onClick={e=>{
+          if(e.target instanceof Element && e.target.closest('button:not(.gs-review button,.cmp-step,.cmp-confirm),summary')) play('select');
+        }}>
         <div key={closing?'exit':step} className="gs-frame" data-back={back}>
           {closing ? <><h1 tabIndex={-1}>{canDraft?'Pick this up later?':'Leave setup?'}</h1>
             <p>{canDraft?'Save a private draft and resume in Settings → Personal setup.':'If you leave now, you’ll lose your unsaved changes.'}</p>
@@ -206,7 +214,9 @@ export default function GuidedSetup({profile=blank, generation, membership=false
           </> : done ? <>
             <Celebration/>
             <h1 tabIndex={-1}>{preview?'That’s the tour!':clean(g.firstName)?'You’re all set, '+clean(g.firstName)+'!':title}</h1>
-            <p>{preview ? 'Sign in to save a setup of your own.' : actions[first][0]+' whenever you’re ready.'}</p>
+            <p>{preview ? 'Sign in to save a setup of your own.' :
+              g.avatar==='roxy' ? 'Well, look who just made a plan. Let’s put it to work.' :
+              g.avatar==='knox' ? 'You made the plan. Time for the first rep.' : actions[first][0]+' whenever you’re ready.'}</p>
             {!preview && g.reminder && <CalendarLink reminder={g.reminder}/>}
             <img className="gs-hero" alt="" src={picture(g.avatar||'jade')}/>
           </> : <>
@@ -219,7 +229,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
             </div>
             <div className="gs-body" aria-busy={saving}>
               {access ? <Membership generation={generation}/> :
-                <Questions preview={preview} picks={picks} setPicks={setPicks} step={step} a={a} edit={edit} extra={extra} setExtra={setExtra}
+                <Questions onTick={()=>play('tick')} preview={preview} picks={picks} setPicks={setPicks} step={step} a={a} edit={edit} extra={extra} setExtra={setExtra}
                   go={target=>{if (!busy.current) {setReturning(true);go(target);}}}/>}
             </div>
           </>}

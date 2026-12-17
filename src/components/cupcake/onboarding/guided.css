@@ -1,11 +1,12 @@
 /* A native modal layer keeps keyboard focus and dashboard themes separate. */
 dialog.gs {
-  --ink:#201831; --muted:#655f73; --green:#077957; --tint:#ebf9f2; --soft:#f5f5f9; --line:#e5e4eb;
+  --ink:#0c1417; --muted:#5f686d; --green:#007a70; --tint:#e7f8f4; --soft:#f4f6f7; --line:#dfe8e9;
   background:white; color:var(--ink); color-scheme:light; font:400 16px/1.45 Inter,system-ui,sans-serif;
   inset:0; margin:auto; padding:0; border:0; width:100%; max-width:540px; max-height:none;
   height:100vh; height:100dvh; overflow:hidden; overscroll-behavior:none; text-align:center;
 }
-.gs::backdrop {background:linear-gradient(130deg,#e7f6ef,#f7f4f1 48%,#eee9f6)}
+.gs::backdrop {background:radial-gradient(ellipse at 52% -10%,#203342,#04070a 65%)}
+:root[data-cc-scheme=light] .gs::backdrop {background:#eef1f3}
 @media (min-width:580px) and (min-height:720px) {
   dialog.gs {height:min(92dvh,920px);border-radius:34px;box-shadow:0 22px 68px #3a29501a,0 1px 5px #3a29500a}
 }
@@ -16,7 +17,7 @@ dialog.gs {
 .gs :focus-visible {outline:3px solid #7265cb;outline-offset:2px}
 .gs h1:focus {outline:0}
 .gs-page {--pad:clamp(18px,5.8vw,32px);display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
-.gs-top {flex:none;display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:clamp(6px,1.3dvh,15px) calc(var(--pad) - 10px);gap:10px}
+.gs-top {flex:none;display:grid;grid-template-columns:44px minmax(0,1fr) 88px;align-items:center;padding:clamp(6px,1.3dvh,15px) calc(var(--pad) - 10px);gap:10px}
 .gs-top button,.gs-brand,.gs-link,.gs-private,.gs-clock,.gs-next,.gs-saving {display:flex;align-items:center;justify-content:center;gap:7px}
 .gs-top button {width:44px;border-radius:50%}
 .gs-top button:last-child {color:var(--muted)}
@@ -46,7 +47,7 @@ dialog.gs {
 .gs-private,.gs-saving {font-size:12px;color:var(--muted);margin-bottom:14px}
 .gs-saving svg {animation:gs-pop .45s ease both}
 .gs-page[data-step=welcome] .gs-frame {gap:clamp(18px,3.5dvh,34px);padding-top:4px;padding-bottom:12px}
-.gs-page[data-step=welcome] .gs-kicker {background:var(--tint);border-radius:24px;font-size:10px;letter-spacing:.8px;padding:8px 14px;margin:0}
+.gs-page[data-step=welcome] .gs-kicker {background:#072731;color:#92ecd9;border-radius:24px;font-size:10px;letter-spacing:.8px;padding:8px 14px;margin:0}
 .gs-page[data-step=welcome] h1 {font-size:clamp(38px,10vw,52px);line-height:1.03}
 .gs-page[data-step=welcome] h1 em {font-style:normal;color:var(--green)}
 .gs-page[data-step=welcome] .gs-frame p {font-size:16px;margin:-6px 0 0;max-width:30ch;text-wrap:balance}
@@ -83,13 +84,6 @@ dialog.gs {
 .gs .gs-info {position:absolute;top:12px;right:45px;display:grid;place-items:center;color:var(--green);width:44px}
 .gs-choice:has(.gs-info) .gs-word {padding-right:40px}
 .gs p.gs-detail {margin:0;max-width:none;text-align:left;padding:0 18px 17px;font-size:14px}
-.gs-portraits {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch}
-.gs-portraits .gs-option {flex-direction:column;align-items:center;padding:9px 3px 16px;text-align:center;height:100%;position:relative}
-.gs-portraits .gs-word {width:100%;font-size:17px}
-.gs-portraits img {object-fit:contain;width:100%;height:clamp(155px,30dvh,280px);margin:20px auto 12px}
-.gs-portraits :is(.gs-tick,.gs-empty) {position:absolute;top:7px;right:7px}
-.gs-body:has(.gs-portraits) {flex-direction:column;gap:16px}
-.gs p.gs-quote {font-size:17px;min-height:72px;font-family:Outfit,sans-serif}
 .gs-name img {margin:0 auto 30px;width:82px;border-radius:24px;box-shadow:0 9px 24px #14403222;animation:gs-pop .5s both}
 .gs :is(.gs-custom input,.gs-name input,.gs-add input,textarea) {background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--ink);font:400 16px/1.45 Inter,sans-serif;width:100%;min-width:0}
 .gs .gs-name input {background:white;border:0;border-bottom:2px solid var(--green);border-radius:0;font:700 30px Outfit,sans-serif;text-align:center}
@@ -218,3 +212,73 @@ dialog.gs {
 .gs-main {overflow-x:hidden}
 .gs-page[data-step=finish] .gs-frame {overflow:hidden}
 .gs-page[data-step=action] .gs-spot,.gs-page[data-step=meals] .gs-spot {filter:drop-shadow(0 4px 4px #41353312)}
+
+/* The dialog lives on body. Mirror Today’s Caribbean and Porcelain palettes here. */
+.gs-top[data-center=true] {grid-template-columns:88px 1fr 88px;gap:0}
+.gs-tools {display:flex;align-items:center;justify-content:flex-end}
+.gs-top .gs-sound[aria-pressed=true] {color:var(--green);background:var(--tint)}
+.gs .gs-sound:disabled {opacity:.45}
+.gs-page[data-step=welcome] {
+  --muted:#b7ccd5; --mint:#39e6d2; --ocean:#328dff;
+  background:radial-gradient(ellipse 105% 46% at 78% 0%,#28394c,transparent 87%),radial-gradient(ellipse 80% 45% at 22% 12%,#163637,transparent 90%),#04070a;
+  color:#edf8fc;
+}
+.gs-page[data-step=welcome] .gs-foot:before {display:none}
+.gs-page[data-step=welcome] .gs-link,.gs-page[data-step=welcome] h1 em {color:var(--mint)}
+.gs-page[data-step=welcome] .gs-next {color:#042d33;background:linear-gradient(135deg,var(--mint),color-mix(in oklab,var(--mint) 60%,var(--ocean)));box-shadow:0 10px 30px -14px var(--mint),inset 0 1px 0 #ffffff4d}
+.gs-page[data-step=welcome] .gs-next:hover {filter:brightness(1.08)}
+.gs-page[data-step=welcome] .gs-corners i {border-color:var(--mint);width:24px;height:24px;border-width:2px 0 0 2px}
+.gs-scan::before {content:'';position:absolute;inset:-2%;border-radius:50%;pointer-events:none;
+  background:repeating-conic-gradient(currentColor 0 .48deg,transparent .48deg 3deg);
+  mask:radial-gradient(circle closest-side,transparent 93%,#000 94%);opacity:.36}
+.gs-page[data-step=welcome] .gs-sound[aria-pressed=true] {color:#80eee1;background:#39e6d219}
+:root[data-cc-scheme=light] .gs-page[data-step=welcome] {
+  --mint:var(--green);--ocean:#1767d1;--muted:#424b50;color:var(--ink);
+  background:radial-gradient(ellipse 120% 45% at 72% 0%,#dae7f3,transparent),#f4f6f7}
+:root[data-cc-scheme=light] .gs-page[data-step=welcome] .gs-next {color:white}
+:root[data-cc-scheme=light] .gs-page[data-step=welcome] .gs-private {color:var(--muted)}
+:root[data-cc-scheme=light] .gs-page[data-step=welcome] :is(.gs-kicker,.gs-sound[aria-pressed=true]) {color:var(--green);background:white}
+.gs-page[data-step=welcome] .gs-tag {color:var(--ink)}
+.gs-page[data-step=welcome] .gs-tag[aria-pressed=true] span {background:#a2ffe0;color:#003e35}
+.gs-page[data-step=welcome] .gs-tag[aria-pressed=true] i {background:#047557}
+.gs-page[data-step=welcome] .gs-private {color:#c5d6df}
+.gs-page[data-step=welcome] .gs-scan img {box-shadow:0 6px 40px #15efc427}
+.gs-page[data-step=welcome] .gs-brand img {box-shadow:0 0 16px #1ecfbe26}
+.gs-track div {background:linear-gradient(90deg,#007a70,#079962)}
+.gs-body>.gs-coaches {min-width:0}
+.gs-portraits {display:flex;overflow-x:auto;gap:12px;padding:6px var(--pad) 10px;
+  margin-inline:calc(-1 * var(--pad));scroll-padding-inline:var(--pad);scroll-snap-type:x mandatory;
+  overscroll-behavior-x:contain;scrollbar-width:none}
+.gs-portraits::-webkit-scrollbar {display:none}
+.gs-portraits .gs-choice {flex:0 0 clamp(124px,43%,177px);scroll-snap-align:start}
+.gs-portraits .gs-choice:nth-child(1) {background-color:#ebf3f4}
+.gs-portraits .gs-choice:nth-child(2) {background-color:#f9ecf1}
+.gs-portraits .gs-choice:nth-child(3) {background-color:#efeaf9}
+.gs-portraits .gs-choice:nth-child(4) {background-color:#e3f6ee}
+.gs-portraits .gs-choice:nth-child(5) {background-color:#fff2dc;scroll-snap-align:end}
+.gs-portraits .gs-choice[data-selected=true] {box-shadow:inset 0 0 0 2.5px var(--green)}
+.gs-portraits .gs-option {display:block;padding:9px 3px 16px;text-align:center;position:relative;touch-action:pan-x pan-y pinch-zoom}
+.gs-portraits .gs-word {display:block;font-size:19px;font-family:Outfit,sans-serif}
+.gs-portraits .gs-word small {font-family:Inter,sans-serif}
+.gs-portraits img {object-fit:contain;width:100%;height:clamp(155px,30dvh,300px);margin:13px auto 10px;
+  transition:transform .35s cubic-bezier(.25,.82,.32,1.25);transform-origin:bottom}
+.gs-portraits [aria-pressed=true] img {transform:scale(1.04)}
+.gs-portraits :is(.gs-tick,.gs-empty) {position:absolute;top:8px;right:8px}
+.gs-browse {display:flex;align-items:center;justify-content:space-between;color:var(--green);font-size:14px;font-weight:600}
+.gs-browse button {width:44px;display:grid;place-items:center}
+.gs-browse button:disabled {color:#c0c5ca}
+.gs p.gs-quote {font-size:17px;min-height:78px;font-family:Outfit,sans-serif;margin-top:8px;text-wrap:balance;color:var(--ink)}
+.gs-reasons .gs-option {min-height:60px;padding-block:9px}
+.gs-reasons .gs-word small {color:var(--green);font-weight:600;margin-top:0}
+.gs-reasons .gs-empty,.gs-reasons .gs-tick {border-radius:7px}
+.gs-reasons .gs-choice:nth-child(5) .gs-iconbox {background:#fff2cc;color:#8b5403}
+@media (max-width:366px) {
+  .gs-brand {font-size:21px;gap:4px}
+  .gs-brand img {width:30px;height:30px}
+  .gs-top[data-center=true] {grid-template-columns:82px 1fr 82px}
+}
+@media (max-height:690px) {
+  .gs-portraits img {height:146px}
+  .gs p.gs-quote {font-size:15px;min-height:56px}
+  .gs-page[data-step=guide] .gs-head {margin-bottom:8px}
+}

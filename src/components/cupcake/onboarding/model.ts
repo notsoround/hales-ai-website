@@ -1,9 +1,15 @@
-import type { Intake } from '../useAccountIntake';
+import type { CoachingStyle, Intake } from '../useAccountIntake';
 
+export const reasons = {
+  meals:'Log my meals', movement:'Move more often', sleep:'Keep a steady bedtime',
+  weight:'Track my weight', energy:'Feel more energized', consistency:'Build a steady routine',
+} as const;
+export type Reason = keyof typeof reasons;
 export type Guided = {
+  reasons?: Reason[];
   step?: string;
   firstName?: string;
-  avatar?: 'jade' | 'sam' | 'sunny';
+  avatar?: 'jade' | 'sam' | 'sunny' | 'knox' | 'roxy';
   age?: number;
   heightIn?: number;
   weightLb?: number;
@@ -24,7 +30,15 @@ export const blank: Intake = {
   answers: { coachingStyle: null, goal: null, foodsToAvoid: [], dietaryPreferences: [] },
 };
 export const picture = (name: string) => '/cupcake-setup/' + name + '.webp';
+export type TodayTone = CoachingStyle | 'knox' | 'roxy';
+export function todayTone(a: Answers): TodayTone | null {
+  const id = a.guided?.avatar;
+  return (id==='knox'||id==='roxy') && a.coachingStyle==='direct' ? id : a.coachingStyle;
+}
+
 export const guides = [
+  ['knox', 'Knox', 'Tough love', 'direct', 'You said you’d show up. Here you are. Give me one thing you can do in the next two minutes.'],
+  ['roxy', 'Roxy', 'Sassy', 'direct', 'Oh, we’re waiting for Monday again? Cute. Pick one tiny win for today.'],
   ['jade', 'Jade', 'Gentle', 'gentle', 'Let’s start with one small win. What felt good today?'],
   ['sam', 'Sam', 'Direct', 'direct', 'Pick one meal. Log it now, while it’s fresh.'],
   ['sunny', 'Sunny', 'Practical', 'practical', 'Start with lunch. A photo or a short note works.'],
@@ -78,7 +92,8 @@ export function review(a: Answers): [Step, string, string | undefined | null][] 
   const g = a.guided || {}, metric = g.units === 'metric';
   return [
     ['name','First name',g.firstName], ['guide','Guide',guides.find(t=> t[0] === g.avatar)?.[1]],
-    ['goal','Focus',a.goal], ['guide','Tone',a.coachingStyle], ['age','Age',g.age?.toString()],
+    ['goal','Focus',a.goal], ['goal','Also here for',g.reasons?.map(id=>reasons[id]).filter(v=>v!==a.goal).join(', ')],
+    ['guide','Tone',guides.find(t=>t[0]===g.avatar)?.[2] || a.coachingStyle], ['age','Age',g.age?.toString()],
     ['height','Height',g.heightIn && stature(g.heightIn,metric) || undefined],
     ['activity','Activity',g.activity && activity[g.activity][0]],
     ['weight','Starting weight',g.weightLb && pounds(g.weightLb,metric) || undefined],

@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Footprints, Sparkles } from 'lucide-react';
 import { cue } from '../feedback';
 import { personalStorage } from '../personalStorage';
-import type { CoachingStyle } from '../useAccountIntake';
+import type { TodayTone } from '../onboarding/model';
 
 const steps = {
   pause: {
@@ -32,7 +32,19 @@ function readStatus(day: string): Status {
   return 'ready';
 }
 
-const coaching: Record<CoachingStyle, Record<Step | 'done', string>> = {
+const coaching: Record<TodayTone, Record<Step | 'done', string>> = {
+  knox: {
+    pause: 'Recovery takes discipline too. Phone down. Give yourself one quiet minute.',
+    move: 'Two minutes. Pick a walk or a stretch that feels right. Start the clock.',
+    reflect: 'What did you follow through on today? Give me one real example.',
+    done: 'You showed up. That’s how you earn trust in yourself.',
+  },
+  roxy: {
+    pause: 'Your inbox will survive a minute without you. Drop those shoulders and breathe.',
+    move: 'Your chair has had enough quality time. Fancy a two-minute walk or stretch?',
+    reflect: 'Time to brag a little. What’s one thing you pulled off today?',
+    done: 'Look at you, keeping promises. I could get used to this.',
+  },
   gentle: {
     pause: 'Give yourself a minute. Let your shoulders relax and take a few easy breaths.',
     move: 'If it feels good, stretch a little or take an easy walk. Two minutes is plenty.',
@@ -54,7 +66,7 @@ const coaching: Record<CoachingStyle, Record<Step | 'done', string>> = {
 };
 
 export function TodayNextStep({ day, hour, sleptMinutes, stepGoalMet, coachingStyle, sassy }: {
-  coachingStyle?: CoachingStyle | null;
+  coachingStyle?: TodayTone | null;
   sassy?: boolean;
   day: string;
   hour: number;

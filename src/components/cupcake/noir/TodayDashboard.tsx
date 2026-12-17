@@ -38,7 +38,7 @@ import { TodayLayout } from './TodayLayout';
 import { DayDiary } from './DayDiary';
 import { BookOpen, ChevronDown } from 'lucide-react';
 import { TodayNutrition } from './TodayNutrition';
-import type { CoachingStyle } from '../useAccountIntake';
+import type { TodayTone } from '../onboarding/model';
 import { TodayNextStep } from './TodayNextStep';
 import { commitmentActionKind, commitmentSuggestions, resolveLivingSky } from './livingSky';
 import { commitmentProgress, shouldShowWeighReminder, stepCommitmentTarget } from './todayProgress';
@@ -250,7 +250,7 @@ function TodayClockScore({ score, onOpen }: { score:ReturnType<typeof clockScore
 
 export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   scoreShortcut?: ScoreShortcut;
-  spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: CoachingStyle | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
+  spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: TodayTone | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenClock?: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
   onRecapSnapshot?: (snapshot: TodayRecapSnapshot) => void;

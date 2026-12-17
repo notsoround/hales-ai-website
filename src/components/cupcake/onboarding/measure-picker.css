@@ -1,8 +1,8 @@
 .cc-measure {
-  --cmp-accent: #077957;
+  --cmp-accent: var(--green,#007a70);
   --cmp-mint: #e7f7ef;
-  --cmp-ink: #201831;
-  --cmp-muted: #625e70;
+  --cmp-ink: var(--ink,#0c1417);
+  --cmp-muted: var(--muted,#5f686d);
   color-scheme: light;
   display: flex;
   flex-direction: column;
@@ -138,20 +138,42 @@
 .cc-measure[data-kind="age"] .cmp-marks span[data-current="true"] b { color: var(--cmp-accent); font-weight: 750; transform: scale(1.45); }
 
 .cc-measure[data-kind="height"] .cmp-stage { height: clamp(182px, 33dvh, 320px); }
-.cc-measure[data-kind="height"] .cmp-rail { left: 57%; mask-image: linear-gradient(transparent, black 16% 83%, transparent); }
+.cc-measure[data-kind="height"] .cmp-rail { left: 57%; mask-image: linear-gradient(transparent, black 9% 83%, transparent); }
+.cc-measure .cmp-height-marks { position: absolute; inset-inline: 0; top: var(--cmp-head); }
 .cc-measure[data-kind="height"] .cmp-marks span { right: 0; height: 1px; width: 14px; background: #aeb6bd; }
 .cc-measure[data-kind="height"] .cmp-marks span[data-size="mid"] { width: 21px; }
 .cc-measure[data-kind="height"] .cmp-marks span[data-size="major"] { width: 30px; height: 2px; background: #777489; }
 .cc-measure[data-kind="height"] .cmp-marks b { position: absolute; top: 50%; right: calc(100% + 8px); transform: translateY(-50%); }
-.cc-measure[data-kind="height"] .cmp-needle { top: 23%; height: 2px; right: 0; width: 100%; background: linear-gradient(90deg, transparent, var(--cmp-accent) 26%, var(--cmp-accent) 55%, transparent 60% 88%, var(--cmp-accent) 92%); }
+.cc-measure[data-kind="height"] .cmp-needle {
+  top: var(--cmp-head);
+  height: 2px;
+  right: 0;
+  width: 100%;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, transparent, var(--cmp-accent) 26%, var(--cmp-accent) calc(100% - 108px),
+    transparent calc(100% - 94px) calc(100% - 38px), var(--cmp-accent) calc(100% - 30px));
+}
 .cc-measure[data-kind="height"] .cmp-needle::after { right: 0; top: 50%; transform: translateY(-50%); background: var(--cmp-accent); }
 @media (prefers-reduced-motion: no-preference) {
+  .cc-measure[data-kind="height"] :is(.cmp-height-marks, .cmp-needle, .cmp-portrait img),
+  .cc-measure[data-kind="height"] .cmp-portrait::before {
+    transition: top 140ms ease-out, transform 140ms ease-out;
+  }
   .cc-measure .cmp-needle::after { animation: cmp-settle 440ms 160ms both cubic-bezier(.2,.8,.3,1.35); }
   @keyframes cmp-settle { from { scale: .45; opacity: 0; } to { scale: 1; opacity: 1; } }
 }
 .cc-measure .cmp-portrait { position: absolute; inset: 0 40% 0 0; background: radial-gradient(ellipse 68% 58% at 50% 60%, #d4f6e8 0%, transparent 78%); }
-.cc-measure .cmp-portrait::before { content: ""; position: absolute; bottom: 0; left: 21%; width: 58%; height: 4%; border-radius: 50%; background: #c8e7dd; filter: blur(4px); }
-.cc-measure .cmp-portrait img { position: absolute; left: 0; top: 24%; width: 100%; height: 74%; object-fit: contain; }
+.cc-measure .cmp-portrait::before { content: ""; position: absolute; bottom: 0; left: 21%; width: 58%; height: 4%; border-radius: 50%; background: #c8e7dd; filter: blur(4px); transform: scaleX(var(--cmp-scale)); }
+.cc-measure .cmp-portrait img {
+  position: absolute;
+  bottom: calc(var(--cmp-sole) - 98%);
+  left: 50%;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  transform-origin: 50% var(--cmp-sole);
+  transform: translateX(-50%) scale(var(--cmp-scale));
+}
 .cc-measure .cmp-entry {
   inset: 0;
   width: min(calc(100% - 28px), 380px);
