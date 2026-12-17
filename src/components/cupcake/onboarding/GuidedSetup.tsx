@@ -7,13 +7,14 @@ import { CalendarLink, Celebration, MealScan, Spot } from './Scenes';
 import { Membership } from './Membership';
 import { useSetupSound } from './Sound';
 import { Questions } from './Questions';
-import { actions, blank, clean, guides, normalized, picture, pounds, sequence, shelf, order, type Answers, type Guided, type Step } from './model';
+import { actions, blank, clean, featured, engagementMode, guides, normalized, picture, pounds, sequence, shelf, order, type Answers, type Guided, type Step } from './model';
 import './guided.css';
 
 const headings: Record<Step,[string,string?]> = {
-  welcome:['Make every meal count.'],
+  welcome:['Big heart. Sharp tongue.'],
   name:['What should we call you?', 'Your first name is enough.'],
-  guide:['Who’s in your corner?', 'Swipe to browse. Your coach shapes chat replies and new Talk calls. Tap again to deselect.'],
+  guide:['Who’s in your corner?', 'Swipe to meet five AI coaches. Tap again to clear.'],
+  engagement:['How close should we get?', 'Pick a starting style. Ask me to be gentler or firmer anytime.'],
   goal:['What brings you here?', 'Pick all that fit. Your first pick sets your main focus.'],
   age:['How old are you?', 'Scroll to your age or leave this blank.'],
   height:['How tall are you?', 'Slide the ruler or enter your height.'],
@@ -49,6 +50,30 @@ type Props = {
 };
 const clearKeys = {age:'age',height:'heightIn',weight:'weightLb',target:'targetWeightLb'} as const;
 
+// Browsing the welcome samples must never select a coach or grant access.
+function MeetCoaches() {
+  const [peek, setPeek] = useState<'roxy'|'knox'|'meal'>('roxy');
+  return <div className="gs-meet">
+    <div className="gs-peek" aria-live="polite">
+      {peek==='meal' ? <MealScan/> :
+        <div key={peek} className="gs-duet">
+          <div className="gs-lead"><img alt="" src={picture(peek==='roxy'?'cupcake':'matthieu')}/></div>
+          <div className="gs-reply">
+            <b>{peek==='roxy'?'Cupcake':'Matthieu'}</b>
+            {peek==='roxy' ? '“I’m your biggest fan. But putting ‘take a break’ on tomorrow’s to-do list? Seriously?”' :
+              '“The coffee’s still brewing. Give me one thing that would make today feel like a win.”'}
+          </div>
+        </div>}
+    </div>
+    <div className="gs-tabs" role="group" aria-label="Preview features">
+      {(['roxy','knox','meal'] as const).map(id=>
+        <button type="button" key={id} onClick={()=>setPeek(id)} aria-pressed={peek===id}>
+          {id==='meal' ? 'Meal scan' : guides.find(g=>g[0]===id)?.[1]}
+        </button>)}
+    </div>
+  </div>;
+}
+
 export default function GuidedSetup({profile=blank, generation, membership=false, coachOnly=false, onDone, onQuick}: Props) {
   const {play, toggleButton} = useSetupSound();
   const preview = generation===undefined;
@@ -56,8 +81,10 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const [picks, setPicks] = useState(shelf);
   const [a, set] = useState<Answers>(()=>{
     // A quick or voice edit may have changed the tone since this guide was selected.
-    if (!initial.avatar || guides.some(([id,,,tone])=>id===initial.avatar && tone===profile.answers.coachingStyle)) return profile.answers;
-    return {...profile.answers, guided:{...initial,avatar:undefined}};
+    const avatar = guides.find(([id,,,tone])=>id===initial.avatar && tone===profile.answers.coachingStyle)?.[0];
+    const staleMode = engagementMode(initial)==='coach' && (initial.engagementFor || (initial.engagement && initial.engagement!=='coach'));
+    if (initial.avatar===avatar && !staleMode) return profile.answers;
+    return {...profile.answers, guided:{...initial,avatar,engagement:undefined,engagementFor:undefined}};
   });
   const [extra, setExtra] = useState(!!initial.notes || initial.step==='notes');
   // The short editor only opens for a previously confirmed profile.
@@ -87,6 +114,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const committed = access || done;
   const resume = profile.status==='draft' && steps.find(s=>s===initial.step && !['finish','access','welcome'].includes(s));
   const first = g.firstAction || 'today';
+  const chooseMode = step==='guide' && featured(g.avatar);
   const canDraft = !preview && profile.status!=='complete' && !committed && started && !conflict;
   const unitMetric = g.units==='metric';
   const invalid = g.targetWeightLb && g.weightLb &&
@@ -162,6 +190,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const next = ()=>{
     if (done) { onDone(first,saved.current); return; }
     if (access && membership) {leave();return;}
+    if (chooseMode) {go('engagement');return;}
     if (switching || step==='review') {void save(false);return;}
     if (!started && resume) {
       if(!clean(a.goal) && steps.indexOf(resume)>steps.indexOf('goal')) go('goal');
@@ -177,23 +206,26 @@ export default function GuidedSetup({profile=blank, generation, membership=false
     }
     go(steps[index+1]);
   };
-  const optional = (step==='name' && !clean(g.firstName)) || (step==='guide' && !g.avatar)
+  const optional = (step==='name' && !clean(g.firstName) && !g.pronouns) || (step==='guide' && !g.avatar)
     || (step==='activity' && !g.activity) || (step==='direction' && !g.direction)
     || (step==='reminder' && !g.reminder) || (step==='ideas' && !g.mealIdea)
     || (step==='meals' && !g.meals?.length) || (step==='notes' && !clean(g.notes))
     || (step in clearKeys && !g[clearKeys[step as keyof typeof clearKeys]]);
   const picked = guides.find(([id])=>id===g.avatar);
-  const cta = switching ? (picked ? 'Save '+picked[1]+' as my coach' : 'Use my usual assistant') : done ? (preview?'Go to sign in':actions[first][1]) :
+  const cta = chooseMode ? 'Continue' : switching ? (picked ? 'Save '+picked[1]+' as my coach' : 'Use my usual assistant') : done ? (preview?'Go to sign in':actions[first][1]) :
     !started ? (resume?'Resume setup':'Get started') : step==='review' ? (preview?'Preview my setup':'Save my setup') :
       returning && step!=='direction' ? 'Back to review' : access && membership?'Done' : optional?'Skip for now':'Continue';
   const [title,sub] = headings[step];
-  const blocked = switching ? conflict || (initial.avatar===g.avatar && (!g.avatar || a.coachingStyle===profile.answers.coachingStyle)) : (step==='goal'||step==='review') && !clean(a.goal) || (step==='target'||step==='review') && !!invalid;
+  const unchanged = initial.avatar===g.avatar && (!g.avatar ||
+    (a.coachingStyle===profile.answers.coachingStyle && engagementMode(initial)===engagementMode(g)));
+  const blocked = switching ? conflict || (!chooseMode && unchanged) :
+    (step==='goal'||step==='review') && !clean(a.goal) || (step==='target'||step==='review') && !!invalid;
   const issue = conflict ? 'Your setup changed elsewhere. Close and reopen setup to see the latest answers.' : failure;
   const showIntro = !started && !closing;
   return createPortal(<dialog className="gs" ref={dialog} aria-label="Guided setup" onCancel={e=>{e.preventDefault();close();}}>
     <div className="gs-page" data-step={step}>
       <header className="gs-top" data-center={switching || showIntro || membership || closing}>
-        {started && !switching && !committed && !closing
+        {started && (!switching || step==='engagement') && !committed && !closing
           ? <button aria-label="Back" disabled={saving} onClick={()=>{if(returning && !invalid && clean(a.goal)){setReturning(false);go('review');}else {setReturning(false);go(steps[index-1]);}}}><ArrowLeft/></button>
           : <span/>}
         {switching || showIntro || membership || closing ? <div className="gs-brand"><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</div>
@@ -212,17 +244,17 @@ export default function GuidedSetup({profile=blank, generation, membership=false
             <p>{canDraft?'Save a private draft and resume in Settings → Personal setup.':'If you leave now, you’ll lose your unsaved changes.'}</p>
           </> : showIntro ? <>
             {preview && <span className="gs-kicker">Preview · Answers won’t be saved</span>}
-            <MealScan/>
-            <h1 tabIndex={-1}>Your meals.<br/>Your <em>rhythm.</em></h1>
-            <p>Snap a photo or talk it through. Build a routine that fits your day.</p>
+            <h1 tabIndex={-1}>Big heart.<br/><em>Sharp tongue.</em></h1>
+            <MeetCoaches/>
+            <p>Meet the AI coaches who cheer you on and call your bluff.</p>
           </> : done ? <>
             <Celebration/>
             <h1 tabIndex={-1}>{preview?'That’s the tour!':clean(g.firstName)?'You’re all set, '+clean(g.firstName)+'!':title}</h1>
             <p>{preview ? 'Sign in to save a setup of your own.' :
-              g.avatar==='roxy' ? 'Well, look who just made a plan. Let’s put it to work.' :
-              g.avatar==='knox' ? 'You made the plan. Time for the first rep.' : actions[first][0]+' whenever you’re ready.'}</p>
+              g.avatar==='roxy' ? 'Look at you making plans. Now let’s give tomorrow something to brag about.' :
+              g.avatar==='knox' ? 'Voilà. The plan is yours. Before life gets loud, take that first step.' : actions[first][0]+' whenever you’re ready.'}</p>
             {!preview && g.reminder && <CalendarLink reminder={g.reminder}/>}
-            <img className="gs-hero" alt="" src={picture(g.avatar||'jade')}/>
+            <img className="gs-hero" alt="" src={picture(g.avatar||'jade',engagementMode(g))}/>
           </> : <>
             <div className="gs-head">
               {art[step]!==undefined && <Spot id={art[step]}/>}

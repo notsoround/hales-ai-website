@@ -189,7 +189,7 @@ dialog.gs {
   .gs-scan {width:min(80%,32dvh)}
 }
 @media(prefers-reduced-motion:reduce) {
-  .gs * {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .gs *, .gs-outfit:before {animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .gs-beam,.gs-burst i {display:none}
 }
 .gs-spot {
@@ -257,8 +257,8 @@ dialog.gs {
   overscroll-behavior-x:contain;scrollbar-width:none}
 .gs-portraits::-webkit-scrollbar {display:none}
 .gs-portraits .gs-choice {flex:0 0 clamp(124px,43%,177px);scroll-snap-align:start}
-.gs-portraits .gs-choice:nth-child(1) {background-color:#ebf3f4}
-.gs-portraits .gs-choice:nth-child(2) {background-color:#f9ecf1}
+.gs-portraits .gs-choice:nth-child(1) {background-color:#f9ecf1}
+.gs-portraits .gs-choice:nth-child(2) {background-color:#ebf3f4}
 .gs-portraits .gs-choice:nth-child(3) {background-color:#efeaf9}
 .gs-portraits .gs-choice:nth-child(4) {background-color:#e3f6ee}
 .gs-portraits .gs-choice:nth-child(5) {background-color:#fff2dc;scroll-snap-align:end}
@@ -287,4 +287,142 @@ dialog.gs {
   .gs-portraits img {height:146px}
   .gs p.gs-quote {font-size:15px;min-height:56px}
   .gs-page[data-step=guide] .gs-head {margin-bottom:8px}
+}
+
+/* Coach introductions are interactive examples only. Keep the dial and
+   accent of the account's Today screen in both appearance settings. */
+.gs-page[data-step=welcome] .gs-frame {gap:clamp(10px,2.1dvh,23px)}
+.gs-meet {width:100%}
+.gs-peek,.gs-duet {width:100%;display:flex;align-items:center;justify-content:center}
+.gs-peek {min-height:clamp(170px,33dvh,309px);margin-bottom:14px}
+.gs-peek .gs-scan {width:clamp(185px,32dvh,303px);max-width:84%;min-width:0}
+.gs-duet {position:relative;animation:gs-enter .38s cubic-bezier(.2,.75,.27,1) both}
+.gs-lead {width:47%;height:clamp(170px,33dvh,309px);position:relative;overflow:hidden;flex:none;
+  mask-image:linear-gradient(#000 84%,transparent 100%)}
+.gs-lead::before {content:"";position:absolute;top:14%;left:0;width:100%;aspect-ratio:1;
+  border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--mint) 60%,transparent),transparent 75%)}
+.gs-lead img {width:100%;height:100%;position:relative;object-fit:cover;object-position:50% top}
+.gs-reply {font:500 clamp(16px,4.5vw,21px)/1.32 Outfit,system-ui,sans-serif;text-align:left;text-wrap:pretty;
+  position:relative;margin-left:-7%;padding:16px;max-width:60%;border-radius:21px 21px 21px 5px;
+  color:#0e2e36;background:#eefefa;box-shadow:0 12px 26px #02091816;animation:gs-pop .42s .24s both;transform-origin:0 90%}
+.gs-reply b {display:block;font:700 13px/1.35 Inter,sans-serif;margin:0 0 6px;color:#00695f}
+:root[data-cc-scheme=light] .gs-reply {background:white}
+.gs-tabs,.gs-pronouns div {display:flex;gap:4px;padding:4px;border-radius:17px;background:#68818f29}
+.gs .gs-tabs button,.gs .gs-pronouns button {flex:1 1 auto;border-radius:13px;font-size:14px;line-height:1.25;font-weight:600;padding:4px}
+.gs .gs-tabs [aria-pressed=true] {background:var(--mint);color:#062623}
+:root[data-cc-scheme=light] .gs .gs-tabs [aria-pressed=true] {color:white}
+.gs-pronouns {margin-top:clamp(24px,6dvh,60px)}
+.gs-pronouns small,.gs-pronouns p {font-size:13px;font-weight:400;color:var(--muted)}
+.gs-pronouns div {margin-top:12px;background:var(--soft)}
+.gs-pronouns button[aria-pressed=true] {color:var(--green);background:var(--tint);box-shadow:inset 0 0 0 2px currentColor}
+.gs-page[data-step=engagement] .gs-main {container:gs-style / size}
+.gs-page[data-step=engagement] .gs-frame {padding-block:3px 10px}
+.gs-page[data-step=engagement] .gs-head {margin-bottom:10px}
+.gs-page[data-step=engagement] .gs-head p {margin-top:6px;line-height:1.32;max-width:44ch}
+.gs-page[data-step=engagement] .gs-foot:before {height:6px}
+.gs-engagement {display:grid;gap:12px}
+/* Crossfade preloaded portraits in a fixed slot so the controls stay put. */
+.gs-sample {display:grid;grid-template:1fr auto 1fr / 36% minmax(0,1fr);
+  align-items:center;column-gap:8px;min-height:clamp(210px,36cqh,300px)}
+.gs-outfit {grid-row:1/4;align-self:stretch;position:relative;isolation:isolate}
+.gs-outfit:before,.gs-outfit:after {content:"";position:absolute;inset:7% 4% 1%;border-radius:100px;
+  background:linear-gradient(165deg,transparent,#ffffff9c 64%,transparent) #b8eae1;transition:background-color .32s ease}
+.gs-outfit:after {inset:94% 16% 1%;background:#12343824;filter:blur(4px)}
+.gs-sample[data-mode=spark] .gs-outfit:before {background-color:#ffd9ac}
+.gs-sample[data-mode=partner] .gs-outfit:before {background-color:#ffcbd6}
+.gs-outfit img {position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:contain;
+  opacity:0;transform:translateY(3px);transition:opacity .26s ease,transform .34s ease;pointer-events:none}
+.gs-outfit img[data-active=true] {opacity:1;transform:none}
+.gs-cue {justify-self:end;align-self:end;border-radius:14px 14px 3px 14px;
+  padding:8px 12px;background:var(--soft);font-size:14px;margin-bottom:7px}
+.gs .gs-try {display:flex;align-self:start;justify-self:start;padding:0 8px;align-items:center;
+  font-size:13px;gap:6px;color:var(--green);font-weight:600;border-radius:16px}
+.gs .gs-try:hover {background:var(--tint)}
+.gs-chat .gs-face img {width:100%}
+.gs-scene {text-align:left;min-height:136px;border-radius:18px 18px 18px 3px;padding:12px 14px;
+  background:linear-gradient(125deg,#0f393e,#122332);color:#f9faff}
+.gs-scene b {font-size:14px;color:#76f0d4}
+.gs-scene small {font-size:12px;font-weight:500;color:#cce0e5}
+.gs .gs-scene p {line-height:1.4;color:inherit;margin:5px 0 0;animation:gs-enter .28s ease both;--dx:-6px}
+.gs-engagement .gs-stack {gap:9px}
+.gs-engagement .gs-option {min-height:69px;padding:10px 13px}
+.gs .gs-boundary {font-size:13px;line-height:1.4;margin:0 auto;max-width:46ch}
+@media (max-width:366px), (max-height:690px) {
+  .gs-page[data-step=welcome] .gs-frame {gap:10px}
+  .gs-page[data-step=welcome] .gs-frame p {font-size:14px;margin:0}
+  .gs-reply {padding:10px 12px;font-size:15px}
+  .gs .gs-tabs button,.gs .gs-pronouns button {font-size:13px}
+  .gs .gs-next {padding-inline:36px}
+  .gs-next svg {right:12px}
+}
+
+@media (min-width:580px) and (max-height:910px) {
+  .gs-lead {height:28dvh}
+  .gs-peek {min-height:28dvh}
+  .gs-peek .gs-scan {width:26dvh}
+  .gs-page[data-step=welcome] h1 {font-size:42px}
+  .gs-page[data-step=welcome] .gs-frame {gap:12px}
+  .gs-page[data-step=guide] .gs-head {margin-bottom:8px}
+  .gs-page[data-step=guide] .gs-portraits img {height:21dvh}
+  .gs-page[data-step=guide] .gs-frame {padding-block:6px}
+  .gs-page[data-step=guide] .gs-quote {min-height:48px}
+}
+@media (max-height:730px) {
+  .gs-page[data-step=welcome] .gs-frame {gap:9px;padding-bottom:4px}
+  .gs-page[data-step=welcome] h1 {font-size:30px}
+  .gs-page[data-step=welcome] .gs-kicker {padding:5px 11px}
+  .gs-lead {height:27dvh}
+  .gs-peek {min-height:27dvh;margin-bottom:6px}
+  .gs-peek .gs-scan {width:26dvh;min-width:0}
+  .gs-name img {display:none}
+  .gs-page[data-step=guide] .gs-head {margin-bottom:6px}
+  .gs-page[data-step=guide] .gs-kicker {margin-bottom:4px}
+  .gs-page[data-step=guide] .gs-head p {font-size:13px;margin-top:5px}
+  .gs-page[data-step=guide] .gs-portraits img {height:21dvh;margin-top:3px}
+  .gs-portraits .gs-option {padding-block:6px}
+}
+@container gs-style (max-height:665px) {
+  .gs-page[data-step=engagement] .gs-frame {padding-block:1px 6px}
+  .gs-page[data-step=engagement] .gs-head {margin-bottom:6px}
+  .gs-page[data-step=engagement] .gs-head p {font-size:13px;margin-top:4px;line-height:1.25;max-width:48ch}
+  .gs-kicker {margin-bottom:4px}
+  .gs h1 {font-size:26px}
+  .gs-engagement {gap:8px}
+  .gs-engagement .gs-stack {gap:6px}
+  .gs-engagement .gs-option {padding:7px 12px;min-height:54px}
+  .gs-engagement .gs-word small {font-size:12px;margin:0}
+  .gs-engagement .gs-iconbox {width:32px;height:32px;border-radius:10px}
+  .gs-scene {min-height:110px;padding:8px 11px}
+  .gs .gs-scene p {font-size:14px}
+  .gs-cue {font-size:13px;margin-bottom:4px;padding:7px 10px}
+}
+@container gs-style (max-width:325px) {
+  .gs-sample {column-gap:4px}
+  .gs-engagement .gs-word {font-size:15px}
+  .gs-engagement .gs-iconbox {display:none}
+  .gs-scene {padding:6px 9px}
+  .gs .gs-scene p {font-size:14px;line-height:1.3}
+}
+@container gs-style (max-height:560px) {
+  .gs-kicker {display:none}
+  .gs-engagement .gs-option {min-height:49px}
+  .gs-engagement {gap:6px}
+  .gs .gs-scene p {line-height:1.32}
+}
+@container gs-style (max-height:515px) {
+  .gs h1 {font-size:23px}
+  .gs-page[data-step=engagement] .gs-head {margin-bottom:2px}
+  .gs-page[data-step=engagement] .gs-head p {margin-top:2px}
+  .gs-engagement {gap:5px}
+  .gs-engagement .gs-stack {gap:5px}
+  .gs-engagement .gs-option {padding-block:6px;min-height:48px}
+  .gs-engagement .gs-word small {line-height:1.2}
+  .gs-sample {grid-template:44px 1fr / 35% 44px 1fr;min-height:171px;column-gap:4px}
+  .gs-outfit {grid-row:1/3}
+  .gs-cue {grid-column:3;align-self:center;padding:6px;font-size:12px;margin-bottom:0}
+  .gs .gs-try {grid-area:1/2;justify-content:center;width:44px}
+  .gs-try span {display:none}
+  .gs .gs-try {background:var(--tint);border-radius:50%;border:5px solid white}
+  .gs-scene {grid-column:2/4;padding-block:5px}
+  .gs .gs-boundary {font-size:12px;line-height:1.3}
 }

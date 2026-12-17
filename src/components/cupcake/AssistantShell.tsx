@@ -2,7 +2,7 @@ import { personalStorage } from './personalStorage';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { ArrowLeft, ChevronDown, Headphones, Library, MessageCircle, Mic, Minus, X } from 'lucide-react';
 import { AssistantPortrait } from './AssistantPersona';
-import { picture, type Guide } from './onboarding/model';
+import { picture, type Engagement, type Guide } from './onboarding/model';
 import type { Persona } from './assistantAppearance';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import './assistant-shell.css';
@@ -23,8 +23,8 @@ const readHidden = () => { try { const saved = personalStorage('localStorage').g
 const save = (key: string, value: string) => { try { personalStorage('localStorage').setItem(key, value); } catch { /* Still usable for this visit. */ } };
 const modes = [{ key: 'text', label: 'Text', Icon: MessageCircle }, { key: 'voice', label: 'Live voice', Icon: Headphones }, { key: 'record', label: 'Record', Icon: Mic }] as const;
 
-export function AssistantShell({ coach, onCoach, turnBusy, onReceiptHost, onHome, compactCallOpen = false, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
-  coach?: Guide; onCoach?: () => void; turnBusy?: boolean;
+export function AssistantShell({ coach, coachMode, onCoach, turnBusy, onReceiptHost, onHome, compactCallOpen = false, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+  coach?: Guide; coachMode?: Engagement; onCoach?: () => void; turnBusy?: boolean;
   onReceiptHost?: (host: HTMLDivElement | null) => void;
   compactCallOpen?: boolean; onHome?: () => void; historyView?: boolean; talkDisabled?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode, event?: React.MouseEvent<HTMLButtonElement>) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
   busy: boolean; activity: { kind: 'voice'|'record'|'library'|null; label: string }; persona: Persona; name: string; children: ReactNode;
@@ -162,7 +162,7 @@ export function AssistantShell({ coach, onCoach, turnBusy, onReceiptHost, onHome
     }
   };
   const label = coach?.[1] || name;
-  const portrait = coach ? <img className="cc-coach-avatar" alt="" src={picture(coach[0])}/>
+  const portrait = coach ? <img className="cc-coach-avatar" alt="" src={picture(coach[0],coachMode)}/>
     : <AssistantPortrait persona={persona} name={name} small busy={busy}/>;
   return <>
     <section ref={shell} id="cupcake-assistant" hidden={!open && !library} className={`cc-assistant-workspace ${library ? 'is-library' : 'is-panel'}`} aria-label={historyView ? 'Voice history' : library ? 'Private Library' : `${label} assistant`} style={{ '--assistant-vh': `${viewport.height}px`, '--assistant-vtop': `${viewport.top}px` } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && open && !e.defaultPrevented && !document.querySelector('dialog[open],.cc-photo-viewer,.cc-detail')) { e.preventDefault(); onMinimize(); } }}>

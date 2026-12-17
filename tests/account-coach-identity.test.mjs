@@ -34,7 +34,7 @@ try {
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
   const initial = {
     goal:'Log my meals', coachingStyle:'direct', foodsToAvoid:['Dairy'], dietaryPreferences:['Quick to cook'],
-    guided:{firstName:'Case',reasons:['meals','movement'],avatar:'knox',days:4,notes:'Write this down.'},
+    guided:{firstName:'Case',pronouns:'they',reasons:['meals','movement'],avatar:'knox',days:4,notes:'Write this down.'},
   };
   await context.addInitScript(answers=>{
     sessionStorage.setItem('synthetic-legacy-seeded','1');
@@ -54,38 +54,103 @@ try {
   page.setDefaultTimeout(9000);
   const panel=page.locator('#cupcake-assistant');
   const modal=page.getByRole('dialog',{name:'Guided setup'});
-  const pick=name=>modal.getByRole('button',{name}).click();
+  const option=name=>modal.getByRole('button',{name,exact:typeof name==='string'});
+  const pick=name=>option(name).click();
+  const pressed=async (name,value=true)=>assert.equal(await option(name).getAttribute('aria-pressed'),String(value),name);
   const change=()=>panel.getByRole('button',{name:'Change coach'}).click();
   const writes=()=>page.evaluate(()=>window.accountFixture.requests.filter(r=>r.body.action==='intake_save'));
+  const consent=panel.getByRole('checkbox',{name:/Include my saved goal/});
+  const portrait=async (img,filename)=>{
+    assert.equal(await img.getAttribute('src'),'/cupcake-setup/'+filename+'.webp');
+    await img.evaluate(el=>el.decode());
+  };
+  const activeOutfit=filename=>portrait(modal.locator('.gs-outfit img[data-active=true]'),filename);
+  const headerOutfit=filename=>portrait(panel.locator('.cc-coach-avatar'),filename);
+  const toMode=async ()=>{
+    await pick('Continue');
+    await modal.locator('[data-step="engagement"]').waitFor();
+    assert.ok(await modal.evaluate(el=>['main','footer'].every(selector=>{
+      const node=el.querySelector(selector);
+      return node.scrollWidth<=node.clientWidth+1;
+    })), 'no horizontal overflow on engagement');
+  };
   const screen=async key=>{
     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     if (process.env.COACH_SCREENSHOTS) await page.screenshot({path:path.join(process.env.COACH_SCREENSHOTS,engine.name()+'-'+key+'.png')});
   };
   await page.goto(base+'cupcake/account?tab=chat');
-  await panel.getByRole('heading',{name:'Knox',exact:true}).waitFor();
-  await panel.getByText('You said you’d show up.').waitFor();
-  await panel.getByLabel('Message Knox').fill('Unsent draft');
-  await page.getByRole('button',{name:'Talk to Knox',exact:true}).waitFor();
-  await panel.locator('.cc-coach-avatar').evaluate(img=>img.decode());
+  // The default assistant and the saved coach have the same display name.
+  await panel.getByRole('heading',{name:'Matthieu',exact:true}).waitFor();
+  await panel.getByText('There you are.').waitFor();
+  await panel.getByLabel('Message Matthieu').fill('Unsent draft');
+  await page.getByRole('button',{name:'Talk to Matthieu',exact:true}).waitFor();
+  await headerOutfit('matthieu-coach');
   await screen('chat');
   await change();
-  await pick(/^Roxy/);
+  assert.doesNotMatch(await modal.innerText(),/\b(Knox|Roxy)\b/);
   await modal.getByText('What does my coach see?').click();
+  await modal.getByText(/AI providers receive/).waitFor();
   await modal.getByText(/separate opt-in for each call/).waitFor();
+  // Neither a legacy coach selection nor swiping through the choices consents to flirting.
+  await toMode();
+  await pressed('Coach');
+  await pressed('Boyfriend experience',false);
+  await activeOutfit('matthieu-coach');
+  await modal.locator('.gs-boundary').filter({hasText:/AI roleplay.*swearing/i}).waitFor();
+  await pick('Flirt a little');
+  await activeOutfit('matthieu-spark');
+  await pick('Boyfriend experience');
+  await activeOutfit('matthieu');
+  await modal.locator('.gs-scene').filter({hasText:/mon amour/i}).waitFor();
+  await pick('Back');
+  await pick(/^Cupcake/);
+  await toMode();
+  await pressed('Coach');
+  await pressed('Girlfriend experience',false);
+  await activeOutfit('cupcake-coach');
+  await pick('Flirt a little');
   await pick('Close setup');
   assert.equal((await writes()).length,0);
+  await headerOutfit('matthieu-coach');
   await change();
-  await pick(/^Roxy/);
+  await pick(/^Cupcake/);
   await screen('switch');
-  await pick('Save Roxy as my coach');
+  await toMode();
+  await pressed('Coach');
+  await activeOutfit('cupcake-coach');
+  const sample=modal.locator('.gs-scene');
+  const baseSample=await sample.innerText();
+  await pick('Flirt a little');
+  await activeOutfit('cupcake');
+  const flirtySample=await sample.innerText();
+  assert.notEqual(baseSample,flirtySample);
+  await pick('Girlfriend experience');
+  await activeOutfit('cupcake-partner');
+  await pressed('Girlfriend experience');
+  await pressed('Flirt a little',false);
+  const partnerSample=await sample.innerText();
+  assert.match(partnerSample,/love you/i);
+  assert.notEqual(flirtySample,partnerSample);
+  await pick('Try another line');
+  await modal.getByText('“I took that walk.”',{exact:true}).waitFor();
+  await activeOutfit('cupcake-partner');
+  assert.notEqual(partnerSample,await sample.innerText());
+  await pressed('Girlfriend experience');
+  await pick('Try another line');
+  assert.equal(await sample.innerText(),partnerSample);
+  assert.equal((await writes()).length,0);
+  await screen('engagement');
+  await pick('Save Cupcake as my coach');
   await modal.waitFor({state:'detached'});
-  assert.equal(await panel.getByLabel('Message Roxy').inputValue(),'Unsent draft');
+  assert.equal(await panel.getByLabel('Message Cupcake').inputValue(),'Unsent draft');
+  await panel.locator('.nx-chat-empty').filter({hasText:/Love you\./}).waitFor();
+  await headerOutfit('cupcake-partner');
   const saved=await writes();
   assert.equal(saved.length,1);
   assert.equal(saved[0].headers['x-cupcake-account-context'],'acc_synthetic_a');
   assert.equal(saved[0].body.expectedRevision,1);
   assert.equal(saved[0].body.confirmed,true);
-  assert.deepEqual(saved[0].body.answers,{...initial,guided:{...initial.guided,avatar:'roxy'}});
+  assert.deepEqual(saved[0].body.answers,{...initial,guided:{...initial.guided,avatar:'roxy',engagement:'partner',engagementFor:'roxy'}});
   await panel.getByText('Chat & Talk',{exact:true}).waitFor();
   // Simulate an authenticated save on another device. The browser event
   // carries no account fields, so the app must re-read its own session.
@@ -99,6 +164,9 @@ try {
   },{avatar,revision,event});
   const reads=()=>page.evaluate(()=>window.accountFixture.requests.filter(r=>r.body.action==='intake_get').length);
   await change();
+  await toMode();
+  await pressed('Girlfriend experience');
+  await pick('Back');
   await pick(/^Jade/);
   const before=await reads();
   await changedElsewhere('knox',3,'focus');
@@ -106,45 +174,87 @@ try {
   assert.equal(await reads(),before);
   await modal.getByRole('button',{name:'Save Jade as my coach'}).waitFor();
   await pick('Close setup');
-  await panel.getByLabel('Message Knox').waitFor();
+  await panel.getByLabel('Message Matthieu').waitFor();
+  // An old client may have changed only the avatar. Ignore mismatched consent.
+  await headerOutfit('matthieu-coach');
+  await panel.locator('.nx-chat-empty').filter({hasText:/There you are\./}).waitFor();
+  await change();
+  await toMode();
+  await pressed('Coach');
+  await pressed('Boyfriend experience',false);
+  await pick('Close setup');
   await changedElsewhere('roxy',4,'focus');
-  await panel.getByLabel('Message Roxy').waitFor();
-  assert.equal(await panel.getByLabel('Message Roxy').inputValue(),'Unsent draft');
+  await panel.getByLabel('Message Cupcake').waitFor();
+  assert.equal(await panel.getByLabel('Message Cupcake').inputValue(),'Unsent draft');
   assert.equal((await writes()).length,1);
   await page.evaluate(()=>localStorage.setItem('cupcake-account-scheme-v1','light'));
   await page.setViewportSize({width:320,height:568});
   await page.goto(base+'cupcake/account?tab=talk');
-  await panel.getByRole('heading',{name:'Live voice with Roxy'}).waitFor();
-  assert.equal(await panel.getByRole('checkbox',{name:/Include my saved goal/}).isChecked(),false);
+  await panel.getByRole('heading',{name:'Live voice with Cupcake'}).waitFor();
+  await headerOutfit('cupcake-partner');
+  assert.equal(await consent.isChecked(),false);
   await screen('talk');
-  await panel.getByRole('checkbox',{name:/Include my saved goal/}).check();
+  await consent.check();
   await changedElsewhere('knox',5,'visibilitychange');
-  await panel.getByRole('heading',{name:'Live voice with Knox'}).waitFor();
-  assert.equal(await panel.getByRole('checkbox',{name:/Include my saved goal/}).isChecked(),false);
+  await panel.getByRole('heading',{name:'Live voice with Matthieu'}).waitFor();
+  assert.equal(await consent.isChecked(),false);
   await changedElsewhere('roxy',6,'visibilitychange');
-  await panel.getByRole('heading',{name:'Live voice with Roxy'}).waitFor();
-  await panel.getByRole('checkbox',{name:/Include my saved goal/}).check();
+  await panel.getByRole('heading',{name:'Live voice with Cupcake'}).waitFor();
+  // Changing only the mode also requires a new choice for optional Talk context.
+  await consent.check();
   await change();
-  await pick(/^Roxy/);
+  await toMode();
+  await pressed('Girlfriend experience');
+  await pick('Coach');
+  await activeOutfit('cupcake-coach');
+  await pick('Save Cupcake as my coach');
+  await modal.waitFor({state:'detached'});
+  await headerOutfit('cupcake-coach');
+  assert.equal(await consent.isChecked(),false);
+  const plain=(await writes())[0].body.answers.guided;
+  assert.equal(plain.avatar,'roxy');
+  assert.equal(plain.engagement,'coach');
+  assert.equal(plain.engagementFor,undefined);
+  await change();
+  await pick(/^Matthieu/);
+  await toMode();
+  await pressed('Coach');
+  await pick('Flirt a little');
+  await pick('Save Matthieu as my coach');
+  await modal.waitFor({state:'detached'});
+  await headerOutfit('matthieu-spark');
+  const spark=(await writes())[1].body.answers.guided;
+  assert.equal(spark.engagement,'spark');
+  assert.equal(spark.engagementFor,'knox');
+  await consent.check();
+  await change();
+  await pick(/^Matthieu/);
   await pick('Use my usual assistant');
   await modal.waitFor({state:'detached'});
   await panel.getByRole('heading',{name:'Live voice with Matthieu'}).waitFor();
-  assert.equal(await panel.getByRole('checkbox',{name:/Include my saved goal/}).isChecked(),false);
-  const cleared=(await writes())[0].body.answers;
+  await panel.getByRole('button',{name:'Choose a coach'}).waitFor();
+  assert.equal(await panel.locator('.cc-coach-avatar').count(),0);
+  assert.equal(await consent.isChecked(),false);
+  const cleared=(await writes())[2].body.answers;
   assert.equal(cleared.coachingStyle,null);
   assert.equal(cleared.guided.avatar,undefined);
+  assert.equal(cleared.guided.engagement,undefined);
+  assert.equal(cleared.guided.engagementFor,undefined);
+  assert.equal(cleared.guided.pronouns,'they');
   assert.equal(await page.evaluate(()=>window.accountFixture.micRequests),0);
   for(const [status,style] of [['draft','direct'],['complete','gentle']]){
     await page.evaluate(({answers,status,style})=>localStorage.setItem('synthetic-intake-server:acc_synthetic_a',
-      JSON.stringify({schemaVersion:1,revision:3,status,answers:{...answers,coachingStyle:style}})),{answers:initial,status,style});
+      JSON.stringify({schemaVersion:1,revision:3,status,answers:{...answers,coachingStyle:style}})),{answers:saved[0].body.answers,status,style});
     await page.goto(base+'cupcake/account?tab=chat');
     await panel.getByRole('button',{name:'Choose a coach'}).waitFor();
     await panel.getByLabel('Message Matthieu').waitFor();
+    assert.doesNotMatch(await panel.innerText(),/Love you\./);
   }
   await page.goto(base+'cupcake/account?tab=chat&syntheticOwner=B');
   await panel.getByRole('button',{name:'Choose a coach'}).waitFor();
   await panel.getByLabel('Message Cupcake').waitFor();
+  assert.doesNotMatch(await panel.innerText(),/Love you\.|Unsent draft/);
   assert.equal(await panel.locator('.cc-coach-avatar').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS '+engine.name()+' account coach selection, verified change, safe foreground refresh, clearing, custom fallback, opt-in goal and isolation');
+  console.log('PASS '+engine.name()+' account coach selection, explicit mode consent, verified change, safe foreground refresh, clearing, same-name fallback, opt-in goal and isolation');
 }finally{await browser.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}

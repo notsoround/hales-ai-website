@@ -44,16 +44,21 @@ function scaleFor(kind: Props['kind'], metric: boolean) {
 }
 type Scale = ReturnType<typeof scaleFor>;
 
+// Hairline and sole at 50% opacity in each 340 × 680 portrait.
+const portraitBounds: Record<string,[number,number]> = {
+  'cupcake-coach.webp':[2,677], 'cupcake.webp':[2,679], 'cupcake-partner.webp':[2,678],
+  'matthieu-coach.webp':[1,673], 'matthieu-spark.webp':[1,674], 'matthieu.webp':[3,675],
+  'sunny.webp':[34,671], 'sam.webp':[10,670], 'jade.webp':[10,671],
+};
+
 function heightScene(inches: number, avatar: string) {
   // Give half-inch changes more room near the middle while keeping the full
   // 24–108 inch range on stage. The numeric ruler remains linear.
   const offset = inches - 63;
   const stature = 0.64 + 0.2 * Math.tanh(offset / 20) + 0.001 * offset;
-  // Alpha bounds in the 340 × 680 portraits. Anchor the shoes instead of
-  // scaling transparent padding, so every coach meets the same head line.
-  const [hair,sole] = avatar.endsWith('/knox.webp') ? [2,676] :
-    avatar.endsWith('/roxy.webp') ? [2,673] : avatar.endsWith('/sunny.webp') ? [34,671] :
-    avatar.endsWith('/sam.webp') ? [10,670] : [10,671];
+  // Anchor the shoes so every coach meets the same head line.
+  const file = avatar.slice(avatar.lastIndexOf('/')+1);
+  const [hair,sole] = portraitBounds[file] || portraitBounds['jade.webp'];
   const occupied = (sole-hair)/680;
   return {
     '--cmp-head': (0.98 - stature) * 100 + '%',

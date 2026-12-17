@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, Footprints, CalendarCheck, Zap,
+import { ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, Footprints, CalendarCheck, Zap, MessageCircle, RefreshCw,
   Equal, Heart, Moon, Pencil, Plus, Scale, Sparkles, Sun, Sunrise, Utensils, X } from 'lucide-react';
 import { MeasurePicker } from './MeasurePicker';
 import { Fridge, Spot, Tile, Timeline, Week } from './Scenes';
 import { actions, activity, availableIdeas, shelf, clean, guides, ideas, picture, pounds, reasons, reminderTimes, review,
+  coachOpening, featured, pronouns, modeLabels, engagementMode, type Engagement, type Featured,
   type Answers, type Guided, type Step, type Reason } from './model';
 
 const groups = {
@@ -117,8 +118,8 @@ function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
     <div ref={row} className="gs-portraits" role="group" aria-label="Choose a coach">
       {guides.map(([id,name,tone,style])=>
         <Tile selected={id===current} key={id} label={name+' · '+tone}
-          onClick={()=>edit({coachingStyle:id===current?null:style,guided:{...a.guided,avatar:id===current?undefined:id}})}>
-          <img src={picture(id)} alt=""/>{name}<small>{tone}</small>
+          onClick={()=>edit({coachingStyle:id===current?null:style,guided:{...a.guided,avatar:id===current?undefined:id,engagement:undefined,engagementFor:undefined}})}>
+          <img src={picture(id, id===current ? engagementMode(a.guided) : 'coach')} alt=""/>{name}<small>{tone}</small>
         </Tile>)}
     </div>
     <div className="gs-browse">
@@ -129,9 +130,67 @@ function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
     <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Leave this blank to use your usual assistant.'}</p>
     <details className="gs-disclosure gs-coach-privacy">
       <summary>What does my coach see?</summary>
-      <p>When you send a chat or start Talk, AI providers receive the selected coach’s name and style along with your message or audio and relevant account context, such as Library excerpts or feed entries.</p>
+      <p>When you send a chat or start Talk, AI providers receive your coach’s name, conversation style and any pronouns you choose along with your message or audio and relevant account context, such as Library excerpts or feed entries.</p>
       <p>Your saved goal and setup style for Talk are a separate opt-in for each call. Choosing a coach starts no call and grants no new permissions.</p>
     </details>
+  </div>;
+}
+
+// These are local examples. Changing the setting never starts a provider request.
+const monday: Record<Featured,Record<Engagement,string>> = {
+  roxy:{
+    coach:'Monday’s a day of the week, not a fairy godmother. What can we do in two minutes today?',
+    spark:'You’re cute when you negotiate. Still a no. Pick one tiny thing we can do before Monday.',
+    partner:'Love you. But who the hell’s taking care of you till Monday? Shoes on, babe. Around the block.',
+  },
+  knox:{
+    coach:'Monday has enough on its plate. Give me one thing you can start before the kettle boils.',
+    spark:'That smile might buy you five minutes. It won’t buy you Monday. Shall we take a walk?',
+    partner:'Mon amour, I love you. Your plan to wait for Monday is bullshit. One song. Dance with me.',
+  },
+};
+const walked: typeof monday = {
+  roxy:{
+    coach:'Hold on. You said “around the block” and actually went? I’m making a very big deal out of this.',
+    spark:'Well, damn. You follow through and you tell me about it? That’s dangerously charming.',
+    partner:'Love you. You turned “maybe later” into a walk. I’m doing my happy dance.',
+  },
+  knox:{
+    coach:'You walked out the door. That’s the part people skip in the story. What got you moving?',
+    spark:'That little victory lap suits you. Give me the best sixty seconds of the walk.',
+    partner:'Mon amour, I’m proud of you. You took that walk when the sofa had an excellent case.',
+  },
+};
+function EngagementPicker({id,mode,choose}:{id:Featured;mode:Engagement;choose:(v:Engagement)=>void}) {
+  const [win,setWin] = useState(false);
+  const name = guides.find(t=>t[0]===id)![1];
+  const labels = modeLabels(id);
+  const options = [
+    ['coach', MessageCircle, 'Straight talk. No flirting.'],
+    ['spark', Sparkles, 'Playful, cheeky teasing.'],
+    ['partner', Heart, 'Affection, banter and tough love.'],
+  ] as const;
+  return <div className="gs-engagement">
+    <div className="gs-sample" data-mode={mode}>
+      <div className="gs-outfit" aria-hidden="true">
+        {options.map(([key])=><img key={key} src={picture(id,key)} data-active={mode===key} alt=""/>)}
+      </div>
+      <div className="gs-cue">{win?'“I took that walk.”':'“I’ll start Monday.”'}</div>
+      <div className="gs-scene" aria-live="polite" aria-atomic="true">
+        <b>{name} <small>· AI sample</small></b>
+        <p key={mode+String(win)}>{(win?walked:monday)[id][mode]}</p>
+      </div>
+      <button type="button" className="gs-try" aria-label="Try another line" title="Try another line"
+        onClick={()=>setWin(!win)}><RefreshCw size={16}/><span>Try another line</span></button>
+    </div>
+    <div className="gs-stack" role="group" aria-label="Conversation style">
+      {options.map(([key,Icon,description])=>
+        <Tile key={key} selected={mode===key} label={labels[key]} art={<IconBox><Icon/></IconBox>}
+          onClick={()=>choose(key)}>
+          {labels[key]}<small>{description}</small>
+        </Tile>)}
+    </div>
+    <p className="gs-boundary">AI roleplay may include swearing. Change or turn it off in Chat or Talk → Coach.</p>
   </div>;
 }
 
@@ -139,7 +198,7 @@ export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, 
   const g = a.guided || {};
   const set = (patch:Partial<Guided>)=>edit({guided:{...g,...patch}});
   const metric = g.units==='metric';
-  const avatar = picture(g.avatar || 'jade');
+  const avatar = picture(g.avatar || 'jade',engagementMode(g));
   const guide = guides.find(t=>t[0]===g.avatar);
   const [prompt, setPrompt] = useState(0);
   switch(step){
@@ -148,8 +207,22 @@ export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, 
       <input aria-label="First name" placeholder="First name" autoComplete="off" maxLength={40} value={g.firstName||''}
         onChange={e=>set({firstName:e.target.value})}/>
       <p role="status">{clean(g.firstName) ? 'Nice to meet you, '+clean(g.firstName)+'!' : 'A nickname works, too.'}</p>
+      <div className="gs-pronouns">
+        <b>Pronouns <small>· optional</small></b>
+        <div role="group" aria-label="Pronouns">
+          {entries(pronouns).map(([key,label])=>
+            <button key={key} type="button" aria-pressed={g.pronouns===key}
+              onClick={()=>set({pronouns:g.pronouns===key ? undefined : key})}>{label}</button>)}
+        </div>
+        <p>Shared with your AI coach in Chat and Talk. Tap again to clear.</p>
+      </div>
     </div>;
     case 'guide': return <CoachPicker a={a} edit={edit}/>;
+    case 'engagement': {
+      const id = g.avatar;
+      return featured(id) && <EngagementPicker id={id} mode={engagementMode(g)}
+        choose={engagement=>set({engagement,engagementFor:engagement==='coach'?undefined:id})}/>;
+    }
     case 'goal': return <Reasons a={a} edit={edit}/>;
     case 'age': case 'height': case 'weight': case 'target': {
       const key = measures[step];
@@ -232,13 +305,13 @@ export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, 
     </div>;
     case 'chat': return <div className="gs-chat">
       <div className="gs-face"><img alt="" src={avatar}/></div>
-      <p>{clean(g.firstName)?'Hi, '+clean(g.firstName)+'! ':''}You picked “{a.goal}”. {guide?.[4] || 'What would you like to try first?'}</p>
+      <p>{clean(g.firstName)?'Hi, '+clean(g.firstName)+'! ':''}You picked “{a.goal}”. {guide ? coachOpening(guide,g) : 'What would you like to try first?'}</p>
       <div>{['How do I start?', 'What if I miss a day?'].map((t,i)=>
         <button key={t} aria-pressed={prompt===i} onClick={()=>setPrompt(i)}>{t}</button>)}</div>
-      <p key={prompt}>{g.avatar==='knox' ? (prompt ? 'Missed yesterday? Fine. Today is still yours. Get one check-in on the board.' :
-        'Pick one action you can finish in two minutes. Do it. Then come back and tell me what you did.') :
-        g.avatar==='roxy' ? (prompt ? 'Darling, your streak isn’t your entire personality. Come back for the next check-in.' :
-        'Let’s give that overthinking a day off. Send one sentence about how today went.') :
+      <p key={prompt} aria-live="polite">{g.avatar==='knox' ? (prompt ? 'We miss a day. We don’t give it the whole week. Put a two-minute check-in on today’s calendar.' :
+        'Tell me one thing your future self would thank you for. Now take two minutes to get it moving.') :
+        g.avatar==='roxy' ? (prompt ? 'I checked. The sky’s still up there. Send me one line about today and we’re back in business.' :
+        'Give me your messiest Tuesday. What usually goes sideways first? That’s where we start.') :
         prompt ? 'Just pick up with the next check-in. There’s no need to fill in every gap.' :
         'Try a quick note '+(g.reminder && g.reminder!=='none'?'at '+reminderTimes[g.reminder].toLowerCase():'when you have a moment')+
         '. Tell me one thing you did today.'}</p>
@@ -254,7 +327,7 @@ export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, 
       <details className="gs-disclosure"><summary>How your answers are used</summary>
         {preview ? <p>This preview keeps your choices on this page. Leaving or refreshing clears them.</p> :
           <><p>Saving adds a version of your answers to your Cupcake account. You can change them in Settings → Personal setup.</p>
-          <p>Your coach shapes Chat and Talk. Including your saved goal in Talk is optional. Food choices filter the sample recipes. Measurements won’t create diary entries.
+          <p>Your coach’s style and optional pronouns go to AI providers when you use Chat or Talk. Including your saved goal in Talk is optional. Food choices filter the sample recipes. Measurements won’t create diary entries.
             Saving doesn’t share a report or start a subscription.</p></>}
       </details>
     </div>;

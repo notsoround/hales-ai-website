@@ -16,20 +16,25 @@ const fixture = `
   import { StrictMode, useState } from 'react';
   import { createRoot } from 'react-dom/client';
   import { MeasurePicker } from '/src/components/cupcake/onboarding/MeasurePicker';
+  import { picture } from '/src/components/cupcake/onboarding/model';
   function Fixture() {
     const [values, setValues] = useState({});
     const [kind, setKind] = useState('age');
     const [metric, setMetric] = useState(false);
     const [guide, setGuide] = useState('jade');
+    const [mode, setMode] = useState('coach');
     return <main style={{padding:'0 14px', fontFamily:'sans-serif'}}>
       {['age', 'height', 'weight', 'target'].map(k =>
         <button key={k} onClick={() => setKind(k)}>{k}</button>)}
       <MeasurePicker kind={kind} value={values[kind]} metric={metric} onMetric={setMetric}
-        avatar={'/cupcake-setup/' + guide + '.webp'} preview={kind === 'target' ? values.weight : undefined}
+        avatar={picture(guide,mode)} preview={kind === 'target' ? values.weight : undefined}
         onChange={value => setValues(previous => ({ ...previous, [kind]:value }))} />
       <output>{JSON.stringify(values)}</output>
       <select aria-label="Guide" value={guide} onChange={e => setGuide(e.target.value)}>
         <option>jade</option><option>sam</option><option>sunny</option><option>roxy</option><option>knox</option>
+      </select>
+      <select aria-label="Mode" value={mode} onChange={e => setMode(e.target.value)}>
+        <option>coach</option><option>spark</option><option>partner</option>
       </select>
     </main>;
   }
@@ -159,8 +164,17 @@ async function check(browser, origin, width, height) {
     assert.ok((await portrait(page)).head > initial.head);
     await rail.press('End');
     await saved('height', 108);
-    for (const name of ['sam', 'sunny', 'knox', 'roxy', 'jade']) {
+    // Check the alpha bounds on each outfit at maximum stature. Non-featured
+    // guides keep their own artwork even if an unsupported mode is supplied.
+    for (const [name,mode,filename] of [
+      ['sam','coach','sam'], ['sunny','coach','sunny'],
+      ['knox','coach','matthieu-coach'], ['knox','spark','matthieu-spark'], ['knox','partner','matthieu'],
+      ['roxy','coach','cupcake-coach'], ['roxy','spark','cupcake'], ['roxy','partner','cupcake-partner'],
+      ['jade','partner','jade'],
+    ]) {
       await page.getByLabel('Guide').selectOption(name);
+      await page.getByLabel('Mode').selectOption(mode);
+      assert.equal(await page.locator('.cmp-portrait img').getAttribute('src'), '/cupcake-setup/' + filename + '.webp');
       assert.ok((await portrait(page)).head < taller.head);
     }
     await click('Type instead');
