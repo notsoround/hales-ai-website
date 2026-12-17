@@ -41,7 +41,7 @@ const Answer:React.FC<{response:ChatReply;seed?:string;legacySeed?:string;voiceC
 
 // Account app: tap to fill the message box (never sends on its own).
 const STARTERS=['How am I doing this week?','What should I eat for dinner?','Help me plan tomorrow'];
-export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean;locked?:boolean;assistantName?:string;talkDisabled?:boolean;onMode?:(mode:AssistantMode,event?:React.MouseEvent<HTMLButtonElement>)=>void;speakEnabled?:boolean;onSpeakChange?:(next:boolean)=>void}>=({speak,mediaBusy,active=true,locked=false,assistantName='Cupcake',onMode,talkDisabled=false,speakEnabled,onSpeakChange})=>{
+export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean;locked?:boolean;assistantName?:string;coachIntro?:string;onTurnBusy?:(active:boolean)=>void;talkDisabled?:boolean;onMode?:(mode:AssistantMode,event?:React.MouseEvent<HTMLButtonElement>)=>void;speakEnabled?:boolean;onSpeakChange?:(next:boolean)=>void}>=({speak,mediaBusy,active=true,locked=false,assistantName='Cupcake',coachIntro,onTurnBusy,onMode,talkDisabled=false,speakEnabled,onSpeakChange})=>{
   const composerRef=useRef<HTMLTextAreaElement>(null);
   const canReport=useLab('reply-reports')&&ACCOUNT_SESSIONS&&active;
   const cashSuggestions=useLab('spending-summary') && ACCOUNT_SESSIONS;
@@ -197,6 +197,7 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   const uncertainTurnId=thread?.turns.find(t=>!t.response&&t.status==='uncertain'&&!t.error)?.id||'';
   const pollUncertain=!!uncertainTurnId&&uncertainSettled!==`${thread?.id}:${uncertainTurnId}`;
   const shouldPoll=active&&!!thread&&(pollActiveTurn||pollUncertain);
+  useLayoutEffect(()=>{onTurnBusy?.(sending || listening || shouldPoll)},[sending,listening,shouldPoll,onTurnBusy]);
   useEffect(()=>{
     if(!shouldPoll||!thread?.id)return;
     const targetId=thread.id;
@@ -260,10 +261,12 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   useLayoutEffect(()=>{const el=composerRef.current;if(!ACCOUNT_SESSIONS||!el)return;el.style.height='auto';el.style.height=`${Math.min(el.scrollHeight,148)}px`},[input]);
   const last=thread?.turns[thread.turns.length-1];
   const options=thread&&!threads.some(t=>t.id===thread.id)?[thread,...threads]:threads;
+  // The opening line belongs to the selected coach, never to a past thread.
+  const opening = coachIntro?.match(/^(.+?[.!?]) +(.+)$/);
   const showSending=sending&&!thread?.turns.some(t=>!t.response);
   const canSend=!(locked||busy||!!unsaved.length||!input.trim()||!!(last&&last.status!=='completed'));
   return <section className="cc-chat space-y-4">
-    <div className="cc-chat-threads flex gap-2"><select aria-label="Saved conversations" className="cc-chat-saved min-w-0 flex-1 rounded-xl bg-slate-900 p-3" disabled={busy||!!unsaved.length} value={thread?.id||''} onChange={e=>e.target.value?void open(e.target.value):startNew()}><option value="">New conversation</option>{options.map((t,index)=><option key={t.id} value={t.id}>{threadLabel(t,index)}</option>)}</select><button disabled={busy||!!unsaved.length} onClick={startNew} className="cc-chat-new rounded-xl bg-white/10 px-3">{ACCOUNT_SESSIONS&&<Plus size={15} aria-hidden="true"/>}New</button>{thread&&<button disabled={busy} onClick={()=>void open(thread.id)} className="cc-chat-refresh rounded-xl bg-white/10 px-3" aria-label={ACCOUNT_SESSIONS?'Refresh':undefined} title={ACCOUNT_SESSIONS?'Refresh':undefined}>{ACCOUNT_SESSIONS?<RotateCw size={16} aria-hidden="true"/>:'Refresh'}</button>}{ACCOUNT_SESSIONS&&<details className="cc-chat-about"><summary aria-label="About conversation privacy"><Info size={17} aria-hidden="true"/></summary><p>Private. Saved across your devices and searchable in your Library, which also keeps deeper research and original recordings. AI replies are interpretations, not verified facts.</p></details>}</div>
+    <div className="cc-chat-threads flex gap-2"><select aria-label="Saved conversations" className="cc-chat-saved min-w-0 flex-1 rounded-xl bg-slate-900 p-3" disabled={busy||!!unsaved.length} value={thread?.id||''} onChange={e=>e.target.value?void open(e.target.value):startNew()}><option value="">New conversation</option>{options.map((t,index)=><option key={t.id} value={t.id}>{threadLabel(t,index)}</option>)}</select><button disabled={busy||!!unsaved.length} onClick={startNew} className="cc-chat-new rounded-xl bg-white/10 px-3">{ACCOUNT_SESSIONS&&<Plus size={15} aria-hidden="true"/>}New</button>{thread&&<button disabled={busy} onClick={()=>void open(thread.id)} className="cc-chat-refresh rounded-xl bg-white/10 px-3" aria-label={ACCOUNT_SESSIONS?'Refresh':undefined} title={ACCOUNT_SESSIONS?'Refresh':undefined}>{ACCOUNT_SESSIONS?<RotateCw size={16} aria-hidden="true"/>:'Refresh'}</button>}{ACCOUNT_SESSIONS&&<details className="cc-chat-about"><summary aria-label="About conversation privacy"><Info size={17} aria-hidden="true"/></summary><p>Private. Saved across your devices and searchable in your Library, which also keeps deeper research and original recordings. AI replies are interpretations, not verified facts. Read aloud uses your device’s voice. Talk uses your live AI voice.</p></details>}</div>
     {!ACCOUNT_SESSIONS&&<p className="text-xs text-white/50">Private conversation history is saved across your devices and searchable in your library. AI replies are interpretations, not verified facts.</p>}
     {thread?.turns.map(t=>{
       const fromVoice=thread.title==='Save cards from a voice conversation' && shownMessage(t.text).startsWith(VOICE_INTRO);
@@ -276,7 +279,11 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
     })}
     {statusCheck&&statusCheck.threadId===thread?.id&&<p className="cc-muted cc-small" role="status">Checked {new Date(statusCheck.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}: {statusCheck.unresolved && thread?.turns.some(t=>!t.response) ? "No confirmed answer is saved yet. Checking did not request another answer. You can keep this conversation and use its message as a new draft." : "The saved conversation is up to date."}</p>}
     {cashSuggestions&&accountAnswer&&<ChatSpendingAnswer key={accountAnswer.id} request={accountAnswer.request} prompt={accountAnswer.prompt}/>}
-    {ACCOUNT_SESSIONS&&!accountAnswer&&!thread&&!unsaved.length&&!locked&&<div className="nx-chat-empty"><strong>{assistantName==='Cupcake'?'Well? Out with it.':'What would you like to look at?'}</strong><span>{assistantName==='Cupcake'?'Your day, your numbers, what to eat next. I have opinions on all of it.':'Your day, your numbers, or what to eat next.'}</span></div>}
+    {ACCOUNT_SESSIONS&&!accountAnswer&&!thread&&!unsaved.length&&!locked&&<div className="nx-chat-empty">
+      {coachIntro ? <><strong>{opening?.[1] || assistantName}</strong><span>{opening?.[2] || coachIntro}</span></> :
+        <><strong>{assistantName==='Cupcake'?'Well? Out with it.':'What would you like to look at?'}</strong>
+          <span>{assistantName==='Cupcake'?'Your day, your numbers, what to eat next. I have opinions on all of it.':'Your day, your numbers, or what to eat next.'}</span></>}
+    </div>}
     {ACCOUNT_SESSIONS&&!thread&&!input.trim()&&!unsaved.length&&!locked&&<div className="cc-chat-starters" role="group" aria-label="Conversation starters">{STARTERS.map(text=><button type="button" key={text} onClick={()=>{setInput(text);composerRef.current?.focus();}}>{text}</button>)}</div>}
     {showSending&&<p className="cc-chat-progress" role="status"><span className="cc-chat-progress-label">Answer in progress</span></p>}
     {unsaved.map(answer=><div key={answer.attemptId} className="rounded-xl border border-amber-400 p-4"><p className="whitespace-pre-wrap break-words">{replyText(answer.response.reply)}</p><p className="text-xs">Received answer awaiting save. It remains an AI interpretation.</p><button disabled={busy} onClick={async()=>{setBusy(true);setError('');setRetryable(null);try{await save(answer)}catch(e){setError(String(e));setRetryable(null)}finally{setBusy(false)}}} className="underline">Save answer again</button></div>)}

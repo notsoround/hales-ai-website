@@ -204,7 +204,11 @@ try {
   await next('ideas');
   assert.equal(await button(/Tomato & basil salad/).count(),0);
   assert.equal(await button(/Lemon rice bowl/).count(),0);
-  await click(/Crispy chickpea/);
+  assert.equal(await button(/Crispy chickpea/).count(),0);
+  await click('Restore all ingredients');
+  assert.equal(await button(/Lemon rice bowl/).count(),0);
+  assert.equal(await button(/Crispy chickpea/).count(),0);
+  await click(/Tomato & basil salad/);
   await next('reminder');
   await click(/Evening/);
   await next('details');
@@ -245,7 +249,7 @@ try {
   assert.deepEqual(completed.answers, {goal:'Log my meals', coachingStyle:'practical', foodsToAvoid:['Dairy'],
     dietaryPreferences:['Quick to cook','Intermittent fasting','Raw food','Keto'], guided:{reasons:['meals','movement'],firstName:'Case', avatar:'sunny', age:36, heightIn:68.9,
       activity:'light', units:'imperial', weightLb:177.4, direction:'lose', targetWeightLb:170.3, days:5,
-      meals:['lunch','dinner'], mealIdea:'skillet', reminder:'evening', notes:'Use leftovers.', firstAction:'today'}});
+      meals:['lunch','dinner'], mealIdea:'salad', reminder:'evening', notes:'Use leftovers.', firstAction:'today'}});
   await next('finish');
   await dialog.getByRole('heading', {name:/all set, Case/}).waitFor();
   await dialog.locator('.gs-burst svg').waitFor();

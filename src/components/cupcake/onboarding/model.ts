@@ -43,6 +43,13 @@ export const guides = [
   ['sam', 'Sam', 'Direct', 'direct', 'Pick one meal. Log it now, while it’s fresh.'],
   ['sunny', 'Sunny', 'Practical', 'practical', 'Start with lunch. A photo or a short note works.'],
 ] as const;
+export type Guide = typeof guides[number];
+export function selectedCoach(profile?: Intake | null): Guide | undefined {
+  if (profile?.status !== 'complete') return;
+  const a = profile.answers;
+  return guides.find(([id,,, style]) => a.guided?.avatar === id && a.coachingStyle === style);
+}
+
 export const actions = {
   camera: ['Take a food photo', 'Open Food'], type: ['Write a message', 'Open chat'],
   talk: ['Talk it through', 'Open voice'], today: ['Explore my day', 'Open Today'],
@@ -108,7 +115,27 @@ export function review(a: Answers): [Step, string, string | undefined | null][] 
 }
 export const shelf = ['Tomatoes','Chickpeas','Cucumber','Rice'];
 export const ingredients = {bowl:['Cucumber','Chickpeas','Rice'], salad:['Tomatoes','Cucumber'], skillet:['Chickpeas','Tomatoes']};
-export function availableIdeas(items:string[]) {
-  return (Object.keys(ideas) as (keyof typeof ideas)[]).filter(key =>
-    ingredients[key].every(item=>items.includes(item)));
+const additions = {bowl:['Lemon'], salad:['Basil','Lemon'], skillet:['Basil']};
+const aliases:Record<string,string[]> = {
+  Tomatoes:['tomato','nightshade','nightshades'], Chickpeas:['chickpea','garbanzo','garbanzo beans','legumes'],
+  Cucumber:['cucumbers'], Rice:['grains'], Lemon:['lemons','citrus'], Basil:['herbs'],
+};
+// Only compare known ingredients. This local example cannot verify allergies or portions.
+const normalizeFood = (v:string)=>v.trim().toLowerCase();
+const labels = (item:string)=>[normalizeFood(item),...aliases[item]];
+const knownFoods = new Set([...shelf,'Lemon','Basil'].flatMap(labels).concat(
+  ['dairy','gluten','peanuts','tree nuts','eggs','shellfish','fish','soy','red meat']));
+export function availableIdeas(items:string[], a:Answers) {
+  const avoid = a.foodsToAvoid.map(normalizeFood);
+  if(avoid.some(label=>!knownFoods.has(label))) return [];
+  const style = a.dietaryPreferences.map(normalizeFood);
+  const uncooked = style.includes('raw food');
+  const noGrainOrPulse = style.includes('keto');
+  const available = (Object.keys(ideas) as (keyof typeof ideas)[]).filter(key=>{
+    if ((uncooked || noGrainOrPulse) && key!=='salad') return false;
+    return ingredients[key].every(item=>items.includes(item)) &&
+      [...ingredients[key],...additions[key]].every(item=>!labels(item).some(label=>avoid.includes(label)));
+  });
+  if(style.includes('quick to cook')) available.sort((a,b)=>parseInt(ideas[a][2])-parseInt(ideas[b][2]));
+  return available;
 }
