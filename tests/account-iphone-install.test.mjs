@@ -8,13 +8,13 @@ import path from 'node:path';
 import { createServer } from 'vite';
 
 const require=createRequire(import.meta.url);
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const {chromium,webkit,devices:profiles}=require(process.env.PLAYWRIGHT_MODULE||path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir=mkdtempSync(path.join(tmpdir(),'cupcake-iphone-vite-'));
 const server=await createServer({cacheDir,plugins:[{name:'synthetic-iphone-account-root',configureServer(server){server.middlewares.use((req,_res,next)=>{if(['/cupcake/account','/cupcake/account/'].includes(req.url?.split('?')[0]))req.url='/tests/account-browser-preview.html';next();});}}],
   define:{'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS':'"true"'},server:{host:'127.0.0.1',port:0,hmr:false,fs:{allow:[process.cwd(),realpathSync('node_modules')]}}});
 await server.listen();
 const base=`http://127.0.0.1:${server.httpServer.address().port}`;
-const browser=await chromium.launch({headless:true});
+const browser=await (process.env.PLAYWRIGHT_BROWSER==='webkit'?webkit:chromium).launch({headless:true});
 const requests=[],outside=[],logs=[],issued=[],devices=[],attempts=new Map();
 const UPLOAD='https://automate.hales.ai/api/health-auto-export';
 const COVERAGE='Synthetic uploads cover only the selected Apple Health source; missing data is unknown.';
@@ -24,6 +24,10 @@ const ok=value=>({status:200,value:{ok:true,...value}});
 function device(body){const now=Date.now()/1000;return {id:randomUUID(),label:body.label,timezone:body.timezone,preferred_source:body.preferred_source,created_at:now,expires_at:now+Number(body.expires_in_days)*86400,revoked_at:null,status:'active',last_received_at:null,last_observed_at:null,metrics:[]};}
 async function syntheticHealthServer(owner,route,body){
   requests.push({owner,route,body:clone(body)});
+  if(route==='native/health/sync'){
+    assert.deepEqual(body,{});
+    return ok({receipts:[],coverage:{available:true,scope:'owned_native_health'}});
+  }
   if(route==='health/cgm/latest'){assert.deepEqual(body,{});return {status:503,value:{ok:false,error:'cgm_unavailable'}};}
   if(route==='health/devices/list')return ok({devices:devices.filter(row=>row.owner===owner).map(({owner:_owner,...row})=>clone(row))});
   if(route==='health/sync')return ok({devices:devices.filter(row=>row.owner===owner).map(({owner:_owner,...row})=>clone(row)),last_received_at:uploaded?1794052800:null,last_observed_at:uploaded?'2026-11-07T12:00:00Z':null,metrics:uploaded?['step_count']:[],coverage_note:COVERAGE});
@@ -43,10 +47,12 @@ async function syntheticHealthServer(owner,route,body){
   }
   throw Error('Unexpected synthetic health route '+route);
 }
-async function open(entry='/cupcake/account?assistant=matthieu'){
-  const context=await browser.newContext({viewport:{width:390,height:844}});
+async function open(entry='/cupcake/account?assistant=matthieu',options={}){
+  const context=await browser.newContext({viewport:{width:390,height:844},...options});
   await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===base)return route.continue();outside.push(url.href);return route.abort();});
   await context.exposeFunction('syntheticHealthServer',syntheticHealthServer);
+  // The unrelated legacy recorder Blob seed stalls WebKit's test IndexedDB. Chromium still exercises that fixture.
+  if(browser.browserType()===webkit)await context.addInitScript(()=>sessionStorage.setItem('synthetic-legacy-seeded','1'));
   await context.addInitScript(()=>{window.installRegistrations=[];if('serviceWorker'in navigator){const register=navigator.serviceWorker.register.bind(navigator.serviceWorker);navigator.serviceWorker.register=(...args)=>{window.installRegistrations.push(args[0]);return register(...args);};}});
   const page=await context.newPage();page.setDefaultTimeout(10000);page.on('console',message=>logs.push(message.text()));page.on('dialog',dialog=>dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});
   await page.goto(base+entry);await page.getByRole('heading',{name:entry.includes('assistant=matthieu')?'Sign in to Matthieu':'Sign in to Cupcake',exact:true}).waitFor();return {context,page};
@@ -85,10 +91,11 @@ try{
   await defaultAccountMetadata();await login(matt.page);await defaultAccountMetadata();
   await matt.page.reload();await matt.page.getByText('MyCupcake — Synthetic A',{exact:true}).first().waitFor();await defaultAccountMetadata();
   await settings(matt.page);assert.equal(await matt.page.getByRole('link',{name:'Add Cupcake to iPhone',exact:true}).getAttribute('href'),'/cupcake/account?assistant=cupcake');
+  assert.equal(await matt.page.locator('a[href^="ai.hales.cupcake."]').count(),0,'desktop never presents the native app launch link');
   await defaultAccountMetadata();await safe(matt.page);await matt.context.close();
   console.log('PASS: default Matt/Cupcake account keeps its existing title/icon and no Matthieu install metadata before sign-in, after sign-in and after reload');
 
-  const cupcake=await open('/cupcake/account?assistant=cupcake');
+  const cupcake=await open('/cupcake/account?assistant=cupcake',{userAgent:profiles['iPhone 13'].userAgent,viewport:{width:320,height:700}});
   assert.equal(await cupcake.page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-mascot-v1-touch-180.png');
   assert.equal(await cupcake.page.locator('link[rel="manifest"]').getAttribute('href'),'/cupcake-account.webmanifest');
   const urls=await cupcake.page.evaluate(async()=>{
@@ -99,7 +106,38 @@ try{
     assert.ok(paths.includes('/cupcake-mascot-v1-192.png') && paths.includes('/cupcake-mascot-v1-512.png'));
     assert.ok(paths.includes('/cupcake-mascot-v1-maskable-512.png') && paths.every(path=>path.startsWith('/cupcake-mascot-v1-')));
   }
+  await login(cupcake.page);
+  await settings(cupcake.page);
+  const health=cupcake.page.getByRole('region',{name:'Apple Health connection',exact:true});
+  const healthCopy=await health.innerText();
+  assert.match(healthCopy,/Cupcake Health[\s\S]*iOS 17\+[\s\S]*No public download[\s\S]*No paid exporter needed[\s\S]*Health Auto Export/);
+  const launch=health.getByRole('link',{name:'Open Cupcake Health',exact:true});
+  assert.equal(await launch.isVisible(),false);
+  await health.getByText('I have the iPhone app',{exact:true}).click();
+  await launch.waitFor();
+  assert.equal(await launch.getAttribute('href'),'ai.hales.cupcake.health.preview.ios:/connect');
+  assert.equal(await launch.getAttribute('referrerpolicy'),'no-referrer');
+  assert.ok((await launch.boundingBox()).height>=44);
+  for(const step of ['Choose access & read','Connect account in secure browser','Set up selected health uploads','Review upload','Upload this preview']){
+    await health.getByText(step,{exact:true}).waitFor();
+  }
+  await health.getByText('Set up Health Auto Export',{exact:true}).click();
+  const exporter=health.getByRole('region',{name:'Health Auto Export',exact:true});
+  assert.match(await exporter.innerText(),/Yesterday[\s\S]*Summarize Data[\s\S]*Daily[\s\S]*HTTP Headers[\s\S]*Authorization[\s\S]*Bearer[\s\S]*a space and your upload credential[\s\S]*Manual Upload/);
+  assert.equal(await exporter.getByLabel('REST API URL',{exact:true}).inputValue(),'https://automate.hales.ai/api/health-auto-export');
+  assert.match(await exporter.innerText(),/Timeout Interval[\s\S]*60 seconds/);
+  assert.equal(await exporter.getByLabel('Upload credential',{exact:true}).count(),0);
+  const store=health.getByRole('link',{name:'View on the App Store',exact:true});
+  assert.equal(await store.getAttribute('href'),'https://apps.apple.com/us/app/health-auto-export-json-csv/id1115567069');
+  assert.equal(await store.getAttribute('rel'),'noopener noreferrer');
+  assert.equal(await health.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,'both setup paths fit 320px');
+  assert.equal(await cupcake.page.evaluate(()=>window.accountFixture.requests.some(r=>r.route.startsWith('native/')||r.route.startsWith('health/devices/'))),false);
+  await health.getByRole('button',{name:'Check last iPhone app upload'}).click();
+  await health.getByText(/No saved iPhone upload found/).waitFor();
+  assert.deepEqual(requests.filter(row=>row.route.startsWith('native/')).map(row=>row.route),['native/health/sync']);
+  await safe(cupcake.page);
   await cupcake.context.close();
+  console.log('PASS: 320px iPhone, explicit payload-free native handoff, separate exporter and read-only upload check');
   const beforeGuest=requests.length;const {context,page}=await open();await metadata(page);
   const manifest=await page.evaluate(async()=>{const response=await fetch('/matthieu-account.webmanifest');return {status:response.status,value:await response.json()};});
   assert.equal(manifest.status,200);assert.equal(manifest.value.id,'/cupcake/account?assistant=matthieu');assert.equal(manifest.value.start_url,'/cupcake/account?assistant=matthieu');assert.equal(manifest.value.scope,'/cupcake/account');assert.equal(manifest.value.name,'Matthieu');assert.equal(manifest.value.short_name,'Matthieu');assert.equal(manifest.value.display,'standalone');assert.equal(manifest.value.share_target,undefined);assert.ok(manifest.value.icons.some(icon=>icon.src==='/matthieu-avatar.png'&&icon.type==='image/png'));
@@ -132,7 +170,7 @@ try{
   console.log('PASS: lost create response reuses its request and never recreates or re-exposes the upload credential');
 
   const wrong=await open();await login(wrong.page);await settings(wrong.page);await fillConnection(wrong.page,'Wrong echo iPhone');await wrong.page.evaluate(()=>{window.accountFixture.wrongEcho=true;});await wrong.page.getByRole('button',{name:'Create Apple Health connection',exact:true}).click();await wrong.page.getByRole('heading',{name:/^Sign in to /}).waitFor();assert.equal(await wrong.page.getByLabel('Upload credential',{exact:true}).count(),0);assert.ok(!await wrong.page.locator('body').innerText().then(text=>text.includes(issued.at(-1))));await safe(wrong.page);await wrong.context.close();
-  assert.deepEqual(outside,[]);assert.ok(requests.every(row=>['health/devices/create','health/devices/list','health/devices/revoke','health/sync','health/cgm/latest'].includes(row.route)));
+  assert.deepEqual(outside,[]);assert.ok(requests.every(row=>['health/devices/create','health/devices/list','health/devices/revoke','health/sync','health/cgm/latest','native/health/sync'].includes(row.route)));
   console.log('PASS: wrong account echo locks before exposing a credential; all traffic is synthetic and no upload route is called');
 }finally{await browser.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}
-console.log('PASS: 6 synthetic iPhone installation and Apple Health Settings scenarios');
+console.log('PASS: 7 synthetic iPhone installation and Apple Health Settings scenarios');

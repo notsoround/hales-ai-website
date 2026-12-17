@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import AccountHealthSyncCard from '../src/components/cupcake/AccountHealthSyncCard';
 import { AccountAppleHealth } from '../src/components/cupcake/AccountAppleHealth';
 import { AccountInstallInstructions } from '../src/components/cupcake/AccountInstallInstructions';
+import { ConnectionsHub } from '../src/components/cupcake/noir/ConnectionsHub';
 import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import '../src/index.css';
 import '../src/components/cupcake/studio.css';
@@ -70,8 +71,9 @@ function Preview() {
             <summary aria-label="Settings">Settings</summary>
             <div className="cc-settings-panel">
               <button type="button" className="cc-text-button" onClick={event => { const details = event.currentTarget.closest('details'); if (details) details.open = false; }}>Close settings</button>
-              <AccountInstallInstructions />
-              <AccountAppleHealth />
+              <ConnectionsHub choice="ios" onChoice={() => {}} openRequest={0}
+                canInstall={false} onInstall={() => {}}
+                appleHealth={<AccountAppleHealth />} iphoneInstall={<AccountInstallInstructions />} />
             </div>
           </details>
         </header>

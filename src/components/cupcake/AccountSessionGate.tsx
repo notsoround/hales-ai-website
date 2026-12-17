@@ -1,3 +1,4 @@
+import { nativeClient } from './nativeClients';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccountNavCamera } from './AccountNavCamera';
 import { AccountSplash } from './AccountSplash';
@@ -95,8 +96,8 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
     <img src={assistantIcon(brand.persona)} alt={brand.name}/><span className="cc-eyebrow">YOUR PRIVATE {brand.name.toUpperCase()}</span>
     <h1>{recovering ? 'Recover your account' : `Sign in to ${brand.name}`}</h1>
     <p>{recovering ? 'Enter your recovery code and choose a new password.' : brand.persona === 'cupcake' ? 'There you are. Let’s see what you’ve been up to.' : 'Welcome back. Your numbers are waiting.'}</p>
-    {nativeConnection && <p role="status">Sign in to review the Android app connection. Nothing connects until you approve it.</p>}
-    {nativeHealthConnection && <p role="status">Sign in to choose which health types the Android app may upload. Nothing uploads until you approve it.</p>}
+    {nativeConnection && <p role="status">Sign in to review the {nativeClient(nativeConnection.request?.client_id)?.device ?? 'mobile'} app connection. Nothing connects until you approve it.</p>}
+    {nativeHealthConnection && <p role="status">Sign in to choose which health types the {nativeClient(nativeHealthConnection.request?.client_id)?.device ?? 'mobile'} app may upload. Nothing uploads until you approve it.</p>}
     <label className="cc-label">Email<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)} disabled={busy||session.checking}/></label>
     {recovering ? <><label className="cc-label">Recovery code<input autoComplete="off" required value={recovery} onChange={e=>setRecovery(e.target.value)} disabled={busy}/></label><label className="cc-label">New password<input type="password" autoComplete="new-password" required value={newPassword} onChange={e=>setNewPassword(e.target.value)} disabled={busy}/></label></>
       : <><label className="cc-label">Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} disabled={busy||session.checking}/></label><label className="cc-account-check"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>Remember me on this device</label></>}

@@ -10,6 +10,24 @@ import './noir-connect.css';
 
 type Row = { key: string; icon: ReactNode; title: string; note: string; detail: ReactNode };
 
+function IPhoneHealthSetup({ onIPhone, exporter }: { onIPhone: boolean; exporter: ReactNode }) {
+  return <section id="account-health-connection" tabIndex={-1} className="nx-iphone-health" aria-label="Apple Health connection">
+    <h3>Cupcake Health <span className="nx-connect-badge">iOS 17+</span></h3>
+    <p className="nx-connect-note">For testers who already have the iPhone app. No public download yet. No paid exporter needed.</p>
+    <details className="nx-connect-steps">
+      <summary>I have the iPhone app</summary>
+      <ol>
+        <li>In Cupcake Health, pick your records and tap <strong>Choose access &amp; read</strong> for a private preview.</li>
+        <li>Tap <strong>Connect account in secure browser</strong>. Check the codes match, then <strong>Set up selected health uploads</strong>.</li>
+        <li>Tap <strong>Review upload</strong>. If the details look right, tap <strong>Upload this preview</strong>.</li>
+      </ol>
+      {onIPhone && <a className="nx-open-health" href="ai.hales.cupcake.health.preview.ios:/connect" rel="noreferrer" referrerPolicy="no-referrer">Open Cupcake Health</a>}
+    </details>
+    <HealthUploadCheck source="ios_healthkit"/>
+    {exporter}
+  </section>;
+}
+
 export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInstall, choice, onChoice, openRequest }: {
   appleHealth: ReactNode; iphoneInstall: ReactNode; canInstall: boolean; onInstall: () => void;
   choice: DeviceChoice; onChoice: (value: DeviceChoice) => void; openRequest: number;
@@ -36,7 +54,8 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
   const installAndroid: Row = { key: 'install-android', icon: <Smartphone size={18} aria-hidden="true" />, title: 'Android Home screen', note: 'Install from Chrome',
     detail: <AndroidInstallInstructions onAndroid={browserPlatform === 'android'} standalone={browserPlatform === 'android' && standalone} canInstall={canInstall} onInstall={onInstall}/> };
   const installIphone: Row = { key: 'install-ios', icon: <Smartphone size={18} aria-hidden="true" />, title: 'iPhone Home Screen', note: 'Add from Safari', detail: iphoneInstall };
-  const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · Health Auto Export', detail: <>{appleHealth}<HealthUploadCheck source="ios_healthkit"/></> };
+  const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · sleep, heart rate and steps',
+    detail: <IPhoneHealthSetup onIPhone={browserPlatform === 'ios'} exporter={appleHealth}/> };
   const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · sleep, heart rate and steps',
     detail: <><p className="nx-connect-note">In the Cupcake Android preview, open Health Connect and choose what to share.</p><HealthUploadCheck source="android_health_connect"/></> };
   const cgm: Row = { key: 'cgm', icon: <Droplet size={18} aria-hidden="true" />, title: 'Libre glucose sensor', note: 'Shown on Today when connected', detail: <p className="nx-connect-note">Your latest saved sensor reading appears on Today. Manual readings always work alongside it.</p> };
