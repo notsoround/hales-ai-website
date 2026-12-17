@@ -34,16 +34,40 @@ function readStatus(day: string): Status {
 
 const coaching: Record<TodayTone, Record<Step | 'done', string>> = {
   knox: {
-    pause: 'Recovery takes discipline too. Phone down. Give yourself one quiet minute.',
-    move: 'Two minutes. Pick a walk or a stretch that feels right. Start the clock.',
-    reflect: 'What did you follow through on today? Give me one real example.',
-    done: 'You showed up. That’s how you earn trust in yourself.',
+    pause: 'You can put the day down for a minute. Start with the phone. Let your shoulders follow.',
+    move: 'Your coffee takes two minutes. Walk a little or stretch while it brews.',
+    reflect: 'What did you do today even though you nearly talked yourself out of it?',
+    done: 'You kept a promise to yourself. Remember that tomorrow.',
+  },
+  'knox-spark': {
+    pause: 'Ambition looks good on you. So does a minute off the clock. Take one.',
+    move: 'A little walk or stretch? Give it the length of your favorite song. You pick the music.',
+    reflect: 'Humor me. What did you pull off today that deserves a little admiration?',
+    done: 'A person who follows through. That’s attractive.',
+  },
+  'knox-partner': {
+    pause: 'Mon amour, the world can wait. One minute, no phone. Just breathe.',
+    move: 'Dance with me, love? Pick one song. Even a slow shoulder roll counts.',
+    reflect: 'Darling, what would I have caught you doing today that you’re too modest to mention?',
+    done: 'Look at you keeping your word. I’m proud of you, love.',
   },
   roxy: {
     pause: 'Your inbox will survive a minute without you. Drop those shoulders and breathe.',
     move: 'Your chair has had enough quality time. Fancy a two-minute walk or stretch?',
     reflect: 'Time to brag a little. What’s one thing you pulled off today?',
     done: 'Look at you, keeping promises. I could get used to this.',
+  },
+  'roxy-spark': {
+    pause: 'Hey, trouble. Put the phone down for a minute. Unclench that gorgeous jaw.',
+    move: 'Flirting with the idea of a walk? Make the first move. Two minutes or a stretch will do.',
+    reflect: 'I’m a sucker for a good comeback. What nearly went sideways today that you handled?',
+    done: 'Well, damn. Follow-through looks good on you.',
+  },
+  'roxy-partner': {
+    pause: 'Babe, you’re taking care of everyone. Who’s taking care of you? One quiet minute, please.',
+    move: 'Love you. Still calling your bluff on “no time.” Two minutes for a walk or stretch?',
+    reflect: 'Sweetheart, give me one thing you deserve credit for. And don’t you dare say “nothing.”',
+    done: 'Hell yes, babe. That’s the kind of small win I’d put on the fridge.',
   },
   gentle: {
     pause: 'Give yourself a minute. Let your shoulders relax and take a few easy breaths.',

@@ -106,8 +106,8 @@ function VoiceLibraryNotes({ sessionId, transcriptId }: { sessionId: string; tra
     </a>)}</div> : null;
 }
 
-export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, compactReceiptHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
-  hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
+export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, setupRevision, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, compactReceiptHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
+  setupRevision?: number; hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
   startIntent?: VoiceStartIntent | null; compact?: boolean; compactHost?: HTMLElement | null; compactReceiptHost?: CompactVoiceReceiptHost; historyOnly?: boolean;
   onQuoteChange?: (update: LiveVoiceQuoteState) => void; onCallEnded?: () => void;
   assistantName: string; active: boolean; keepMediaOnHide: boolean; disabled: boolean;
@@ -117,7 +117,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const historyOnly = historyView && !compact;
   const canShowLiveControls = !compact || !!compactHost;
   const [includeSetup, setIncludeSetup] = useState(false);
-  useEffect(() => { setIncludeSetup(false); }, [assistantName]);
+  // The default assistant and a chosen coach may share a name. New setup
+  // revisions require a fresh choice even when the heading stays the same.
+  useEffect(() => { setIncludeSetup(false); }, [assistantName, setupRevision]);
   const [checkingOneTap, setCheckingOneTap] = useState(false);
   const cancelOneTapQuote = useRef<(() => void) | null>(null);
   const [config, setConfig] = useState<VoiceConfig | null>(null);
@@ -889,7 +891,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     <details className="nx-voice-about"><summary>How voice works</summary>
       <p className="cc-muted cc-small">Talk back and forth using your microphone. Voice uses your account’s shared AI allowance alongside text, photo estimates and transcription.</p>
       <p className="cc-muted cc-small">{intakeInterview ? 'Choose the answers you want to save to your profile after the interview.' : 'Starting sends your microphone audio and saved account context to the voice provider.'}</p>
-      {!intakeInterview && hasCompleteSetup && <p className="cc-muted cc-small">A coach you choose in setup shapes new calls. You decide separately whether to include your saved goal and coaching style each time.</p>}
+      {!intakeInterview && hasCompleteSetup && <p className="cc-muted cc-small">Your AI coach, conversation style and optional pronouns shape new calls. You decide separately whether to include your saved goal and coaching style each time.</p>}
       {allowanceVoice ? <p className="cc-muted cc-small">Talk until you hang up, the call ends after silence, or the provider reaches the safety limit for your available allowance. Any unused part of the hold becomes available again once usage is verified.</p>
         : config && <p className="cc-muted cc-small">Starting reserves ${(config.reservedMicros / 1000000).toFixed(2)} of that allowance while provider usage is checked; this reservation is not an invoice.</p>}
     </details>

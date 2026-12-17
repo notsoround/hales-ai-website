@@ -5,11 +5,18 @@ export const reasons = {
   weight:'Track my weight', energy:'Feel more energized', consistency:'Build a steady routine',
 } as const;
 export type Reason = keyof typeof reasons;
+// Stable wire IDs keep completed profiles and old drafts readable.
+export type Featured = 'roxy' | 'knox';
+export type Engagement = 'coach' | 'spark' | 'partner';
+export const pronouns = {she:'She/her', he:'He/him', they:'They/them'} as const;
 export type Guided = {
+  pronouns?: keyof typeof pronouns;
+  engagement?: Engagement;
+  engagementFor?: Featured;
   reasons?: Reason[];
   step?: string;
   firstName?: string;
-  avatar?: 'jade' | 'sam' | 'sunny' | 'knox' | 'roxy';
+  avatar?: 'jade' | 'sam' | 'sunny' | Featured;
   age?: number;
   heightIn?: number;
   weightLb?: number;
@@ -29,16 +36,30 @@ export const blank: Intake = {
   status: 'not_started', revision: 0, schemaVersion: 1,
   answers: { coachingStyle: null, goal: null, foodsToAvoid: [], dietaryPreferences: [] },
 };
-export const picture = (name: string) => '/cupcake-setup/' + name + '.webp';
-export type TodayTone = CoachingStyle | 'knox' | 'roxy';
+const outfits = {
+  roxy:{coach:'cupcake-coach', spark:'cupcake', partner:'cupcake-partner'},
+  knox:{coach:'matthieu-coach', spark:'matthieu-spark', partner:'matthieu'},
+};
+export const picture = (name:string, mode:Engagement='coach') =>
+  '/cupcake-setup/' + (name==='roxy'||name==='knox' ? outfits[name][mode] : name) + '.webp';
+export const featured = (id?: Guided['avatar']): id is Featured => id==='roxy' || id==='knox';
+export const modeLabels = (id:Featured) => ({
+  coach:'Coach', spark:'Flirt a little', partner:id==='roxy'?'Girlfriend experience':'Boyfriend experience',
+});
+export function engagementMode(g?: Guided): Engagement {
+  return featured(g?.avatar) && g.engagementFor===g.avatar && (g.engagement==='spark'||g.engagement==='partner')
+    ? g.engagement : 'coach';
+}
+export type TodayTone = CoachingStyle | Featured | `${Featured}-${Exclude<Engagement,'coach'>}`;
 export function todayTone(a: Answers): TodayTone | null {
-  const id = a.guided?.avatar;
-  return (id==='knox'||id==='roxy') && a.coachingStyle==='direct' ? id : a.coachingStyle;
+  const id = a.guided?.avatar, mode = engagementMode(a.guided);
+  if (!featured(id) || a.coachingStyle!=='direct') return a.coachingStyle;
+  return mode==='coach' ? id : `${id}-${mode}`;
 }
 
 export const guides = [
-  ['knox', 'Knox', 'Tough love', 'direct', 'You said you’d show up. Here you are. Give me one thing you can do in the next two minutes.'],
-  ['roxy', 'Roxy', 'Sassy', 'direct', 'Oh, we’re waiting for Monday again? Cute. Pick one tiny win for today.'],
+  ['roxy', 'Cupcake', 'Sugar & spice', 'direct', 'Hey, you. I’m in your corner. Your excuses, on the other hand, are on their own. What’s up?'],
+  ['knox', 'Matthieu', 'Tough love', 'direct', 'There you are. Tell me the thing you keep putting off. We’ll make the first move embarrassingly small.'],
   ['jade', 'Jade', 'Gentle', 'gentle', 'Let’s start with one small win. What felt good today?'],
   ['sam', 'Sam', 'Direct', 'direct', 'Pick one meal. Log it now, while it’s fresh.'],
   ['sunny', 'Sunny', 'Practical', 'practical', 'Start with lunch. A photo or a short note works.'],
@@ -48,6 +69,17 @@ export function selectedCoach(profile?: Intake | null): Guide | undefined {
   if (profile?.status !== 'complete') return;
   const a = profile.answers;
   return guides.find(([id,,, style]) => a.guided?.avatar === id && a.coachingStyle === style);
+}
+
+export function coachOpening(guide: Guide, g?: Guided) {
+  const mode = engagementMode(g);
+  if (guide[0]!==g?.avatar || mode==='coach') return guide[4];
+  if (guide[0]==='roxy') return mode==='partner'
+    ? 'Love you. Now give me the unedited version of your day. I’m particularly interested in the plot twist.'
+    : 'Hey, trouble. I’ve got a soft spot for an honest answer. How’s today really going?';
+  return mode==='partner'
+    ? 'Mon amour, come as you are. What’s the one thing you wish someone would take off your plate today?'
+    : 'Look who’s here. I like a little mystery, but I want the truth about your day.';
 }
 
 export const actions = {
@@ -69,7 +101,7 @@ export const reminderHours = {morning: 8, midday: 12, evening: 18};
 export const reminderTimes = {morning: '8 am', midday: 'Noon', evening: '6 pm', none: 'No reminder'};
 export const targetTab = {camera:'snap', type:'chat', talk:'talk', today:'feed'} as const;
 export const order = [
-  'welcome', 'name', 'guide', 'goal', 'age', 'height', 'activity', 'weight',
+  'welcome', 'name', 'guide', 'engagement', 'goal', 'age', 'height', 'activity', 'weight',
   'direction', 'target', 'difference', 'days', 'week', 'meals', 'avoid', 'diet',
   'fridge', 'ideas', 'reminder', 'details', 'notes', 'chat', 'action', 'review',
   'access', 'finish',
@@ -78,6 +110,7 @@ export type Step = typeof order[number];
 
 export function sequence(g: Guided, extra: boolean) {
   return order.filter(step => {
+    if (step === 'engagement') return featured(g.avatar);
     if (step === 'notes') return extra;
     if (step === 'target') return g.direction === 'lose' || g.direction === 'gain';
     if (step === 'difference') return !!g.weightLb && !!g.targetWeightLb && (g.direction === 'lose' || g.direction === 'gain');
@@ -98,7 +131,9 @@ export const stature = (n: number, metric: boolean) => metric
 export function review(a: Answers): [Step, string, string | undefined | null][] {
   const g = a.guided || {}, metric = g.units === 'metric';
   return [
-    ['name','First name',g.firstName], ['guide','Guide',guides.find(t=> t[0] === g.avatar)?.[1]],
+    ['name','First name',g.firstName || 'Add a name'], ['name','Pronouns',g.pronouns ? pronouns[g.pronouns] : 'Optional'],
+    ['guide','Guide',guides.find(t=>t[0]===g.avatar)?.[1] || 'Usual assistant'],
+    ['engagement','Conversation',featured(g.avatar) ? modeLabels(g.avatar)[engagementMode(g)] : undefined],
     ['goal','Focus',a.goal], ['goal','Also here for',g.reasons?.map(id=>reasons[id]).filter(v=>v!==a.goal).join(', ')],
     ['guide','Tone',guides.find(t=>t[0]===g.avatar)?.[2] || a.coachingStyle], ['age','Age',g.age?.toString()],
     ['height','Height',g.heightIn && stature(g.heightIn,metric) || undefined],

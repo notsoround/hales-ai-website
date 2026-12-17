@@ -35,7 +35,8 @@ function installGuidedFixture() {
     const read = intake(owner, body);
     if (body.action === 'intake_get' && window.failFirstReadback && read.intake.status === 'complete') {
       window.failFirstReadback = false;
-      read.intake.answers.guided.firstName = 'Wrong readback';
+      // Everything else matches, but the server response binds the mode to a different guide.
+      read.intake.answers.guided.engagementFor = 'roxy';
     }
     return read;
   };
@@ -49,7 +50,8 @@ const server = await createServer({
     name:'guided-account-fixture',
     configureServer(vite) {
       vite.middlewares.use((request, _response, next) => {
-        if (request.url?.split('?')[0] === '/cupcake/account') {
+        // Exercise the public preview through the real entry, without a signed-in fixture.
+        if (request.url?.split('?')[0] === '/cupcake/account' && request.url !== '/cupcake/account?setup=preview') {
           request.url = request.url.replace('/cupcake/account', '/tests/account-intake-preview.html');
         }
         next();
@@ -101,6 +103,11 @@ const click = name => button(name).click();
 const step = value => dialog.locator('[data-step="' + value + '"]').waitFor();
 const next = async value => { await dialog.locator('footer .gs-next').click(); await step(value); };
 const writes = () => page.evaluate(() => window.accountFixture.requests.filter(r => r.body.action === 'intake_save'));
+const outfit = async (selector, filename) => {
+  const portrait=dialog.locator(selector);
+  assert.equal(await portrait.getAttribute('src'),'/cupcake-setup/'+filename+'.webp');
+  await portrait.evaluate(img=>img.decode());
+};
 const assertBound = request => {
   assert.equal(request.credentials, 'include');
   assert.equal(request.headers['x-cupcake-account-context'], 'acc_synthetic_a');
@@ -116,6 +123,49 @@ async function enterMeasure(value) {
 }
 
 try {
+  const previewRequests=[];
+  const observe=request=>{
+    if (request.method()!=='GET' || new URL(request.url()).pathname.includes('/api/')) previewRequests.push(request.method());
+  };
+  page.on('request',observe);
+  await page.goto(base+'cupcake/account?setup=preview');
+  await step('welcome');
+  assert.equal(await button('Cupcake').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-lead img','cupcake');
+  await click('Meal scan');
+  await click('Avocado');
+  assert.equal(await button('Avocado').getAttribute('aria-pressed'),'true');
+  await click('Matthieu');
+  assert.equal(await button('Matthieu').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-lead img','matthieu');
+  await click('Get started');
+  await dialog.getByLabel('First name').fill('Preview only');
+  await click('They/them');
+  await next('guide');
+  assert.equal(await button(/^Matthieu/).getAttribute('aria-pressed'),'false','welcome samples do not select a coach');
+  await click(/^Cupcake/);
+  await next('engagement');
+  assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
+  await click('Girlfriend experience');
+  assert.equal(await button('Girlfriend experience').getAttribute('aria-pressed'),'true');
+  await next('goal');
+  await click(/Log my meals/);
+  await next('age');
+  await next('height');
+  await outfit('.cmp-portrait img','cupcake-partner');
+  await page.reload();
+  await click('Get started');
+  assert.equal(await dialog.getByLabel('First name').inputValue(),'');
+  assert.equal(await button('They/them').getAttribute('aria-pressed'),'false');
+  await next('guide');
+  await click(/^Cupcake/);
+  await next('engagement');
+  assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-outfit img[data-active=true]','cupcake-coach');
+  assert.deepEqual(previewRequests,[]);
+  assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('synthetic-intake-server:'))),[]);
+  page.off('request',observe);
+
   await open();
   const settings = await openAccountSettings(page);
   const group = settings.locator('.cc-settings-group').filter({has:page.getByText('Personal setup',{exact:true})});
@@ -124,11 +174,22 @@ try {
   await step('welcome');
   await click('Get started');
   await dialog.getByLabel('First name').fill('Casey');
+  await click('He/him');
+  assert.equal(await button('He/him').getAttribute('aria-pressed'),'true');
+  await click('He/him');
+  assert.equal(await button('He/him').getAttribute('aria-pressed'),'false');
+  await click('She/her');
   await next('guide');
-  await click(/Knox/);
-  await dialog.getByText(/You said you’d show up/).waitFor();
-  await click(/Roxy/);
-  await dialog.getByText(/waiting for Monday/).waitFor();
+  assert.doesNotMatch(await dialog.innerText(),/\b(Knox|Roxy)\b/);
+  assert.equal(await dialog.locator('.gs-portraits [aria-pressed="true"]').count(),0);
+  await click(/^Matthieu/);
+  await dialog.locator('.gs-quote').filter({hasText:/There you are/}).waitFor();
+  await click(/^Cupcake/);
+  await dialog.locator('.gs-quote').filter({hasText:/Hey, you/}).waitFor();
+  await next('engagement');
+  assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
+  await click('Girlfriend experience');
+  await click('Back');
   await click(/Sunny/);
   await next('goal');
   assert.equal(await button('Continue').isDisabled(), true);
@@ -155,10 +216,14 @@ try {
   assert.equal(draft.body.status, 'draft');
   assert.equal(draft.body.answers.guided.step, 'age');
   assert.equal(draft.body.answers.coachingStyle, 'practical');
+  assert.equal(draft.body.answers.guided.pronouns, 'she');
+  assert.equal(draft.body.answers.guided.engagement,undefined);
+  assert.equal(draft.body.answers.guided.engagementFor,undefined);
 
   await open('syntheticOwner=B&setup=personal');
   await click('Get started');
   assert.equal(await dialog.getByLabel('First name').inputValue(), '');
+  assert.equal(await button('She/her').getAttribute('aria-pressed'),'false');
   assert.equal((await writes()).length, 0);
   await open('setup=personal');
   await click('Resume setup');
@@ -166,6 +231,7 @@ try {
   assert.ok(!new URL(page.url()).searchParams.has('setup'));
   await enterMeasure('36');
   await next('height');
+  await outfit('.cmp-portrait img','sunny');
   await click('cm');
   await enterMeasure('175');
   await next('activity');
@@ -216,14 +282,33 @@ try {
   await next('notes');
   await click('Use leftovers.');
   await next('chat');
+  await outfit('.gs-chat .gs-face img','sunny');
   await click('What if I miss a day?');
   await next('action');
   await click('Explore my day');
   await next('review');
   await button(/Also here for.*Move more often/).waitFor();
   await click(/First name/);
+  assert.equal(await button('She/her').getAttribute('aria-pressed'),'true');
   await dialog.getByLabel('First name').fill('Case');
   await click('Back to review');
+  await click(/Guide.*Sunny/);
+  await click(/^Matthieu/);
+  await next('engagement');
+  assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
+  await click('Boyfriend experience');
+  await next('review');
+  await click(/Boyfriend experience/);
+  await step('engagement');
+  assert.equal(await button('Boyfriend experience').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-outfit img[data-active=true]','matthieu');
+  await click('Flirt a little');
+  await next('review');
+  await button(/Flirt a little/).waitFor();
+  await click(/^Height/);
+  await step('height');
+  await outfit('.cmp-portrait img','matthieu-spark');
+  await next('review');
   assert.equal((await writes()).length, 0);
 
   await page.evaluate(() => { window.failFirstReadback = true; });
@@ -246,12 +331,14 @@ try {
   assert.equal(completed.expectedRevision, 1);
   assert.equal(completed.confirmed, true);
   assert.equal(completed.status, 'complete');
-  assert.deepEqual(completed.answers, {goal:'Log my meals', coachingStyle:'practical', foodsToAvoid:['Dairy'],
-    dietaryPreferences:['Quick to cook','Intermittent fasting','Raw food','Keto'], guided:{reasons:['meals','movement'],firstName:'Case', avatar:'sunny', age:36, heightIn:68.9,
+  assert.deepEqual(completed.answers, {goal:'Log my meals', coachingStyle:'direct', foodsToAvoid:['Dairy'],
+    dietaryPreferences:['Quick to cook','Intermittent fasting','Raw food','Keto'], guided:{reasons:['meals','movement'],firstName:'Case', pronouns:'she',
+      avatar:'knox', engagement:'spark', engagementFor:'knox', age:36, heightIn:68.9,
       activity:'light', units:'imperial', weightLb:177.4, direction:'lose', targetWeightLb:170.3, days:5,
       meals:['lunch','dinner'], mealIdea:'salad', reminder:'evening', notes:'Use leftovers.', firstAction:'today'}});
   await next('finish');
   await dialog.getByRole('heading', {name:/all set, Case/}).waitFor();
+  await outfit('.gs-hero','matthieu-spark');
   await dialog.locator('.gs-burst svg').waitFor();
   const tick = dialog.locator('.gs-burst path');
   const confetti = dialog.locator('.gs-burst i').first();
@@ -270,6 +357,10 @@ try {
   await open('setup=personal');
   await click('Get started');
   assert.equal(await dialog.getByLabel('First name').inputValue(), 'Case');
+  await next('guide');
+  await next('engagement');
+  assert.equal(await button('Flirt a little').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-outfit img[data-active=true]','matthieu-spark');
   assert.equal((await writes()).length, 0);
 
   // A return marker opens the status view. It cannot grant access or initiate checkout.
@@ -311,7 +402,7 @@ try {
     assert.deepEqual(r.body, action === 'billing_status' ? {action} : {action, confirmed:true});
   }
   assert.deepEqual(errors, []);
-  console.log('PASS ' + engine.name() + ' guided account setup, isolation, draft, failed verification, replay and simulated billing');
+  console.log('PASS ' + engine.name() + ' preview, guided account setup, optional pronouns, isolated draft, mode review, failed verification, replay and simulated billing');
 } catch (error) {
   console.error('Synthetic page:', errors, (await page.locator('body').innerText()).slice(-740));
   throw error;
