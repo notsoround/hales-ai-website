@@ -169,7 +169,7 @@ async function check(browser, origin, width, height) {
     for (const [name,mode,filename] of [
       ['sam','coach','sam'], ['sunny','coach','sunny'],
       ['knox','coach','matthieu-coach'], ['knox','spark','matthieu-spark'], ['knox','partner','matthieu'],
-      ['roxy','coach','cupcake-tennis'], ['roxy','spark','cupcake-lilac'], ['roxy','partner','cupcake-morning'],
+      ['roxy','coach','cupcake-tennis-v2'], ['roxy','spark','cupcake-lilac-v2'], ['roxy','partner','cupcake-morning-v2'],
       ['jade','partner','jade-partner'], ['jade','spark','jade-spark'],
       ['miles','coach','miles-coach'], ['miles','spark','miles-spark'], ['miles','partner','miles-partner'],
       ['belle','coach','cupcake-coach'], ['belle','spark','cupcake'], ['belle','partner','cupcake-partner'],

@@ -124,12 +124,63 @@ try{
     await fresh.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
   }
   const newBrowser=await context(),fresh=newBrowser.page;
+  const phoneCalls=[];
+  const blankPhone={revision:0,maskedPhone:null,approved:false,approvedAt:null,revokedAt:null,
+    verifiedAt:null,eligible:false,consentVersion:'cupcake-phone-v1'};
+  let phone=blankPhone, conflict=false;
+  await fresh.exposeFunction('syntheticPhoneServer',(owner,body)=>{
+    assert.equal(owner,B);
+    phoneCalls.push(body);
+    if(body.action==='phone_contact_get')return ok({contact:phone});
+    if(conflict){conflict=false;return fail(409,'phone_contact_changed');}
+    assert.equal(body.expectedRevision,phone.revision);
+    const revision=phone.revision+1;
+    switch(body.action) {
+      case 'phone_contact_save':
+        assert.match(body.phone,/^\+1202555012[34]$/);
+        phone={...blankPhone,revision,maskedPhone:'•••• '+body.phone.slice(-4)};break;
+      case 'phone_call_consent':
+        assert.equal(body.consentVersion,blankPhone.consentVersion);
+        phone={...phone,revision,approved:body.approved,approvedAt:body.approved?now:null,revokedAt:body.approved?null:now,eligible:false,verifiedAt:null};break;
+      case 'phone_contact_remove':phone={...blankPhone,revision};break;
+      default:throw Error('Unexpected phone operation');
+    }
+    return ok({contact:phone});
+  });
   await register(fresh);
+  await fresh.getByText('Free pilot access. No payment method needed.').waitFor();
   await fresh.evaluate(()=>{window.accountFixture.failSignIn=true;});await fresh.getByRole('button',{name:'Create account and accept',exact:true}).click();
   await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).waitFor();assert.equal(await fresh.getByRole('heading',{name:'You’re connected',exact:true}).count(),0);assert.equal(await fresh.getByRole('button',{name:'Create account and accept',exact:true}).count(),0);assert.equal(await fresh.getByLabel('Your password',{exact:true}).inputValue(),'');assert.equal(await fresh.getByLabel('Created account email',{exact:true}).inputValue(),'b@example.invalid');await fresh.getByText(/If you need recovery, leave this invitation/).waitFor();
   await fresh.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).click();await fresh.getByRole('heading',{name:'You’re connected',exact:true}).waitFor();
   const signupRequests=await fresh.evaluate(()=>window.accountFixture.requests);assert.equal(signupRequests.filter(item=>item.route==='invitations/redeem').length,1);assert.equal(signupRequests.filter(item=>item.route==='sign-in').length,2);await safe(fresh);
   console.log('PASS: confirmed signup with failed sign-in clears password, offers sign-in/recovery and retries sign-in without redeeming again');
+  const contact=fresh.getByRole('region',{name:'Optional phone check-ins'});
+  const phoneButton=name=>contact.getByRole('button',{name,exact:true});
+  const field=contact.getByLabel('Mobile number',{exact:true});
+  await field.waitFor();
+  for(const width of [320,390,1280]){
+    await fresh.setViewportSize({width,height:width===320?640:844});
+    assert.equal(await fresh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await fresh.screenshot({path:'/tmp/cupcake-invitation-evidence/phone-'+engine.name()+'-'+width+'.png',fullPage:true,animations:'disabled'});
+  }
+  await fresh.setViewportSize({width:390,height:844});
+  await field.fill('123');
+  await phoneButton('Save number').click();
+  await contact.getByRole('alert').waitFor();
+  assert.ok(phoneCalls.every(({action})=>action==='phone_contact_get'));
+  await field.fill('+1 (202) 555-0123');
+  await phoneButton('Save number').click();
+  await contact.getByText('•••• 0123').waitFor();
+  const approve=phoneButton('Approve phone check-ins');
+  assert.ok(await approve.isDisabled());
+  await contact.getByRole('checkbox').check();
+  assert.equal(phoneCalls.at(-1).action,'phone_contact_save');
+  await approve.click();
+  await contact.getByText('Verification pending').waitFor();
+  await contact.getByText('Private verification details').click();
+  await contact.getByText(B,{exact:true}).waitFor();
+  await phoneButton('Continue to setup').click();
+  console.log('PASS: free invite signup, separate masked phone save and explicit approval before independent verification');
   const setup = page => page.getByRole('form', {name:'Optional personal setup'});
   const writes = page => page.evaluate(() => window.accountFixture.requests.filter(item => item.body.action === 'intake_save'));
   await fresh.getByRole('dialog',{name:'Guided setup'}).getByRole('button',{name:'Quick setup'}).click();
@@ -166,6 +217,42 @@ try{
   assert.equal(await fresh.evaluate(() => window.accountFixture.micRequests), 0);
   assert.equal(grantCount,3);
   const settings = await openAccountSettings(fresh);
+  await settings.getByText('Phone check-ins',{exact:true}).click();
+  await contact.getByText('Verification pending').waitFor();
+  await phoneButton('Change number').click();
+  await field.fill('+12025550124');
+  conflict=true;
+  await phoneButton('Save new number').click();
+  await contact.getByText(/phone settings changed elsewhere/).waitFor();
+  await phoneButton('Reload phone settings').click();
+  await phoneButton('Change number').click();
+  await field.fill('+12025550124');
+  await phoneButton('Save new number').click();
+  await contact.getByText('•••• 0124').waitFor();
+  assert.ok(await approve.isDisabled());
+  await contact.getByRole('checkbox').check();
+  await approve.click();
+  await contact.getByText('Verification pending').waitFor();
+  // Simulate the separate coordinator's verification. No app action can verify or place a call.
+  phone={...phone,verifiedAt:now,eligible:true,revision:phone.revision+1};
+  await settings.getByText('Phone check-ins',{exact:true}).click();
+  await contact.waitFor({state:'detached'});
+  await settings.getByText('Phone check-ins',{exact:true}).click();
+  await contact.getByText('Eligible for calls').waitFor();
+  await phoneButton('Revoke call permission').click();
+  await contact.getByText(/Permission revoked/).waitFor();
+  assert.equal(phone.verifiedAt,null);
+  await phoneButton('Remove number').click();
+  await phoneButton('Keep number').click();
+  await phoneButton('Remove number').click();
+  await phoneButton('Remove and turn off calls').click();
+  await field.waitFor();
+  assert.equal(phone.maskedPhone,null);
+  assert.ok(await fresh.evaluate(()=>![...Object.values(localStorage),...Object.values(sessionStorage)].join().includes('202555012')));
+  const phoneRequests=await fresh.evaluate(()=>window.accountFixture.requests.filter(item=>(item.body.action?.startsWith('phone_contact_')||item.body.action==='phone_call_consent')));
+  assert.ok(phoneRequests.length>0 && phoneRequests.every(req=>req.headers['x-cupcake-account-context']===B));
+  assert.deepEqual(phoneCalls.filter(c=>c.action==='phone_call_consent').map(c=>c.approved),[true,true,false]);
+  console.log('PASS: account-bound phone settings, edit conflict, new number reset, verified status, revoke and confirmed removal');
   const group = settings.locator('.cc-settings-group').filter({has:fresh.getByText('Personal setup',{exact:true})});
   if (!await group.evaluate(details => details.open)) await group.locator('summary').click();
   await group.getByRole('button',{name:'Review my preferences'}).click();
@@ -178,6 +265,9 @@ try{
     const {context:ctx,page}=await context();
     await register(page);
     await page.getByRole('button',{name:'Create account and accept',exact:true}).click();
+    await page.getByText(/Phone settings are unavailable/).waitFor();
+    await page.getByRole('button',{name:'Skip for now',exact:true}).click();
+    assert.ok(await page.evaluate(()=>window.accountFixture.requests.every(item=>!(item.body.action?.startsWith('phone_contact_')||item.body.action==='phone_call_consent')||item.body.action==='phone_contact_get')));
     await page.getByRole('dialog',{name:'Guided setup'}).getByRole('button',{name:'Quick setup'}).click();
     await setup(page).getByRole('button',{name:'Meals'}).click();
     if (mode==='skip') await setup(page).getByRole('button',{name:'Skip for now'}).click();

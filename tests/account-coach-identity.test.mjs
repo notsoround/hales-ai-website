@@ -107,7 +107,7 @@ try {
   await toMode();
   await pressed('Coach');
   await pressed('Girlfriend experience',false);
-  await activeOutfit('cupcake-tennis');
+  await activeOutfit('cupcake-tennis-v2');
   await pick('Flirt a little');
   await pick('Close setup');
   assert.equal((await writes()).length,0);
@@ -117,15 +117,15 @@ try {
   await screen('switch');
   await toMode();
   await pressed('Coach');
-  await activeOutfit('cupcake-tennis');
+  await activeOutfit('cupcake-tennis-v2');
   const sample=modal.locator('.gs-scene');
   const baseSample=await sample.innerText();
   await pick('Flirt a little');
-  await activeOutfit('cupcake-lilac');
+  await activeOutfit('cupcake-lilac-v2');
   const flirtySample=await sample.innerText();
   assert.notEqual(baseSample,flirtySample);
   await pick('Girlfriend experience');
-  await activeOutfit('cupcake-morning');
+  await activeOutfit('cupcake-morning-v2');
   await pressed('Girlfriend experience');
   await pressed('Flirt a little',false);
   const partnerSample=await sample.innerText();
@@ -133,7 +133,7 @@ try {
   assert.notEqual(flirtySample,partnerSample);
   await pick('Try another line');
   await modal.getByText('“I took that walk.”',{exact:true}).waitFor();
-  await activeOutfit('cupcake-morning');
+  await activeOutfit('cupcake-morning-v2');
   assert.notEqual(partnerSample,await sample.innerText());
   await pressed('Girlfriend experience');
   await pick('Try another line');
@@ -144,7 +144,7 @@ try {
   await modal.waitFor({state:'detached'});
   assert.equal(await panel.getByLabel('Message Cupcake').inputValue(),'Unsent draft');
   await panel.locator('.nx-chat-empty').filter({hasText:/Love you\./}).waitFor();
-  await headerOutfit('cupcake-morning');
+  await headerOutfit('cupcake-morning-v2');
   const saved=await writes();
   assert.equal(saved.length,1);
   assert.equal(saved[0].headers['x-cupcake-account-context'],'acc_synthetic_a');
@@ -192,7 +192,7 @@ try {
   await page.setViewportSize({width:320,height:568});
   await page.goto(base+'cupcake/account?tab=talk');
   await panel.getByRole('heading',{name:'Live voice with Cupcake'}).waitFor();
-  await headerOutfit('cupcake-morning');
+  await headerOutfit('cupcake-morning-v2');
   assert.equal(await consent.isChecked(),false);
   await screen('talk');
   await consent.check();
@@ -207,10 +207,10 @@ try {
   await toMode();
   await pressed('Girlfriend experience');
   await pick('Coach');
-  await activeOutfit('cupcake-tennis');
+  await activeOutfit('cupcake-tennis-v2');
   await pick('Save Cupcake as my coach');
   await modal.waitFor({state:'detached'});
-  await headerOutfit('cupcake-tennis');
+  await headerOutfit('cupcake-tennis-v2');
   assert.equal(await consent.isChecked(),false);
   const plain=(await writes())[0].body.answers.guided;
   assert.equal(plain.avatar,'roxy');

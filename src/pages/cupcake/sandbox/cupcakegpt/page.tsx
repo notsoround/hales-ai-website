@@ -9,6 +9,7 @@ import type { LiveVoiceQuoteState, VoiceSession } from '../../../../components/c
 import { feedRequest, feedCoverage, phoneOutcomesAvailable } from '../../../../components/cupcake/feedApi';
 import { personalAssistantName, useAssistantDocumentBrand } from '../../../../components/cupcake/assistantBrand';
 import { AccountControls, AccountSessionGate } from '../../../../components/cupcake/AccountSessionGate';
+import { PhoneContactSettings } from '../../../../components/cupcake/PhoneContact';
 import CupcakeSettings, { SettingsGroup } from '../../../../components/cupcake/CupcakeSettings';
 import { AccountSelfExport } from '../../../../components/cupcake/AccountSelfExport';
 import { AccountClosureControls } from '../../../../components/cupcake/AccountClosureControls';
@@ -638,6 +639,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         {intake.profile ? <button className="cc-secondary" onClick={() => {setReviewInterview(undefined); setSetupOpen(true); setSettingsCloseReq(n => n + 1);}}>{intake.profile.status === 'complete' ? 'Review my preferences' : intake.profile.status === 'draft' ? 'Continue setup' : 'Personalize Cupcake'}</button> :
           <button className="cc-secondary" onClick={intake.reload}>Retry loading preferences</button>}
       </SettingsGroup>}
+      {ACCOUNT_SESSIONS&&accountIdentity&&<PhoneContactSettings generation={sessionSnapshot().generation} closeRequest={sharingCloseReq}/>}
       <SettingsGroup title="Appearance"><AssistantAppearanceSettings {...appearance}/>{ACCOUNT_SESSIONS&&<AccountSchemeSettings choice={schemeChoice} onChange={setSchemeChoice}/>}{!ACCOUNT_SESSIONS&&<AccentHeatToggle heat={accentHeat} onChange={setAccentHeat}/>}</SettingsGroup>
       {ACCOUNT_SESSIONS&&accountIdentity&&<SettingsGroup id="settings-sharing" title="Sharing & Reports" openRequest={sharingOpenReq} closeRequest={sharingCloseReq} onToggle={open=>setSharingMounted(open)}>{sharingMounted&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>{setTab('feed');setSharingMounted(false);setSharingCloseReq(n=>n+1);setSettingsCloseReq(n=>n+1);}}/></SectionBoundary>}</SettingsGroup>}
       {accountIdentity&&<><SettingsGroup title="Account & security">{ACCOUNT_SESSIONS&&<AiAllowanceBar/>}<AccountControls identity={accountIdentity} assistantName={assistantName} includePrivacy={false}/></SettingsGroup><SettingsGroup title="Download my data"><AccountSelfExport/></SettingsGroup><SettingsGroup title="Close account access" danger><AccountClosureControls identity={accountIdentity}/></SettingsGroup></>}
