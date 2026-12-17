@@ -6,6 +6,7 @@ import GuidedSetup from './onboarding/GuidedSetup';
 import { targetTab } from './onboarding/model';
 import { PhoneContact } from './PhoneContact';
 import { FirstVisitSetup } from './FirstVisitSetup';
+import { TestFlightHandoff } from './TestFlightHandoff';
 
 type Persona = 'cupcake'|'matthieu';
 type Preview = {invitation:{id:string;coach_name:string;email_hint:string;expires_at:number;persona:Persona;self_signup?:boolean};disclosure:{version:string;text:string}};
@@ -13,7 +14,8 @@ const validToken = /^ci_[A-Za-z0-9_-]{43}$/;
 const message = (reason:unknown) => reason instanceof Error ? reason.message : 'The invitation could not be confirmed.';
 
 export function AccountInvitationEntry({token,identity,checking,onClose}:{token:string;identity:AccountIdentity|null;checking:boolean;onClose:()=>void}) {
-  const [preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const [verified,setVerified]=useState<{token:string;preview:Preview}|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const preview=verified?.token===token?verified.preview:null;
   const [existing,setExisting]=useState(false),[email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState('');
   const [persona,setPersona]=useState<Persona|''>(''),[consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[complete,setComplete]=useState(false);
   const [createdEmail,setCreatedEmail]=useState<string|null>(null);
@@ -41,7 +43,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
         ||(value.invitation.self_signup===true ? value.invitation.email_hint!=='' : !value.invitation.email_hint)
         ||!Number.isFinite(value.invitation.expires_at)||value.invitation.expires_at<=Date.now()/1000
         ||!['cupcake','matthieu'].includes(value.invitation.persona)||!value.disclosure?.version||!value.disclosure.text)throw Error('The invitation details were not confirmed.');
-      if(alive)setPreview(value);
+      if(alive)setVerified({token,preview:value});
     }).catch(reason=>{if(alive)setError(message(reason));}).finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;};
   },[token,checking]);
@@ -70,7 +72,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
       if(selfSignup&&(code==='invitation_conflict'||code==='invitation_sign_in_required')){
         setError('Couldn’t create this account. If you already use Cupcake, sign in separately.');
       }else if(selfSignup&&(code==='invitation_unavailable'||code==='invitation_limit')){
-        setPreview(null);
+        setVerified(null);
         setError('This link can’t accept more signups. Ask for a new invitation.');
       }else{
         if(code==='invitation_sign_in_required')setExisting(true);
@@ -103,7 +105,9 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
           <p>You’re already signed in. This invitation is for new accounts. Your account hasn’t changed.</p>
           <button className="cc-primary" disabled={busy} onClick={onClose}>Open my Cupcake</button>
           <button className="cc-text-button" disabled={busy} onClick={()=>void signOut()}>Sign out to create a new account</button>
-        </> : <form onSubmit={event=>void submit(event)} aria-label="Create a free Cupcake account">
+        </> : <TestFlightHandoff token={token} expiresAt={expires}
+          eligible={!checking && !loading && !busy && !error && !existing && !sessionSnapshot().identity && !sessionSnapshot().transient}>
+          <form onSubmit={event=>void submit(event)} aria-label="Create a free Cupcake account">
           <label className="cc-label">Your name
             <input autoComplete="name" required maxLength={100} value={name} onChange={event=>setName(event.target.value)} disabled={busy} />
           </label>
@@ -138,7 +142,8 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
             {busy?'Creating your account…':'Create free account'} <ArrowRight size={19} aria-hidden="true"/>
           </button>
           <button type="button" className="cc-text-button" disabled={busy} onClick={onClose}>Already have an account? Sign in</button>
-        </form>}
+          </form>
+        </TestFlightHandoff>}
         {error&&<p role="alert">{error}</p>}
       </section>
     </main>;

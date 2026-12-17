@@ -87,11 +87,12 @@ async function safe(page){
   for(const request of state.requests){assert.equal(request.credentials,'include');assert.equal(request.headers['x-cupcake-key'],undefined);assert.equal(request.headers.authorization,undefined);if(request.route.startsWith('health/')){assert.equal(request.headers['x-cupcake-request'],'account');assert.equal(request.headers['x-cupcake-account-context'],'acc_synthetic_a');assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}}
   await noCredentialSaved(page);
 }
+const nativeUA=profiles['iPhone 13'].userAgent.replace(/Version\/.*/,'Mobile/15E148 CupcakeNative/0.6.0');
 async function invitationOnIPhone(mode) {
   const ua = profiles['iPhone 13'].userAgent;
   const context=await browser.newContext({
     viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
-    userAgent:mode==='embedded' ? ua.replace(/Version\/.*/,'Mobile/15E148') : ua,
+    userAgent:mode==='native' ? nativeUA : mode==='embedded' ? ua.replace(/Version\/.*/,'Mobile/15E148') : ua,
   });
   try {
     await context.route('**/*',route=>{
@@ -151,7 +152,11 @@ async function invitationOnIPhone(mode) {
     await panel.locator('summary').click();
     assert.match(await panel.innerText(),/Apple Health is optional/);
     assert.equal(await panel.locator('a').count(),0);
-    assert.equal(await panel.locator('ol').count(),mode==='installed'?0:1);
+    assert.equal(await panel.locator('ol').count(),mode==='installed'||mode==='native'?0:1);
+    if (mode==='native') {
+      assert.match(await panel.innerText(),/tap Health in Cupcake/);
+      assert.doesNotMatch(await panel.innerText(),/Safari|Add to Home Screen|separate Cupcake Health/);
+    }
     if (mode==='embedded'||mode==='extra') {
       await panel.getByRole('button',{name:'Copy app link'}).click();
       if(mode==='extra') assert.equal(await panel.getByRole('textbox').inputValue(),clean);
@@ -171,8 +176,27 @@ async function invitationOnIPhone(mode) {
 }
 
 try{
-  for (const mode of ['safari','embedded','installed','extra']) await invitationOnIPhone(mode);
-  console.log('PASS: four iPhone signup contexts preserve clean install metadata, opt-in Health guidance and independent skip');
+  for (const mode of ['safari','embedded','installed','extra','native']) await invitationOnIPhone(mode);
+  console.log('PASS: five iPhone signup contexts preserve clean install metadata, opt-in Health guidance and independent skip');
+  const native=await open('/cupcake/account?assistant=cupcake',{userAgent:nativeUA,viewport:{width:320,height:700}});
+  await login(native.page);
+  await openAccountSettings(native.page);
+  await native.page.locator('.cc-settings-group > summary').filter({hasText:'Connections'}).click();
+  const nativeHealth=native.page.getByRole('region',{name:'Apple Health connection',exact:true});
+  const nativeLink=nativeHealth.getByRole('link',{name:'Open Health in Cupcake',exact:true});
+  await nativeLink.waitFor();
+  assert.equal(await nativeLink.getAttribute('href'),'ai.hales.cupcake.health.preview.ios:/connect');
+  assert.equal(await nativeLink.getAttribute('referrerpolicy'),'no-referrer');
+  assert.ok((await nativeLink.boundingBox()).height>=44);
+  assert.match(await nativeHealth.innerText(),/same Cupcake email/);
+  assert.doesNotMatch(await native.page.locator('.nx-connect').innerText(),/Safari|Home Screen|public download|I have the iPhone app|Health Auto Export/i);
+  assert.equal(await nativeHealth.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  assert.equal(await native.page.evaluate(()=>window.accountFixture.requests.some(r=>r.route.startsWith('native/')||r.route.startsWith('health/devices/'))),false);
+  await nativeHealth.getByText('Other export options',{exact:true}).click();
+  await nativeHealth.getByRole('region',{name:'Health Auto Export'}).waitFor();
+  await safe(native.page);
+  await native.context.close();
+  console.log('PASS: native Cupcake offers Health directly without install prompts or automatic connection requests');
   const matt=await open('/cupcake/account');
   const defaultAccountMetadata=async()=>{
     assert.equal(await matt.page.locator('link[rel="manifest"]').count(),0);
@@ -325,4 +349,4 @@ try{
   assert.deepEqual(outside,[]);assert.ok(requests.every(row=>['health/devices/create','health/devices/list','health/devices/revoke','health/sync','health/cgm/latest','native/health/sync'].includes(row.route)));
   console.log('PASS: wrong account echo locks before exposing a credential; all traffic is synthetic and no upload route is called');
 }finally{await browser.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}
-console.log('PASS: 11 synthetic iPhone installation and Apple Health Settings scenarios');
+console.log('PASS: synthetic iPhone installation and Apple Health Settings scenarios');

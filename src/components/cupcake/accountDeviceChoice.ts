@@ -12,6 +12,11 @@ export function detectPlatform(): BrowserPlatform {
   return 'desktop';
 }
 
+// Display hint only. The app's user agent cannot establish a session or grant Health access.
+export function isNativeIPhone() {
+  return detectPlatform() === 'ios' && /(?:^|\s)CupcakeNative\/\d+\.\d+\.\d+(?:\s|$)/.test(navigator.userAgent);
+}
+
 export function readDeviceChoice(): DeviceChoice | null {
   try {
     const value = personalStorage('localStorage').getItem(KEY);

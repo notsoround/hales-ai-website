@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Share } from 'lucide-react';
 import { ACCOUNT_INSTALL_URL, CUPCAKE_ACCOUNT_INSTALL_URL, accountInstallIcon, CUPCAKE_ACCOUNT_INSTALL_ICON, isCupcakeAccountInstall, isInstalledApp, isMatthieuAccountInstall } from './accountInstall';
-import { detectPlatform } from './accountDeviceChoice';
+import { detectPlatform, isNativeIPhone } from './accountDeviceChoice';
 import { readAccountPersonaCache } from './assistantAppearance';
 
 function accountHomeScreenBrand() {
@@ -72,7 +72,8 @@ function CopyInstallURL({url}:{url:string}) {
 
 export function FirstVisitIPhone() {
   if (detectPlatform() !== 'ios') return null;
-  const standalone = isInstalledApp();
+  const native = isNativeIPhone();
+  const standalone = native || isInstalledApp();
   const matthieu = isMatthieuAccountInstall();
   const name = matthieu ? 'Matthieu' : 'Cupcake';
   const url = matthieu ? ACCOUNT_INSTALL_URL : CUPCAKE_ACCOUNT_INSTALL_URL;
@@ -91,8 +92,12 @@ export function FirstVisitIPhone() {
         {(!safari || !clean) && <CopyInstallURL url={url}/>}
         <SafariInstructions name={name}/>
       </>}
-      <p><strong>Apple Health is optional.</strong> Direct sync requires the separate Cupcake Health app and your permission. It’s in private testing.</p>
-      <p>Already have Cupcake Health? After setup, go to <strong>Settings → Connections → Apple Health</strong> in Cupcake.</p>
+      {native
+        ? <p><strong>Apple Health is optional.</strong> After setup, tap <strong>Health</strong> in Cupcake. Choose what to read, then review the records before sending them to your account.</p>
+        : <>
+          <p><strong>Apple Health is optional.</strong> Direct sync requires the separate Cupcake Health app and your permission. It’s in private testing.</p>
+          <p>Already have Cupcake Health? After setup, go to <strong>Settings → Connections → Apple Health</strong> in Cupcake.</p>
+        </>}
     </div>
   </details>;
 }
