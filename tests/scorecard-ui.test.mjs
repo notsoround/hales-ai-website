@@ -5,6 +5,8 @@ import ts from 'typescript';
 import * as personalOutcomeDraft from '../src/components/cupcake/personalOutcomeDraft.ts';
 import { LibraryApprovalCancelled } from '../src/components/cupcake/libraryApproval.ts';
 import * as appUpdate from '../src/components/cupcake/appUpdate.ts';
+import * as receiptNavigation from '../src/components/cupcake/receiptNavigation.ts';
+import * as presentationText from '../src/components/cupcake/presentationText.ts';
 import * as dashboardModel from '../src/components/cupcake/dashboardModel.ts';
 import * as dataState from '../src/components/cupcake/dataState.ts';
 
@@ -43,7 +45,9 @@ function surface(file, props, { api = async () => { throw Error('Unexpected API 
     exports: {}, Error, Date: FixtureDate, Intl, URL, URLSearchParams, setInterval, clearInterval,
     location: { search: '', href: 'https://fixture.invalid/cupcake' }, history: { replaceState() {} },
     require(name) {
-      if (name === 'react') return hooks;
+      if (name === 'react') return { ...hooks, useLayoutEffect: hooks.useEffect };
+      if (name === './receiptNavigation') return receiptNavigation;
+      if (name === './presentationText') return presentationText;
       if (name === 'react/jsx-runtime') return { jsx: node, jsxs: node, Fragment: 'fragment' };
       if (name === 'lucide-react') return new Proxy({}, { get: () => emptyComponent });
       if (name === './WeightHistoryConnected') return { WeightHistoryConnected: emptyComponent };
