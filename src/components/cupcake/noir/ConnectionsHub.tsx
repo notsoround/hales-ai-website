@@ -4,13 +4,20 @@ import { HealthUploadCheck } from '../NativeHealthControls';
 import { AccountBankConnection } from '../AccountBankConnection';
 import { AndroidInstallInstructions } from '../AccountInstallInstructions';
 import { isInstalledApp } from '../accountInstall';
-import { detectPlatform, type DeviceChoice } from '../accountDeviceChoice';
+import { detectPlatform, isNativeIPhone, type DeviceChoice } from '../accountDeviceChoice';
 import './connections.css';
 import './noir-connect.css';
 
 type Row = { key: string; icon: ReactNode; title: string; note: string; detail: ReactNode };
 
 function IPhoneHealthSetup({ onIPhone, exporter }: { onIPhone: boolean; exporter: ReactNode }) {
+  if (isNativeIPhone()) return <section id="account-health-connection" tabIndex={-1} className="nx-iphone-health" aria-label="Apple Health connection">
+    <p className="nx-connect-note">For a smart scale, allow its app to write weight to Apple Health. Check that your latest reading appears there.</p>
+    <p>Tap Health in Cupcake to preview your records. If asked to sign in again, use the same Cupcake email. Check the account before each upload.</p>
+    <a className="nx-connect-cta" href="ai.hales.cupcake.health.preview.ios:/connect" rel="noreferrer" referrerPolicy="no-referrer">Open Health in Cupcake</a>
+    <HealthUploadCheck source="ios_healthkit"/>
+    <details className="nx-connect-steps"><summary>Other export options</summary>{exporter}</details>
+  </section>;
   return <section id="account-health-connection" tabIndex={-1} className="nx-iphone-health" aria-label="Apple Health connection">
     <h3>Cupcake Health <span className="nx-connect-badge">iOS 17+</span></h3>
     <p className="nx-connect-note">For testers who already have the iPhone app. No public download yet. No paid exporter needed.</p>
@@ -33,10 +40,11 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
   choice: DeviceChoice; onChoice: (value: DeviceChoice) => void; openRequest: number;
 }) {
   const [browserPlatform] = useState(detectPlatform);
+  const native = isNativeIPhone();
   const [narrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
-  const platform = choice === 'auto' ? browserPlatform : choice;
+  const platform = native || choice === 'auto' ? browserPlatform : choice;
   const androidFirst = platform === 'android';
-  const firstInstall = androidFirst ? 'install-android' : 'install-ios';
+  const firstInstall = native ? 'apple-health' : androidFirst ? 'install-android' : 'install-ios';
   const firstHealth = androidFirst ? 'health-connect' : 'apple-health';
   const standalone = isInstalledApp();
   const startOpen = (key: string) => (platform === 'desktop' && !narrow)
@@ -60,9 +68,9 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
     detail: <><p className="nx-connect-note">In the Cupcake Android preview, open Health Connect and choose what to share.</p><HealthUploadCheck source="android_health_connect"/></> };
   const cgm: Row = { key: 'cgm', icon: <Droplet size={18} aria-hidden="true" />, title: 'Libre glucose sensor', note: 'Shown on Today when connected', detail: <p className="nx-connect-note">Your latest saved sensor reading appears on Today. Manual readings always work alongside it.</p> };
   const bank: Row = { key: 'bank', icon: <Landmark size={18} aria-hidden="true" />, title: 'Bank connection', note: 'Connect transactions for receipt matching', detail: <AccountBankConnection/> };
-  const rows = androidFirst ? [installAndroid, android, installIphone, health, cgm, bank] : [installIphone, health, installAndroid, android, cgm, bank];
+  const rows = native ? [health, cgm, bank] : androidFirst ? [installAndroid, android, installIphone, health, cgm, bank] : [installIphone, health, installAndroid, android, cgm, bank];
   return <section className="nx-connect" aria-label="Connections">
-    <div className="nx-device-choice">
+    {!native && <div className="nx-device-choice">
       <label htmlFor="account-setup-device">Phone setup instructions</label>
       <select id="account-setup-device" value={choice} onChange={event => {
         const value = event.currentTarget.value;
@@ -73,7 +81,7 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
         <option value="ios">iPhone</option>
       </select>
       <p>Saved for this account in this browser. This only changes which setup instructions appear first.</p>
-    </div>
+    </div>}
     <ul>{rows.map(row => <li key={row.key}><details ref={row.key === firstInstall ? installRef : undefined} className="nx-connect-item" open={startOpen(row.key)}>
       <summary className="nx-connect-row">
         <span className="nx-connect-icon">{row.icon}</span>
