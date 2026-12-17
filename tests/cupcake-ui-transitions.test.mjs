@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as presentationText from '../src/components/cupcake/presentationText.ts';
 import * as dashboardModel from '../src/components/cupcake/dashboardModel.ts';
 import * as dataState from '../src/components/cupcake/dataState.ts';
 
@@ -38,13 +39,32 @@ function surface(file, props, { api = async () => { throw Error('Unexpected API 
   };
   const emptyComponent = () => null;
   const context = {
-    exports: {}, Date: FixtureDate, Intl, URL, URLSearchParams, setInterval, clearInterval,
-    location: { search: '', href: 'https://fixture.invalid/cupcake' }, history: { replaceState() {} }, requestAnimationFrame: () => 0,
+    exports: {}, AbortController, window: { addEventListener() {}, removeEventListener() {} }, Date: FixtureDate, Intl, URL, URLSearchParams, setInterval, clearInterval,
+    location: new URL('https://fixture.invalid/cupcake'),
+    history: {
+      replaceState(state, _title, url) { this.state = state; if (url) context.location = new URL(url, context.location); },
+      pushState(state, title, url) { this.replaceState(state, title, url); },
+    }, requestAnimationFrame: () => 0,
     require(name) {
-      if (name === 'react') return hooks;
+      if (name === 'react') return { ...hooks, useLayoutEffect: hooks.useEffect };
+      if (name === './presentationText') return presentationText;
       if (name === './accountMode') return { ACCOUNT_SESSIONS: false };
       if (name === 'react/jsx-runtime') return { jsx: node, jsxs: node, Fragment: 'fragment' };
       if (name === 'lucide-react') return new Proxy({}, { get: () => emptyComponent });
+      if (['./receiptNavigation', './receiptMatching', './receiptFacts', './receiptFocus', './bankPurchaseModel', './groceryChecklist'].includes(name)) {
+        // Exercise the production helpers in the fixture's location and clock.
+        const source = readFileSync(`src/components/cupcake/${name.slice(2)}.ts`, 'utf8');
+        const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+        const exports = {};
+        vm.runInContext(`((exports) => { ${code} })`, context)(exports);
+        return exports;
+      }
+      if (name === './personalStorage') return { personalStorage: () => ({ getItem: () => null, setItem() {} }) };
+      if (name === './accountSession') return { accountData: () => { throw Error('Unexpected account request'); } };
+      if (['./AccountReceiptPhoto', './ManualPurchasePicker', './ReceiptMealLink', './ReceiptMatchDeck',
+           './BankPurchaseBrowser', './AccountReceiptReader'].includes(name)) return { [name.slice(2)]: emptyComponent };
+      if (name === './ReceiptFact') return { FactText: emptyComponent };
+      if (['./PhoneCallArchive', './VoiceUpdatesCard', './LibraryFinder'].includes(name)) return { default: emptyComponent };
       if (name === './dashboardModel') return dashboardModel;
       if (name === './dataState') return dataState;
       if (name === './WeightHistoryConnected') return { WeightHistoryConnected: emptyComponent };
