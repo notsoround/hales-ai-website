@@ -72,3 +72,24 @@
 .cc-phone details summary { cursor: pointer; padding: 12px 0; font-weight: 500; }
 .cc-phone details p { padding: 4px 0; }
 .cc-phone details code { user-select: all; font-variant-numeric: tabular-nums; color: inherit; }
+
+.cc-phone .cc-iphone-first {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--tone) 12%, transparent), #ffffff03);
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  border-radius: 18px; margin-bottom: 8px;
+}
+.cc-phone .cc-iphone-first summary {
+  display: flex; align-items: center; gap: 12px; list-style: none; padding: 13px;
+  font-size: 16px; line-height: 1.3; font-weight: 600;
+}
+.cc-iphone-first summary::-webkit-details-marker { display: none; }
+.cc-iphone-first summary:focus-visible { outline: 2px solid var(--tone); outline-offset: 3px; border-radius: inherit; }
+.cc-iphone-first summary img { flex: none; border-radius: 11px; }
+.cc-iphone-first summary small { display: block; margin-top: 2px; font-size: 13px; color: var(--subtle); font-weight: 400; }
+.cc-iphone-first summary svg { margin-left: auto; color: var(--tone); flex: none; }
+.cc-iphone-first[open] summary svg { transform: rotate(180deg); }
+.cc-iphone-first > div { padding: 0 16px 12px; font-size: 14px; }
+.cc-iphone-first ol { margin: 3px 0 9px; border-bottom: 1px solid var(--rule); padding-bottom: 12px; }
+.cc-iphone-first li { margin: 6px 0; }
+.cc-iphone-first li::marker { color: var(--tone); }
+.cc-iphone-first input { font-size: 16px; }

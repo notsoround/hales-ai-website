@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Check, Clock3, PhoneCall, ShieldCheck } from 'lucide-react';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { SettingsGroup } from './CupcakeSettings';
+import { FirstVisitIPhone } from './AccountInstallInstructions';
 import './phone-contact.css';
 
 const VERSION = 'cupcake-phone-v1';
@@ -110,6 +111,7 @@ export function PhoneContact({generation,onContinue}:{generation:number;onContin
   const session = sessionSnapshot();
   const pendingChoice = !!phone.trim() || consent;
   return <section className="cc-phone" aria-label="Optional phone check-ins" data-first={onContinue ? '' : undefined}>
+    {onContinue && <FirstVisitIPhone/>}
     {onContinue && <div className="cc-phone-intro">
       <span className="cc-phone-hero"><PhoneCall aria-hidden="true" size={27}/></span>
       <div><span>Optional</span><h2>Want a phone check-in?</h2></div>

@@ -87,7 +87,92 @@ async function safe(page){
   for(const request of state.requests){assert.equal(request.credentials,'include');assert.equal(request.headers['x-cupcake-key'],undefined);assert.equal(request.headers.authorization,undefined);if(request.route.startsWith('health/')){assert.equal(request.headers['x-cupcake-request'],'account');assert.equal(request.headers['x-cupcake-account-context'],'acc_synthetic_a');assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}}
   await noCredentialSaved(page);
 }
+async function invitationOnIPhone(mode) {
+  const ua = profiles['iPhone 13'].userAgent;
+  const context=await browser.newContext({
+    viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
+    userAgent:mode==='embedded' ? ua.replace(/Version\/.*/,'Mobile/15E148') : ua,
+  });
+  try {
+    await context.route('**/*',route=>{
+      const url=new URL(route.request().url());
+      if(url.origin===base)return route.continue();
+      outside.push(url.href);return route.abort();
+    });
+    const shared=mode!=='installed';
+    const token='ci_'+'x'.repeat(43);
+    await context.exposeFunction('syntheticInvitationServer', (owner,route,body)=>{
+      assert.equal(owner,null);
+      assert.equal(body.invite_token,token);
+      if(route==='invitations/preview')return ok({
+        invitation:{id:'sample',coach_name:'Other tester',email_hint:shared?'':'b***@example.invalid',self_signup:shared,expires_at:Date.now()/1000+120,persona:'cupcake'},
+        disclosure:{version:'pilot-2026-11-07',text:'Synthetic disclosure.'},
+      });
+      assert.equal(route,'invitations/redeem');
+      return ok({relationship:{id:'example',status:'active'},sign_in_required:true});
+    });
+    await context.exposeFunction('syntheticPhoneServer', (owner,body)=>{
+      assert.equal(owner,'acc_synthetic_b');
+      assert.equal(body.action,'phone_contact_get');
+      return ok({contact:{revision:0,maskedPhone:null,approved:false,approvedAt:null,revokedAt:null,
+        verifiedAt:null,eligible:false,consentVersion:'cupcake-phone-v1'}});
+    });
+    await context.addInitScript(mode=>{
+      sessionStorage.setItem('synthetic-legacy-seeded','1');
+      Object.defineProperty(navigator,'standalone',{value:mode==='installed'});
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+        if(mode==='extra')throw Error('Clipboard disabled');
+        window.copiedLink=text;
+      }}});
+    },mode);
+    const page=await context.newPage();
+    page.setDefaultTimeout(12000);
+    const clean=base+'/cupcake/account?assistant=cupcake';
+    await page.goto(clean+(mode==='extra'?'&tracking=ignore':'')+'#invite='+token);
+    await page.getByLabel(shared?'Your email':'Invited email',{exact:true}).fill('b@example.invalid');
+    assert.equal(new URL(page.url()).hash,'');
+    await page.getByLabel('Your name',{exact:true}).fill('My name');
+    await page.getByLabel(shared?'Password':'Choose your own password',{exact:true}).fill('Synthetic password 123!');
+    if(!shared)await page.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');
+    await page.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
+    await page.getByRole('button',{name:shared?'Create free account':'Create account and accept',exact:true}).click();
+    await page.getByLabel('Mobile number',{exact:true}).waitFor();
+    assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-mascot-v1-touch-180.png');
+    assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'),'/cupcake-account.webmanifest');
+    assert.equal(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute('content'),'Cupcake');
+    const panel=page.locator('.cc-iphone-first');
+    await panel.locator('summary').waitFor();
+    if (mode==='safari') {
+      assert.equal(page.url(),clean);
+      assert.equal(await page.getByRole('button',{name:'Skip for now'}).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),true);
+      if(process.env.CUPCAKE_IPHONE_EVIDENCE)await page.screenshot({path:path.join(process.env.CUPCAKE_IPHONE_EVIDENCE,'iphone-first.png'),animations:'disabled',fullPage:true});
+    }
+    const count=await page.evaluate(()=>window.accountFixture.requests.length);
+    await panel.locator('summary').click();
+    assert.match(await panel.innerText(),/Apple Health is optional/);
+    assert.equal(await panel.locator('a').count(),0);
+    assert.equal(await panel.locator('ol').count(),mode==='installed'?0:1);
+    if (mode==='embedded'||mode==='extra') {
+      await panel.getByRole('button',{name:'Copy app link'}).click();
+      if(mode==='extra') assert.equal(await panel.getByRole('textbox').inputValue(),clean);
+      else assert.equal(await page.evaluate(()=>window.copiedLink),clean);
+    } else assert.equal(await panel.getByRole('button').count(),0);
+    if (mode==='safari') {
+      assert.match(await panel.innerText(),/Share[\s\S]*Add to Home Screen[\s\S]*Open as Web App/);
+      if(process.env.CUPCAKE_IPHONE_EVIDENCE)await page.screenshot({path:path.join(process.env.CUPCAKE_IPHONE_EVIDENCE,'iphone-guide.png'),animations:'disabled',fullPage:true});
+    }
+    await page.setViewportSize({width:320,height:640});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.equal(await page.evaluate(()=>window.accountFixture.requests.length),count);
+    await panel.locator('summary').click();
+    await page.getByRole('button',{name:'Skip for now',exact:true}).click();
+    await page.getByRole('dialog',{name:'Guided setup'}).waitFor();
+  } finally { await context.close(); }
+}
+
 try{
+  for (const mode of ['safari','embedded','installed','extra']) await invitationOnIPhone(mode);
+  console.log('PASS: four iPhone signup contexts preserve clean install metadata, opt-in Health guidance and independent skip');
   const matt=await open('/cupcake/account');
   const defaultAccountMetadata=async()=>{
     assert.equal(await matt.page.locator('link[rel="manifest"]').count(),0);
@@ -240,4 +325,4 @@ try{
   assert.deepEqual(outside,[]);assert.ok(requests.every(row=>['health/devices/create','health/devices/list','health/devices/revoke','health/sync','health/cgm/latest','native/health/sync'].includes(row.route)));
   console.log('PASS: wrong account echo locks before exposing a credential; all traffic is synthetic and no upload route is called');
 }finally{await browser.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}
-console.log('PASS: 7 synthetic iPhone installation and Apple Health Settings scenarios');
+console.log('PASS: 11 synthetic iPhone installation and Apple Health Settings scenarios');
