@@ -55,6 +55,53 @@ try { for(const engine of ['chromium','webkit']) {
     for(const secret of ['nhc_','nhw_','code_verifier','native-batch','native-receipt'])assert.equal(stored.includes(secret),false);
     await h.context.close();checks++;
 
+    for (const [scope, types] of [['only','weight'], ['all','sleep,heart_rate,steps,weight']]) {
+      const approval = await open(browser, link('native_health_connect', {...health, types}));
+      const page = approval.page;
+      await page.getByLabel('Weight readings', {exact:true}).waitFor();
+      const boxes = await page.getByRole('checkbox').all();
+      assert.equal(boxes.length, types.split(',').length);
+      const submit = page.getByRole('button', {name:'Allow selected health uploads',exact:true});
+      assert.equal(await submit.isDisabled(), true);
+      for (const box of boxes.reverse()) {
+        assert.equal(await box.isChecked(), false);
+        await box.check();
+      }
+      if (scope === 'only') assert.equal(await page.getByText(/sleep categories|step records/i).count(), 0);
+      await submit.click();
+      await page.getByRole('link', {name:'Return to iPhone app'}).waitFor();
+      const sent = await page.evaluate(()=>window.nativeFixture.requests.filter(r=>r.route==='native/health/authorize').map(r=>r.body.types));
+      assert.deepEqual(sent, [types.split(',')]);
+      await approval.context.close();checks++;
+
+      const synced = await open(browser, base+'/cupcake/account?ios=1&weight='+scope);
+      const ui = synced.page;
+      await ui.getByRole('button', {name:'Check last iPhone app upload'}).click();
+      await ui.getByRole('status').filter({hasText:/Received .*Weight readings/}).waitFor();
+      await ui.getByText('Mobile app connections',{exact:true}).click();
+      await ui.getByText('Health uploads',{exact:true}).click();
+      await ui.getByRole('button',{name:'Load upload permissions',exact:true}).click();
+      await ui.getByRole('region',{name:'Health upload permissions'}).getByText(/Weight readings/).waitFor();
+      const receipt = ui.getByRole('region',{name:'Saved iPhone health sync'});
+      await receipt.getByRole('listitem').filter({hasText:/Weight.*1 source record/}).waitFor();
+      await receipt.getByRole('button',{name:'Load saved original batch'}).click();
+      await receipt.getByText('Saved original batch (JSON)',{exact:true}).click();
+      const batch = JSON.parse(await receipt.getByLabel('Saved original health batch JSON').innerText());
+      assert.equal(batch.types.find(row=>row.type==='weight').records[0].value.weight.kilograms,74.25);
+      await synced.context.close();checks++;
+    }
+    for (const types of ['weight,steps','weight,weight','weight,body_fat','sleep,weight,heart_rate,steps']) {
+      const invalid = await open(browser, link('native_health_connect', {...health, types}));
+      await invalid.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();
+      assert.equal(await invalid.page.evaluate(()=>window.nativeFixture.requests.some(r=>r.route==='native/health/authorize')),false);
+      await invalid.context.close();checks++;
+    }
+    const malformed = await open(browser, base+'/cupcake/account?ios=1&weight=malformed');
+    await malformed.page.getByRole('button',{name:'Load saved original batch'}).click();
+    await malformed.page.getByRole('alert').filter({hasText:'original batch is unavailable'}).waitFor();
+    assert.equal(await malformed.page.getByLabel('Saved original health batch JSON').count(),0);
+    await malformed.context.close();checks++;
+
     for(const [kind,request] of [['native_connect',{...profile,redirect_uri:'ai.hales.cupcake.health.preview:/oauth/callback'}],['native_health_connect',{...health,redirect_uri:'ai.hales.cupcake.health.preview:/health/callback'}],['native_health_connect',{...health,client_id:'unregistered'}]]) {
       const item=await open(browser,link(kind,request));await item.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();
       assert.equal(await item.page.evaluate(()=>window.nativeFixture.requests.some(r=>/native\/(health\/)?authorize/.test(r.route))),false);await item.context.close();checks++;
@@ -82,14 +129,19 @@ try { for(const engine of ['chromium','webkit']) {
       const result={ok:true,redirect_uri:req.redirect_uri,state:req.state,expires_in:120,code:'nhc_'+'C'.repeat(43),identity:{account_id:'owner'}};
       const rejected=fn=>{try{fn();return false;}catch{return true;}};
       const receipt={ok:true,format:'cupcake.health.native-receipt.v1',request_id:profile.installation_id,connection_id:profile.installation_id,connection_epoch:1,installation_id:profile.installation_id,epoch:1,body_sha256:'a'.repeat(64),received_at:'2026-11-08T13:00:00Z',observed_at:null,types:[{type:'sleep',status:'no_readable_data',record_count:0}],record_count:0,upserted:0,deleted:0,coverage:'requested_window_only',source:'ios_healthkit',estimated_sleep:null};
+      const weight = {type:'weight',status:'no_readable_data',record_count:0};
       return [p.validNativeConnection(profile),h.validNativeHealthConnection(req),
+        d.nativeHealthReceipt({...receipt,types:[weight]}).record_count===0,
+        rejected(()=>d.nativeHealthReceipt({...receipt,types:[weight,weight]})),
+        rejected(()=>d.nativeHealthReceipt({...receipt,types:[{...weight,status:'complete'}]})),
+        rejected(()=>d.nativeHealthReceipt({...receipt,source:'android_health_connect',types:[{...weight,status:'no_data'}]})),
         !h.validNativeHealthConnection({...req,client_id:'unknown',redirect_uri:undefined}),
         rejected(()=>h.nativeHealthCallback({...result,redirect_uri:'ai.hales.cupcake.health.preview:/health/callback'},req,'owner')),
         rejected(()=>h.nativeHealthCallback(result,req,'other-owner')),
         d.nativeHealthReceipt(receipt).source==='ios_healthkit',
         rejected(()=>d.nativeHealthReceipt({...receipt,estimated_sleep:true})),
         rejected(()=>d.nativeHealthReceipt({...receipt,types:[{type:'sleep',status:'permission_required',record_count:0}]}))];
-    },{profile,health});assert.deepEqual(guards,Array(8).fill(true));await v.context.close();checks++;
+    },{profile,health});assert.deepEqual(guards,Array(12).fill(true));await v.context.close();checks++;
   } finally { await browser.close(); }
 } } finally { await server.close();rmSync(cacheDir,{recursive:true,force:true}); }
 console.log(`PASS: ${checks} Chromium/WebKit iOS native web cases; real gate/consent/strict client binding/source truth/owned receipt and revoke; all data fictional`);

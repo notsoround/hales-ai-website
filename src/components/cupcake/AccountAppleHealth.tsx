@@ -161,12 +161,12 @@ export function AccountAppleHealth() {
         <li>Paste the Cupcake URL. Set <strong>Timeout Interval</strong> to <strong>60 seconds</strong>. You can add the header later in Edit.
           {!credential && <UploadAddress setup/>}
         </li>
-        <li>Under <strong>Health Metrics</strong>, select only what you want to share. For a scale, choose <strong>Weight</strong> (lb or kg). For a watch, choose steps, heart rate or summarized sleep.</li>
-        <li>Choose one device or app per metric in <strong>Preferred Sources</strong>. Keep that source off in <strong>Excluded Sources</strong>.</li>
-        <li>For daily summaries, choose <strong>Yesterday</strong>, turn on <strong>Summarize Data</strong> and set <strong>Time Grouping</strong> to <strong>Daily</strong>. For weight, today’s timed readings also work. A daily weight may be an average.</li>
-        <li>Pause screen sharing. Enter the exact source name below and tap <strong>Create Apple Health connection</strong>.</li>
+        <li>For a scale, in Health Auto Export → <strong>Health Metrics</strong>, select only <strong>Weight</strong> (lb or kg). Turn <strong>Summarize Data</strong> off to send each weigh-in with its time. Today works.</li>
+        <li>In Health Auto Export → <strong>Preferred Sources</strong>, select the source for each metric, such as Hume for Weight. Leave it off in <strong>Excluded Sources</strong>.</li>
+        <li>For a watch, use a separate Health Auto Export automation. Select steps, heart rate or sleep. Choose <strong>Yesterday</strong>, turn on <strong>Summarize Data</strong> and set <strong>Time Grouping</strong> to <strong>Daily</strong>.</li>
+        <li>Pause screen sharing. In Cupcake, enter the exact source name below and tap <strong>Create Apple Health connection</strong>. Use one connection per source.</li>
         <li>In Health Auto Export → <strong>HTTP Headers</strong>, use <strong>Authorization</strong> as the key. Paste the copied header value. For manual entry, use <strong>Bearer</strong>, a space and your upload credential.</li>
-        <li>Turn on <strong>Enabled</strong> and save. Test with <strong>Manual Upload</strong> for a day with readings. Tap <strong>Check connection</strong> here to see what Cupcake saved.</li>
+        <li>In Health Auto Export, turn on <strong>Enabled</strong> and save. Test with <strong>Manual Upload</strong> for a day with readings. In Cupcake, tap <strong>Check connection</strong> to see what was saved.</li>
       </ol>
     </details>
     <button type="button" className="cc-secondary" disabled={busy} onClick={() => void refresh()}>Check connection</button>

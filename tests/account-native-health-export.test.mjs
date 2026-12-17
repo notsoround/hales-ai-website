@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 import { nativeColumns, emptyNativeData, nativeMetadata } from './native-health-export-fixture.mjs';
@@ -69,7 +69,8 @@ function archive(owner,selected,originals=false){
   if(selected.length===1&&selected[0]==='native_health'&&!originals&&owner===actualZIPManifest.accountId){const value={data:actualZIP,manifest:actualZIPManifest,bytes:actualZIP.length,sha256:createHash('sha256').update(actualZIP).digest('hex')};archives.set(key,value);return value;}
   const file=result(owner,selected).export;
   const python=`import base64,hashlib,io,json,sys,zipfile
-p=json.loads(sys.stdin.read());f=p['file'];coverage=f['coverage'];raw=io.BytesIO();size=0
+with open(sys.argv[1],encoding='utf-8') as source: p=json.load(source)
+f=p['file'];coverage=f['coverage'];raw=io.BytesIO();size=0
 with zipfile.ZipFile(raw,'w',compression=zipfile.ZIP_DEFLATED) as z:
  for section,entry in coverage['sections'].items():
   for table,info in entry['tables'].items():
@@ -82,7 +83,18 @@ with zipfile.ZipFile(raw,'w',compression=zipfile.ZIP_DEFLATED) as z:
   coverage['scope']='owned-local-structured-data-and-selected-originals';coverage['excluded']=[e for e in coverage['excluded'] if e['section']!='binary_originals'];m['originals']={'requested':True,'status':'included','files':[],'includedBytes':0,'unavailableCount':0,'sectionFailures':[]}
  z.writestr('manifest.json',json.dumps(m,separators=(',',':')))
 b=raw.getvalue();print(json.dumps({'manifest':m,'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'base64':base64.b64encode(b).decode()}))`;
-  const value=JSON.parse(execFileSync('python3',['-c',python],{input:JSON.stringify({file,originals}),maxBuffer:24*1024*1024}).toString());value.data=Buffer.from(value.base64,'base64');archives.set(key,value);return value;
+  // Avoid blocking the macOS synchronous child-process pipe on a multi-MiB synthetic fixture.
+  const dir=mkdtempSync(path.join(tmpdir(),'cupcake-native-zip-input-'));
+  try {
+    const input=path.join(dir,'fixture.json');
+    writeFileSync(input,JSON.stringify({file,originals}),{flag:'wx',mode:0o600});
+    const value=JSON.parse(execFileSync('python3',['-c',python,input],{
+      stdio:['ignore','pipe','pipe'],maxBuffer:24*1024*1024,timeout:30000,
+    }).toString());
+    value.data=Buffer.from(value.base64,'base64');archives.set(key,value);return value;
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
 }
 async function jsonServer(owner,body){calls.push({owner,route:'data',body});if(mode.startsWith('zip'))return{status:413,value:{ok:false,error:'export_too_large'}};const value=result(owner,body.sections);if(mode.startsWith('json:'))mutate(value.export,mode.slice(5));if(mode==='hold')await new Promise(resolve=>{release=resolve;});return{status:200,value:{ok:true,...value}};}
 function status(owner,id){const job=jobs.get(owner+':'+id),file=archive(owner,job.sections,job.originals);return{ok:true,id,requestId:id,state:'ready',createdAt:'2026-11-08T12:00:00Z',expiresAt:new Date(Date.now()+3600000).toISOString(),selectedSections:job.sections,...(job.originals?{includeOriginals:true}:{}),error:null,filename:`cupcake-structured-data-${id}.zip`,mimeType:'application/zip',bytes:file.bytes,sha256:file.sha256,manifest:structuredClone(file.manifest)};}

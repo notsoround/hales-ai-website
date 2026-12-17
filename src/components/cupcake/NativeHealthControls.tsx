@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accountNativeHealth, sessionSnapshot, subscribeSession } from './accountSession';
 import { NativeHealthSyncDetail, nativeHealthReceipt, type NativeHealthReceipt } from './NativeHealthSyncDetail';
+import { nativeHealthLabels, validNativeHealthTypes, type NativeHealthType } from './nativeHealthConnectionRequest';
 import './native-health.css';
 
 type Connection = { connection_id: string; connection_epoch: number; installation_id: string; epoch: number;
   source?: 'android_health_connect' | 'ios_healthkit';
-  types: ('sleep' | 'heart_rate' | 'steps')[]; created: number; expires: number; revoked: number | null;
+  types: NativeHealthType[]; created: number; expires: number; revoked: number | null;
   status: 'active' | 'expired' | 'revoked'; last_received_at: number | null; last_observed_at: string | null };
 type Sync = { receipts: NativeHealthReceipt[]; available: boolean; truncated: boolean };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const TYPE_LABELS = { sleep:'Sleep sessions', heart_rate:'Heart rate samples', steps:'Step records' };
 function object(value: unknown): value is Record<string,unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function stamp(value: unknown): value is number { return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 253402300799; }
 function instant(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,19) === value.slice(0,19); }
@@ -21,8 +21,7 @@ function connections(result: unknown): Connection[] {
         || typeof row.installation_id !== 'string' || !UUID.test(row.installation_id) || row.connection_epoch !== 1
         || (row.source !== undefined && !['android_health_connect','ios_healthkit'].includes(row.source as string))
         || typeof row.epoch !== 'number' || !Number.isSafeInteger(row.epoch) || row.epoch < 1
-        || !Array.isArray(row.types) || !row.types.length || row.types.length > 3 || new Set(row.types).size !== row.types.length
-        || !row.types.every(type => typeof type === 'string' && ['sleep','heart_rate','steps'].includes(type))
+        || !validNativeHealthTypes(row.types, row.source === 'ios_healthkit')
         || !stamp(row.created) || !stamp(row.expires) || row.expires <= row.created
         || (row.revoked !== null && !stamp(row.revoked)) || !['active','expired','revoked'].includes(row.status as string)
         || (row.last_received_at !== null && !stamp(row.last_received_at))
@@ -65,7 +64,7 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
         setMessage(saved.truncated ? 'No ' + label + ' upload in the recent receipts.' :
           'No saved ' + label + ' upload found. Check sharing in the Cupcake preview app.');
       } else {
-        const records = latest.types.filter(row => row.record_count > 0).map(row => TYPE_LABELS[row.type]);
+        const records = latest.types.filter(row => row.record_count > 0).map(row => nativeHealthLabels[row.type]);
         setMessage('Received ' + new Date(latest.received_at).toLocaleString() + ' · ' +
           (records.length ? records.join(', ') : 'No readings in this upload'));
       }
@@ -196,7 +195,7 @@ function HealthControls() {
           <span className={`cc-native-health-pill is-${row.status}`}>{row.status === 'active' ? 'Active' : row.status === 'expired' ? 'Expired' : 'Stopped'}</span>
         </div>
         <p>{appLabel} app {row.installation_id.slice(-8)} · health connection {row.connection_id.slice(-8)}</p>
-        <p>{row.types.map(type => TYPE_LABELS[type]).join(' · ')}</p>
+        <p>{row.types.map(type => nativeHealthLabels[type]).join(' · ')}</p>
         <dl className="cc-native-health-facts"><div><dt>Latest server receipt</dt><dd>{row.last_received_at === null ? 'No saved upload receipt' : new Date(row.last_received_at * 1000).toLocaleString()}</dd></div>
           <div><dt>Latest source observation</dt><dd>{row.last_observed_at === null ? 'No source observation confirmed' : new Date(row.last_observed_at).toLocaleString()}</dd></div>
           <div><dt>{row.status === 'expired' ? 'Permission expired' : 'Permission expires'}</dt><dd>{new Date(row.expires * 1000).toLocaleString()}</dd></div></dl>

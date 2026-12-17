@@ -31,16 +31,51 @@ export function normalizeWeightMeasurements(page:WeightPage|null|undefined):Weig
   return [...byId.values()].sort((a,b)=>Date.parse(a.measuredAt)-Date.parse(b.measuredAt));
 }
 
+/** Apple snapshots have a source-local day and an independent observation time.
+ * Never use the feed's noon sort key or mint an editable weight ledger ID. */
+function appleInstant(reading:BodyWeightReading|null|undefined,now:number){
+  if(reading?.source!=='apple_health'||!reading.measuredAt||!Number.isFinite(reading.value)||reading.value<=0)return null;
+  const ms=Date.parse(reading.measuredAt);
+  return Number.isFinite(ms)&&ms<=now&&reading.date<=chicagoDayFmt(now)?ms:null;
+}
+
+export function hasAppleWeighIn(body:BodyWeightSummary|null|undefined,day:string,now=Date.now()){
+  return [body?.weight,...(body?.weight_others||[])].some(r=>r?.date===day&&appleInstant(r,now)!==null);
+}
+
+export function appleWeightSnapshots(entries:DashboardEntry[],range:DashboardRange,now=Date.now()):DashboardEntry[]{
+  const days=new Map<string,DashboardEntry>();
+  const today=chicagoDayFmt(now);
+  for(const row of entries){
+    if(row.type!=='weight'||!row.id.startsWith('apple-health:')||row.details?.metric!=='weight_body_mass')continue;
+    const {observedAt,weightLb}=row.details;
+    if(typeof observedAt!=='string'||typeof weightLb!=='number'||!Number.isFinite(weightLb)||weightLb<=0)continue;
+    const ms=Date.parse(observedAt);
+    if(!Number.isFinite(ms)||ms>now||!/^\d{4}-\d{2}-\d{2}$/.test(row.date)||row.date>today)continue;
+    if(range.preset!=='all'&&(row.date<range.start||row.date>range.end))continue;
+    // Each HealthKit sample has a stable opaque ID. The exporter gives us
+    // one latest snapshot per day, even across retries or changed devices.
+    const key=row.details.coverage==='healthkit_weight_sample'?row.id:row.date;
+    const existing=days.get(key);
+    if(existing&&Date.parse(String(existing.details?.measuredAt))>=ms)continue;
+    days.set(key,{id:row.id,type:'weight',title:'Apple Health weight',date:row.date,
+      body:weightLb.toFixed(1)+' lb · Apple Health snapshot. Update the original reading in its source app.',
+      details:{weightKind:'apple_snapshot',weightBasis:'apple_health',weightLb,measuredAt:observedAt,source:'apple_health'}});
+  }
+  return [...days.values()].sort((a,b)=>Date.parse(String(a.details?.measuredAt))-Date.parse(String(b.details?.measuredAt)));
+}
+
 /** Single unified headline weight rule shared across TodayDashboard & TodayWeight:
  *  latest dated reading wins; a non-scale assessment/check-in wins on a same-day tie or when newer,
  *  while a strictly newer scale/owner weigh-in always surfaces immediately instead of hiding behind an older assessment. */
-export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWeightSummary|null|undefined):HeadlineWeight|null{
-  const scale=normalizeWeightMeasurements(page);
+export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWeightSummary|null|undefined,now=Date.now()):HeadlineWeight|null{
+  const scale=normalizeWeightMeasurements(page).filter(r=>r.correction?.operation!=='exclude'&&Date.parse(r.measuredAt)<=now);
   const latestScale=scale.length?scale[scale.length-1]:null;
   const scaleMs=latestScale?Date.parse(latestScale.measuredAt):null;
   const scaleDay=scaleMs&&Number.isFinite(scaleMs)?chicagoDayFmt(scaleMs):null;
-  const hb=body?.weight&&body.weight.source!=='scale'&&Number.isFinite(body.weight.value)?body.weight:null;
-  const appleMs=hb?.source==='apple_health'&&hb.measuredAt ? Date.parse(hb.measuredAt) : NaN;
+  const appleMs=appleInstant(body?.weight,now)??NaN;
+  const hb=body?.weight&&body.weight.source!=='scale'&&Number.isFinite(body.weight.value)
+    &&(body.weight.source!=='apple_health'||Number.isFinite(appleMs))?body.weight:null;
   const useBody=!!hb&&(!scaleDay||(Number.isFinite(appleMs)&&scaleMs!=null ? appleMs>scaleMs : hb.date>=scaleDay));
   const weekAgo=latestScale&&scale.length>1?[...scale].reverse().find(m=>{const d=Date.parse(latestScale.measuredAt)-Date.parse(m.measuredAt);return d>=6.5*864e5&&d<=10*864e5;}):undefined;
   const fallbackWeekAgo=!weekAgo&&latestScale&&scale.length>1?[...scale].reverse().find(m=>Date.parse(latestScale.measuredAt)-Date.parse(m.measuredAt)>=6.5*864e5):undefined;
@@ -53,7 +88,7 @@ export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWe
     return {
       valueLb:hb.value, dateIso:hb.date, measuredAtMs:Number.isFinite(appleMs)?appleMs:Date.parse(`${hb.date}T12:00:00Z`),
       source:hb.source, label:hb.label, isScale:false, scaleRecord:null, latestScale,
-      deltaLb:hb.previous?hb.previous.change:null, deltaRef:hb.previous?shortUtcDate(hb.previous.date):null, others,
+      deltaLb:hb.previous?hb.previous.change:null, deltaRef:hb.previous?'since '+shortUtcDate(hb.previous.date):null, others,
     };
   }
   if(latestScale&&scaleDay){
@@ -66,7 +101,7 @@ export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWe
       source:'scale', label:weightProvenanceLabel(latestScale.basis,latestScale.source),
       isScale:true, scaleRecord:latestScale, latestScale,
       deltaLb:refScale?Math.round((latestScale.weightLb-refScale.weightLb)*10)/10:null,
-      deltaRef:refScale?'this week':null, others,
+      deltaRef:refScale?'since '+shortUtcDate(chicagoDayFmt(Date.parse(refScale.measuredAt))):null, others,
     };
   }
   return null;
@@ -89,7 +124,7 @@ export async function recordQuickWeight(weightLb:number,observedAt=new Date().to
 export function centralMidnight(date:string){let ms=Date.parse(date+'T00:00:00Z');for(let i=0;i<3;i++){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms));const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));const represented=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`);ms+=Date.parse(date+'T00:00:00Z')-represented;}return new Date(ms).toISOString();}
 export function weightBounds(range:DashboardRange){if(range.preset==='all')return {};const end=new Date(range.end+'T12:00:00Z');end.setUTCDate(end.getUTCDate()+1);return {start:centralMidnight(range.start),end:centralMidnight(end.toISOString().slice(0,10))};}
 export async function loadWeightPage(range?:DashboardRange,cursor?:string){return libraryRequest<WeightPage>({action:'weight_list',limit:200,...(range?weightBounds(range):{}),...(cursor?{cursor}:{})});}
-export function weightProvenanceLabel(basis:unknown,source?:unknown){const manual=basis==='owner_reported'||source==='owner-reported-weight';return basis==='owner_corrected'?`Corrected by you · ${manual?'owner-reported':'scale record'}`:manual?'Reported by you':'Scale measurement';}
+export function weightProvenanceLabel(basis:unknown,source?:unknown){if(basis==='apple_health')return 'Apple Health · read-only';const manual=basis==='owner_reported'||source==='owner-reported-weight';return basis==='owner_corrected'?`Corrected by you · ${manual?'owner-reported':'scale record'}`:manual?'Reported by you':'Scale measurement';}
 export function weightEntry(r:WeightRecord):DashboardEntry {
  const excluded=r.correction?.operation==='exclude',corrected=r.basis==='owner_corrected'&&r.correction?.operation==='replace';
  const manual=r.basis==='owner_reported'||r.source==='owner-reported-weight';

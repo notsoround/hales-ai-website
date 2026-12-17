@@ -4,7 +4,7 @@ import { Check, ChevronRight, Dumbbell, Footprints, Lightbulb, PhoneMissed, Radi
 import { spendSourceLabel } from '../savesModel';
 import { BarChart, TrendChart, type ChartScrub } from './NoirCharts';
 import { libraryRequest } from '../library';
-import { loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
+import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
 import { DAILY_STEP_GOAL, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
@@ -160,8 +160,8 @@ function useScrollAtmosphere() {
   }, []);
 }
 
-function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, onOpenHistory, onSaved }: {
-  open: boolean; latestLb: number | null; deltaLb: number | null; subtitle: string; trend: number[];
+function QuickWeighSheet({ open, latestLb, deltaLb, deltaRef, subtitle, trend, onClose, onOpenHistory, onSaved }: {
+  open: boolean; latestLb: number | null; deltaLb: number | null; deltaRef: string | null; subtitle: string; trend: number[];
   onClose: () => void; onOpenHistory: () => void; onSaved: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -211,7 +211,7 @@ function QuickWeighSheet({ open, latestLb, deltaLb, subtitle, trend, onClose, on
         <div>
           <strong>{latestLb !== null ? latestLb.toFixed(1) : '—'}{latestLb !== null && <small> lb</small>}</strong>
           <span>{subtitle}</span>
-          {deltaLb !== null && <em className={deltaLb <= 0 ? 'is-good' : 'is-warn'}>{deltaLb <= 0 ? '▼ −' : '▲ +'}{Math.abs(deltaLb).toFixed(1)} lb this week</em>}
+          {deltaLb !== null && <em className={deltaLb <= 0 ? 'is-good' : 'is-warn'}>{deltaLb <= 0 ? '▼ −' : '▲ +'}{Math.abs(deltaLb).toFixed(1)} lb {deltaRef}</em>}
         </div>
         {trend.length >= 2 && <div className="nx-weigh-spark" aria-hidden="true"><Sparkline values={trend} width={140} height={36} /><small>Scale · 30 days</small></div>}
       </div>}
@@ -447,7 +447,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
     : headlineW
       ? headlineW.isScale
         ? wDelta !== null
-          ? `${wDelta <= 0 ? '−' : '+'}${Math.abs(wDelta).toFixed(1)} this week · ${shortDate(headlineW.measuredAtMs!)}`
+          ? `${wDelta <= 0 ? '−' : '+'}${Math.abs(wDelta).toFixed(1)} ${headlineW.deltaRef} · ${shortDate(headlineW.measuredAtMs!)}`
           : `Weighed ${shortDate(headlineW.measuredAtMs!)}`
         : `${headlineW.label} · ${shortDay(headlineW.dateIso)}${headlineW.latestScale ? ` · Scale ${headlineW.latestScale.weightLb.toFixed(1)} lb` : ''}`
       : 'No weigh-in yet';
@@ -470,7 +470,8 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
   const mealsTodayCount = day?.mealCount ?? 0;
   const stepsTodayCount = stepsToday?.count ?? 0;
   const weighHistoryKnown = Array.isArray(signals.weightPage?.measurements);
-  const loggedWeighIn = weight.some(record => record.correction?.operation !== 'exclude' && nutritionDay(new Date(record.measuredAt)) === today);
+  const loggedWeighIn = hasAppleWeighIn(signals.body, today) || weight.some(record =>
+    record.correction?.operation !== 'exclude' && Date.parse(record.measuredAt) <= Date.now() && nutritionDay(new Date(record.measuredAt)) === today);
   const weighedToday = weighSavedDay === today || loggedWeighIn ? true : weighHistoryKnown ? false : null;
   const skipWeigh = () => {
     dismissWeighReminder(today);
@@ -539,11 +540,11 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
     if (!onRecapSnapshot || (!day && !signals.loaded && dailySleep.loading)) return;
     onRecapSnapshot({
       day: today, lastMealAt, mealsToday: day ? mealsTodayCount : null, loggedCalories: recapCalories,
-      weightAt: recapWeightAt, weightWeekChange: wDelta, weightAvailable: weighHistoryKnown,
+      weightAt: recapWeightAt, weightWeekChange: headlineW?.isScale ? wDelta : null, weightAvailable: weighHistoryKnown || loggedWeighIn,
       glucoseAt, glucoseAvailable, sleepLabel: recapSleep, moodLabel: sky.label, photoProcessing, goalSuggestions: skySuggestions,
     });
   }, [onRecapSnapshot, day, today, signals.loaded, dailySleep.loading, lastMealAt, mealsTodayCount, recapCalories,
-    recapWeightAt, wDelta, weighHistoryKnown, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, skySuggestions]);
+    recapWeightAt, wDelta, headlineW?.isScale, weighHistoryKnown, loggedWeighIn, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, skySuggestions]);
   return <section ref={pullArea} className="nx-today" data-compact={more ? true : undefined} aria-label="Today at a glance">
     {scoreShortcut && onOpenClock && <WidgetScore launch={scoreShortcut} score={freshScore} report={report}
       meals={scoreMeals?.[0]?.count??0} sync={scoreSync} openClock={onOpenClock} refresh={refreshScore} loading={scoreLoading}/>}
@@ -564,7 +565,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
       onMeal={setClockMealId} onFood={onOpenFood} onRetryFood={nutrition.reload} onFitness={onOpenFitness}
       disabled={talkDisabled}/>}
     {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading || nutrition.refreshing} onClick={nutrition.reload}>{nutrition.loading || nutrition.refreshing ? 'Checking…' : 'Retry food log'}</button>}</p>}
-    <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30}
+    <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} deltaRef={headlineW?.deltaRef ?? null} subtitle={weightSub} trend={w30}
       onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} onSaved={() => setWeighSavedDay(today)} />
     <div className="nx-today-top nx-today-primary">
       <div className="nx-today-dial">
