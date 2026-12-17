@@ -125,10 +125,25 @@ try {
   await click('Get started');
   await dialog.getByLabel('First name').fill('Casey');
   await next('guide');
+  await click(/Knox/);
+  await dialog.getByText(/You said you’d show up/).waitFor();
+  await click(/Roxy/);
+  await dialog.getByText(/waiting for Monday/).waitFor();
   await click(/Sunny/);
   await next('goal');
   assert.equal(await button('Continue').isDisabled(), true);
   await click(/Log my meals/);
+  await click(/Move more often/);
+  await click(/Track my weight/);
+  await click(/Track my weight/);
+  assert.equal(await button(/Log my meals/).getAttribute('aria-pressed'), 'true');
+  assert.equal(await button(/Move more often/).getAttribute('aria-pressed'), 'true');
+  assert.equal(await button(/Track my weight/).getAttribute('aria-pressed'), 'false');
+  const customGoal = dialog.getByPlaceholder('Write your own goal');
+  await customGoal.pressSequentially('Log my meals at work');
+  assert.equal(await customGoal.inputValue(), 'Log my meals at work');
+  await customGoal.fill(' ');
+  await button(/Log my meals.*Main focus/).waitFor();
   await next('age');
   assert.equal((await writes()).length, 0);
   await click('Close setup');
@@ -180,6 +195,9 @@ try {
   await click('Dairy');
   await next('diet');
   await click('Quick to cook');
+  await click('Intermittent fasting');
+  await click('Raw food');
+  await click('Keto');
   await next('fridge');
   await click('Cucumber');
   assert.equal(await button('Cucumber').getAttribute('aria-pressed'), 'false');
@@ -198,6 +216,7 @@ try {
   await next('action');
   await click('Explore my day');
   await next('review');
+  await button(/Also here for.*Move more often/).waitFor();
   await click(/First name/);
   await dialog.getByLabel('First name').fill('Case');
   await click('Back to review');
@@ -224,7 +243,7 @@ try {
   assert.equal(completed.confirmed, true);
   assert.equal(completed.status, 'complete');
   assert.deepEqual(completed.answers, {goal:'Log my meals', coachingStyle:'practical', foodsToAvoid:['Dairy'],
-    dietaryPreferences:['Quick to cook'], guided:{firstName:'Case', avatar:'sunny', age:36, heightIn:68.9,
+    dietaryPreferences:['Quick to cook','Intermittent fasting','Raw food','Keto'], guided:{reasons:['meals','movement'],firstName:'Case', avatar:'sunny', age:36, heightIn:68.9,
       activity:'light', units:'imperial', weightLb:177.4, direction:'lose', targetWeightLb:170.3, days:5,
       meals:['lunch','dinner'], mealIdea:'skillet', reminder:'evening', notes:'Use leftovers.', firstAction:'today'}});
   await next('finish');

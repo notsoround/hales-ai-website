@@ -20,13 +20,17 @@ const fixture = `
     const [values, setValues] = useState({});
     const [kind, setKind] = useState('age');
     const [metric, setMetric] = useState(false);
+    const [guide, setGuide] = useState('jade');
     return <main style={{padding:'0 14px', fontFamily:'sans-serif'}}>
       {['age', 'height', 'weight', 'target'].map(k =>
         <button key={k} onClick={() => setKind(k)}>{k}</button>)}
       <MeasurePicker kind={kind} value={values[kind]} metric={metric} onMetric={setMetric}
-        avatar="/cupcake-setup/jade.webp" preview={kind === 'target' ? values.weight : undefined}
+        avatar={'/cupcake-setup/' + guide + '.webp'} preview={kind === 'target' ? values.weight : undefined}
         onChange={value => setValues(previous => ({ ...previous, [kind]:value }))} />
       <output>{JSON.stringify(values)}</output>
+      <select aria-label="Guide" value={guide} onChange={e => setGuide(e.target.value)}>
+        <option>jade</option><option>sam</option><option>sunny</option><option>roxy</option><option>knox</option>
+      </select>
     </main>;
   }
   createRoot(document.getElementById('root')).render(<StrictMode><Fixture /></StrictMode>);
@@ -57,6 +61,40 @@ async function swipe(page, rail) {
   } finally {
     await session.detach();
   }
+}
+
+// Check the visible head and feet, not the transparent margins of the artwork.
+async function portrait(page) {
+  const pose = await page.locator('.cmp-stage').evaluate(async stage => {
+    const image = stage.querySelector('.cmp-portrait img');
+    await image.decode();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await Promise.all(image.getAnimations().map(animation => animation.finished));
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const first = pixels.findIndex((value, i) => i % 4 === 3 && value > 127);
+    const last = pixels.findLastIndex((value, i) => i % 4 === 3 && value > 127);
+    const rect = image.getBoundingClientRect();
+    const frame = stage.getBoundingClientRect();
+    const marker = stage.querySelector('.cmp-needle').getBoundingClientRect();
+    const head = rect.top + rect.height * Math.floor(first / (4 * canvas.width)) / canvas.height;
+    const sole = rect.top + rect.height * (1 + Math.floor(last / (4 * canvas.width))) / canvas.height;
+    return {
+      head: head - frame.top, sole: sole - frame.top, floor: frame.height * 0.98,
+      alignment: head - (marker.top + marker.height / 2),
+      tick: stage.querySelector('[data-current="true"]').getBoundingClientRect().top - head,
+      ratio: rect.width / rect.height, animated: parseFloat(getComputedStyle(image).transitionDuration) > 0,
+    };
+  });
+  assert.ok(Math.abs(pose.alignment) < 1.5 && Math.abs(pose.tick) < 1.5, 'ruler, marker and head align');
+  assert.ok(Math.abs(pose.ratio - 0.5) < 0.005, 'image scales uniformly');
+  assert.ok(Math.abs(pose.sole - pose.floor) < 1.5 && pose.head > 0, 'feet grounded and head visible');
+  assert.equal(pose.animated, page.viewportSize().width !== 320, 'respects reduced motion');
+  return pose;
 }
 
 async function check(browser, origin, width, height) {
@@ -107,15 +145,33 @@ async function check(browser, origin, width, height) {
     await click('cm');
     await untouched('height');
     await click('ft / in');
+    const initial = await portrait(page);
     await rail.evaluate(el => { el.scrollTop -= 64; });
     await saved('height', 68);
+    const taller = await portrait(page);
+    await click('Decrease height');
+    await saved('height', 67.5);
+    const shorter = await portrait(page);
+    assert.ok(initial.head > shorter.head && shorter.head > taller.head, 'half-inch changes move the portrait');
+    assert.ok(Math.abs(initial.sole - taller.sole) < 1, 'feet stay in place');
+    await rail.press('Home');
+    await saved('height', 24);
+    assert.ok((await portrait(page)).head > initial.head);
+    await rail.press('End');
+    await saved('height', 108);
+    for (const name of ['sam', 'sunny', 'knox', 'roxy', 'jade']) {
+      await page.getByLabel('Guide').selectOption(name);
+      assert.ok((await portrait(page)).head < taller.head);
+    }
     await click('Type instead');
     await page.getByRole('textbox', { name:'ft' }).fill('6');
     await page.getByRole('textbox', { name:'in' }).fill('0.5');
     await click('Use value');
     await saved('height', 72.5);
+    const entered = await portrait(page);
     await click('cm');
     assert.equal((await values()).height, 72.5);
+    assert.ok(Math.abs(entered.head - (await portrait(page)).head) < 1, 'unit toggle preserves stature');
 
     await click('weight');
     await untouched('weight');
