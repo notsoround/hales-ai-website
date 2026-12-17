@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { accountControl, accountInvitation, acceptAccountInvitation, AccountRequestError, sessionSnapshot, signIn, type AccountIdentity } from './accountSession';
 import GuidedSetup from './onboarding/GuidedSetup';
 import { targetTab } from './onboarding/model';
+import { PhoneContact } from './PhoneContact';
 import { FirstVisitSetup } from './FirstVisitSetup';
 
 type Persona = 'cupcake'|'matthieu';
@@ -16,6 +17,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const [createdEmail,setCreatedEmail]=useState<string|null>(null);
   const [newSession,setNewSession]=useState<number|null>(null);
   const [quick,setQuick]=useState(false);
+  const [phoneDone,setPhoneDone]=useState(false);
   const firstVisit=complete && newSession!==null && newSession===sessionSnapshot().generation
     && !!identity && !!createdEmail && identity.email.trim().toLowerCase()===createdEmail.trim().toLowerCase();
   const finishSignup=async(address:string)=>{
@@ -64,12 +66,13 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   return <main className="cc-app cc-account-gate" data-appearance={(persona||preview?.invitation.persona)==='matthieu'?'rose':'caribbean'}><section className="cc-unlock cc-invitation-entry" data-first-visit={firstVisit || undefined} aria-label="Pilot invitation">
     <span className="cc-eyebrow">INVITATION ONLY · ADULT PILOT</span>
     <h1 ref={heading} tabIndex={-1}>{complete?'You’re connected':'Your Cupcake invitation'}</h1>
-    {firstVisit ? (quick ? <FirstVisitSetup generation={newSession} onDone={onClose}/> :
+    {firstVisit ? (!phoneDone ? <PhoneContact generation={newSession} onContinue={()=>setPhoneDone(true)}/> : quick ? <FirstVisitSetup generation={newSession} onDone={onClose}/> :
       <GuidedSetup generation={newSession} onQuick={()=>setQuick(true)} onDone={action=>{
         if(action) window.history.replaceState(history.state,'','/cupcake/account?tab='+targetTab[action]);
         onClose();
       }}/>) : complete?<><p>Your personal Cupcake is yours. Accepting this invitation did not share any health report or meal photos.</p><p>Open Reports → Sharing controls whenever you want to authorize a specific report, choose an expiry or revoke access.</p><button className="cc-primary" onClick={onClose}>Open my Cupcake</button></>:
       <>{(checking||loading)&&<p role="status">Checking invitation…</p>}{preview&&<>
+        <p>Free pilot access. No payment method needed.</p>
         <p><strong>{preview.invitation.coach_name}</strong> invited <strong>{preview.invitation.email_hint}</strong>.</p>
         <p className="cc-muted">Expires {new Date(preview.invitation.expires_at*1000).toLocaleString()}. The link is private and can be accepted once.</p>
         <p>Suggested assistant: {preview.invitation.persona==='cupcake'?'Cupcake · Caribbean':'Matthieu · Violet'}. Your assistant’s presentation does not change access.</p>

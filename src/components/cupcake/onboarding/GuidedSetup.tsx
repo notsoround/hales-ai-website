@@ -75,7 +75,7 @@ function MeetCoaches() {
 }
 
 export default function GuidedSetup({profile=blank, generation, membership=false, coachOnly=false, onDone, onQuick}: Props) {
-  const {play, toggleButton} = useSetupSound();
+  const {play, toggleButton, touchButton} = useSetupSound(!coachOnly && !membership && profile.status !== 'complete');
   const preview = generation===undefined;
   const initial = profile.answers.guided || {};
   const [picks, setPicks] = useState(shelf);
@@ -123,7 +123,9 @@ export default function GuidedSetup({profile=blank, generation, membership=false
       g.direction==='lose' && g.targetWeightLb>=g.weightLb ? 'Choose a target below your starting weight, or change your goal.' : '');
   const edit = (patch:Partial<Answers>)=>{if (busy.current) return; set(prev=>({...prev,...patch})); setFailure('');};
   const go = (next:Step)=>{
-    play(next==='finish'?'success':'next');
+    const forward = steps.indexOf(next) > index;
+    if (forward) play(next === 'finish' ? 'success' :
+      ['age', 'days', 'fridge', 'review'].includes(next) ? 'milestone' : 'next');
     setBack(steps.indexOf(next)<index);setStep(next);setFailure('');setClosing(false);
   };
   const leave = ()=>onDone(undefined,saved.current);
@@ -224,14 +226,14 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const showIntro = !started && !closing;
   return createPortal(<dialog className="gs" ref={dialog} aria-label="Guided setup" onCancel={e=>{e.preventDefault();close();}}>
     <div className="gs-page" data-step={step}>
-      <header className="gs-top" data-center={switching || showIntro || membership || closing}>
+      <header className="gs-top" data-touch={!!touchButton} data-center={switching || showIntro || membership || closing}>
         {started && (!switching || step==='engagement') && !committed && !closing
           ? <button aria-label="Back" disabled={saving} onClick={()=>{if(returning && !invalid && clean(a.goal)){setReturning(false);go('review');}else {setReturning(false);go(steps[index-1]);}}}><ArrowLeft/></button>
           : <span/>}
         {switching || showIntro || membership || closing ? <div className="gs-brand"><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</div>
           : <div className="gs-track" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={order.length-1}
               aria-valuenow={progress}><div style={{width:100*progress/(order.length-1)+'%'}}/></div>}
-        <div className="gs-tools">{toggleButton}
+        <div className="gs-tools">{touchButton}{toggleButton}
         <button aria-label={closing?'Keep editing':'Close setup'} disabled={saving} onClick={close}><X size={21}/></button></div>
       </header>
       <main ref={main} className="gs-main"

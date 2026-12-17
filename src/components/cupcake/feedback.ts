@@ -19,6 +19,8 @@ function read(key: string) {
   if (!sessionSnapshot().identity) return null;
   try { return personalStorage('localStorage').getItem(key); } catch { return null; }
 }
+// Unset is distinct from an explicit mute for the first setup tour.
+export const setupSoundAllowed = () => read(SOUND) !== 'off';
 function soundMode(): SoundMode {
   const value = read(SOUND);
   return value === 'soft' || value === 'playful' ? value : 'off';

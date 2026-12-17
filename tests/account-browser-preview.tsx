@@ -160,6 +160,12 @@ window.fetch=async(input,init)=>{
     const result=remote ? await remote(owner.account_id,body) : dailyGoalReply(localStorage,owner.account_id,body);
     return response(result.status,{...result.value,identity});
   }
+  if (typeof body.action==='string' && (body.action.startsWith('phone_contact_') || body.action==='phone_call_consent')) {
+    const remote=(window as unknown as {syntheticPhoneServer?:(owner:string,input:Record<string,unknown>)=>Promise<{status:number;value:object}>}).syntheticPhoneServer;
+    if (!remote) return response(503,{ok:false,error:'phone_contact_unavailable',identity});
+    const result=await remote(owner.account_id,body);
+    return response(result.status,{...result.value,identity});
+  }
   if(body.action==='account_self_export') {
     const remote=(window as unknown as {syntheticExportServer?:(owner:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticExportServer;
     if(!remote)throw Error('No synthetic export server');

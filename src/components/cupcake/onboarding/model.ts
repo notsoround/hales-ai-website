@@ -37,7 +37,7 @@ export const blank: Intake = {
   answers: { coachingStyle: null, goal: null, foodsToAvoid: [], dietaryPreferences: [] },
 };
 const outfits = {
-  roxy:{coach:'cupcake-tennis', spark:'cupcake-lilac', partner:'cupcake-morning'},
+  roxy:{coach:'cupcake-tennis-v2', spark:'cupcake-lilac-v2', partner:'cupcake-morning-v2'},
   miles:{coach:'miles-coach', spark:'miles-spark', partner:'miles-partner'},
   jade:{coach:'jade', spark:'jade-spark', partner:'jade-partner'},
   belle:{coach:'cupcake-coach', spark:'cupcake', partner:'cupcake-partner'},

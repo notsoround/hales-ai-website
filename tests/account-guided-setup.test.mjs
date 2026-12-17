@@ -128,11 +128,32 @@ try {
     if (request.method()!=='GET' || new URL(request.url()).pathname.includes('/api/')) previewRequests.push(request.method());
   };
   page.on('request',observe);
+  await page.addInitScript(() => {
+    window.setupPulses = [];
+    Object.defineProperty(navigator, 'vibrate', {configurable:true, value:p => {
+      window.setupPulses.push(p);
+      return true;
+    }});
+    window.setupNotes = [];
+    const original = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function(...args) {
+      const osc = original.apply(this, args);
+      window.setupNotes.push(osc);
+      return osc;
+    };
+  });
   await page.goto(base+'cupcake/account?setup=preview');
   await step('welcome');
   assert.equal(await button('Cupcake').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-lead img','cupcake-lilac');
+  await outfit('.gs-lead img','cupcake-lilac-v2');
+  assert.deepEqual(await page.evaluate(()=>[window.setupNotes.length,window.setupPulses.length]), [0,0]);
+  await click('Turn sound off');
   await click('Meal scan');
+  assert.deepEqual(await page.evaluate(()=>[window.setupNotes.length,window.setupPulses.length]), [0,0]);
+  await click('Turn vibration on');
+  await click('Turn sound on');
+  await page.waitForFunction(()=>window.setupNotes.length===2 && window.setupPulses.length===1);
+
   await click('Avocado');
   assert.equal(await button('Avocado').getAttribute('aria-pressed'),'true');
   await click('Matthieu');
@@ -151,8 +172,14 @@ try {
   await next('goal');
   await click(/Log my meals/);
   await next('age');
+  await page.waitForFunction(()=>window.setupPulses.some(p=>String(p)==='9,55,14'));
+  assert.deepEqual(await page.evaluate(()=>window.setupNotes.slice(-6).map(n=>Math.round(n.frequency.value))),
+    [523,2093,659,2637,784,3136]);
+  await click('Turn vibration off');
+  const stopped = await page.evaluate(()=>window.setupPulses.length);
   await next('height');
-  await outfit('.cmp-portrait img','cupcake-morning');
+  await outfit('.cmp-portrait img','cupcake-morning-v2');
+  assert.equal(await page.evaluate(()=>window.setupPulses.length),stopped);
   await page.reload();
   await click('Get started');
   assert.equal(await dialog.getByLabel('First name').inputValue(),'');
@@ -161,7 +188,7 @@ try {
   await click(/^Cupcake/);
   await next('engagement');
   assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-outfit img[data-active=true]','cupcake-tennis');
+  await outfit('.gs-outfit img[data-active=true]','cupcake-tennis-v2');
   assert.deepEqual(previewRequests,[]);
   assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('synthetic-intake-server:'))),[]);
   page.off('request',observe);

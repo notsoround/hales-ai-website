@@ -459,6 +459,10 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       account_budget_reconciliation_required: 'An earlier AI charge needs reconciliation. Your photo is kept while the allowance is checked.',
     };
     if (!response.ok && typeof result?.error === 'string' && photoErrors[result.error]) throw new AccountRequestError(photoErrors[result.error], result.error);
+    if (route === 'data' && !response.ok && typeof result?.error === 'string'
+        && ['phone_contact_changed', 'phone_contact_invalid', 'phone_consent_invalid', 'phone_contact_unavailable'].includes(result.error)) {
+      throw new AccountRequestError('Cupcake could not confirm your phone preferences.', result.error);
+    }
     const invitationErrors: Record<string,string> = {
       invitation_unavailable:'This invitation is unavailable. It may have expired, been revoked or already been accepted.',
       invitation_conflict:'A pending invitation already exists, or this request changed. Check your invitations before trying again.',
@@ -571,6 +575,7 @@ const DATA_ACTIONS = new Set(('billing_status billing_checkout billing_portal di
   + 'clock_period clock_steps_get clock_steps_save clock_steps_add clock_steps_restore clock_review_history clock_purchase_review spending_summary cash_receipt_review_list cash_receipt_review_set cash_purchase_list cash_purchase_save cash_purchase_attach receipt_meal_choices receipt_meal_set bank_purchase_list bank_purchase_get receipt_list receipt_get receipt_confirm_match receipt_manual_match receipt_review_archive receipt_unlink_match receipt_match_candidates receipt_read_start receipt_read_status receipt_read_retry receipt_set_payment_method reconcile_list reconcile_resolve reconcile_settings '
   + 'bank_connection_status bank_link_create bank_link_complete bank_link_update_create bank_link_update_complete bank_sync bank_disconnect '
   + 'quick_chat_list quick_chat_get quick_chat_create quick_chat_begin quick_chat_cancel account_self_export food_photo_status food_photo_retry recording_summary_get recording_summary_begin '
+  + 'phone_contact_get phone_contact_save phone_call_consent phone_contact_remove '
   + 'ai_budget_status recap_meal_draft_get recap_meal_draft_save notifications_summary missed_call_review_list missed_call_review_set missed_call_review_mark_all reset_list reset_start reset_get reset_outcome voice_extract_updates').split(' '));
 export async function accountData<T>(body: Record<string, unknown>, signal?:AbortSignal): Promise<T> {
   const snapshot = state;
