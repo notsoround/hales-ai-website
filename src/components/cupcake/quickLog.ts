@@ -21,7 +21,7 @@ export function bindQuickLog(handler: Opener) {
 }
 
 export function openQuickLog(trigger: HTMLElement, context: QuickLogContext = {}, mode: Mode = 'record') {
-  if (!context.start && !context.end) {
+  if (!context.day && !context.start && !context.end) {
     // A dock hold from historical Clock must retain the same period as the score button.
     const clock = trigger.closest('.cc-app')?.querySelector<HTMLElement>('[data-quick-log-start][data-quick-log-end]');
     const {quickLogStart: start, quickLogEnd: end} = clock?.dataset ?? {};

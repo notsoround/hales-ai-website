@@ -20,6 +20,7 @@ import VoiceSaveCards from './VoiceSaveCards';
 import VoiceMissedCallReview, { type VoiceCallReviewIntent } from './VoiceMissedCallReview';
 import VoicePostCallNote from './VoicePostCallNote';
 import { missedCallVoiceIntent, savedMissedCallVoiceIntent } from './missedCallVoiceIntent';
+import { notifyDataChanged } from './dataChanges';
 import { closeVoiceTransport } from './voiceHistory';
 import './account-live-voice.css';
 import './noir/noir-voice.css';
@@ -269,7 +270,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (joined) {
         joinedCall.current = null;
         joinedInCompact.current = false;
-        if (value.state === 'ended' && entry.current.compact) callbacks.current.onCallEnded?.();
+        if (value.state === 'ended') {
+          notifyDataChanged('diary');
+          if (entry.current.compact) callbacks.current.onCallEnded?.();
+        }
       }
     } else if (value.state === 'ending' || stopRequested.current) {
       stopLocal(); changeState('ending'); setNotice(fresh.current ? 'Closing your last conversation, then starting a new one…' : stopCause.current === 'limit' ? LIMIT_CLOSING : 'Microphone off. Wrapping up the conversation…');

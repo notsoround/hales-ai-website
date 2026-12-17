@@ -69,7 +69,8 @@
 .cc-qlr-question form, .cc-qlr-choices { display: flex; gap: 6px; }
 .cc-qlr-choices { flex-wrap: wrap; }
 .cc-app .cc-qlr-question button {
-  min-height: 42px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 5px 10px;
   border-radius: 22px;
   background: var(--cc-bg);
@@ -82,10 +83,24 @@
 .cc-app .cc-qlr-question form button {
   display: grid;
   place-items: center;
-  width: 42px;
+  width: 44px;
   flex-shrink: 0;
 }
 .cc-qlr-question button:disabled { opacity: .55; }
 @media (max-width: 410px) {
   .cc-app .cc-qlr .cc-qlr-kinds button { font-size: 12px; letter-spacing: -.02em; }
+}
+.cc-app .cc-qlr :is(.cc-split-note, .cc-food-kind button) { min-height: 44px; }
+
+/* On short phones, keep the transcript and its split action on one row so
+   the question and Log button fit. The sheet still scrolls for long replies. */
+@media (max-height: 760px) {
+  .cc-qlr:has(> .cc-split-note) {
+    grid-template-columns: minmax(0, 1fr) fit-content(36%);
+    gap: 8px;
+  }
+  .cc-qlr:has(> .cc-split-note) > textarea { padding: 8px; }
+  .cc-qlr > .cc-split-note { align-self: center; margin: 0; }
+  .cc-qlr > .cc-split-note ~ * { grid-column: 1 / -1; }
+  .cc-qlr-question { padding-block: 8px; gap: 6px; }
 }

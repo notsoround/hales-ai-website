@@ -106,7 +106,36 @@ try{
   const staleGet=defer(A);blockedGet=staleGet;await login(page,'a');await settings(page);assert.equal(await page.getByLabel('Assistant name',{exact:true}).isDisabled(),true);
   await logout(page);await login(page,'b');await settings(page);await value(page,'Unsaved B');staleGet.release();await page.waitForTimeout(100);await value(page,'Unsaved B');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await safe(page);await safe(other);
-  await context.close();await otherContext.close();
   console.log('PASS: delayed old-account saves/hydration cannot update the next account or redirect its writes');
+
+  const art=page.getByRole('group',{name:'Cupcake image · This device'});
+  const checkArt=async photo=>{
+    const src=photo?'/cupcake-avatar.jpg':'/cupcake-mark-v1.svg';
+    await page.waitForFunction(src=>{
+      const copies=[...document.querySelectorAll('.cc-assistant-photo img')];
+      return !!document.querySelector('.cc-header-home .cc-assistant-photo img') && copies.length>=2 &&
+        copies.every(image=>image.getAttribute('src')===src&&image.naturalWidth>0);
+    },src);
+    assert.equal(await art.getByRole('button',{name:photo?'Portrait':'Icon'}).getAttribute('aria-pressed'),'true');
+  };
+  const personaButton=name=>page.locator('.cc-assistant-persona-options button').filter({hasText:name});
+  const beforeArt=requests.filter(r=>r.body.action==='persona_save').length;
+  await checkArt(false);
+  assert.equal(await page.locator('.cc-header-home .cc-assistant-photo img').evaluate(img=>getComputedStyle(img).transform),'none');
+  await art.getByRole('button',{name:'Portrait'}).press('Space');
+  await checkArt(true);
+  await page.reload();await page.locator('.cc-top .cc-account-identity').filter({hasText:/ — Synthetic B$/}).waitFor();
+  await settings(page);await value(page,'Unsaved B');await checkArt(true);
+  assert.equal(requests.filter(r=>r.body.action==='persona_save').length,beforeArt);
+  await personaButton('Matthieu').click();await saved(page);
+  assert.equal(await art.count(),0);assert.equal(await page.locator('.cc-header-home .cc-assistant-portrait svg').count(),1);
+  await personaButton('Cupcake').click();await saved(page);await checkArt(true);
+  await logout(page);await login(page,'a');await settings(page);await saved(page);
+  await personaButton('Cupcake').click();await saved(page);await checkArt(false);
+  await logout(page);await login(page,'b');await settings(page);await saved(page);await checkArt(true);
+  await art.getByRole('button',{name:'Icon'}).click();await checkArt(false);
+  await safe(page);
+  console.log('PASS: device artwork follows the signed-in account, survives reload and persona changes, and is reversible');
+  await context.close();await otherContext.close();
 }finally{await browser.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}
-console.log('PASS: 3 synthetic account persona browser scenarios');
+console.log('PASS: 4 synthetic account persona browser scenarios');

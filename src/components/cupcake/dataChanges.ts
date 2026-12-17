@@ -3,7 +3,7 @@ import { invalidateNutritionReads } from './accountSession';
 
 /** Screens that show account data listen here, so a change confirmed elsewhere (for example a
  *  suggestion saved from the assistant chat) shows up straight away without a page reload. */
-export type DataArea = 'food' | 'food-refresh' | 'exercise' | 'weight' | 'plan' | 'outcome' | 'workout-plan' | 'purchase' | 'glucose' | 'call-review';
+export type DataArea = 'food' | 'food-refresh' | 'exercise' | 'weight' | 'plan' | 'outcome' | 'workout-plan' | 'purchase' | 'glucose' | 'call-review' | 'diary';
 const EVENT = 'cupcake-account-data-changed';
 // A confirmed edit invalidates the pre-edit snapshot, even when the meal screens
 // are unmounted. A read retry or reconnect must keep that evidence available.
