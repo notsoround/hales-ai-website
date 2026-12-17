@@ -93,3 +93,59 @@ test('corrected manual weights preserve their original owner-reported provenance
  assert.equal(api.weightProvenanceLabel(manual.basis,manual.source),'Corrected by you · owner-reported');
  assert.equal(api.weightProvenanceLabel('health_connect','fixture.scale'),'Scale measurement');
 });
+
+test('Apple source day controls commitment credit, even on a secondary reading',()=>{
+ const now=Date.parse('2026-11-07T06:45:00Z');
+ const weight={source:'apple_health',date:'2026-11-06',value:165.25,measuredAt:'2026-11-07T06:15:00Z'};
+ assert.equal(api.hasAppleWeighIn({weight},'2026-11-06',now),true);
+ assert.equal(api.hasAppleWeighIn({weight},'2026-11-07',now),false);
+ assert.equal(api.hasAppleWeighIn({weight:null,weight_others:[weight]},weight.date,now),true);
+ for(const changes of [{measuredAt:'bad'},{measuredAt:'2026-11-07T06:59:00Z'},{date:'2026-11-08'},{value:NaN}]){
+   const w={...weight,...changes};
+   assert.equal(api.hasAppleWeighIn({weight:w},w.date,now),false);
+   assert.equal(api.resolveHeadlineWeight(null,{weight:w},now),null);
+ }
+ const reading=api.resolveHeadlineWeight(null,{weight:{...weight,previous:{date:'2026-11-05',change:-1}}},now);
+ assert.equal(reading.deltaRef,'since Nov 5');
+ assert.equal(reading.scaleRecord,null);
+});
+
+test('history uses one latest source snapshot per day and never exposes an editable Apple record',()=>{
+ const now=Date.parse('2026-11-06T19:00:00Z');
+ const range={preset:'week',start:'2026-10-31',end:'2026-11-06'};
+ const row=(id,at,day='2026-11-06')=>({id,type:'weight',date:day,time:'',details:{metric:'weight_body_mass',weightLb:164.5,
+   observedAt:at,dateOnly:true,recordId:'cannot-propagate',reported:{source:'private'}}});
+ const recent=row('apple-health:second','2026-11-06T17:00:00Z');
+ const snapshots=api.appleWeightSnapshots([
+   recent,row('apple-health:first','2026-11-06T14:00:00Z'),recent,
+   row('apple-health:future','2026-11-06T21:00:00Z'),row('weight:second','2026-11-06T18:00:00Z'),
+   row('apple-health:before','2026-10-29T14:00:00Z','2026-10-29'),row('apple-health:bad','invalid'),
+ ],range,now);
+ assert.equal(snapshots.length,1);
+ const native=[recent,row('apple-health:another','2026-11-06T14:00:00Z'),recent]
+   .map(item=>({...item,details:{...item.details,coverage:'healthkit_weight_sample'}}));
+ assert.equal(api.appleWeightSnapshots(native,range,now).length,2);
+ const [point]=weightMeasurements(snapshots);
+ assert.equal(point.at,Date.parse(recent.details.observedAt));
+ assert.equal(point.entry.id,recent.id);
+ assert.equal(point.entry.type,'weight');
+ assert.equal(point.entry.details.recordId,undefined);
+ assert.equal(point.entry.details.reported,undefined);
+ assert.equal(api.weightProvenanceLabel(point.entry.details.weightBasis),'Apple Health · read-only');
+ const direct=api.weightEntry(record('second',{measuredAt:recent.details.observedAt,weightLb:164.5}));
+ assert.deepEqual(weightMeasurements([direct,...snapshots]).map(p=>p.entry.id),['weight:second']);
+});
+
+test('history loads remaining Apple feed pages even after weight_list is exhausted',()=>{
+ const page={measurements:[],latestMeasurement:null,excludedMeasurements:[],excludedTotal:0,nextCursor:null,total:0,coverage:{}};
+ let i=0,more=0;
+ const react={useState:initial=>[i++===0?page:initial,()=>{}],useCallback:fn=>fn,useEffect(){},useRef:value=>({current:value})};
+ function History(){}
+ const mod=moduleAt('src/components/cupcake/WeightHistoryConnected.tsx',{'react':react,'react/jsx-runtime':jsx,'./WeightHistory':{WeightHistory:History},'./weightApi':api,'./dataChanges':{useDataChanged(){}}});
+ const tree=mod.WeightHistoryConnected({...props,entries:[],hasMore:true,onMore:()=>more++});
+ const view=walk(tree).find(e=>e.type===History);
+ assert.equal(view.props.hasMore,true);
+ assert.match(text(tree),/older pages/);
+ view.props.onMore();
+ assert.equal(more,1);
+});

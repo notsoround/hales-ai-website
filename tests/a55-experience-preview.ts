@@ -29,6 +29,17 @@ host.syntheticReceiptNavigation = (owner, body) => {
       date:today,time:'08:00',ts:Date.now()-60_000}],nextCursor:null,
       coverage:{start:today,end:today,source:'owned-local-ledgers',localComplete:true,complete:true}};
   }
+  if (params.has('appleWeighIn')) {
+    const at = params.has('futureWeight') ? 'T20:15:00-07:00' : 'T07:15:00-07:00';
+    const weight = { value: 165.5, source: 'apple_health', label: 'Apple Health', date: today, measuredAt: today + at,
+      previous: { value: 166, date: '2026-12-04', change: -0.5 } };
+    if (body.action === 'body_headline_get') return { body: { weight, weight_others: [] } };
+    if (body.action === 'feed_get') return {
+      items: [{id:'apple-health:synthetic', type:'weight', date:today, time:'', title:'Apple Health weight',
+        body:'Synthetic weight', details:{metric:'weight_body_mass',weightLb:weight.value,observedAt:weight.measuredAt,dateOnly:true}}],
+      nextCursor:null,coverage:{start:today,end:today,source:'owned-local-ledgers',localComplete:true,complete:true},
+    };
+  }
   if (body.action === 'weight_list' && params.has('weightReadFailure')) throw TypeError('Synthetic weight read unavailable');
   if (body.action === 'weight_list' && params.has('weighedToday')) {
     const reading = { id: 'synthetic-weigh-in', kind: 'measurement', weightLb: 180, measuredAt: today + 'T07:00:00-06:00',

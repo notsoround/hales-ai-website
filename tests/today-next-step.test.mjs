@@ -483,6 +483,8 @@ try {
   for (const weight of [
     { query: '', expected: '0 of 1 point', wantsReminder: true, source: 'From weigh-ins logged today' },
     { query: '&weightReadFailure', expected: 'Pending', wantsReminder: false, source: 'Weigh-in history unavailable' },
+    { query: '&appleWeighIn', expected: '1 of 1 point', wantsReminder: false, source: 'From weigh-ins logged today' },
+    { query: '&appleWeighIn&futureWeight', expected: '0 of 1 point', wantsReminder: true, source: 'From weigh-ins logged today' },
     { query: '&weighedToday', expected: '1 of 1 point', wantsReminder: false, source: 'From weigh-ins logged today' },
   ]) {
     const { context, page, errors } = await open({ query: weight.query, weighReminder: true });
@@ -491,6 +493,17 @@ try {
     await score(page).getByText(weight.expected, { exact: true }).waitFor();
     await score(page).getByText(weight.source, { exact: true }).waitFor();
     assert.equal(await reminder(page).isVisible(), weight.wantsReminder);
+    if (weight.query === '&appleWeighIn') {
+      await page.getByRole('button',{name:/Weight 165.5 pounds, Apple Health/}).click();
+      const sheet = page.getByRole('dialog',{name:'Log a weigh-in'});
+      await sheet.getByText(/0.5 lb since Dec 4/).waitFor();
+      await sheet.getByRole('button',{name:/history/i}).click();
+      const history = page.locator('.cc-weight-history');
+      await history.getByText('Apple Health · read-only').first().waitFor();
+      assert.equal(await history.locator('svg circle').count(),1);
+      await history.getByRole('button',{name:/Details/}).click();
+      await page.getByText(/Update the original reading in its source app/).waitFor();
+    }
     assert.deepEqual(errors, []);
     await context.close();
   }

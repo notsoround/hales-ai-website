@@ -406,7 +406,7 @@ export function FitnessWorkspace({
               <span className="cc-muted cc-small">
                 {headlineW
                   ? headlineW.deltaLb !== null
-                    ? `${headlineW.deltaLb <= 0 ? '▼ −' : '▲ +'}${Math.abs(headlineW.deltaLb).toFixed(1)} lb this week`
+                    ? `${headlineW.deltaLb <= 0 ? '▼ −' : '▲ +'}${Math.abs(headlineW.deltaLb).toFixed(1)} lb ${headlineW.deltaRef}`
                     : headlineW.label
                   : 'No weigh-in logged yet'}
               </span>

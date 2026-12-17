@@ -120,7 +120,11 @@ try {
   ]) {
     if (day === '15') await page.setViewportSize({ width: 320, height: 640 });
     await button('Clock').click();
-    await button(/Synthetic lunch/).waitFor();
+    const energy = page.getByRole('region', { name: 'Meal energy', exact: true });
+    const toggle = energy.locator(':scope > details > summary').filter({ hasText: 'Synthetic lunch' });
+    await toggle.click();
+    await button(/Synthetic lunch/, energy).waitFor();
+    await toggle.click();
     const summary = page.locator('.cc-time-reading-panel').filter({ hasText: 'Sleep' });
     await summary.locator('summary').click();
     assert.match(await summary.innerText(), /session.*6 h 23 m.*Health Connect/is);

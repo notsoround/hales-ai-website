@@ -8,7 +8,7 @@ import './signal-sheet.css';
 import './account-timeline.css';
 import { shortMealTitle, sourceLabel } from './presentationText';
 import { WeightHistoryConnected as WeightHistory } from './WeightHistoryConnected';
-import { loadWeightPage, weightProvenanceLabel, type WeightRecord } from './weightApi';
+import { appleWeightSnapshots, loadWeightPage, weightProvenanceLabel, type WeightRecord } from './weightApi';
 import * as dataChanges from './dataChanges';
 import { weightTime } from './weightHistoryModel';
 import { PersonalOutcomes } from './PersonalOutcomes';
@@ -226,9 +226,15 @@ export function FeedDashboard({ loadStats, feedLoader, loadMeal, updateIntervent
   const topGroups = consolidated ? (activeType ? [...consolidated.primary, ...consolidated.lowPriority] : consolidated.primary) : [];
   const quietGroups = consolidated && !activeType ? consolidated.lowPriority : [];
   const chooseType = (type: string | null) => { setSignalType(type); setVisibleCount(defaultVisible); };
-  const latest = latestWeight ? { lb: latestWeight.weightLb, at: Date.parse(latestWeight.measuredAt) } : null;
-  const weightAge = latest ? relativeWeightAge(latest.at) : '';
-  const weightButton = <button className="cc-dashboard-card" onClick={() => setWeightOpen(true)}><strong>{latest ? `${latest.lb.toFixed(1)} lb` : '—'}</strong><span>{latest ? `${weightProvenanceLabel(latestWeight?.basis, latestWeight?.source)} ${weightTime(latest.at)}${weightAge ? ` · ${weightAge}` : ''} · View graph` : weightError ? 'Weight unavailable · Open to retry' : 'Weight history · Awaiting a timestamped weigh-in'}</span></button>;
+  const apple = ACCOUNT_SESSIONS && ready?.entries.some(entry => entry.type === 'weight')
+    ? appleWeightSnapshots(ready.entries, range) : [];
+  const snapshot = apple[apple.length - 1];
+  const latestAt = latestWeight ? Date.parse(latestWeight.measuredAt) : NaN;
+  const scale = latestWeight && latestAt <= Date.now() && latestWeight.correction?.operation !== 'exclude'
+    ? { lb: latestWeight.weightLb, label: weightProvenanceLabel(latestWeight.basis, latestWeight.source) + ' ' + weightTime(latestAt), age: relativeWeightAge(latestAt) } : null;
+  const latest = snapshot && (!scale || Date.parse(String(snapshot.details?.measuredAt)) > latestAt)
+    ? { lb: Number(snapshot.details?.weightLb), label: 'Apple Health · ' + snapshot.date, age: '' } : scale;
+  const weightButton = <button className="cc-dashboard-card" onClick={() => setWeightOpen(true)}><strong>{latest ? `${latest.lb.toFixed(1)} lb` : '—'}</strong><span>{latest ? `${latest.label}${latest.age ? ` · ${latest.age}` : ''} · View graph` : weightError ? 'Weight unavailable · Open to retry' : 'Weight history · Awaiting a timestamped weigh-in'}</span></button>;
   return <section className="cc-dashboard" aria-label="Cupcake dashboard">
     <div className="cc-heading-row"><div><span className="cc-eyebrow">YOUR DASHBOARD</span><h2>Wins, losses &amp;<br /><em>the bigger picture.</em></h2></div><button className="cc-secondary" aria-label="Refresh dashboard" onClick={() => void refresh()} disabled={loading}><RefreshCw className={loading ? 'cc-spin' : ''} size={18} /></button></div>
     <div className="cc-dashboard-range" role="tablist" aria-label="Dashboard range">{(['day', 'week', 'month', 'custom', 'all'] as const).map(option => <button key={option} role="tab" aria-selected={preset === option} onClick={() => setPreset(option)}>{rangeLabel(option)}</button>)}</div>

@@ -1,21 +1,20 @@
 import { useState, useSyncExternalStore } from 'react';
 import { accountNativeHealth, sessionSnapshot, subscribeSession } from './accountSession';
+import { nativeHealthTypes, type NativeHealthType } from './nativeHealthConnectionRequest';
 import './native-health.css';
 
-type HealthType = 'sleep' | 'heart_rate' | 'steps';
 type HealthStatus = 'complete' | 'no_data' | 'no_readable_data' | 'not_selected' | 'permission_required' | 'unavailable' | 'failed' | 'incomplete';
 export type NativeHealthReceipt = {
   ok: true; format: 'cupcake.health.native-receipt.v1'; request_id: string; connection_id: string; connection_epoch: number;
   installation_id: string; epoch: number; body_sha256: string; received_at: string; observed_at: string | null;
-  types: { type: HealthType; status: HealthStatus; record_count: number }[];
+  types: { type: NativeHealthType; status: HealthStatus; record_count: number }[];
   record_count: number; upserted: number; deleted: number; coverage: 'requested_window_only';
   source: 'android_health_connect' | 'ios_healthkit'; estimated_sleep: boolean | null;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const TYPES = ['sleep', 'heart_rate', 'steps'];
 const STATUSES = ['complete', 'no_data', 'no_readable_data', 'not_selected', 'permission_required', 'unavailable', 'failed', 'incomplete'];
 const RECEIPT_FIELDS = ['ok','format','request_id','connection_id','connection_epoch','installation_id','epoch','body_sha256','received_at','observed_at','types','record_count','upserted','deleted','coverage','source','estimated_sleep'];
-const TYPE_LABELS: Record<HealthType, string> = { sleep:'Sleep', heart_rate:'Heart rate', steps:'Steps' };
+const TYPE_LABELS: Record<NativeHealthType, string> = { sleep:'Sleep', heart_rate:'Heart rate', steps:'Steps', weight:'Weight' };
 const STATUS_LABELS: Record<HealthStatus, string> = { complete:'Complete', no_data:'No data returned', no_readable_data:'No readable data; access or absence is unknown', not_selected:'Not selected', permission_required:'Android permission required', unavailable:'Unavailable', failed:'Read failed', incomplete:'Incomplete read' };
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function count(value: unknown, maximum = 150000): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum; }
@@ -40,13 +39,15 @@ export function nativeHealthReceipt(value: unknown): NativeHealthReceipt {
       || (value.estimated_sleep !== null && typeof value.estimated_sleep !== 'boolean')
       || (value.source === 'ios_healthkit' && value.estimated_sleep === true)
       || !count(value.record_count) || !count(value.upserted) || value.upserted > value.record_count || !count(value.deleted)
-      || !Array.isArray(value.types) || !value.types.length || value.types.length > 3) throw Error('Unconfirmed sync receipt');
+      || !Array.isArray(value.types) || !value.types.length) throw Error('Unconfirmed sync receipt');
+  const allowed = nativeHealthTypes(value.source === 'ios_healthkit');
+  if (value.types.length > allowed.length) throw Error('Unconfirmed sync receipt');
   const seen = new Set<string>(); let total = 0, sleep = 0;
   for (const row of value.types) {
-    if (!object(row) || Object.keys(row).length !== 3 || typeof row.type !== 'string' || !TYPES.includes(row.type)
+    if (!object(row) || Object.keys(row).length !== 3 || typeof row.type !== 'string' || !allowed.includes(row.type)
         || seen.has(row.type) || typeof row.status !== 'string' || !STATUSES.includes(row.status) || !count(row.record_count,50000)
         || (value.source === 'android_health_connect' && row.status === 'no_readable_data')
-        || (value.source === 'ios_healthkit' && (['no_data','permission_required'].includes(row.status) || (row.status === 'complete' && row.record_count === 0)))
+        || (value.source === 'ios_healthkit' && (!['complete','incomplete','no_readable_data','failed'].includes(row.status) || (row.status === 'complete' && row.record_count === 0)))
         || (row.status !== 'complete' && !(value.source === 'ios_healthkit' && row.status === 'incomplete') && row.record_count !== 0)) throw Error('Unconfirmed sync receipt');
     seen.add(row.type); total += row.record_count; if (row.type === 'sleep') sleep = row.record_count;
   }
@@ -83,6 +84,11 @@ function detail(value: unknown): Detail {
   return { receipt, [sourceKey]:sources, recordingMethods:value.recordingMethods,
            observationWindow:observationWindow(value.observationWindow), sleepLabel:value.sleepLabel as string | null };
 }
+function validHealthKitWeight(value: unknown): boolean {
+  if (!object(value) || Object.keys(value).length !== 1 || !object(value.weight) || Object.keys(value.weight).length !== 1) return false;
+  const kg = value.weight.kilograms;
+  return typeof kg === 'number' && kg > 20 && kg <= 500;
+}
 function savedBatch(result: unknown, expected: NativeHealthReceipt): Record<string, unknown> {
   if (!object(result) || result.ok !== true || !sameReceipt(nativeHealthReceipt(result.receipt),expected) || !object(result.batch)) throw Error('Unconfirmed saved batch');
   const batch = result.batch;
@@ -102,6 +108,7 @@ function savedBatch(result: unknown, expected: NativeHealthReceipt): Record<stri
         || row.records.some(record => !object(record) || (expected.source === 'ios_healthkit'
           ? !text(record.id) || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(record.id)
             || !object(record.source) || !text(record.source.bundleIdentifier) || !instant(record.start) || !instant(record.end)
+            || (row.type === 'weight' && !validHealthKitWeight(record.value))
           : !object(record.metadata) || !text(record.metadata.recordId) || !text(record.metadata.sourcePackage)
             || !instant(record.startTime) || !instant(record.endTime)))) throw Error('Unconfirmed saved batch');
     seen.add(row.type);
@@ -133,7 +140,7 @@ function HealthSyncDetail({ saved, signedIn }: { saved: Detail; signedIn: boolea
     <dl className="cc-native-health-facts"><div><dt>Server received</dt><dd><time dateTime={receipt.received_at} title={receipt.received_at}>{when(receipt.received_at)}</time></dd></div>
       <div><dt>Latest source observation</dt><dd>{receipt.observed_at ? <time dateTime={receipt.observed_at} title={receipt.observed_at}>{when(receipt.observed_at)}</time> : 'No records in this batch'}</dd></div></dl>
     <ul className="cc-native-health-type-results">{receipt.types.map(type => <li key={type.type}><strong>{TYPE_LABELS[type.type]}</strong><span>{type.record_count} source {type.record_count === 1 ? 'record' : 'records'} · {STATUS_LABELS[type.status]}</span></li>)}</ul>
-    <p className="cc-native-health-note">Record counts describe this saved upload. They are not daily step totals, time asleep or resting heart rate. Missing or denied data is not a zero measurement.</p>
+    <p className="cc-native-health-note">Counts show how many records Cupcake saved in this upload. Missing or denied data is not a zero measurement.</p>
     {ios && <p className="cc-native-health-note">HealthKit can return no readable data when access is denied or no matching records exist. An empty result does not confirm read permission. “Not user entered” does not establish automatic tracking or accuracy.</p>}
     {sleepLabel && <p><strong>{sleepLabel}</strong>. Sleep is not verified measured sleep.</p>}
     {saved.observationWindow && <dl className="cc-native-health-facts"><div><dt>Requested observation window</dt><dd>{when(saved.observationWindow.start)} – {when(saved.observationWindow.end)}<br />Query time zone: {saved.observationWindow.queryZoneId}</dd></div></dl>}
