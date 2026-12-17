@@ -4,7 +4,7 @@ import type { DashboardEntry, DashboardRange } from './DashboardView';
 export type WeightCorrection={operation:'replace'|'exclude';originalLb:number;reportedLb?:number;reason:string;recordedAt:string};
 export type WeightRecord={id:string;kind:'measurement';weightLb:number;measuredAt:string;source:string;recordId:string;basis?:'owner_corrected'|'health_connect'|'owner_reported';correction?:WeightCorrection;note?:string;recordedAt?:string;provenance?:{type:'owner-request';reference:string;description:string}};
 export type WeightPage={measurements:WeightRecord[];latestMeasurement:WeightRecord|null;excludedMeasurements?:WeightRecord[];excludedTotal?:number;nextCursor:string|null;total:number;coverage:{initialSince:string|null;lastSyncAt:string|null;lastObservedAt:string|null;resetCount:number}};
-export type BodyWeightReading={value:number;date:string;source:string;label:string;previous?:{value:number;date:string;change:number}|null};
+export type BodyWeightReading={value:number;date:string;source:string;label:string;measuredAt?:string;previous?:{value:number;date:string;change:number}|null};
 export type BodyWeightSummary={weight:BodyWeightReading|null;weight_others?:BodyWeightReading[]};
 export type HeadlineWeight={
   valueLb:number;
@@ -40,7 +40,8 @@ export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWe
   const scaleMs=latestScale?Date.parse(latestScale.measuredAt):null;
   const scaleDay=scaleMs&&Number.isFinite(scaleMs)?chicagoDayFmt(scaleMs):null;
   const hb=body?.weight&&body.weight.source!=='scale'&&Number.isFinite(body.weight.value)?body.weight:null;
-  const useBody=!!hb&&(!scaleDay||hb.date>=scaleDay);
+  const appleMs=hb?.source==='apple_health'&&hb.measuredAt ? Date.parse(hb.measuredAt) : NaN;
+  const useBody=!!hb&&(!scaleDay||(Number.isFinite(appleMs)&&scaleMs!=null ? appleMs>scaleMs : hb.date>=scaleDay));
   const weekAgo=latestScale&&scale.length>1?[...scale].reverse().find(m=>{const d=Date.parse(latestScale.measuredAt)-Date.parse(m.measuredAt);return d>=6.5*864e5&&d<=10*864e5;}):undefined;
   const fallbackWeekAgo=!weekAgo&&latestScale&&scale.length>1?[...scale].reverse().find(m=>Date.parse(latestScale.measuredAt)-Date.parse(m.measuredAt)>=6.5*864e5):undefined;
   const refScale=weekAgo||fallbackWeekAgo;
@@ -50,7 +51,7 @@ export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWe
       ...(body?.weight_others||[]).filter(o=>o.source!=='scale'&&o.source!==hb.source).map(o=>`${o.label} ${o.value.toFixed(1)} lb (${shortUtcDate(o.date)})`),
     ];
     return {
-      valueLb:hb.value, dateIso:hb.date, measuredAtMs:Date.parse(`${hb.date}T12:00:00Z`),
+      valueLb:hb.value, dateIso:hb.date, measuredAtMs:Number.isFinite(appleMs)?appleMs:Date.parse(`${hb.date}T12:00:00Z`),
       source:hb.source, label:hb.label, isScale:false, scaleRecord:null, latestScale,
       deltaLb:hb.previous?hb.previous.change:null, deltaRef:hb.previous?shortUtcDate(hb.previous.date):null, others,
     };

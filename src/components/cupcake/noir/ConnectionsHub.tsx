@@ -54,7 +54,7 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
   const installAndroid: Row = { key: 'install-android', icon: <Smartphone size={18} aria-hidden="true" />, title: 'Android Home screen', note: 'Install from Chrome',
     detail: <AndroidInstallInstructions onAndroid={browserPlatform === 'android'} standalone={browserPlatform === 'android' && standalone} canInstall={canInstall} onInstall={onInstall}/> };
   const installIphone: Row = { key: 'install-ios', icon: <Smartphone size={18} aria-hidden="true" />, title: 'iPhone Home Screen', note: 'Add from Safari', detail: iphoneInstall };
-  const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · sleep, heart rate and steps',
+  const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · sleep, heart rate, steps and weight',
     detail: <IPhoneHealthSetup onIPhone={browserPlatform === 'ios'} exporter={appleHealth}/> };
   const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · sleep, heart rate and steps',
     detail: <><p className="nx-connect-note">In the Cupcake Android preview, open Health Connect and choose what to share.</p><HealthUploadCheck source="android_health_connect"/></> };

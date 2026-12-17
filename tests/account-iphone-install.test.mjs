@@ -68,6 +68,15 @@ async function metadata(page){
   assert.deepEqual(await page.evaluate(()=>window.installRegistrations),[]);
   assert.equal(new URL(page.url()).pathname,'/cupcake/account');
 }
+async function mockClipboard(page, unavailable = false) {
+  await page.evaluate(blocked => {
+    window.exportClipboard = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value) {
+      if (blocked) throw Error('Clipboard unavailable');
+      window.exportClipboard = value;
+    } } });
+  }, unavailable);
+}
 async function noCredentialSaved(page){
   const saved=await page.evaluate(()=>({local:Object.entries(localStorage),session:Object.entries(sessionStorage)}));
   for(const credential of issued){assert.ok(!JSON.stringify(saved).includes(credential));assert.ok(!logs.some(line=>line.includes(credential)));}
@@ -126,6 +135,16 @@ try{
   assert.match(await exporter.innerText(),/Yesterday[\s\S]*Summarize Data[\s\S]*Daily[\s\S]*HTTP Headers[\s\S]*Authorization[\s\S]*Bearer[\s\S]*a space and your upload credential[\s\S]*Manual Upload/);
   assert.equal(await exporter.getByLabel('REST API URL',{exact:true}).inputValue(),'https://automate.hales.ai/api/health-auto-export');
   assert.match(await exporter.innerText(),/Timeout Interval[\s\S]*60 seconds/);
+  assert.match(await exporter.innerText(),/Weight \(lb or kg\)[\s\S]*Preferred Sources[\s\S]*Excluded Sources[\s\S]*Enabled/);
+  await mockClipboard(cupcake.page);
+  const copyUrl=exporter.getByRole('button',{name:'Copy URL',exact:true});
+  await copyUrl.click();
+  assert.equal(await cupcake.page.evaluate(()=>window.exportClipboard),UPLOAD);
+  assert.ok((await copyUrl.boundingBox()).height>=44);
+  await mockClipboard(cupcake.page,true);
+  await copyUrl.click();
+  await exporter.getByText('Select Copy to copy the URL.').waitFor();
+  assert.equal(await exporter.getByLabel('REST API URL').evaluate(el=>el===document.activeElement && el.selectionEnd===el.value.length),true);
   assert.equal(await exporter.getByLabel('Upload credential',{exact:true}).count(),0);
   const store=health.getByRole('link',{name:'View on the App Store',exact:true});
   assert.equal(await store.getAttribute('href'),'https://apps.apple.com/us/app/health-auto-export-json-csv/id1115567069');
@@ -147,13 +166,61 @@ try{
   console.log('PASS: guest and cookie-restored iPhone launch uses the Matthieu manifest/icon/meta, stays in account and registers no worker');
 
   await settings(page);assert.equal(requests.filter(row=>['health/devices/create','health/devices/revoke'].includes(row.route)).length,0);assert.equal(await page.getByLabel('Upload credential',{exact:true}).count(),0);assert.equal(await page.getByLabel('Upload endpoint',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Check connection',exact:true}).click();await page.getByText(COVERAGE,{exact:false}).waitFor();await page.getByText('No upload received',{exact:false}).first().waitFor();
+  await page.getByRole('button',{name:'Check connection',exact:true}).click();await page.getByText('About saved readings',{exact:true}).click();await page.getByText(COVERAGE,{exact:false}).waitFor();await page.getByText('No upload received',{exact:false}).first().waitFor();
   assert.ok(requests.some(row=>row.route==='health/devices/list'));assert.ok(requests.some(row=>row.route==='health/sync'));
   for(const row of requests.filter(row=>['health/devices/list','health/sync'].includes(row.route)))assert.deepEqual(row.body,{});
   await fillConnection(page,'Synthetic iPhone');await page.getByRole('button',{name:'Create Apple Health connection',exact:true}).click();
-  const credential=page.getByLabel('Upload credential',{exact:true});await credential.waitFor();assert.equal(await credential.inputValue(),issued.at(-1));assert.equal(await credential.getAttribute('readonly'),'');assert.equal(await page.getByLabel('Upload endpoint',{exact:true}).inputValue(),UPLOAD);
+  const credential=page.getByLabel('Upload credential',{exact:true});
+  const copyHeader=page.getByRole('button',{name:'Copy header value',exact:true});
+  await copyHeader.waitFor(); assert.equal(await credential.isVisible(),false);
+  await mockClipboard(page);
+  await copyHeader.click();
+  assert.ok(await page.evaluate(test=>window.exportClipboard==='Bearer '+test,issued.at(-1)));
+  assert.equal(await credential.isVisible(),false);
+  assert.ok((await copyHeader.boundingBox()).height>=44);
+  await mockClipboard(page,true);
+  await copyHeader.click();
+  await page.getByText(/Clipboard unavailable. In private/).waitFor();
+  assert.equal(await credential.isVisible(),false);
+  assert.ok(await page.getByText('Show upload credential',{exact:true}).evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Enter');
+  await credential.waitFor();
+  await credential.focus();
+  assert.ok(await credential.evaluate(el=>el===document.activeElement && el.selectionStart===0 && el.selectionEnd===el.value.length));
+  assert.equal(await credential.inputValue(),issued.at(-1));assert.equal(await credential.getAttribute('readonly'),'');assert.equal(await page.getByLabel('Upload endpoint',{exact:true}).inputValue(),UPLOAD);
   assert.deepEqual(requests.find(row=>row.route==='health/devices/create').body,{request_id:requests.find(row=>row.route==='health/devices/create').body.request_id,label:'Synthetic iPhone',timezone:'America/Chicago',preferred_source:'Synthetic Watch',expires_in_days:30});
-  await page.getByRole('button',{name:'Revoke Synthetic iPhone',exact:true}).waitFor();uploaded=true;await page.getByRole('button',{name:'Check connection',exact:true}).click();await page.getByText(/Received metrics: step_count/).waitFor();await safe(page);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('button',{name:'Revoke Synthetic iPhone',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('button',{name:'Hide credential',exact:true}).click();
+  assert.equal(await credential.count(),0); assert.equal(await copyHeader.count(),0);
+  const watch=devices.find(row=>row.label==='Synthetic iPhone');
+  const checkReceipt=async()=>page.getByRole('button',{name:'Check connection',exact:true}).click();
+  const list=page.getByRole('list',{name:'Apple Health devices',exact:true});
+  uploaded=true;
+  Object.assign(watch,{last_received_at:1794052800,last_observed_at:'2026-11-07T12:00:00Z',metrics:['step_count']});
+  await checkReceipt();
+  await page.getByText('Saved across uploads · Steps').waitFor();
+  await list.getByText('No result available for this upload.').waitFor();
+  watch.last_upload={accepted_points:0,metrics:[],ignored:{step_count:'missing_or_nonpreferred_source'}};
+  await checkReceipt();
+  await list.getByText('No readings saved from this upload').waitFor();
+  await list.getByText(/Synthetic Watch.*Excluded Sources/).waitFor();
+  assert.equal(await list.getByText(/readings? saved · Steps/).count(),0);
+  watch.last_upload={accepted_points:1,metrics:['step_count'],ignored:{step_count:'daily_past_day_required'}};
+  await checkReceipt();
+  await list.getByText('1 reading saved · Steps').waitFor();
+  await list.getByText('Some readings skipped').click();
+  await list.getByText(/For daily totals/).waitFor();
+  devices.push({...watch,id:randomUUID(),label:'Synthetic scale',preferred_source:'Hume',metrics:['weight_body_mass'],
+    last_upload:{accepted_points:1,metrics:['weight_body_mass'],ignored:{weight_body_mass:'older_weight'}}});
+  await checkReceipt();
+  await list.getByText('1 reading saved · Weight').waitFor();
+  await list.getByText('Some readings skipped').last().click();
+  await list.getByText(/A newer weight/).waitFor();
+  await page.setViewportSize({width:320,height:680});
+  assert.equal(await list.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await safe(page);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  console.log('PASS: explicit copy and fallback, empty/partial and per-source upload receipts at 320px');
   await page.reload();await page.getByText('MyCupcake — Synthetic A',{exact:true}).first().waitFor();await settings(page);assert.equal(await credential.count(),0);assert.equal(await page.getByLabel('Upload endpoint',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Check connection',exact:true}).click();await page.getByRole('button',{name:'Revoke Synthetic iPhone',exact:true}).waitFor();await page.getByRole('button',{name:'Revoke Synthetic iPhone',exact:true}).click();await page.getByRole('button',{name:'Revoke Synthetic iPhone',exact:true}).waitFor({state:'hidden'});
   assert.equal(devices.find(row=>row.label==='Synthetic iPhone').status,'revoked');await safe(page);await context.close();
@@ -161,7 +228,7 @@ try{
 
   const retry=await open();await login(retry.page);await settings(retry.page);await fillConnection(retry.page,'Retry iPhone');failCreate=true;
   const before=requests.filter(row=>row.route==='health/devices/create').length;await retry.page.getByRole('button',{name:'Create Apple Health connection',exact:true}).click();await retry.page.getByText(/This feature is not available for account sign-in yet/).waitFor();assert.equal(await retry.page.getByLabel('Upload credential',{exact:true}).count(),0);
-  await retry.page.getByRole('button',{name:'Retry same connection request',exact:true}).click();await retry.page.getByLabel('Upload credential',{exact:true}).waitFor();const repeated=requests.filter(row=>row.route==='health/devices/create').slice(before);assert.equal(repeated.length,2);assert.deepEqual(repeated[0].body,repeated[1].body);
+  await retry.page.getByRole('button',{name:'Retry same connection request',exact:true}).click();await retry.page.getByText('Show upload credential',{exact:true}).click();await retry.page.getByLabel('Upload credential',{exact:true}).waitFor();const repeated=requests.filter(row=>row.route==='health/devices/create').slice(before);assert.equal(repeated.length,2);assert.deepEqual(repeated[0].body,repeated[1].body);
   await retry.page.getByRole('button',{name:'Sign out of Cupcake',exact:true}).click();await retry.page.getByRole('heading',{name:/^Sign in to /}).waitFor();assert.equal(await retry.page.getByLabel('Upload credential',{exact:true}).count(),0);await login(retry.page);await settings(retry.page);assert.equal(await retry.page.getByLabel('Upload credential',{exact:true}).count(),0);await safe(retry.page);await retry.context.close();
   console.log('PASS: 503 stays unavailable, retry retains its UUID and body, and credential is absent from storage/logs and after logout');
 
