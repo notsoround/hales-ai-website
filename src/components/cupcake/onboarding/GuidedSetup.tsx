@@ -13,7 +13,7 @@ import './guided.css';
 const headings: Record<Step,[string,string?]> = {
   welcome:['Make every meal count.'],
   name:['What should we call you?', 'Your first name is enough.'],
-  guide:['Who’s in your corner?', 'Swipe to browse. Tap a coach to preview your Today check-ins.'],
+  guide:['Who’s in your corner?', 'Swipe to browse. Your coach shapes chat replies and new Talk calls. Tap again to deselect.'],
   goal:['What brings you here?', 'Pick all that fit. Your first pick sets your main focus.'],
   age:['How old are you?', 'Scroll to your age or leave this blank.'],
   height:['How tall are you?', 'Slide the ruler or enter your height.'],
@@ -28,7 +28,7 @@ const headings: Record<Step,[string,string?]> = {
   avoid:['Any foods to avoid?', 'Choose your preferences. Always check ingredients for allergies.'],
   diet:['What’s your food style?', 'Mix and match, or add your own.'],
   fridge:['What’s in the fridge?', 'Try the sample scan. Tap ingredients to include them or leave them out.'],
-  ideas:['What could you make?', 'Try an idea with your picks. These examples don’t check your food restrictions.'],
+  ideas:['What could you make?', 'Compare the ingredients with your needs. These examples can’t verify allergens or portions.'],
   reminder:['When’s a good time?', 'You can add a check-in to your calendar at the end.'],
   details:['Anything else to add?', 'Share a detail about your routine, if you like.'],
   notes:['What makes it easier?', 'Swipe for ideas and tap to add one.'],
@@ -43,13 +43,13 @@ const art: Partial<Record<Step,number>> = {
   week:14,meals:15,avoid:15,diet:1,reminder:12,details:13,notes:13,action:4,
 };
 type Props = {
-  profile?: Intake; generation?: number; membership?: boolean;
+  profile?: Intake; generation?: number; membership?: boolean; coachOnly?: boolean;
   onDone: (action?:Guided['firstAction'], saved?: Intake)=>void;
   onQuick?: ()=>void;
 };
 const clearKeys = {age:'age',height:'heightIn',weight:'weightLb',target:'targetWeightLb'} as const;
 
-export default function GuidedSetup({profile=blank, generation, membership=false, onDone, onQuick}: Props) {
+export default function GuidedSetup({profile=blank, generation, membership=false, coachOnly=false, onDone, onQuick}: Props) {
   const {play, toggleButton} = useSetupSound();
   const preview = generation===undefined;
   const initial = profile.answers.guided || {};
@@ -60,7 +60,9 @@ export default function GuidedSetup({profile=blank, generation, membership=false
     return {...profile.answers, guided:{...initial,avatar:undefined}};
   });
   const [extra, setExtra] = useState(!!initial.notes || initial.step==='notes');
-  const [step, setStep] = useState<Step>(membership?'access':'welcome');
+  // The short editor only opens for a previously confirmed profile.
+  const switching = coachOnly && !preview && profile.status==='complete';
+  const [step, setStep] = useState<Step>(switching?'guide':membership?'access':'welcome');
   const [back, setBack] = useState(false);
   const [returning, setReturning] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -91,7 +93,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
     (pounds(g.targetWeightLb,unitMetric)===pounds(g.weightLb,unitMetric) ? 'Choose a different weight or clear your target.' :
       g.direction==='gain' && g.targetWeightLb<=g.weightLb ? 'Choose a target above your starting weight, or change your goal.' :
       g.direction==='lose' && g.targetWeightLb>=g.weightLb ? 'Choose a target below your starting weight, or change your goal.' : '');
-  const edit = (patch:Partial<Answers>)=>{set(prev=>({...prev,...patch})); setFailure('');};
+  const edit = (patch:Partial<Answers>)=>{if (busy.current) return; set(prev=>({...prev,...patch})); setFailure('');};
   const go = (next:Step)=>{
     play(next==='finish'?'success':'next');
     setBack(steps.indexOf(next)<index);setStep(next);setFailure('');setClosing(false);
@@ -105,7 +107,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const close = ()=>{
     if (busy.current) return;
     if (closing) setClosing(false);
-    else if (!started || committed) leave();
+    else if (switching || !started || committed) leave();
     else setClosing(true);
   };
   useLayoutEffect(()=>{
@@ -142,14 +144,15 @@ export default function GuidedSetup({profile=blank, generation, membership=false
     const controller=new AbortController();
     const timeout=window.setTimeout(()=>controller.abort(),15000);
     try {
-      const answers=normalized(a,draft?step:undefined);
+      // Short edits send the untouched saved fields alongside only the coach and tone change.
+      const answers=switching ? a : normalized(a,draft?step:undefined);
       const payload=JSON.stringify({answers,draft});
       if (request.current?.payload!==payload) request.current={payload,id:crypto.randomUUID()};
       const receipt=await saveVerifiedIntake({answers,requestId:request.current.id,
         status:draft?'draft':'complete',expectedRevision:profile.revision},generation,controller.signal);
       assertGeneration(generation);
       saved.current=receipt;
-      if(draft) onDone(undefined,receipt); else go('access');
+      if(draft || switching) onDone(undefined,receipt); else go('access');
     } catch(e) {
       if (e instanceof AccountRequestError && e.code==='intake_changed') setConflict(true);
       else setFailure('Couldn’t confirm your save. Your answers are still here. Check your connection and try again.');
@@ -159,7 +162,7 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const next = ()=>{
     if (done) { onDone(first,saved.current); return; }
     if (access && membership) {leave();return;}
-    if (step==='review') {void save(false);return;}
+    if (switching || step==='review') {void save(false);return;}
     if (!started && resume) {
       if(!clean(a.goal) && steps.indexOf(resume)>steps.indexOf('goal')) go('goal');
       else go(resume);
@@ -179,20 +182,21 @@ export default function GuidedSetup({profile=blank, generation, membership=false
     || (step==='reminder' && !g.reminder) || (step==='ideas' && !g.mealIdea)
     || (step==='meals' && !g.meals?.length) || (step==='notes' && !clean(g.notes))
     || (step in clearKeys && !g[clearKeys[step as keyof typeof clearKeys]]);
-  const cta = done ? (preview?'Go to sign in':actions[first][1]) :
+  const picked = guides.find(([id])=>id===g.avatar);
+  const cta = switching ? (picked ? 'Save '+picked[1]+' as my coach' : 'Use my usual assistant') : done ? (preview?'Go to sign in':actions[first][1]) :
     !started ? (resume?'Resume setup':'Get started') : step==='review' ? (preview?'Preview my setup':'Save my setup') :
       returning && step!=='direction' ? 'Back to review' : access && membership?'Done' : optional?'Skip for now':'Continue';
   const [title,sub] = headings[step];
-  const blocked = (step==='goal'||step==='review') && !clean(a.goal) || (step==='target'||step==='review') && !!invalid;
+  const blocked = switching ? conflict || (initial.avatar===g.avatar && (!g.avatar || a.coachingStyle===profile.answers.coachingStyle)) : (step==='goal'||step==='review') && !clean(a.goal) || (step==='target'||step==='review') && !!invalid;
   const issue = conflict ? 'Your setup changed elsewhere. Close and reopen setup to see the latest answers.' : failure;
   const showIntro = !started && !closing;
   return createPortal(<dialog className="gs" ref={dialog} aria-label="Guided setup" onCancel={e=>{e.preventDefault();close();}}>
     <div className="gs-page" data-step={step}>
-      <header className="gs-top" data-center={showIntro || membership || closing}>
-        {started && !committed && !closing
+      <header className="gs-top" data-center={switching || showIntro || membership || closing}>
+        {started && !switching && !committed && !closing
           ? <button aria-label="Back" disabled={saving} onClick={()=>{if(returning && !invalid && clean(a.goal)){setReturning(false);go('review');}else {setReturning(false);go(steps[index-1]);}}}><ArrowLeft/></button>
           : <span/>}
-        {showIntro || membership || closing ? <div className="gs-brand"><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</div>
+        {switching || showIntro || membership || closing ? <div className="gs-brand"><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</div>
           : <div className="gs-track" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={order.length-1}
               aria-valuenow={progress}><div style={{width:100*progress/(order.length-1)+'%'}}/></div>}
         <div className="gs-tools">{toggleButton}

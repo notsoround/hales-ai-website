@@ -42,7 +42,12 @@ function FoodList({field, a, edit}: Pick<Props,'a'|'edit'> & {field:keyof typeof
   const values = a[field];
   const choices = groups[field];
   const added = values.filter(v=>!choices.some(([label])=>label.toLowerCase()===v.toLowerCase()));
-  const update = (next:string[])=>edit({[field]:next});
+  const update = (next:string[])=>{
+    const changed={...a,[field]:next};
+    const g=a.guided;
+    const remove=g?.mealIdea && !availableIdeas(shelf,changed).includes(g.mealIdea);
+    edit({[field]:next,...(remove ? {guided:{...g,mealIdea:undefined}} : {})});
+  };
   const next = text.trim().replace(/\s+/g,' ');
   const canAdd = next && !values.some(v=>v.toLowerCase()===next.toLowerCase()) && values.length<12;
   return <div className="gs-stack">
@@ -121,7 +126,12 @@ function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
       <span>{guide ? guide[1]+' · '+guide[2] : '5 coaching styles'}</span>
       <button aria-label="Next coach" disabled={end} onClick={()=>move(1)}><ChevronRight/></button>
     </div>
-    <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Who would you want in your corner on a tough day?'}</p>
+    <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Leave this blank to use your usual assistant.'}</p>
+    <details className="gs-disclosure gs-coach-privacy">
+      <summary>What does my coach see?</summary>
+      <p>When you send a chat or start Talk, AI providers receive the selected coach’s name and style along with your message or audio and relevant account context, such as Library excerpts or feed entries.</p>
+      <p>Your saved goal and setup style for Talk are a separate opt-in for each call. Choosing a coach starts no call and grants no new permissions.</p>
+    </details>
   </div>;
 }
 
@@ -179,17 +189,27 @@ export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, 
     case 'avoid': case 'diet': return <FoodList field={step==='avoid'?'foodsToAvoid':'dietaryPreferences'} a={a} edit={edit}/>;
     case 'fridge': return <Fridge picks={picks} setPicks={items=>{
       setPicks(items);
-      if (g.mealIdea && !availableIdeas(items).includes(g.mealIdea)) set({mealIdea:undefined});
+      if (g.mealIdea && !availableIdeas(items,a).includes(g.mealIdea)) set({mealIdea:undefined});
     }}/>;
-    case 'ideas': return <div className="gs-stack">
-      <img className="gs-shelf" alt="Sample ingredients" src={picture('fridge')}/>
-      {!availableIdeas(picks).length && <p>Try pairing tomatoes with cucumber or chickpeas to see a recipe.</p>}
-      {picks.length < shelf.length && <button className="gs-link" onClick={()=>setPicks(shelf)}>Restore all ingredients</button>}
-      {entries(ideas).filter(([key])=>availableIdeas(picks).includes(key)).map(([key,[name,recipe,time]])=>
-        <Tile key={key} selected={g.mealIdea===key} onClick={()=>set({mealIdea:g.mealIdea===key?undefined:key})}>
-          {name}<small>{recipe}</small><small className="gs-clock"><Clock3 size={14}/>{time}</small>
-        </Tile>)}
-    </div>;
+    case 'ideas': {
+      const matches=availableIdeas(picks,a);
+      const canRestore=picks.length<shelf.length && availableIdeas(shelf,a).length>0;
+      const styles=a.dietaryPreferences.map(x=>x.toLowerCase());
+      return <div className="gs-stack">
+        <img className="gs-shelf" alt="Sample ingredients" src={picture('fridge')}/>
+        {!matches.length ? <p role="status">{canRestore ? 'No match with these ingredients. Try restoring the full shelf.' :
+          'We can’t match these samples to your food choices. Skip this example and keep your preferences.'}</p> :
+          styles.includes('raw food') || styles.includes('keto') ? <p>We left out the cooked rice and chickpeas for your food style.</p> :
+          styles.includes('quick to cook') ? <p>Quickest ideas first</p> : null}
+        {canRestore && <button className="gs-link" onClick={()=>setPicks(shelf)}>Restore all ingredients</button>}
+        {matches.map(key=>{
+          const [name,recipe,time]=ideas[key];
+          return <Tile key={key} selected={g.mealIdea===key} onClick={()=>set({mealIdea:g.mealIdea===key?undefined:key})}>
+            {name}<small>{recipe}</small><small className="gs-clock"><Clock3 size={14}/>{time}</small>
+          </Tile>;
+        })}
+      </div>;
+    }
     case 'reminder': return <div className="gs-stack">
       {entries(reminderTimes).map(([key,v],i)=>{
         const Icon = [Sunrise,Sun,Moon,X][i];
@@ -234,7 +254,7 @@ export function Questions({step, onTick, a, preview, edit, extra, setExtra, go, 
       <details className="gs-disclosure"><summary>How your answers are used</summary>
         {preview ? <p>This preview keeps your choices on this page. Leaving or refreshing clears them.</p> :
           <><p>Saving adds a version of your answers to your Cupcake account. You can change them in Settings → Personal setup.</p>
-          <p>Your goal, tone and food preferences can guide coaching. These measurements won’t create diary entries.
+          <p>Your coach shapes Chat and Talk. Including your saved goal in Talk is optional. Food choices filter the sample recipes. Measurements won’t create diary entries.
             Saving doesn’t share a report or start a subscription.</p></>}
       </details>
     </div>;

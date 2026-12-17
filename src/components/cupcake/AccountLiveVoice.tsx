@@ -117,6 +117,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const historyOnly = historyView && !compact;
   const canShowLiveControls = !compact || !!compactHost;
   const [includeSetup, setIncludeSetup] = useState(false);
+  useEffect(() => { setIncludeSetup(false); }, [assistantName]);
   const [checkingOneTap, setCheckingOneTap] = useState(false);
   const cancelOneTapQuote = useRef<(() => void) | null>(null);
   const [config, setConfig] = useState<VoiceConfig | null>(null);
@@ -688,9 +689,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const finishedStatus = savedSpeech ? 'The provider-fetched transcript is saved to your account.'
     : awaitingDetails ? 'The voice service is still preparing the transcript and post-call details.' : 'No speech transcript was returned.';
   const resultMessages = result?.messages || [];
+  // History does not carry a speaker identity. Switching coaches must never relabel earlier replies.
   const liveTranscriptText = result && hasSpeech(opened)
     ? (resultMessages.length
-      ? resultMessages.filter(m => m.message.trim()).map(m => `${m.role === 'user' ? 'You' : assistantName}: ${m.message.trim()}`).join('\n')
+      ? resultMessages.filter(m => m.message.trim()).map(m => `${m.role === 'user' ? 'You' : 'Assistant'}: ${m.message.trim()}`).join('\n')
       : (result.transcript || '').trim())
     : '';
   const expireReceipt = useCallback((id: string) => setCompactEndedId(current => current === id ? null : current), []);
@@ -887,6 +889,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     <details className="nx-voice-about"><summary>How voice works</summary>
       <p className="cc-muted cc-small">Talk back and forth using your microphone. Voice uses your account’s shared AI allowance alongside text, photo estimates and transcription.</p>
       <p className="cc-muted cc-small">{intakeInterview ? 'Choose the answers you want to save to your profile after the interview.' : 'Starting sends your microphone audio and saved account context to the voice provider.'}</p>
+      {!intakeInterview && hasCompleteSetup && <p className="cc-muted cc-small">A coach you choose in setup shapes new calls. You decide separately whether to include your saved goal and coaching style each time.</p>}
       {allowanceVoice ? <p className="cc-muted cc-small">Talk until you hang up, the call ends after silence, or the provider reaches the safety limit for your available allowance. Any unused part of the hold becomes available again once usage is verified.</p>
         : config && <p className="cc-muted cc-small">Starting reserves ${(config.reservedMicros / 1000000).toFixed(2)} of that allowance while provider usage is checked; this reservation is not an invoice.</p>}
     </details>
@@ -942,7 +945,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {openedSource && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(openedSource)}`)}>View source transcript</a>}
       {result && hasSpeech(opened) ? <><p className="cc-muted cc-small">Provider-fetched speech-to-text estimate · may contain errors. This is the saved transcript, separate from temporary live captions.</p>{resultMessages.length ? resultMessages.map((message, index) => {
         const key = opened.sessionId + ':' + index;
-        const line = <p className="cc-voice-line" key={key}><strong>{message.role === 'user' ? 'You' : assistantName}</strong>{message.message}</p>;
+        const line = <p className="cc-voice-line" key={key}><strong>{message.role === 'user' ? 'You' : 'Assistant'}</strong>{message.message}</p>;
         return canReport && message.role !== 'user' && message.message.trim() ? <div key={key}>{line}<ReportReply reply={{ kind: 'voice', sessionId: opened.sessionId, lineIndex: index }} /></div> : line;
       }) : <p className="cc-voice-line">{result.transcript || 'No speech text was returned for this conversation.'}</p>}</> : opened.postCall?.state !== 'awaiting_evidence' && <p className="cc-muted">No provider-fetched transcript is available for this ended conversation.</p>}
       </article>}

@@ -1,5 +1,5 @@
 import type { Guided } from './onboarding/model';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { accountData, AccountRequestError, assertGeneration } from './accountSession';
 
 export type CoachingStyle = 'gentle' | 'direct' | 'practical';
@@ -58,25 +58,42 @@ export async function saveVerifiedIntake(body: IntakeSave, generation: number, s
   return intake;
 }
 
-export function useAccountIntake(enabled: boolean) {
+export function useAccountIntake(enabled: boolean, holdRefresh: boolean) {
   const [profile, setProfile] = useState<Intake | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const [requested, setRequested] = useState(true);
   useEffect(() => {
     if (!enabled) return;
+    // A second tab or device may have saved a different coach. Re-read only
+    // from the authenticated account rather than publishing profile data.
+    const refresh = () => { if (!document.hidden) setRequested(true); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [enabled]);
+  // Abort before a setup editor, chat turn or call can inherit a different
+  // identity. Keep the refresh queued until the interaction finishes.
+  const deferred = !!profile && holdRefresh;
+  useLayoutEffect(() => {
+    if (!enabled || !requested || deferred) return;
     const controller = new AbortController();
     setLoadError(false);
     accountData<IntakeResponse>({ action: 'intake_get' }, controller.signal)
       .then(result => {
-        if (!controller.signal.aborted && result.intake?.schemaVersion === 1) setProfile(result.intake);
+        if (!controller.signal.aborted && result.intake?.schemaVersion === 1)
+          setProfile(current => current && current.revision >= result.intake.revision ? current : result.intake);
       })
       .catch(error => {
         if (controller.signal.aborted) return;
         const unavailable = error instanceof AccountRequestError && ['intake_not_ready', 'invalid_request', 'account_action_not_ready'].includes(error.code);
         if (!unavailable) setLoadError(true);
-      });
+      })
+      .finally(() => { if (!controller.signal.aborted) setRequested(false); });
     return () => controller.abort();
-  }, [enabled, retry]);
-  return { profile, setProfile, loadError, reload: () => setRetry(value => value + 1) };
+  }, [enabled, requested, deferred]);
+  return { profile, setProfile, loadError, reload: () => setRequested(true) };
 }
 

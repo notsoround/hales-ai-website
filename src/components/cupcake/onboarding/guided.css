@@ -246,6 +246,12 @@ dialog.gs {
 .gs-page[data-step=welcome] .gs-brand img {box-shadow:0 0 16px #1ecfbe26}
 .gs-track div {background:linear-gradient(90deg,#007a70,#079962)}
 .gs-body>.gs-coaches {min-width:0}
+.gs .gs-coach-privacy {margin:0 auto;text-align:center}
+.gs .gs-coach-privacy summary {font-size:13px;padding-block:11px}
+.gs .gs-coach-privacy p {text-align:left;font-size:14px;margin-bottom:10px}
+@media (min-height:740px) {
+  .gs-page[data-step=guide] .gs-portraits img {height:clamp(155px,26dvh,290px)}
+}
 .gs-portraits {display:flex;overflow-x:auto;gap:12px;padding:6px var(--pad) 10px;
   margin-inline:calc(-1 * var(--pad));scroll-padding-inline:var(--pad);scroll-snap-type:x mandatory;
   overscroll-behavior-x:contain;scrollbar-width:none}
