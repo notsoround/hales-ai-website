@@ -35,6 +35,8 @@ import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
 import { TodayLayout } from './TodayLayout';
+import { DayDiary } from './DayDiary';
+import { BookOpen, ChevronDown } from 'lucide-react';
 import { TodayNutrition } from './TodayNutrition';
 import type { CoachingStyle } from '../useAccountIntake';
 import { TodayNextStep } from './TodayNextStep';
@@ -278,6 +280,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
   useScrollAtmosphere();
   const nowMs = useNowMinute(nutrition.history);
   const signals = useSignals();
+  const [diaryOpen, setDiaryOpen] = useState(false);
   const [clockMealId, setClockMealId] = useState<string | null>(null);
   const [weighOpen, setWeighOpen] = useState(false);
   const [weighReminderDismissed, setWeighReminderDismissed] = useState(readWeighReminderDismissal);
@@ -548,10 +551,18 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
     <PullRefresh target={pullArea} />
     {clockMealId && <SavedMealDialog mealId={clockMealId} meals={nutrition.history?.meals ?? []} onClose={() => setClockMealId(null)} onSelect={setClockMealId} />}
     <div className="nx-day-heading">
-      <header className="nx-today-head"><span>{dateLine}</span><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2></header>
+      <header className="nx-today-head"><span>{dateLine}</span><div className="nx-day-title"><h2 className="nx-say">{showGuidance ? 'Today' : `${hour<12?'Morning':hour<17?'Afternoon':'Evening'}, ${name}.`}</h2>
+        <button type="button" aria-label={diaryOpen ? 'Close diary' : 'Open diary'} aria-expanded={diaryOpen}
+          className="nx-diary-trigger" onClick={() => setDiaryOpen(value => !value)}>
+          <BookOpen size={15} aria-hidden="true"/>Diary<ChevronDown size={13} aria-hidden="true"/>
+        </button></div></header>
       {showScore && onOpenClock && score && <TodayClockScore score={score} onOpen={onOpenClock}/>}
       <TodayLayout />
     </div>
+    {diaryOpen && <DayDiary key={today} today={today} days={intake} foodBusy={nutrition.loading}
+      pending={nutrition.history?.pendingByDay} foodStale={!!foodError || !nutrition.history?.complete}
+      onMeal={setClockMealId} onFood={onOpenFood} onRetryFood={nutrition.reload} onFitness={onOpenFitness}
+      disabled={talkDisabled}/>}
     {nutrition.error && <p className="nx-food-retry" role="status">{!nutrition.history ? 'Food data is unavailable.' : foodError ? 'Showing saved food data.' : 'Some food details couldn’t load.'} {nutrition.reload && <button type="button" className="cc-text-button" disabled={nutrition.loading || nutrition.refreshing} onClick={nutrition.reload}>{nutrition.loading || nutrition.refreshing ? 'Checking…' : 'Retry food log'}</button>}</p>}
     <QuickWeighSheet open={weighOpen} latestLb={headlineW?.valueLb ?? latestScaleW?.weightLb ?? null} deltaLb={wDelta} subtitle={weightSub} trend={w30}
       onClose={() => setWeighOpen(false)} onOpenHistory={openWeightHistory} onSaved={() => setWeighSavedDay(today)} />

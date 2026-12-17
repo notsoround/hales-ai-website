@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Cupcake">
+  <!-- WidgetArt.java, ScoreMood.BRIGHT. Keep the brand static regardless of the signed-in score. -->
+  <defs>
+    <linearGradient id="cup" gradientUnits="userSpaceOnUse" x1="0" y1="58" x2="0" y2="86">
+      <stop stop-color="#4bef92"/><stop offset="1" stop-color="#01ad7c"/>
+    </linearGradient>
+    <linearGradient id="icing" gradientUnits="userSpaceOnUse" x1="0" y1="25" x2="0" y2="64">
+      <stop stop-color="#fffcfc"/><stop offset="1" stop-color="#e1d8ff"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-7 48 52)" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#cup)" d="M14 56H82L73 81Q72 86 66 86H30Q24 86 23 81Z"/>
+    <path stroke="#272333" stroke-opacity=".4" stroke-width="4.5" d="M31 67L34 79M48 67V79M65 67L62 79"/>
+    <path fill="url(#icing)" d="M17 61C5 60 4 40 18 37C15 27 25 19 34 22C34 13 47 14 48 6C56 7 62 14 62 21C74 18 81 28 78 37C92 39 92 59 79 61Q69 65 63 59Q48 67 33 59Q25 65 17 61Z"/>
+    <g stroke-width="4.5">
+      <path stroke="#9960fa" d="M28 29L32 26"/>
+      <path stroke="#ef6b92" d="M62 26L67 29"/>
+      <path stroke="#12b898" d="M46 20L49 23"/>
+    </g>
+    <ellipse fill="#ff9daf" cx="22" cy="50" rx="6" ry="3"/>
+    <ellipse fill="#ff9daf" cx="74" cy="50" rx="6" ry="3"/>
+    <path stroke="#241932" stroke-width="4.8" fill="none" d="M23 43Q29 32 35 43M61 43Q67 32 73 43"/>
+    <path fill="#241932" d="M38 44H58C57 62 39 62 38 44Z"/>
+    <ellipse fill="#fa7894" cx="48" cy="53.5" rx="5" ry="2.5"/>
+  </g>
+  <path transform="translate(12 25) scale(11)" fill="#ffcf46" d="M0 -1Q.12 -.13 .82 0Q.12 .13 0 1Q-.12 .13 -.82 0Q-.12 -.13 0 -1Z"/>
+  <path transform="translate(82 13) scale(9)" fill="#fffcfc" d="M0 -1Q.12 -.13 .82 0Q.12 .13 0 1Q-.12 -.13 -.82 0Q-.12 -.13 0 -1Z"/>
+</svg>

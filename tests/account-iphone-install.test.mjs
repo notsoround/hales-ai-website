@@ -78,7 +78,7 @@ try{
     assert.equal(await matt.page.locator('link[rel="manifest"]').count(),0);
     assert.equal(await matt.page.locator('meta[name="apple-mobile-web-app-title"]').count(),0);
     assert.equal(await matt.page.locator('meta[name="apple-mobile-web-app-capable"]').count(),0);
-    assert.equal(await matt.page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-avatar.jpg');
+    assert.equal(await matt.page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-app-192.png');
     assert.equal(await matt.page.title(),'Cupcake — Your private companion');
     assert.deepEqual(await matt.page.evaluate(()=>window.installRegistrations),[]);
   };

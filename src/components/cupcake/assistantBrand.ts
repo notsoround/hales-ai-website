@@ -8,7 +8,7 @@ export function publicAssistantBrand() {
   return { persona, name: persona === 'matthieu' ? 'Matthieu' : 'Cupcake', appearance: persona === 'matthieu' ? 'rose' as const : 'caribbean' as const };
 }
 
-export const assistantIcon = (persona: Persona) => persona === 'matthieu' ? '/matthieu-avatar.png' : '/cupcake-avatar.jpg';
+export const assistantIcon = (persona: Persona) => persona === 'matthieu' ? '/matthieu-avatar.png' : '/cupcake-app-192.png';
 export const personalAssistantName = (name: string) => name === 'Cupcake' ? 'MyCupcake' : name;
 export const personalAssistantLabel = (name: string, owner: string) => `${personalAssistantName(name)} — ${owner}`;
 
@@ -24,7 +24,7 @@ export function useAssistantDocumentBrand(name: string, persona: Persona, enable
       const before = { href: link.getAttribute('href'), type: link.getAttribute('type') };
       const installIcon = rel === 'apple-touch-icon' ? accountInstallIcon() : null;
       link.rel = rel; link.href = installIcon || assistantIcon(persona);
-      link.type = installIcon || persona === 'matthieu' ? 'image/png' : 'image/jpeg';
+      link.type = 'image/png';
       if (!existing) document.head.appendChild(link);
       return () => {
         if (!existing) { link.remove(); return; }
