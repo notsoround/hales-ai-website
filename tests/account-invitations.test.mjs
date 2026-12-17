@@ -13,6 +13,7 @@ await server.listen();const base=`http://127.0.0.1:${server.httpServer.address()
 const engine=process.env.PLAYWRIGHT_BROWSER==='webkit'?webkit:chromium;
 const browser=await engine.launch({headless:true});
 const A='acc_synthetic_a',B='acc_synthetic_b',TOKEN='ci_'+'a'.repeat(43),NEW='ci_'+'b'.repeat(43),now=Math.floor(Date.now()/1000);
+const SELF='ci_'+'s'.repeat(43), selfMembers=new Set();
 const invite=(id,email,status='pending',expires_at=now+604800)=>({id,email,status,expires_at,persona:'matthieu',created_at:now});
 const invitations=[invite('expired','expired@example.invalid','pending',now-1),invite('revoked','revoked@example.invalid','revoked')];
 const relationships=[],requests=[];let pendingToken,createdCount=0,grantCount=0;
@@ -25,12 +26,38 @@ async function coach(owner,route,body){
   if(route==='coach/grants/list')return ok({grants:[]});
   if(route==='coach/workspace')return ok({coach_enabled:owner===B,invitations_supported:true,relationships:forOwner(owner),disclosure_version:'pilot-2026-11-07',limits:{max_clients:25,max_pending_invitations:10}});
   if(route==='coach/invitations/list')return ok({invitations});
+  if(route==='coach/invitations/create'&&body.self_signup===true){
+    assert.equal(owner,B);
+    assert.deepEqual(Object.keys(body).sort(),['request_id','self_signup']);
+    assert.match(body.request_id,/^[a-f0-9-]{36}$/);
+    return ok({invite_token:SELF,expires_at:now+604800,token_shown:true});
+  }
   if(route==='coach/invitations/create'){createdCount++;const row=invite('created-'+createdCount,body.email);row.persona=body.persona;invitations.push(row);pendingToken=TOKEN;return ok({invitation:row,invite_token:TOKEN});}
   if(route==='coach/invitations/revoke'){invitations.find(item=>item.id===body.invitation_id).status='revoked';return ok({revoked:true});}
   throw Error('Unexpected coach route '+route);
 }
 async function lifecycle(owner,route,body){
   requests.push({owner,route,body});
+  if(body.invite_token===SELF){
+    if(selfMembers.size===2)return fail(404,'invitation_unavailable');
+    if(route==='invitations/preview'){
+      return ok({invitation:{id:'pilot',self_signup:true,coach_name:'Matt',email_hint:'',persona:'cupcake',expires_at:now+604800},
+        disclosure:{version:'pilot-2026-11-07',text:'Synthetic adult pilot disclosure for shared signups.'}});
+    }
+    assert.equal(route,'invitations/redeem');
+    assert.equal(owner,null);
+    assert.deepEqual(Object.keys(body).sort(),['disclosure_accepted','disclosure_version','email','invite_token','name','password','persona']);
+    assert.equal(body.disclosure_accepted,true);
+    assert.equal(body.disclosure_version,'pilot-2026-11-07');
+    assert.equal(body.persona,'cupcake');
+    assert.equal(body.password,'Synthetic password 123!');
+    if(body.email==='conflict@example.invalid')return fail(409,'invitation_conflict');
+    assert.ok(['a@example.invalid','b@example.invalid'].includes(body.email));
+    assert.equal(body.name,body.email[0].toUpperCase()+' Tester');
+    assert.ok(!selfMembers.has(body.email));
+    selfMembers.add(body.email);
+    return ok({relationship:{id:'group-'+selfMembers.size,status:'active'},sign_in_required:true});
+  }
   if(route==='invitations/preview')return [TOKEN,NEW].includes(body.invite_token)?ok({invitation:{id:'private-invite',coach_name:'Synthetic B',email_hint:body.invite_token===NEW?'b***@example.invalid':'a***@example.invalid',persona:'matthieu',expires_at:now+604800},disclosure:{version:'pilot-2026-11-07',text:'Synthetic adult pilot disclosure; wellness estimates and local records only.'}}):fail(404,'invitation_unavailable');
   if(route==='invitations/accept'){
     if(owner!==A)return fail(403,'invitation_account_mismatch');
@@ -65,12 +92,117 @@ async function openReports(page) {
   if (!await group.evaluate(details => details.open)) await group.locator(':scope > summary').click();
 }
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic '+who.toUpperCase(),{exact:true}).first().waitFor();}
-async function safe(page){const state=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads,stored:[...Object.values(localStorage),...Object.values(sessionStorage)]}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);assert.ok(state.stored.every(value=>!value.includes('ci_'+'a'.repeat(43))&&!value.includes('ci_'+'b'.repeat(43))));for(const request of state.requests){assert.equal(request.headers['x-cupcake-key'],undefined);if(request.route.startsWith('sharing/')||request.route==='invitations/accept')assert.match(request.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}}
+async function safe(page){const state=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads,stored:[...Object.values(localStorage),...Object.values(sessionStorage)]}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);assert.ok(state.stored.every(value=>!value.includes('ci_'+'a'.repeat(43))&&!value.includes('ci_'+'b'.repeat(43))&&!value.includes(SELF)));for(const request of state.requests){assert.equal(request.headers['x-cupcake-key'],undefined);if(request.route.startsWith('sharing/')||request.route==='invitations/accept')assert.match(request.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}}
+async function sharedSignup(){
+  const link=base+'/cupcake/account?assistant=cupcake#invite='+SELF;
+  const {context:signedIn,page:member}=await context();
+  await member.addInitScript(()=>localStorage.setItem('synthetic-account-server','acc_synthetic_b'));
+  await member.goto(link);
+  await member.getByRole('button',{name:'Open my Cupcake',exact:true}).waitFor();
+  assert.equal(await member.locator('input').count(),0);
+  assert.equal(await member.getByRole('button',{name:'Accept invitation'}).count(),0);
+  await member.getByRole('button',{name:'Sign out to create a new account'}).click();
+  await member.getByRole('form',{name:'Create a free Cupcake account'}).waitFor();
+  await member.getByRole('button',{name:'Already have an account? Sign in'}).click();
+  await member.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+  assert.equal(requests.filter(r=>r.body.invite_token===SELF&&r.route!=='invitations/preview').length,0);
+  await safe(member);
+  await signedIn.close();
+  const remaining=await context();
+  await remaining.page.goto(link);
+  await remaining.page.getByLabel('Your email',{exact:true}).waitFor();
+  mkdirSync('/tmp/cupcake-invitation-evidence',{recursive:true});
+  for (const id of ['a','b']){
+    const {context:ctx,page}=await context();
+    const owner=id==='a'?A:B;
+    await page.exposeFunction('syntheticPhoneServer',(account,body)=>{
+      assert.equal(account,owner);
+      assert.equal(body.action,'phone_contact_get');
+      return ok({contact:{revision:0,maskedPhone:null,approved:false,approvedAt:null,revokedAt:null,
+        verifiedAt:null,eligible:false,consentVersion:'cupcake-phone-v1'}});
+    });
+    await page.goto(link);
+    const create=page.getByRole('button',{name:'Create free account',exact:true});
+    await create.waitFor();
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(new URL(page.url()).search,'?assistant=cupcake');
+    assert.ok(await create.isDisabled());
+    assert.equal(await page.getByRole('checkbox').isChecked(),false);
+    assert.equal(await page.locator('input[type=tel],select').count(),0);
+    assert.doesNotMatch(await page.locator('main').innerText(),/example.invalid|accepted once|a tester/i);
+    assert.match(await page.locator('main').innerText(),/name, email and connection status/);
+    if(id==='a'){
+      for(const width of [320,390,1280]){
+        await page.setViewportSize({width,height:width===320?640:844});
+        await page.evaluate(()=>document.fonts.ready);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.screenshot({path:'/tmp/cupcake-invitation-evidence/shared-'+engine.name()+'-'+width+'.png',fullPage:true,animations:'disabled'});
+      }
+      await page.setViewportSize({width:390,height:844});
+    }
+    await page.getByText('Pilot disclosure',{exact:true}).click();
+    await page.getByText('Synthetic adult pilot disclosure for shared signups.').waitFor();
+    await page.getByText('Pilot disclosure',{exact:true}).click();
+    const password=page.getByLabel('Password',{exact:true});
+    const email=page.getByLabel('Your email',{exact:true});
+    await page.getByLabel('Your name',{exact:true}).fill(id.toUpperCase()+' Tester');
+    await email.fill(id+'@example.invalid');
+    await password.fill('Synthetic password 123!');
+    await page.getByRole('button',{name:'Show password'}).click();
+    assert.equal(await password.getAttribute('type'),'text');
+    await page.getByRole('button',{name:'Hide password'}).click();
+    assert.ok(await create.isDisabled());
+    await page.getByRole('checkbox').check();
+    if(id==='a'){
+      await email.fill('conflict@example.invalid');
+      await create.click();
+      await page.getByText(/Couldn’t create this account/).waitFor();
+      assert.equal(await password.inputValue(),'');
+      assert.equal(selfMembers.size,0);
+      await email.fill(id+'@example.invalid');
+      await password.fill('Synthetic password 123!');
+    }
+    await create.click();
+    await page.getByRole('region',{name:'Optional phone check-ins'}).getByLabel('Mobile number').waitFor();
+    await page.getByRole('button',{name:'Skip for now',exact:true}).click();
+    await page.getByRole('dialog',{name:'Guided setup'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route==='sign-in').map(r=>r.body.email)),[id+'@example.invalid']);
+    await safe(page);
+    await ctx.close();
+  }
+  assert.equal(selfMembers.size,2);
+  const stale=remaining.page;
+  await stale.getByLabel('Your email',{exact:true}).fill('late@example.invalid');
+  await stale.getByLabel('Your name',{exact:true}).fill('Late Tester');
+  await stale.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');
+  await stale.getByRole('checkbox').check();
+  await stale.getByRole('button',{name:'Create free account',exact:true}).click();
+  await stale.getByText(/can’t accept more signups/).waitFor();
+  assert.equal(await stale.locator('form').count(),0);
+  await stale.goto('about:blank');
+  await stale.goto(link);
+  await stale.getByText(/This invitation is unavailable/).waitFor();
+  assert.equal(await stale.locator('form').count(),0);
+  await safe(stale);
+  await remaining.context.close();
+  assert.equal(grantCount,0);
+  console.log('PASS: private two-member link uses self-entered identities, independent phone and setup, no account linking, explicit disclosure, safe conflicts and exhaustion');
+}
 try{
+  await sharedSignup();
   const coachBrowser=await context(),coachPage=coachBrowser.page;await coachPage.goto(base+'/cupcake/account');await login(coachPage,'b');await openReports(coachPage);
   await coachPage.getByRole('tab',{name:'My sharing & clients',exact:true}).click();
   await coachPage.locator('.cc-pilot-disclosure > summary').click();
-  await coachPage.getByRole('button',{name:'My clients & invitations',exact:true}).click();await coachPage.getByLabel('Client email',{exact:true}).fill('a@example.invalid');
+  await coachPage.getByRole('button',{name:'My clients & invitations',exact:true}).click();
+  await coachPage.getByRole('button',{name:'Create a link for two',exact:true}).click();
+  const shared=coachPage.getByLabel('Two-person signup link',{exact:true});
+  assert.equal(await shared.inputValue(),base+'/cupcake/account?assistant=cupcake#invite='+SELF);
+  assert.equal(requests.filter(r=>r.route==='coach/invitations/create'&&r.body.self_signup===true).length,1);
+  await coachPage.getByRole('button',{name:'Hide private link',exact:true}).click();
+  assert.equal(await shared.count(),0);
+  await safe(coachPage);
+  console.log('PASS: coach can copy and hide the shared link without collecting any names or addresses');
+  await coachPage.getByLabel('Client email',{exact:true}).fill('a@example.invalid');
   await coachPage.getByLabel('Suggested assistant',{exact:true}).selectOption('cupcake');await coachPage.getByRole('button',{name:'Create private invitation link',exact:true}).click();
   const link=await coachPage.getByLabel('One-time invitation link',{exact:true}).inputValue();assert.equal(link,base+'/cupcake/account#invite='+TOKEN);assert.equal(pendingToken,TOKEN);
   assert.match(await coachPage.locator('.cc-invitation-secret').innerText(),/Copy invitation link/);await coachPage.getByRole('button',{name:'Copy invitation link',exact:true}).click();

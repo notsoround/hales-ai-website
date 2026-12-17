@@ -36,7 +36,8 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
   // Only show the launch screen before the first session answer. Explicit sign-outs keep their own status.
   const [launching, setLaunching] = useState(true);
   useEffect(() => { if (!session.checking) setLaunching(false); }, [session.checking]);
-  useAssistantDocumentBrand(brand.name, brand.persona, !session.identity && invitation === null);
+  // The invitation is still the foreground document after sign-in, before the main app mounts.
+  useAssistantDocumentBrand(brand.name, brand.persona, !session.identity || invitation !== null);
   useEffect(() => {
     if (!session.identity) return;
     setEmail(''); setPassword(''); setRecovery(''); setNewPassword(''); setRemember(true); setRecovering(false); setError('');

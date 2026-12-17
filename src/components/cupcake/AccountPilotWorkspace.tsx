@@ -42,14 +42,19 @@ function CoachInvitations({identity}:{identity:AccountIdentity}) {
   };
   useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false;};},[]);
   useEffect(()=>{if(link)linkField.current?.focus();},[link]);
-  const create=async(event:React.FormEvent)=>{
-    event.preventDefault();if(busy)return;setBusy(true);setError('');setNotice('');setLink('');
+  const [sharedLink,setSharedLink]=useState(false);
+  const create=async(event:React.SyntheticEvent, shared=false)=>{
+    event.preventDefault();if(busy||loading||link)return;setBusy(true);setError('');setNotice('');setLink('');setSharedLink(shared);
     try{
-      const result=await accountCoach<{invitation:Invitation;invite_token?:string}>('invitations/create',{request_id:crypto.randomUUID(),email,persona,expires_in_days:days});
+      const request_id=crypto.randomUUID();
+      const result=await accountCoach<{invite_token?:string}>('invitations/create',shared
+        ? {request_id,self_signup:true}
+        : {request_id,email,persona,expires_in_days:days});
       if(!alive.current)return;
       if(result.invite_token&&/^ci_[A-Za-z0-9_-]{43}$/.test(result.invite_token)){
-        setLink(new URL('/cupcake/account',window.location.origin).href+'#invite='+result.invite_token);
-        setNotice('Copy this private link now. It is shown once and no email was sent.');setEmail('');
+        setLink(new URL(shared?'/cupcake/account?assistant=cupcake':'/cupcake/account',window.location.origin).href+'#invite='+result.invite_token);
+        setNotice(shared?'Copy this link now and share it privately with both testers. It expires in seven days.':'Copy this private link now. It is shown once and no email was sent.');
+        if(!shared)setEmail('');
       }else setNotice('The invitation exists, but its private link cannot be retrieved again. Revoke the pending invitation and create a new one if you did not save it.');
       await load();
     }catch(reason){if(alive.current)setError(failure(reason)+' If the response was lost, reload invitations before creating another. A private link cannot be retrieved again.');}
@@ -60,22 +65,28 @@ function CoachInvitations({identity}:{identity:AccountIdentity}) {
     try{await accountCoach('invitations/revoke',{invitation_id:invitation.id});if(alive.current){setLink('');setNotice('Invitation revoked.');await load();}}
     catch(reason){if(alive.current)setError(failure(reason));}finally{if(alive.current)setBusy(false);}
   };
-  const copy=async()=>{try{await navigator.clipboard.writeText(link);setNotice('Private invitation link copied. Share it only with the invited person.');}catch{linkField.current?.focus();linkField.current?.select();setNotice('Select and copy the private link from the field.');}};
+  const copy=async()=>{try{await navigator.clipboard.writeText(link);setNotice(sharedLink?'Link copied. Share it only with your two testers.':'Private invitation link copied. Share it only with the invited person.');}catch{linkField.current?.focus();linkField.current?.select();setNotice('Select and copy the private link from the field.');}};
   const clients=workspace?.relationships.filter(relationship=>relationship.role==='coach'&&relationship.coach_account_id===identity.account_id)||[];
   return <section aria-label="My clients and invitations"><h3>My clients & invitations</h3>
     {loading&&<p role="status">Checking your coaching workspace…</p>}{error&&<p role="alert">{error}</p>}
     {workspace&&!workspace.coach_enabled&&<p>Your personal account is available. Invitation management is reserved for enabled pilot coaches.</p>}
     {workspace?.coach_enabled&&<><p>{clients.length} connected clients · Pilot limits: {workspace.limits.max_clients} clients and {workspace.limits.max_pending_invitations} pending invitations.</p>
       {clients.length?<ul className="cc-connection-list">{clients.map(relationship=><li key={relationship.id}><strong>{relationship.member_name}</strong><span>{relationship.member_email_hint} · Connected</span><span>{relationship.grants.some(grant=>grant.owner_id===relationship.member_account_id&&grant.status==='active'&&grant.expires_at>Date.now()/1000)?'A client-authorized report may be available above.':'No active client sharing. A connection alone does not include a report.'}</span></li>)}</ul>:<p>No clients connected yet. You can invite a new person or someone who already has their own Cupcake account.</p>}
-      <form onSubmit={event=>void create(event)} className="cc-invitation-form"><h4>Create an invitation</h4>
+      <section className="cc-invitation-form" aria-label="Two-person signup">
+        <h4>Invite two testers</h4>
+        <p>Send the same link to two people. Each signs up for free with their own email. Anyone with the link can claim a place for seven days.</p>
+        <button type="button" className="cc-primary" disabled={busy||loading||!!link} onClick={event=>void create(event,true)}>Create a link for two</button>
+        <p className="cc-muted cc-small">To close the link early, revoke each unclaimed place in Invitations below.</p>
+      </section>
+      {!(link&&sharedLink)&&<form onSubmit={event=>void create(event)} className="cc-invitation-form"><h4>Invite one person by email</h4>
         <label className="cc-label">Client email<input type="email" autoComplete="off" required maxLength={254} value={email} onChange={event=>setEmail(event.target.value)} disabled={busy}/></label>
         <label className="cc-label">Suggested assistant<select aria-label="Suggested assistant" value={persona} onChange={event=>setPersona(event.target.value as Persona)} disabled={busy}><option value="cupcake">Cupcake · Caribbean</option><option value="matthieu">Matthieu · Violet</option></select></label>
         <p className="cc-muted cc-small">Preview: {preset(persona)}. The recipient confirms their choice; an existing account keeps its saved assistant.</p>
         <label className="cc-label">Invitation expires in<select aria-label="Invitation expires in" value={days} onChange={event=>setDays(Number(event.target.value))} disabled={busy}>{[1,7,14].map(value=><option key={value} value={value}>{value} {value===1?'day':'days'}</option>)}</select></label>
         <p>No data is shared by creating or accepting an invitation. You copy the link yourself; Cupcake does not send an email.</p>
-        <button className="cc-primary" disabled={busy||loading}>{busy?'Please wait…':'Create private invitation link'}</button>
-      </form>
-      {link&&<div className="cc-invitation-secret"><label className="cc-label">One-time invitation link<input ref={linkField} readOnly value={link} onFocus={event=>event.target.select()}/></label><div className="cc-invitation-actions"><button className="cc-secondary" onClick={()=>void copy()}>Copy invitation link</button><button className="cc-text-button" onClick={()=>{setLink('');setNotice('Link hidden. It cannot be retrieved again.');}}>Hide private link</button></div></div>}
+        <button className="cc-primary" disabled={busy||loading||!!link}>{busy?'Please wait…':'Create private invitation link'}</button>
+      </form>}
+      {link&&<div className="cc-invitation-secret"><label className="cc-label">{sharedLink?'Two-person signup link':'One-time invitation link'}<input ref={linkField} readOnly value={link} onFocus={event=>event.target.select()}/></label><div className="cc-invitation-actions"><button className="cc-secondary" onClick={()=>void copy()}>Copy invitation link</button><button className="cc-text-button" onClick={()=>{setLink('');setNotice('Link hidden. It cannot be retrieved again.');}}>Hide private link</button></div></div>}
       {notice&&<p role="status">{notice}</p>}
       <h4>Invitations</h4>{!loading&&!invitations.length&&<p>No invitations yet.</p>}<ul className="cc-connection-list">{invitations.map(invitation=><li key={invitation.id}><strong>{invitation.email}</strong><span className="cc-invitation-state">{invitationState(invitation)} · {preset(invitation.persona)}</span><span>Expires {date(invitation.expires_at)}</span><button className="cc-text-button" disabled={busy||invitationState(invitation)!=='pending'} onClick={()=>void revoke(invitation)}>Revoke invitation</button></li>)}</ul>
     </>}
