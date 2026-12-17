@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CUPCAKE_LAUNCH_ICON } from './accountInstall';
 import { publicAssistantBrand } from './assistantBrand';
 import { loadSchemeChoice, resolveScheme } from './accountScheme';
 import './account-launch.css';
@@ -20,7 +21,7 @@ export function AccountSplash({ checkingSession = false, unavailable = false, on
   return <main className="cc-account-launch" data-account-splash="" data-persona={persona} data-scheme={resolveScheme(loadSchemeChoice())}>
     <div className="cc-account-launch-content">
       <div className="cc-account-launch-portrait" aria-hidden="true">
-        <img src={persona === 'matthieu' ? '/matthieu-app-192.png' : '/cupcake-app-192.png'} alt="" width="84" height="84" />
+        <img src={persona === 'matthieu' ? '/matthieu-app-192.png' : CUPCAKE_LAUNCH_ICON} alt="" width="84" height="84" />
       </div>
       <p role="status" aria-atomic="true">{status}</p>
       {(slow || unavailable) && <button type="button" onClick={onRetry ?? (() => window.location.reload())}>

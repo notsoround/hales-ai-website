@@ -12,7 +12,7 @@ import { AccountSelfExport } from '../../../../components/cupcake/AccountSelfExp
 import { AccountClosureControls } from '../../../../components/cupcake/AccountClosureControls';
 import { AccountCoachView } from '../../../../components/cupcake/AccountCoachView';
 import { accountControl, sessionSnapshot, type AccountIdentity } from '../../../../components/cupcake/accountSession';
-import { useAccountInstallMetadata } from '../../../../components/cupcake/accountInstall';
+import { CUPCAKE_ACCOUNT_INSTALL_ICON, CUPCAKE_LAUNCH_ICON, useAccountInstallMetadata } from '../../../../components/cupcake/accountInstall';
 import { cue, useFeedbackSession } from '../../../../components/cupcake/feedback';
 import { nutritionDay } from '../../../../components/cupcake/nutritionModel';
 import { useBackClose, useScreenAwake } from '../../../../components/cupcake/nativeFeel';
@@ -137,7 +137,7 @@ async function updateIntervention(entry: DashboardEntry, note: string, boughtAny
   });
   await readJson(response);
 }
-const ICON = '/cupcake-avatar.jpg';
+const ICON = CUPCAKE_LAUNCH_ICON;
 /** Header identity: the full "MyCupcake — Owner" label for everyone; on phones the owner is visually hidden (still read
  *  aloud, and shown in Settings → Account & security) so the name is never cut off. */
 function AccountIdentityLabel({ assistantName, owner }: { assistantName: string; owner: string }) {
@@ -595,7 +595,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   useEffect(()=>{
     if (ACCOUNT_SESSIONS) return; // Account launch metadata is separate; legacy sharing stays scoped here.
     const links:HTMLLinkElement[]=[];
-    for(const [rel,href] of [['manifest','/cupcake.webmanifest'],['apple-touch-icon','/cupcake-avatar.jpg']]){const l=document.createElement('link');l.rel=rel;l.href=href;document.head.appendChild(l);links.push(l);}
+    for(const [rel,href] of [['manifest','/cupcake.webmanifest'],['apple-touch-icon',CUPCAKE_ACCOUNT_INSTALL_ICON]]){const l=document.createElement('link');l.rel=rel;l.href=href;document.head.appendChild(l);links.push(l);}
     if('serviceWorker'in navigator)void navigator.serviceWorker.register('/cupcake-sw.js',{scope:'/cupcake'}).then(()=>navigator.serviceWorker.ready).then(registration=>registration.active?.postMessage({type:'cupcake-browser-mode',accountSessions:ACCOUNT_SESSIONS})).catch(()=>{});
     const before=(e:Event)=>{e.preventDefault();setInstall(e as InstallPrompt);};window.addEventListener('beforeinstallprompt',before);
     return()=>{links.forEach(l=>l.remove());window.removeEventListener('beforeinstallprompt',before);};

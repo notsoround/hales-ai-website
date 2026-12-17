@@ -5,7 +5,7 @@ import {signedIn,nav,browser,server,base} from './lib.mjs';
 const v=await signedIn(390,'caribbean'),{p,c}=v;
 // Install metadata: the named Cupcake link carries its own manifest and touch icon; shortcuts stay inside the account app.
 assert.equal(await p.locator('link[rel="manifest"]').getAttribute('href'),'/cupcake-account.webmanifest');
-assert.equal(await p.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-app-touch-180.png');
+assert.equal(await p.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-mascot-v1-touch-180.png');
 for(const file of ['cupcake-account','matthieu-account']){const m=await p.evaluate(async f=>(await fetch('/'+f+'.webmanifest')).json(),file);
   assert.equal(m.display,'standalone');assert.equal(m.scope,'/cupcake/account');assert.ok(m.start_url.startsWith('/cupcake/account?assistant='));assert.equal(m.share_target,undefined);
   for(const size of ['192x192','512x512'])assert.ok(m.icons.some(i=>i.sizes===size&&i.type==='image/png'),file+' has a '+size+' icon');assert.ok(m.icons.some(i=>i.purpose==='maskable'));
