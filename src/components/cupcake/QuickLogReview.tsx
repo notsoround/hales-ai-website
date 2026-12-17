@@ -6,7 +6,7 @@ import { cue } from './feedback';
 import { nutritionDay, validDay } from './nutritionModel';
 import type { QuickLogContext } from './quickLog';
 import {
-  pastMealTime, spokenQuickLogTime, stepTotal,
+  pastMealTime, spokenQuickLogTime, stepTotal, stepIncrement,
   quickLogQuestion, quickLogReply, type QuickLogQuestion,
   quickLogKind, quickLogProblem, quickLogRequest, quickLogWhen, saveQuickLog,
   type QuickLogKind, type QuickLogReceipt, type QuickLogRequest, type QuickLogWhen,
@@ -82,9 +82,10 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const time = explicit || approximate;
   const steps = kind === 'steps';
   const { entry, refresh } = useStepReading(!multi && steps && validDay(day) && day <= nutritionDay() ? day : '');
-  const stepCount = editedCount?.text === text ? editedCount.count : stepTotal(text);
+  const delta = steps ? stepIncrement(text) : '';
+  const stepCount = editedCount?.text === text ? editedCount.count : delta || stepTotal(text);
   const snack = isSnack ?? /\bsnack(?:ed|ing)?\b/i.test(text);
-  const draft = { snack, text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedRevision: entry?.revision };
+  const draft = { snack, text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedSteps: entry?.steps, expectedRevision: entry?.revision };
   const problem = quickLogProblem(draft, Date.now());
   const question = quickLogQuestion(draft, context, stamp.now);
   const blocked = !!question || !!problem;
@@ -149,12 +150,15 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
     <div className="cc-qlr-when">
       <label>Date · Chicago<input type="date" value={day} max={nutritionDay()} disabled={busy || !!retry}
         onChange={event => setWhen({ day: event.target.value })}/></label>
-      {steps && <label>Daily total<input type="text" inputMode="numeric" autoComplete="off" placeholder="Steps" value={stepCount}
+      {steps && <label>{delta ? "Extra steps" : "Daily total"}<input type="text" inputMode="numeric" autoComplete="off" placeholder="Steps" value={stepCount}
         disabled={busy || !!retry} onChange={event => override({ text, count: event.target.value.replace(/^(\d{1,3}),(\d{3})$/, '$1$2') })}/></label>}
       {(kind === 'meal' || kind === 'exercise') && <label>{approximate ? 'Approx. time' : 'Time'}<input type="time" value={time} disabled={busy || !!retry}
         onChange={event => setWhen({ ...when, time: event.target.value })}/></label>}
     </div>
-    {steps && entry && <p>{entry.steps === null ? 'No total yet' : 'Currently ' + entry.steps.toLocaleString('en-US') +
+    {steps && entry && delta && <p role="status">{entry.steps === null ? 'No reading yet. Starting at 0' : entry.steps.toLocaleString('en-US')}
+      {!problem && <> + {Number(stepCount).toLocaleString('en-US')} = <strong>{((entry.steps ?? 0) + Number(stepCount)).toLocaleString('en-US')} steps</strong></>}
+      <br/>Only add steps your device hasn’t counted.</p>}
+    {steps && entry && !delta && <p>{entry.steps === null ? 'No total yet' : 'Currently ' + entry.steps.toLocaleString('en-US') +
       (entry.source === 'device' ? ' from your device' : ' from your log')} · {details.hint}</p>}
     {steps && (entry === null || retry) ? <>
       <p role="alert">{retry ? 'Check the latest total before saving again.' : 'Couldn’t load the daily total.'}</p>
@@ -163,7 +167,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
       {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
         : !question && <p role="status">{text.trim() && problem ? problem : steps ? '' : details.hint}</p>}
       <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && blocked)} onClick={() => void save()}>
-        {busy ? 'Saving…' : retry ? 'Retry same entry' : kind === 'meal' && snack ? 'Log snack' : details.save}
+        {busy ? 'Saving…' : retry ? 'Retry same entry' : kind === 'meal' && snack ? 'Log snack' : delta ? 'Add steps' : details.save}
       </button>
     </>}
   </div>;

@@ -24,7 +24,7 @@ const server = await createServer({
 });
 let browser;
 try {
-  const { quickLogKind, quickLogWhen, quickLogRequest, saveQuickLog, pastMealTime, stepTotal } =
+  const { quickLogKind, quickLogWhen, quickLogRequest, saveQuickLog, pastMealTime, stepTotal, stepIncrement } =
     await server.ssrLoadModule('/src/components/cupcake/quickLogActions.ts');
   const now = Date.parse('2026-12-15T17:44:31Z');
   const id = '6e778497-693e-4459-a91f-e3088ca673a7';
@@ -65,6 +65,39 @@ try {
   assert.deepEqual(dropped, ['clock_steps_save','clock_steps_get']);
   for (const bad of [{day:'2026-12-12'},{requestId:'someone-else'},{steps:1000},{revision:0},{source:'device'}]) {
     await assert.rejects(saveQuickLog(steps, async()=>({...readback,...bad})));
+  }
+  // Review an increment against the exact displayed daily reading. It must
+  // never prefill a daily replacement or create a second workout entry.
+  const baseReading={day:past.start,expectedRevision:3,expectedSteps:1250};
+  for (const phrase of ['I did 150 more steps.', 'Add 150 steps', 'I took another 150 steps',
+    'I walked one hundred and fifty extra steps','Plus 150 steps','I added 150 steps']) {
+    assert.equal(quickLogKind(phrase),'steps',phrase);
+    assert.equal(stepIncrement(phrase),'150',phrase);
+    assert.equal(stepTotal(phrase),'',phrase);
+    assert.deepEqual(prepare(phrase,baseReading),{action:'clock_steps_add',requestId:id,
+      ...baseReading,delta:150,reason:phrase});
+  }
+  for (const phrase of ['I did 150 steps','I will do 150 more steps','My goal is 150 extra steps',
+    'I did 150 more steps and 80 steps','Log 3000 steps as exercise','I have 150 steps left']) {
+    assert.equal(stepIncrement(phrase),'',phrase);
+  }
+  assert.equal(quickLogKind('Log 3000 steps as exercise'),'exercise');
+  assert.equal(stepTotal('Log 3000 steps as exercise'),'');
+  assert.equal(prepare('Log 3000 steps as exercise').action,'exercise_log');
+  const extra='I did 150 more steps.';
+  assert.throws(()=>prepare(extra,{expectedRevision:0}), /Checking/);
+  assert.throws(()=>prepare(extra,{...baseReading,expectedSteps:99900}), /100,000/);
+  assert.throws(()=>prepare(extra,{...baseReading,stepCount:'0'}));
+  assert.equal(prepare(extra,{...baseReading,expectedSteps:null}).delta,150);
+  assert.equal(prepare(extra,{...baseReading,stepCount:'160'}).delta,160);
+  const add=prepare(extra,baseReading);
+  const added={...readback,steps:1400,revision:4,added:150,duplicate:false,recordedTotal:1400};
+  assert.equal((await saveQuickLog(add,async()=>added)).title,'Steps added');
+  const duplicate={...added,steps:1450,revision:5,added:0,duplicate:true,requestId:'prior-call'};
+  assert.equal((await saveQuickLog(add,async()=>duplicate)).title,'Already counted');
+  for (const bad of [{day:'2026-12-12'},{requestId:'unrelated'},{steps:1499},{revision:3},
+    {added:151},{duplicate:true},{recordedTotal:150},{recordedTotal:null}]) {
+    await assert.rejects(saveQuickLog(add,async()=>({...added,...bad})));
   }
   assert.equal(pastMealTime('Dinner was soup',past.start,now),'18:00');
   assert.equal(pastMealTime('I ate breakfast',past.start,now),'08:00');
@@ -173,13 +206,22 @@ try {
       window.fetch = async (url, init) => {
         if (!String(url).endsWith('/api/account/data')) return prior(url, init);
         const body = JSON.parse(init.body);
-        if (!['clock_steps_get','clock_steps_save','clock_review_history','clock_period','clock_purchase_review','exercise_log', 'food_get', 'food_manual_log', 'outcome_record'].includes(body.action)) return prior(url, init);
+        if (!['clock_steps_get','clock_steps_save','clock_steps_add','clock_review_history','clock_period','clock_purchase_review','exercise_log', 'food_get', 'food_manual_log', 'outcome_record'].includes(body.action)) return prior(url, init);
         if (new Headers(init.headers).get('X-Cupcake-Account-Context') !== identity.account_id) throw Error('Missing account guard');
         const ok = data => Response.json({ok:true,identity,...data});
         if (body.action === 'clock_period') return ok(clock(body));
         if (body.action === 'clock_review_history') return ok({ events: body.transactionId === window.pin.transactionId ? history : [] });
         if (body.action === 'clock_steps_get') return ok({day:body.day,...daySteps});
         window.actions.push(body);
+        if (body.action === 'clock_steps_add') {
+          if (body.expectedRevision !== daySteps.revision || body.expectedSteps !== daySteps.steps)
+            throw Error('Stale increment');
+          const duplicate = daySteps.revision > 2;
+          if (!duplicate) daySteps = {...daySteps,steps:daySteps.steps+body.delta,
+            revision:daySteps.revision+1,requestId:body.requestId};
+          return ok({day:body.day,...daySteps,recordedTotal:daySteps.steps,
+            added:duplicate ? 0 : body.delta,duplicate});
+        }
         if (body.action === 'clock_steps_save') {
           if (body.expectedRevision !== daySteps.revision) throw Error('Stale step write');
           if (daySteps.revision === 0) {
@@ -324,6 +366,33 @@ try {
     assert.equal(updated.expectedRevision,1);
     assert.equal(updated.steps,6300);
     assert.equal(updated.day,selectedDay);
+    for (const duplicate of [false,true]) {
+      await talk.press('Shift+Enter');
+      await transcript.fill('I did 150 more steps.');
+      const count = period.getByLabel('Extra steps');
+      await count.waitFor();
+      assert.equal(await count.inputValue(),'150');
+      assert.equal(await period.getByLabel('Daily total').count(),0);
+      assert.equal(await period.getByRole('button',{name:'Set day total'}).count(),0);
+      await period.getByText(duplicate ? '6,600 steps' : '6,450 steps',{exact:true}).waitFor();
+      assert.equal(await period.locator('input[type=date]').inputValue(),selectedDay);
+      if (!duplicate) {
+        await count.fill('160');
+        await period.getByText('6,460 steps',{exact:true}).waitFor();
+        await count.fill('150');
+      }
+      assert.equal(await period.evaluate(el => el.scrollWidth <= el.clientWidth),true);
+      await period.getByRole('button',{name:'Add steps',exact:true}).click();
+      await period.getByText(duplicate ? 'Already counted' : 'Steps added',{exact:true}).waitFor();
+      await period.getByText(/Recorded total 6,450/).waitFor();
+      await period.getByRole('button',{name:'Done'}).click();
+      const entry=(await actions()).at(-1);
+      assert.equal(entry.action,'clock_steps_add');
+      assert.equal(entry.delta,150);
+      assert.equal(entry.expectedSteps,duplicate ? 6450 : 6300);
+      assert.equal(entry.expectedRevision,duplicate ? 3 : 2);
+      assert.equal(entry.day,selectedDay);
+    }
     assert.equal((await actions()).filter(x=>x.action==='exercise_log').length,2);
     await page.getByRole('button', {name:/Review 2 charges/}).click();
     await page.locator('.cc-log-history summary').filter({hasText:/^History/}).click();

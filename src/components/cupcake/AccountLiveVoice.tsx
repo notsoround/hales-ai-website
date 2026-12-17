@@ -1,3 +1,4 @@
+import { callStepMessage } from './accountVoicePostCall';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLab } from './labsFlags';
@@ -688,7 +689,15 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const savedSpeech = hasSpeech(settledSession);
   const finishedConversation = startAgain ? settledSession : null;
   const canViewFinished = savedSpeech || awaitingDetails || !!(settledSession?.postCall && !settledSession.postCall.state);
-  const finishedStatus = savedSpeech ? 'The provider-fetched transcript is saved to your account.'
+  const stepSessionId = settledSession?.postCall?.steps && 'total' in settledSession.postCall.steps
+    ? settledSession.sessionId : undefined;
+  const notifiedSteps = useRef<string | null>(null);
+  useEffect(() => {
+    if (!stepSessionId || stepSessionId === notifiedSteps.current) return;
+    notifiedSteps.current = stepSessionId;
+    notifyDataChanged('exercise');
+  }, [stepSessionId]);
+  const finishedStatus = settledSession?.postCall?.steps ? callStepMessage(settledSession.postCall.steps) : savedSpeech ? 'The provider-fetched transcript is saved to your account.'
     : awaitingDetails ? 'The voice service is still preparing the transcript and post-call details.' : 'No speech transcript was returned.';
   const resultMessages = result?.messages || [];
   // History does not carry a speaker identity. Switching coaches must never relabel earlier replies.
@@ -700,7 +709,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const expireReceipt = useCallback((id: string) => setCompactEndedId(current => current === id ? null : current), []);
   const receiptSpeech = hasSpeech(receiptSession);
   const receiptCanOpen = receiptSpeech || receiptPending || !!(receiptSession?.postCall && !receiptSession.postCall.state);
-  const receiptMessage = receiptSession?.reason === 'voice_no_customer_audio' ? 'No microphone audio received.'
+  const receiptMessage = receiptSession?.postCall?.steps ? callStepMessage(receiptSession.postCall.steps)
+    : receiptSession?.reason === 'voice_no_customer_audio' ? 'No microphone audio received.'
     : receiptSpeech ? 'Conversation saved.' : receiptPending ? 'Transcript still processing.'
     : receiptCanOpen ? 'Post-call details available.' : 'No speech transcript was returned.';
   const receipt = compactReceiptHost?.element ? <CompactVoiceReceipt target={compactReceiptHost.element}

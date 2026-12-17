@@ -14,7 +14,30 @@ export type CallReviewActivity = {
   currentPendingCount?: number;
   receipt?: ReviewReceipt;
 };
+export type CallSteps =
+  | { state: 'added' | 'duplicate'; day: string; added: number; total: number }
+  | { state: 'review' | 'failed' };
+
+function readCallSteps(v: unknown): CallSteps | undefined {
+  if (!record(v)) return;
+  if (v.state === 'review' || v.state === 'failed') return {state: v.state};
+  if ((v.state === 'added' || v.state === 'duplicate') && count(v.total) && v.total <= 100000
+    && count(v.added) && v.added <= v.total && (v.state === 'added' ? v.added > 0 : v.added === 0)
+    && typeof v.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(v.day)
+    && Number.isFinite(Date.parse(v.day)) && new Date(v.day).toISOString().startsWith(v.day))
+    return {state:v.state, day:v.day, added:v.added, total:v.total};
+}
+
+export function callStepMessage(s?: CallSteps) {
+  if (!s) return '';
+  if (!('total' in s)) return s.state === 'review' ? 'Steps need review. Check your count in Fitness.' :
+    'Step update unconfirmed. Check Fitness before retrying.';
+  const message = s.state === 'added' ? '+' + s.added.toLocaleString('en-US') + ' steps.' : 'Already counted. No steps added again.';
+  return message + ' Recorded total ' + s.total.toLocaleString('en-US') + ' · ' + s.day;
+}
+
 export type VoicePostCall = {
+  steps?: CallSteps;
   version: 1;
   state?: 'awaiting_evidence' | 'unavailable';
   note?: { summary: string };
@@ -83,6 +106,7 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
       seen.add(line.trim());
     }
   }
-  if (!summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
-  return { version: 1, ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
+  const steps = readCallSteps(value.steps);
+  if (!steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
+  return { version: 1, ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
 }

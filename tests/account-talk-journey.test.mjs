@@ -131,7 +131,10 @@ async function fixture(width, height) {
             providerCallId: callId, billing: 'provider-reported', billingReport: {},
             startedAt: new Date(row.session.createdAt * 1000).toISOString(), endedAt: new Date().toISOString(),
             transcript: null, messages: [] } };
-        if (endResult === 'saved' || endResult === 'linked') {
+        if (endResult?.steps) {
+          row.session.result.messages = [{role:'user', message:'I did 150 more steps.'}];
+          row.session.postCall = {version:1, steps:endResult.steps};
+        } else if (endResult === 'saved' || endResult === 'linked') {
           if (endResult === 'linked') linkedSessionId = row.session.sessionId;
           row.session.result.messages = [{role:'user', message:`Exact conversation ${rows.indexOf(row) + 1}.`}];
           row.session.postCall = {version:1, followUpNotes:['Fictional follow-up for this conversation.']};
@@ -396,6 +399,49 @@ async function savedCallUpdate(view) {
   assert.equal(await receipt.count(),0);
   await page.goBack();
   assert.equal(page.url(),origin);
+}
+
+async function stepCallUpdate(view) {
+  const {page} = view;
+  await visit(view,'tab=clock');
+  await page.evaluate(() => {
+    window.syntheticStepRefreshes = 0;
+    window.addEventListener('cupcake-account-data-changed', event => {
+      if (event.detail === 'exercise') window.syntheticStepRefreshes++;
+    });
+  });
+  const day = '2026-12-17';
+  const added = {state:'added',day,added:150,total:6450};
+  const cases = [
+    [added, '+150 steps. Recorded total 6,450 · ' + day, 1],
+    [{...added,state:'duplicate',added:0}, 'Already counted. No steps added again. Recorded total 6,450 · ' + day, 2],
+    [{...added,state:'duplicate'}, 'Conversation saved.', 2],
+    [{...added,total:149}, 'Conversation saved.', 2],
+    [{...added,day:'2026-02-30'}, 'Conversation saved.', 2],
+    [{state:'review'}, 'Steps need review. Check your count in Fitness.', 2],
+    [{state:'failed'}, 'Step update unconfirmed. Check Fitness before retrying.', 2],
+  ];
+  for (const [index,[steps,message,refreshes]] of cases.entries()) {
+    view.endAs({steps});
+    await tap(view,talk(page));
+    await active(view,index+1);
+    await tap(view,end(page));
+    await overlay(page).waitFor({state:'hidden'});
+    const receipt = callUpdate(page);
+    await receipt.getByText(message,{exact:true}).waitFor();
+    assert.ok(await receipt.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await ticks(page);
+    assert.equal(await page.evaluate(() => window.syntheticStepRefreshes),refreshes);
+    if (index === 1) {
+      await tap(view,receipt.getByRole('button',{name:'View this conversation',exact:true}));
+      const saved = page.getByRole('article',{name:'Saved conversation',exact:true});
+      await saved.getByText(message,{exact:true}).waitFor();
+      await tap(view,saved.getByRole('button',{name:'Close conversation',exact:true}));
+      await page.goBack();
+      await talk(page).waitFor();
+    }
+  }
+  await noCapture(view,cases.length,cases.length);
 }
 
 async function chatCallUpdate(view) {
@@ -873,6 +919,7 @@ try {
   await check('clock-review', 1280, 820, clockReview);
   await check('saved-call-update', 320, 560, savedCallUpdate);
   await check('saved-call-update', 1280, 820, savedCallUpdate);
+  await check('step-call-update', 320, 560, stepCallUpdate);
   await check('chat-call-update', 320, 560, chatCallUpdate);
   await check('chat-call-update', 390, 760, chatCallUpdate);
   await check('chat-call-update', 1280, 820, chatCallUpdate);
