@@ -1,3 +1,4 @@
+import { callStepMessage } from './accountVoicePostCall';
 import type { CallReviewActivity, VoicePostCall } from './accountVoicePostCall';
 import { missedCallReviewUrl as callsUrl } from './missedCallVoiceReview';
 
@@ -19,6 +20,7 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
       <button type="button" className="cc-text-button" onClick={onCheck}>Check post-call status</button>
     </>}
     {postCall.state === 'unavailable' && <p>A post-call note needs verified speech. The app could not verify this call’s speech.</p>}
+    {postCall.steps && <p role="status"><strong>{callStepMessage(postCall.steps)}</strong></p>}
     {note && <p>{note.summary}</p>}
     {followUpNotes.length > 0 && <>
       <h5>Follow-up notes</h5>

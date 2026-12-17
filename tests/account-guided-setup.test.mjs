@@ -131,7 +131,7 @@ try {
   await page.goto(base+'cupcake/account?setup=preview');
   await step('welcome');
   assert.equal(await button('Cupcake').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-lead img','cupcake');
+  await outfit('.gs-lead img','cupcake-lilac');
   await click('Meal scan');
   await click('Avocado');
   assert.equal(await button('Avocado').getAttribute('aria-pressed'),'true');
@@ -152,7 +152,7 @@ try {
   await click(/Log my meals/);
   await next('age');
   await next('height');
-  await outfit('.cmp-portrait img','cupcake-partner');
+  await outfit('.cmp-portrait img','cupcake-morning');
   await page.reload();
   await click('Get started');
   assert.equal(await dialog.getByLabel('First name').inputValue(),'');
@@ -161,7 +161,7 @@ try {
   await click(/^Cupcake/);
   await next('engagement');
   assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-outfit img[data-active=true]','cupcake-coach');
+  await outfit('.gs-outfit img[data-active=true]','cupcake-tennis');
   assert.deepEqual(previewRequests,[]);
   assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('synthetic-intake-server:'))),[]);
   page.off('request',observe);

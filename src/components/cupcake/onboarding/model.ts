@@ -6,7 +6,7 @@ export const reasons = {
 } as const;
 export type Reason = keyof typeof reasons;
 // Stable wire IDs keep completed profiles and old drafts readable.
-export type Featured = 'roxy' | 'knox';
+export type Featured = 'roxy' | 'knox' | 'belle' | 'miles' | 'jade';
 export type Engagement = 'coach' | 'spark' | 'partner';
 export const pronouns = {she:'She/her', he:'He/him', they:'They/them'} as const;
 export type Guided = {
@@ -16,7 +16,7 @@ export type Guided = {
   reasons?: Reason[];
   step?: string;
   firstName?: string;
-  avatar?: 'jade' | 'sam' | 'sunny' | Featured;
+  avatar?: 'sam' | 'sunny' | Featured;
   age?: number;
   heightIn?: number;
   weightLb?: number;
@@ -37,23 +37,26 @@ export const blank: Intake = {
   answers: { coachingStyle: null, goal: null, foodsToAvoid: [], dietaryPreferences: [] },
 };
 const outfits = {
-  roxy:{coach:'cupcake-coach', spark:'cupcake', partner:'cupcake-partner'},
+  roxy:{coach:'cupcake-tennis', spark:'cupcake-lilac', partner:'cupcake-morning'},
+  miles:{coach:'miles-coach', spark:'miles-spark', partner:'miles-partner'},
+  jade:{coach:'jade', spark:'jade-spark', partner:'jade-partner'},
+  belle:{coach:'cupcake-coach', spark:'cupcake', partner:'cupcake-partner'},
   knox:{coach:'matthieu-coach', spark:'matthieu-spark', partner:'matthieu'},
 };
 export const picture = (name:string, mode:Engagement='coach') =>
-  '/cupcake-setup/' + (name==='roxy'||name==='knox' ? outfits[name][mode] : name) + '.webp';
-export const featured = (id?: Guided['avatar']): id is Featured => id==='roxy' || id==='knox';
+  '/cupcake-setup/' + (Object.prototype.hasOwnProperty.call(outfits,name) ? outfits[name as Featured][mode] : name) + '.webp';
+export const featured = (id?: Guided['avatar']): id is Featured => !!id && Object.prototype.hasOwnProperty.call(outfits,id);
 export const modeLabels = (id:Featured) => ({
-  coach:'Coach', spark:'Flirt a little', partner:id==='roxy'?'Girlfriend experience':'Boyfriend experience',
+  coach:'Coach', spark:'Flirt a little', partner:id!=='knox' && id!=='miles'?'Girlfriend experience':'Boyfriend experience',
 });
 export function engagementMode(g?: Guided): Engagement {
   return featured(g?.avatar) && g.engagementFor===g.avatar && (g.engagement==='spark'||g.engagement==='partner')
     ? g.engagement : 'coach';
 }
-export type TodayTone = CoachingStyle | Featured | `${Featured}-${Exclude<Engagement,'coach'>}`;
+export type TodayTone = CoachingStyle | 'roxy' | 'knox' | `${'roxy'|'knox'}-${Exclude<Engagement,'coach'>}`;
 export function todayTone(a: Answers): TodayTone | null {
   const id = a.guided?.avatar, mode = engagementMode(a.guided);
-  if (!featured(id) || a.coachingStyle!=='direct') return a.coachingStyle;
+  if ((id!=='roxy' && id!=='knox') || a.coachingStyle!=='direct') return a.coachingStyle;
   return mode==='coach' ? id : `${id}-${mode}`;
 }
 
@@ -61,6 +64,8 @@ export const guides = [
   ['roxy', 'Cupcake', 'Sugar & spice', 'direct', 'Hey, you. I’m in your corner. Your excuses, on the other hand, are on their own. What’s up?'],
   ['knox', 'Matthieu', 'Tough love', 'direct', 'There you are. Tell me the thing you keep putting off. We’ll make the first move embarrassingly small.'],
   ['jade', 'Jade', 'Gentle', 'gentle', 'Let’s start with one small win. What felt good today?'],
+  ['miles', 'Miles', 'Quiet confidence', 'direct', 'What’s the thing you almost talked yourself out of today? Let’s start there.'],
+  ['belle', 'Belle', 'Big energy', 'direct', 'Tell me one thing you did today that deserves a little applause. I’ll handle the applause.'],
   ['sam', 'Sam', 'Direct', 'direct', 'Pick one meal. Log it now, while it’s fresh.'],
   ['sunny', 'Sunny', 'Practical', 'practical', 'Start with lunch. A photo or a short note works.'],
 ] as const;
@@ -74,6 +79,9 @@ export function selectedCoach(profile?: Intake | null): Guide | undefined {
 export function coachOpening(guide: Guide, g?: Guided) {
   const mode = engagementMode(g);
   if (guide[0]!==g?.avatar || mode==='coach') return guide[4];
+  if (guide[0]==='jade') return mode==='partner' ? 'Hey, love. Want a minute to vent or a little cheering on?' : 'You just made me smile. How’s your day going?';
+  if (guide[0]==='belle') return mode==='partner' ? 'Hey, sweetheart. I want the good news and the messy bits.' : 'Charming me won’t get you out of telling me how your day went.';
+  if (guide[0]==='miles') return mode==='partner' ? 'Hey, love. Take a breath with me. How are you, really?' : 'You’ve got my attention. What’s on your mind?';
   if (guide[0]==='roxy') return mode==='partner'
     ? 'Love you. Now give me the unedited version of your day. I’m particularly interested in the plot twist.'
     : 'Hey, trouble. I’ve got a soft spot for an honest answer. How’s today really going?';

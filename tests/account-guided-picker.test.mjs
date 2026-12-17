@@ -31,7 +31,7 @@ const fixture = `
         onChange={value => setValues(previous => ({ ...previous, [kind]:value }))} />
       <output>{JSON.stringify(values)}</output>
       <select aria-label="Guide" value={guide} onChange={e => setGuide(e.target.value)}>
-        <option>jade</option><option>sam</option><option>sunny</option><option>roxy</option><option>knox</option>
+        <option>jade</option><option>sam</option><option>sunny</option><option>roxy</option><option>knox</option><option>belle</option><option>miles</option>
       </select>
       <select aria-label="Mode" value={mode} onChange={e => setMode(e.target.value)}>
         <option>coach</option><option>spark</option><option>partner</option>
@@ -169,8 +169,10 @@ async function check(browser, origin, width, height) {
     for (const [name,mode,filename] of [
       ['sam','coach','sam'], ['sunny','coach','sunny'],
       ['knox','coach','matthieu-coach'], ['knox','spark','matthieu-spark'], ['knox','partner','matthieu'],
-      ['roxy','coach','cupcake-coach'], ['roxy','spark','cupcake'], ['roxy','partner','cupcake-partner'],
-      ['jade','partner','jade'],
+      ['roxy','coach','cupcake-tennis'], ['roxy','spark','cupcake-lilac'], ['roxy','partner','cupcake-morning'],
+      ['jade','partner','jade-partner'], ['jade','spark','jade-spark'],
+      ['miles','coach','miles-coach'], ['miles','spark','miles-spark'], ['miles','partner','miles-partner'],
+      ['belle','coach','cupcake-coach'], ['belle','spark','cupcake'], ['belle','partner','cupcake-partner'],
     ]) {
       await page.getByLabel('Guide').selectOption(name);
       await page.getByLabel('Mode').selectOption(mode);

@@ -4,7 +4,7 @@ import type { QuickLogContext } from './quickLog';
 
 export type QuickLogKind = 'meal' | 'exercise' | 'steps' | 'nap' | 'note';
 export type QuickLogWhen = { day: string; time: string };
-export type QuickLogDraft = QuickLogWhen & { snack?: boolean; stepCount?: string; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
+export type QuickLogDraft = QuickLogWhen & { snack?: boolean; stepCount?: string; expectedSteps?: number | null; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
 const compact = (value: string) => value.trim().replace(/\s+/g, ' ');
 const normalized = (value: string) => compact(value).toLowerCase().replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-');
 const trailingRequest = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap|steps))?(?: for me)?[.?!]*$/;
@@ -15,6 +15,7 @@ export function quickLogKind(text: string): QuickLogKind {
   // A request to log a preceding statement is not a question about whether
   // the activity happened. Keep the full original wording in the saved row.
   const words = normalized(text);
+  if (stepIncrement(words) && /^(?:can|could|would) you (?:please )?add /.test(words)) return 'steps';
   const request = trailingRequest.exec(words);
   const value = request ? words.slice(0, request.index).trim() : words;
   if (!value || /\?|^(?:can|did (?:i|we|you)|do|what|when|why|how|will|is)\b/.test(value)
@@ -26,6 +27,8 @@ export function quickLogKind(text: string): QuickLogKind {
     || /\b(?:had|finished|log)\b.{0,55}\b(?:bananas?|apples?|fruit|almonds?|nuts|cand(?:y|ies)|chocolates?|peppermint bark|cookies?|yogurt|eggs?|toasts?|oatmeal|coffee|smoothie|milk|pizza|tacos?|chicken|soup|salad|sandwich|bread|rice|beef|fish)\b/.test(value);
   // A walked step total is one daily observation, never a second workout.
   if (/\b(?:steps|step (?:total|count))\b/.test(value)) {
+    if (!meal && !nap && /\b(?:as (?:an? )?(?:workout|exercise)|log (?:an? )?(?:workout|exercise))\b/.test(value)) return 'exercise';
+    if (!meal && !nap && stepIncrement(value) && !request?.[1]) return 'steps';
     if (meal || nap || /\b(?:push[ -]?ups?|squats?|reps?|sets?|goal|goals|target|more|additional|remaining|left|extra|another|per day)\b/.test(value)
       || (request?.[1] && request[1] !== 'steps')) return 'note';
     return 'steps';
@@ -143,7 +146,7 @@ export function quickLogQuestion(draft: QuickLogDraft, context: QuickLogContext,
     return { field: 'day', prompt: 'Which day was that?', choices: days.filter(d => validDay(d) && d <= today)
       .map(value => ({ value, label: dayLabel(value, { month:'short', day:'numeric' }) })) };
   }
-  if (kind === 'steps' && !(draft.stepCount ?? stepTotal(text))) {
+  if (kind === 'steps' && !(draft.stepCount ?? (stepIncrement(text) || stepTotal(text)))) {
     return { field: 'steps', prompt: 'How many steps in total?', choices: [] };
   }
   if (detail && !time) {
@@ -206,7 +209,19 @@ function spokenTotal(group: string[]): number | undefined {
   return !words.length && Number.isSafeInteger(n) ? n : undefined;
 }
 
+// An increment is never a replacement. Keep the grammar narrow so a
+// goal, a workout estimate or two competing counts cannot prefill a total.
+const incremental = /\b(?:add(?:ed|ing)?|plus|increase(?:d)?|extra|another|additional|more|increment)\b|\+/;
+export function stepIncrement(text: string) {
+  const value = normalized(text).replace(trailingRequest, '').replace(/^(?:can|could|would) you (?:please )?add /,'add ').replace(/[.!?]+$/, '').trim();
+  if (!incremental.test(value)) return '';
+  const match = value.match(/^(?:(?:today|yesterday),? )?(?:(?:please )?(?:add|plus|log|record|i (?:just )?(?:did|walked|got|took|added|logged)|i've (?:just )?(?:walked|taken|done)) )?(?:\+ ?|another |an additional )?((?:\d{1,3}(?:,\d{3})+|\d+|[a-z -]+?))(?: (?:more|extra|additional))? steps(?: (?:today|yesterday|to (?:my |the )?(?:counter|total|step count|steps)))?$/);
+  if (!match) return '';
+  const n = stepTotal(match[1] + ' steps');
+  return n && Number(n)>0 ? n : '';
+}
 export function stepTotal(text: string): string {
+  if (incremental.test(normalized(text)) || /\b(?:workout|exercise)\b/i.test(text)) return '';
   const value = normalized(text).replace(monthDate, ' ');
   const marker = /\b(?:steps|step (?:count|total))\b/g;
   if ((value.match(marker)?.length ?? 0) !== 1
@@ -289,8 +304,13 @@ export function quickLogProblem(draft: QuickLogDraft, now: number) {
   if (detail && compact(text).length > 300) return 'Shorten this to 300 characters or keep the full text as a note.';
   if (!validDay(day) || day < '1970-01-01' || day > nutritionDay(new Date(now))) return 'Choose a date through today.';
   if (kind === 'steps') {
-    const steps = draft.stepCount ?? stepTotal(text);
+    const steps = draft.stepCount ?? (stepIncrement(text) || stepTotal(text));
     if (!/^\d{1,6}$/.test(steps) || !validTotal(Number(steps))) return 'Enter the day’s total, from 0 to 100,000.';
+    if (stepIncrement(text)) {
+      if (draft.expectedSteps === undefined) return 'Checking the starting count…';
+      if (!validTotal(draft.expectedSteps) || !Number(steps) || (draft.expectedSteps ?? 0) + Number(steps) > 100000)
+        return 'Enter extra steps above zero, up to a daily total of 100,000.';
+    }
     if (draft.expectedRevision === undefined || !Number.isSafeInteger(draft.expectedRevision) || draft.expectedRevision < 0) return 'Checking saved steps…';
   }
   if (!detail) return '';
@@ -307,9 +327,13 @@ export function quickLogRequest(draft: QuickLogDraft, now: number) {
   if (problem) throw Error(problem);
   const { kind, requestId, day, time, text } = draft;
   const description = compact(text);
+  if (kind === 'steps' && stepIncrement(text)) return {
+    action: 'clock_steps_add' as const, requestId, day, reason: text.trim(),
+    delta: Number(draft.stepCount ?? stepIncrement(text)), expectedRevision: draft.expectedRevision!, expectedSteps: draft.expectedSteps!,
+  };
   if (kind === 'steps') return {
     action: 'clock_steps_save' as const, requestId, day, reason: text.trim(),
-    steps: Number(draft.stepCount ?? stepTotal(text)), expectedRevision: draft.expectedRevision!,
+    steps: Number(draft.stepCount ?? (stepIncrement(text) || stepTotal(text))), expectedRevision: draft.expectedRevision!,
   };
   if (kind === 'meal') return {
     ...(draft.snack ? {mealKind: 'snack' as const} : {}),
@@ -343,6 +367,17 @@ type Send = <T>(body: Record<string, unknown>) => Promise<T>;
 // The server validates the session and request identity. Verify the saved
 // account row before announcing success or invalidating the relevant views.
 export async function saveQuickLog(request: QuickLogRequest, send: Send): Promise<QuickLogReceipt> {
+  if (request.action === 'clock_steps_add') {
+    const result = await send<StepReading & { added: number; duplicate: boolean; recordedTotal: number }>(request);
+    if (!validStepReading(result, request.day) || !Number.isInteger(result.recordedTotal) || !validTotal(result.recordedTotal)
+      || (result.duplicate === true ? result.added !== 0
+      : result.duplicate !== false || result.source !== 'owner-reported' || result.steps !== result.recordedTotal || result.added !== request.delta || result.requestId !== request.requestId
+        || result.recordedTotal !== (request.expectedSteps ?? 0) + request.delta || result.revision !== request.expectedRevision + 1))
+      throw Error('Step addition was not confirmed');
+    return {area:'exercise',id:request.requestId, title:result.duplicate ? 'Already counted' : 'Steps added',
+      detail:(result.duplicate ? 'No steps added again.' : '+' + result.added.toLocaleString('en-US') + ' steps.') +
+        ' Recorded total ' + result.recordedTotal.toLocaleString('en-US') + ' · ' + dayLabel(request.day)};
+  }
   if (request.action === 'clock_steps_save') {
     // A dropped response can hide a successful write. Recover only the
     // exact confirmed revision via an authenticated read, never a blind POST.

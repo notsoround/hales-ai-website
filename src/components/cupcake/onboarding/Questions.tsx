@@ -124,7 +124,7 @@ function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
     </div>
     <div className="gs-browse">
       <button aria-label="Previous coach" disabled={position<2} onClick={()=>move(-1)}><ChevronLeft/></button>
-      <span>{guide ? guide[1]+' · '+guide[2] : '5 coaching styles'}</span>
+      <span>{guide ? guide[1]+' · '+guide[2] : '5 featured · 2 more'}</span>
       <button aria-label="Next coach" disabled={end} onClick={()=>move(1)}><ChevronRight/></button>
     </div>
     <p className="gs-quote" aria-live="polite">{guide ? '“'+guide[4]+'”' : 'Leave this blank to use your usual assistant.'}</p>
@@ -138,6 +138,21 @@ function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
 
 // These are local examples. Changing the setting never starts a provider request.
 const monday: Record<Featured,Record<Engagement,string>> = {
+  jade:{
+    coach:'What’s one small thing that would make Monday a little easier?',
+    spark:'I like the ambition. How about a little head start, just between us?',
+    partner:'Love, let’s make Monday jealous. One song and a walk with me?',
+  },
+  belle:{
+    coach:'Cute plan. Counteroffer. Two minutes now, and I’ll bring the applause.',
+    spark:'You had me at “I’ll start.” You lost me at “Monday.”',
+    partner:'Babe, I adore you. But you’ve stood up Monday twice. Give me one minute today.',
+  },
+  miles:{
+    coach:'Let’s give Monday less work. What’s one move you can make now?',
+    spark:'Smooth. Almost worked on me. How about a two-minute head start?',
+    partner:'Hey, love. Monday can have the big plan. Give me one slow lap today.',
+  },
   roxy:{
     coach:'Monday’s a day of the week, not a fairy godmother. What can we do in two minutes today?',
     spark:'You’re cute when you negotiate. Still a no. Pick one tiny thing we can do before Monday.',
@@ -150,10 +165,25 @@ const monday: Record<Featured,Record<Engagement,string>> = {
   },
 };
 const walked: typeof monday = {
+  jade:{
+    coach:'You made time for yourself. What did you notice on the way?',
+    spark:'A walk and a good story, I hope. What caught your eye?',
+    partner:'I love that you showed up for you. Come tell me the best part.',
+  },
+  belle:{
+    coach:'There it is. I’m giving that walk a standing ovation.',
+    spark:'Well, look at you making good on a promise. I like it.',
+    partner:'Love you. You turned “maybe later” into a walk. I’m doing my happy dance.',
+  },
+  miles:{
+    coach:'You kept your word. Let’s give that a second to sink in.',
+    spark:'Follow-through looks good on you. What was the best part?',
+    partner:'I’m proud of you, love. Even on a busy day you made room for yourself.',
+  },
   roxy:{
     coach:'Hold on. You said “around the block” and actually went? I’m making a very big deal out of this.',
     spark:'Well, damn. You follow through and you tell me about it? That’s dangerously charming.',
-    partner:'Love you. You turned “maybe later” into a walk. I’m doing my happy dance.',
+    partner:'Love you. You left the couch on read. That’s my kind of plot twist.',
   },
   knox:{
     coach:'You walked out the door. That’s the part people skip in the story. What got you moving?',
