@@ -13,14 +13,24 @@ const profile={client_id:'cupcake-ios-health-preview-v1',redirect_uri:'ai.hales.
 const health={...profile,redirect_uri:'ai.hales.cupcake.health.preview.ios:/health/callback',epoch:'1',types:'sleep,heart_rate,steps'};
 const link=(kind,request)=>base+'/cupcake/account?ios=1&'+kind+'=1#'+new URLSearchParams(request);
 let checks=0;
-async function open(browser,url=base+'/cupcake/account?ios=1') {
+async function open(browser,url=base+'/cupcake/account?ios=1',signedIn=true) {
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
   await context.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
-  await context.addInitScript(()=>sessionStorage.setItem('synthetic-native-signed-in','1'));
+  if(signedIn)await context.addInitScript(()=>sessionStorage.setItem('synthetic-native-signed-in','1'));
   const page=await context.newPage();page.setDefaultTimeout(9000);await page.goto(url);return {context,page};
 }
 try { for(const engine of ['chromium','webkit']) {
   const browser=await pw[engine].launch({headless:true});try {
+    for(const [kind,payload,copy] of [
+      ['native_connect',profile,'Sign in to review the iPhone app connection.'],
+      ['native_health_connect',health,'Sign in to choose which health types the iPhone app may upload.'],
+    ]){
+      const guest=await open(browser,link(kind,payload),false);
+      await guest.page.getByText(copy,{exact:false}).waitFor();
+      assert.equal(await guest.page.getByText(/Android app/).count(),0);
+      assert.equal(await guest.page.evaluate(()=>window.nativeFixture.requests.some(r=>r.route.startsWith('native/'))),false);
+      await guest.context.close();checks++;
+    }
     const a=await open(browser,link('native_connect',profile)),p=a.page;
     await p.getByRole('heading',{name:'Connect your iPhone app',exact:true}).waitFor();
     assert.equal(await p.evaluate(()=>window.nativeFixture.requests.some(r=>r.route==='native/authorize')),false);

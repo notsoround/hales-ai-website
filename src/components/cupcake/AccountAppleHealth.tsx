@@ -78,9 +78,23 @@ export function AccountAppleHealth() {
     finally { setBusy(false); }
   };
 
-  return <section id="account-health-connection" tabIndex={-1} className="cc-account-controls" aria-label="Apple Health connection">
-    <h3>Apple Health connection</h3>
-    <p>Connect Health Auto Export with a separate upload credential for this account. Adding a Home Screen icon does not grant access to Apple Health.</p>
+  return <section className="cc-account-controls" aria-label="Health Auto Export">
+    <h3>Health Auto Export</h3>
+    <p className="nx-connect-note">An alternative for scheduled uploads. This third-party app may require a paid plan.</p>
+    <details className="nx-connect-steps">
+      <summary>Set up Health Auto Export</summary>
+      <a href="https://apps.apple.com/us/app/health-auto-export-json-csv/id1115567069" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">View on the App Store</a>
+      <ol>
+        <li>In Health Auto Export, open <strong>Export → Automated → New Automation</strong>. Choose <strong>REST API</strong> and <strong>JSON v2</strong>.</li>
+        <li>Paste the URL below in Health Auto Export. Leave <strong>Timeout Interval</strong> at <strong>60 seconds</strong>. You can add the header in Edit after you choose your source.
+          <input type="text" aria-label="REST API URL" value={UPLOAD_URL} readOnly onFocus={event => event.currentTarget.select()} />
+        </li>
+        <li>Select only the steps, heart rate or summarized sleep you want to share. Choose a preferred source and enter its exact name below.</li>
+        <li>Set <strong>Date Range</strong> to <strong>Yesterday</strong>, turn on <strong>Summarize Data</strong> and set <strong>Time Grouping</strong> to <strong>Daily</strong>.</li>
+        <li>Pause screen sharing. Tap <strong>Create Apple Health connection</strong> below to get your private upload credential. It appears once. In <strong>HTTP Headers</strong>, use <strong>Authorization</strong> as the key. Enter <strong>Bearer</strong>, a space and your upload credential as the value. Keep it private.</li>
+        <li>Save, run <strong>Manual Upload</strong> on the iPhone and tap <strong>Check connection</strong> here.</li>
+      </ol>
+    </details>
     <button type="button" className="cc-secondary" disabled={busy} onClick={() => void refresh()}>Check connection</button>
     {!sync && <p className="cc-muted cc-small">No successful connection check yet. No sync is confirmed by this screen.</p>}
     {sync && <div role="status"><p><strong>Last upload received:</strong> {received(sync.last_received_at)}<br/><strong>Latest observation:</strong> {observed(sync.last_observed_at)}</p><p className="cc-muted cc-small">{sync.coverage_note} {sync.metrics.length ? `Received metrics: ${sync.metrics.join(', ')}.` : 'No supported metrics received yet.'}</p></div>}
@@ -100,10 +114,11 @@ export function AccountAppleHealth() {
     </form>
     {pending && <p className="cc-muted cc-small">This setup is awaiting confirmation. Retry keeps the same request. If its credential was lost, check devices, revoke that authorization and create a new connection.</p>}
     {credential && <div className="cc-account-credential">
-      <p><strong>Shown once.</strong> Copy this into Health Auto Export now. After you hide it, reload or sign out, it cannot be retrieved here.</p>
+      <p><strong>Shown once.</strong> Keep this private. Copy it into Health Auto Export now. After you hide it, reload or sign out, it cannot be retrieved here.</p>
       <label className="cc-label">Upload endpoint<input aria-label="Upload endpoint" readOnly value={UPLOAD_URL}/></label>
-      <label className="cc-label">Upload credential<textarea aria-label="Upload credential" readOnly autoComplete="off" spellCheck={false} rows={3} value={credential.value}/></label>
-      <p className="cc-muted cc-small">Use this credential as a Bearer token with JSON v2 exports. Enable only steps, heart rate and summarized sleep. Daily steps must identify the exact preferred source; missing or different sources are not treated as verified daily totals. Sleep and heart-rate summaries retain the source information supplied by the exporter.</p>
+      <label className="cc-label">Upload credential<textarea aria-label="Upload credential" onFocus={event => event.currentTarget.select()} readOnly autoComplete="off" spellCheck={false} rows={3} value={credential.value}/></label>
+      <p className="cc-muted cc-small">Use one row in HTTP Headers.<br/><strong>Key</strong> — <code>Authorization</code><br/><strong>Value</strong> — type <code>Bearer</code>, press space once and paste the upload credential above.</p>
+      <p className="cc-muted cc-small">Use JSON v2 · Yesterday · Summarize Data on · Daily. Only share steps, heart rate and summarized sleep. Only daily steps from the exact preferred source can count as verified totals. Save and run <strong>Manual Upload</strong> to test.</p>
       <button type="button" className="cc-text-button" onClick={() => setCredential(null)}>Hide credential</button>
     </div>}
     {devices.length > 0 && <ul aria-label="Apple Health devices" style={{ paddingLeft: 0, listStyle: 'none' }}>{devices.map(device => <li key={device.id} style={{ marginTop: 16 }}>

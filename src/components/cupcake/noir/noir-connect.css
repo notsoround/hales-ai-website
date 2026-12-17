@@ -11,3 +11,16 @@
 .cc-app[data-entry=account] .nx-connect-detail { padding: 0 0 18px 58px; }
 .cc-app[data-entry=account] .nx-connect-cta { min-height: 48px; border-radius: 99px; padding: 0 22px; color: var(--cc-ink); background: linear-gradient(135deg, var(--nx-a), color-mix(in oklab, var(--nx-a) 50%, var(--nx-a2))); box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
 @media (max-width: 420px) { .cc-app[data-entry=account] .nx-connect-detail { padding-left: 0; } }
+.nx-iphone-health { min-width: 0; overflow-wrap: anywhere; }
+.nx-iphone-health h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; font: 600 15px/1.4 var(--nx-text); }
+.nx-iphone-health summary { font-weight: 550; }
+.nx-iphone-health .nx-connect-steps ol { line-height: 1.5; margin-bottom: 8px; }
+.nx-iphone-health .nx-connect-steps li { display: list-item; list-style: decimal; }
+.nx-iphone-health .nx-connect-steps li strong { font-size: inherit; color: var(--nx-ink); }
+.nx-iphone-health .nx-connect-steps li + li { border: 0; }
+.nx-iphone-health .nx-connect-steps a { display: inline-flex; align-items: center; min-height: 44px; color: var(--nx-a); text-decoration: underline; text-underline-offset: 3px; }
+.nx-iphone-health .nx-connect-steps .nx-open-health { font-weight: 600; }
+.nx-iphone-health .nx-health-check button { min-height: 44px; white-space: normal; }
+.nx-iphone-health .cc-account-controls { margin-top: 10px; padding-top: 16px; border-color: var(--nx-hair); }
+
+.nx-iphone-health input[aria-label="REST API URL"] { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; margin-top: 6px; font-size: 16px; }
