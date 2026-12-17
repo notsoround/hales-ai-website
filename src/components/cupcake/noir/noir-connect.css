@@ -23,4 +23,14 @@
 .nx-iphone-health .nx-health-check button { min-height: 44px; white-space: normal; }
 .nx-iphone-health .cc-account-controls { margin-top: 10px; padding-top: 16px; border-color: var(--nx-hair); }
 
-.nx-iphone-health input[aria-label="REST API URL"] { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; margin-top: 6px; font-size: 16px; }
+.nx-iphone-health .cc-export-copy input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; margin-top: 6px; font-size: 16px; }
+
+.nx-iphone-health .cc-export-devices > li { padding-block: 12px 4px; }
+.nx-iphone-health .cc-export-note { display: block; color: var(--nx-ink-2); font-size: 13px; }
+.nx-iphone-health .cc-export-result { margin-block: 6px; }
+.nx-iphone-health .cc-export-result strong { font-size: 14px; }
+.nx-iphone-health .cc-account-credential { padding: 12px; border-radius: 16px; background: var(--nx-surface-2); }
+.nx-iphone-health .cc-account-credential textarea { box-sizing: border-box; width: 100%; overflow-wrap: anywhere; }
+.nx-iphone-health .cc-account-controls :is(button, summary) { min-height: 44px; white-space: normal; }
+.nx-iphone-health .cc-export-copy .cc-text-button { margin-right: 8px; }
+.nx-iphone-health .cc-export-devices + form { margin-top: 16px; }

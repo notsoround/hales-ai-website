@@ -10,8 +10,17 @@ const element=(type,props)=>({type,props});
 const jsx={jsx:element,jsxs:element};
 const walk=e=>!e||typeof e!=='object'?[]:Array.isArray(e)?e.flatMap(walk):[e,...walk(e.props?.children)];
 const text=e=>e==null?'':typeof e!=='object'?String(e):Array.isArray(e)?e.map(text).join(''):text(e.props?.children);
-function moduleAt(path,imports){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require:id=>imports[id]||{},Date,Intl});return exports;}
+function moduleAt(path,imports){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require:id=>imports[id]||{},Date,Intl});return exports;}
 const api=moduleAt('src/components/cupcake/weightApi.ts',{'./library':{libraryRequest(){}}});
+test('Apple Health uses the latest scale instant without becoming an editable manual entry',()=>{
+ const page={measurements:[{id:'manual',weightLb:170,measuredAt:'2026-11-06T11:00:00Z'}]};
+ const weight={source:'apple_health',label:'Apple Health',date:'2026-11-06',value:169,measuredAt:'2026-11-06T15:30:00Z'};
+ const result=api.resolveHeadlineWeight(page,{weight});
+ assert.equal(result.valueLb,169);
+ assert.equal(result.measuredAtMs,Date.parse(weight.measuredAt));
+ assert.equal(result.scaleRecord,null);
+ assert.equal(api.resolveHeadlineWeight(page,{weight:{...weight,measuredAt:'2026-11-06T10:00:00Z'}}).valueLb,170);
+});
 const record=(id,changes={})=>({id,kind:'measurement',weightLb:175.2,measuredAt:'2026-09-20T19:00:00Z',source:'fixture.scale',recordId:'record-'+id,basis:'health_connect',...changes});
 const corrected=record('corrected',{weightLb:173.6,basis:'owner_corrected',correction:{operation:'replace',originalLb:178.46,reportedLb:173.6,reason:'Owner clarified clothing affected the scale reading.',recordedAt:'2026-09-21T02:00:00Z'}});
 const excluded=record('excluded',{weightLb:179.36,correction:{operation:'exclude',originalLb:179.36,reason:'Clothing affected this reading.',recordedAt:'2026-09-21T02:00:00Z'}});

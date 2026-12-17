@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080c12">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Add Today, Camera, Quick Note and Talk to your iPhone Home Screen with the Apple Shortcuts widget.">
+  <title>Cupcake shortcuts for iPhone</title>
+  <link rel="icon" type="image/png" href="/cupcake-mascot-v1-192.png">
+  <style>
+    * { box-sizing: border-box }
+    :root {
+      font: 100%/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #f2faf9; background: #080c12;
+      --muted: #b8c6d1; --accent: #6de8d8; --line: #28323d;
+    }
+    body {
+      margin: 0; min-height: 100vh; overflow-wrap: anywhere;
+      background: radial-gradient(ellipse 48rem 30rem at 4% -3rem, #093433, transparent 75%),
+                  radial-gradient(ellipse 32rem 26rem at 99% 2rem, #211b37, transparent 75%);
+    }
+    main {
+      width: min(100%, 40rem); margin: auto;
+      padding: max(env(safe-area-inset-top), 1.25rem) max(env(safe-area-inset-right), 1.125rem)
+               max(env(safe-area-inset-bottom), 2rem) max(env(safe-area-inset-left), 1.125rem);
+    }
+    header { display: flex; align-items: center; gap: .75rem; font-weight: 700; letter-spacing: -.03em; font-size: 1.2rem }
+    header img { border-radius: 29%; width: 2.875rem; height: auto }
+    header a { margin-left: auto; font-size: .9rem; font-weight: 550; letter-spacing: normal; display: inline-flex; align-items: center; min-height: 44px }
+    a { color: var(--accent); text-underline-offset: .2em }
+    h1,h2,p,ol { margin: 0 }
+    h1 { font-size: clamp(2rem, 8.6vw, 2.9rem); letter-spacing: -.045em; line-height: 1.08; margin: 1.35rem 0 .65rem; text-wrap: balance }
+    p,ol { color: var(--muted) }
+    strong { font-weight: 620; color: #f0f6fa }
+    section { margin-top: 1.65rem }
+    h2 { font-size: 1.18rem; letter-spacing: -.016em; display: flex; align-items: baseline; gap: .65rem; line-height: 1.32; margin-bottom: .45rem }
+    h2 span { color: var(--accent); background-color: #153634; border-radius: 50%; text-align: center; min-width: 1.7rem; font-size: .94rem; line-height: 1.7rem; align-self: start }
+    .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; margin: .9rem 0 }
+    .tiles a {
+      padding: .86rem 1rem; min-height: 6.6rem; display: flex; flex-direction: column;
+      justify-content: space-between; gap: .74rem; text-decoration: none; color: white;
+      font-weight: 660; font-size: 1.08rem; letter-spacing: -.018em;
+      border-radius: 1.2rem; border: 1px solid var(--edge); background: linear-gradient(123deg, var(--tint), #121822);
+    }
+    .tiles a:nth-child(1) { --tone: #71efda; --tint: #134541; --edge: #28645c }
+    .tiles a:nth-child(2) { --tone: #80d7ff; --tint: #153857; --edge: #2b4f70 }
+    .tiles a:nth-child(3) { --tone: #ffcd7d; --tint: #47351d; --edge: #655035 }
+    .tiles a:nth-child(4) { --tone: #d4b3ff; --tint: #392756; --edge: #553f77 }
+    .tile-top { display: flex; align-items: center; justify-content: space-between; color: var(--tone) }
+    svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.85; width: 1.65rem; height: 1.65rem }
+    .tile-top svg + svg { width: 1.24rem; height: 1.24rem }
+    .tiles a:hover,.tiles a:active { border-color: var(--tone); background: var(--tint) }
+    a:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 4px; border-radius: .4rem }
+    .small { font-size: .92rem }
+    ol { padding-left: 1.45rem }
+    li + li { margin-top: .4rem }
+    li::marker { color: var(--accent) }
+    aside { margin-top: 1.75rem }
+    details { border-top: 1px solid var(--line); padding: .14rem 0 }
+    details:last-child { border-bottom: 1px solid var(--line) }
+    details p { padding-bottom: .75rem }
+    summary { cursor: pointer; padding: .8rem 0; min-height: 44px; font-weight: 600 }
+    summary::marker { color: var(--accent) }
+    code { display: block; margin: .24rem 0 1rem; font-size: .9rem; color: var(--accent); user-select: all; -webkit-user-select: all }
+    @media (max-width: 22rem) { .tiles a { padding: .75rem } }
+    @media (max-width: 17rem) { .tiles { grid-template-columns: 1fr } header { flex-wrap: wrap } }
+    @media (forced-colors: active) { .tiles a { border-color: LinkText } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/cupcake-mascot-v1-192.png" width="46" height="46" alt="">
+    Cupcake
+    <a href="/cupcake/account?assistant=cupcake&amp;tab=feed">Open Today <span aria-hidden="true">&nbsp;↗</span></a>
+  </header>
+  <h1>Cupcake on your iPhone</h1>
+  <p>Put four quick actions on your Home Screen with Apple’s Shortcuts widget. Tap Today to see your score in Cupcake. The widget has no live score.</p>
+
+  <section>
+    <h2><span>1</span> Add the shortcuts</h2>
+    <p>On your iPhone, tap a tile to download it. Open the file and tap <strong>Add Shortcut</strong>. Repeat for each action you want.</p>
+    <div class="tiles">
+      <a href="./cupcake-today.shortcut" download="Cupcake Today.shortcut" aria-label="Today — download Cupcake Today shortcut">
+        <span class="tile-top" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </span>Today
+      </a>
+      <a href="./cupcake-camera.shortcut" download="Cupcake Camera.shortcut" aria-label="Camera — download Cupcake Camera shortcut">
+        <span class="tile-top" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 7h2l2-3h6l2 3h2a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z"/><circle cx="12" cy="13" r="4"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </span>Camera
+      </a>
+      <a href="./cupcake-quick-note.shortcut" download="Cupcake Quick Note.shortcut" aria-label="Quick Note — download Cupcake Quick Note shortcut">
+        <span class="tile-top" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M13 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6M9 15l1-4 9-9 3 3-9 9-4 1Zm8-11 3 3"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </span>Quick Note
+      </a>
+      <a href="./cupcake-talk.shortcut" download="Cupcake Talk.shortcut" aria-label="Talk — download Cupcake Talk shortcut">
+        <span class="tile-top" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M6 3H4a2 2 0 0 0-2 2c1 9 8 16 17 17a2 2 0 0 0 2-2v-4l-5-2-2.5 2.5a16 16 0 0 1-6-6L10 8 8 3Z"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </span>Talk
+      </a>
+    </div>
+    <p class="small">If a file downloads quietly, open <strong>Files → Downloads</strong> and tap its name. Each shortcut simply opens a Cupcake page in your browser.</p>
+  </section>
+  <section>
+    <h2><span>2</span> Make a Cupcake folder</h2>
+    <p>In <strong>Apple Shortcuts → All Shortcuts</strong>, tap <strong>Edit</strong>. Select the Cupcake shortcuts, tap <strong>Move</strong>, then the new folder icon. Name it <strong>Cupcake</strong> and tap <strong>Add</strong>.</p>
+  </section>
+  <section>
+    <h2><span>3</span> Place the widget</h2>
+    <ol>
+      <li>Press and hold an empty spot on your iPhone Home Screen. Tap <strong>Edit → Add Widget</strong> or <strong>+</strong>.</li>
+      <li>Find <strong>Shortcuts</strong>. Swipe to the medium widget, tap <strong>Add Widget</strong>, then <strong>Done</strong>.</li>
+      <li>Press and hold the widget. Tap <strong>Edit Widget</strong>, tap the folder name and choose <strong>Cupcake</strong>. Tap outside to finish.</li>
+    </ol>
+  </section>
+  <aside aria-label="Shortcut help">
+    <details>
+      <summary>What happens the first time?</summary>
+      <p>Tap <strong>Today</strong> first. Allow Apple Shortcuts to open hales.ai if prompted. Sign in to Cupcake in that browser, then try your other tiles.</p>
+      <p>Camera may ask for camera access. Quick Note opens a recording prompt. Talk opens the voice screen. You decide when to record or start a call. These shortcuts do not read Apple Health.</p>
+    </details>
+    <details>
+      <summary>Prefer to build a shortcut yourself?</summary>
+      <p>In <strong>Apple Shortcuts</strong>, tap <strong>+</strong>, add the <strong>URL</strong> action and paste one address below. Add <strong>Open URLs</strong> after it. Name the shortcut and save it in your Cupcake folder.</p>
+      Today<code>https://hales.ai/cupcake/account?assistant=cupcake&amp;tab=feed</code>
+      Camera<code>https://hales.ai/cupcake/account?assistant=cupcake&amp;tab=snap&amp;shortcut=camera</code>
+      Quick Note<code>https://hales.ai/cupcake/account?assistant=cupcake&amp;tab=feed&amp;shortcut=note</code>
+      Talk<code>https://hales.ai/cupcake/account?assistant=cupcake&amp;tab=talk&amp;shortcut=talk</code>
+    </details>
+  </aside>
+</main>
+</body>
+</html>

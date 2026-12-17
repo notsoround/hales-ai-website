@@ -31,6 +31,7 @@ export function AccountInstallInstructions() {
   const { name, url } = accountHomeScreenBrand();
   return <section className="cc-account-controls" aria-label="Add to iPhone Home Screen">
     <h3>iPhone Home Screen</h3>
+    {name === 'Cupcake' && <p><a className="cc-text-button" href="/cupcake-widget/index.html" target="_blank" rel="noopener noreferrer">Set up the Cupcake Shortcuts widget</a> for Today, Camera, Quick Note and Talk.</p>}
     <p>For a {name} Home Screen icon, open <a className="cc-text-button" href={url}>Add {name} to iPhone</a> in Safari.</p>
     <ol style={{ listStyle: 'decimal', paddingLeft: 20 }}>
       <li>Tap Safari’s Share button (in the Page Menu if needed).</li>
