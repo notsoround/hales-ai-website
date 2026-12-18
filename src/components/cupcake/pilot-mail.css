@@ -1,0 +1,18 @@
+.cc-app .cc-pilot-mail > div, .cc-app .cc-pilot-mail section { display: grid; gap: 12px; min-width: 0; }
+.cc-app .cc-pilot-mail strong, .cc-app .cc-pilot-mail button { display: flex; align-items: center; gap: 8px; }
+.cc-app .cc-pilot-mail strong svg { color: var(--nx-accent, var(--cc-pink)); }
+.cc-app .cc-pilot-mail p, .cc-app .cc-pilot-mail label {
+  margin: 0; line-height: 1.5; color: var(--cc-text-2); font-size: 14px; overflow-wrap: anywhere;
+}
+.cc-app .cc-pilot-mail label { display: flex; gap: 10px; cursor: pointer; }
+.cc-app .cc-pilot-mail input { width: 20px; height: 20px; flex: none; accent-color: var(--nx-accent, var(--cc-pink)); }
+.cc-app .cc-pilot-mail button {
+  justify-content: center; min-height: 44px; background: transparent; color: var(--cc-text); border: 1px solid var(--cc-border);
+  border-radius: 14px; padding: 10px 12px; font: inherit; font-size: 14px; cursor: pointer;
+}
+.cc-app .cc-pilot-mail button.primary { background: var(--nx-accent, var(--cc-pink)); color: #10151a; font-weight: 650; }
+.cc-app .cc-pilot-mail button.quiet { border: 0; color: var(--cc-text-2); text-decoration: underline; }
+.cc-app .cc-pilot-mail button:disabled { opacity: .55; cursor: default; }
+.cc-app .cc-pilot-mail article { padding: 12px; border-inline-start: 2px solid var(--nx-accent, var(--cc-pink)); }
+.cc-app .cc-pilot-mail article p { white-space: pre-wrap; color: var(--cc-text); }
+.cc-app .cc-pilot-mail [role=alert] { color: var(--cc-text); font-weight: 600; }

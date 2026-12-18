@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LockKeyhole, Settings, X } from 'lucide-react';
 import { useBackClose } from './nativeFeel';
+import { PilotMailSettings } from './PilotMailSettings';
 import './cupcake-settings.css';
 
 export function SettingsGroup({
@@ -146,6 +147,7 @@ export default function CupcakeSettings({
           </button>
         </div>
         {children}
+        {open && menuTriggerId && <PilotMailSettings/>}
         {onSignOut && (
           <div className="cc-settings-footer">
             <button
