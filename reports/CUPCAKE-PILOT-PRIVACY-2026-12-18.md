@@ -1,5 +1,7 @@
 # Cupcake pilot privacy and deletion
 
+**Scope of this document.** This is the offline server-receipt experiment. The December 18 member release uses [page-session permissions and manual deletion](CUPCAKE-MEMBER-PRIVACY.md). Do not enable the experimental flags on the public build.
+
 **Local candidate only · December 18, 2026**. The notice remains a review draft. No public policy, delivered email, enabled erasure worker, end-to-end deletion or Apple approval is implied.
 
 ## Decisions for Matt

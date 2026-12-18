@@ -56,13 +56,17 @@ grep -Fq ChatInterface "$WORK/src/App.tsx"
 grep -Fq hales-public-chat "$WORK/src/components/ChatInterface.tsx"
 ! grep -Rqs VITE_CUPCAKEGPT_KEY "$WORK/src" "$WORK/public"
 
-(cd "$WORK" && npm ci && npx tsc --noEmit && npx eslint src/components/cupcake src/pages/cupcake/sandbox/cupcakegpt/page.tsx && VITE_CUPCAKE_ACCOUNT_SESSIONS="$ACCOUNT_SESSIONS" npm run build)
+(cd "$WORK" && npm ci && npx tsc --noEmit && npx eslint src/components/cupcake src/pages/cupcake/sandbox/cupcakegpt/page.tsx && VITE_CUPCAKE_ACCOUNT_SESSIONS="$ACCOUNT_SESSIONS" VITE_CUPCAKE_MEMBER_PRIVACY="$ACCOUNT_SESSIONS" VITE_CUPCAKE_ACCOUNT_AI_CONSENT=false VITE_CUPCAKE_ACCOUNT_DELETION=false npm run build)
 test -f "$WORK/dist/index.html"
 grep -Rqs hales-public-chat "$WORK/dist/assets"
 grep -Rqs cupcake-feed "$WORK/dist/assets"
 grep -Fq hales:sentinel-ready "$WORK/dist/lab/hal/index.html"
 if [[ "$ACCOUNT_SESSIONS" == true ]]; then
-  for control in 'Transcribe full clip' 'Save audio to account' 'Meal saved to your food log'; do
+  for page in cupcake-privacy.html cupcake-delete-account.html; do
+    test -s "$WORK/dist/$page"
+    if grep -Fqi 'Review draft' "$WORK/dist/$page"; then echo "draft policy in release"; exit 1; fi
+  done
+  for control in 'Request permanent deletion' 'Allow for this tab' 'privacy/delete/manual/' 'Transcribe full clip' 'Save audio to account' 'Meal saved to your food log'; do
     grep -RFqs -- "$control" "$WORK/dist/assets" || { echo "enabled account bundle is missing required control: $control"; exit 1; }
   done
 fi

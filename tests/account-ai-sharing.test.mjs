@@ -7,8 +7,9 @@ import path from 'node:path';
 import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const tab = process.env.CUPCAKE_TEST_MEMBER_PRIVACY === '1';
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-ai-sharing-'));
-const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-ai-sharing-root', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-browser-preview.html'; next(); }); } }], define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_AI_CONSENT': '"true"', 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
+const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-ai-sharing-root', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-browser-preview.html'; next(); }); } }], define: { [tab?'import.meta.env.VITE_CUPCAKE_MEMBER_PRIVACY':'import.meta.env.VITE_CUPCAKE_ACCOUNT_AI_CONSENT']: '"true"', 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen(); const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const engine = process.env.PLAYWRIGHT_BROWSER === "webkit" ? webkit : chromium;
 const browser = await engine.launch({ headless: true });
@@ -72,6 +73,11 @@ try {
   assert.equal(await actionCount(),0);
   assert.equal(await page.evaluate(()=>window.aiFixture.decisions.length),0);
   await send.click();
+  if(tab) {
+    await allow.click();await dialog.waitFor({state:'hidden'});
+    assert.equal(await actionCount(),0);
+    assert.equal(await page.evaluate(()=>window.aiFixture.decisions.length),0);
+  } else {
   for(const failure of ['offline','wrong','expired']) {
     await mode(failure);
     await allow.click();
@@ -90,6 +96,7 @@ try {
   assert.deepEqual(Object.keys(decision.body).sort(),['action','notice_version','request_id','scope']);
   assert.equal(decision.body.notice_version,scope);assert.equal(decision.owner,A);
   assert.equal(decision.token,null);assert.equal(decision.redirect,'error');assert.equal(decision.credentials,'include');
+  }
   const checks=await page.evaluate(async()=>{
     const s=await import('/src/components/cupcake/accountSession.ts');
     const {AccountRecordingClient}=await import('/src/components/cupcake/accountRecording.ts');
@@ -116,7 +123,7 @@ try {
   });
   for (const msg of checks.results) assert.match(msg,/Sharing is off|Quick Tip sharing is unavailable/);
   assert.deepEqual(checks.actions,[
-    {action:'quick_chat_begin',token:'ai_'+'x'.repeat(43),redirect:'error'},
+    {action:'quick_chat_begin',token:tab?null:'ai_'+'x'.repeat(43),redirect:'error'},
     {action:'food_manual_log',token:null,redirect:'error'}]);
   assert.equal(checks.leaked,false);
   await page.getByRole('button',{name:'Minimize assistant'}).click();
@@ -124,9 +131,9 @@ try {
   await settings.getByText('AI sharing',{exact:true}).click();
   await mode('offline');
   await settings.getByRole('button',{name:'Turn off Chat and plans'}).click();
-  await settings.getByText(/couldn’t confirm withdrawal/).waitFor();
+  if(!tab) await settings.getByText(/couldn’t confirm withdrawal/).waitFor();
   assert.equal(await page.evaluate(async()=>(await import('/src/components/cupcake/accountMode.ts')).aiSharing.allowed('chat')),false);
-  await mode('ok');await settings.getByRole('button',{name:'Retry withdrawal for Chat and plans'}).click();
+  await mode('ok');if (!tab) await settings.getByRole('button',{name:'Retry withdrawal for Chat and plans'}).click();
   await settings.getByRole('button',{name:'Review Chat and plans'}).click();
   await allow.click();await dialog.waitFor({state:'hidden'});
   const after=await page.evaluate(async()=>{

@@ -1,7 +1,7 @@
-import { ACCOUNT_SESSIONS } from './accountMode';
+import { ACCOUNT_SESSIONS, MEMBER_PRIVACY } from './accountMode';
 import { assertGeneration, invalidateSession, SESSION_EVENT, sessionSnapshot } from './accountSession';
 
-export const DELETION_ENABLED = ACCOUNT_SESSIONS && import.meta.env.VITE_CUPCAKE_ACCOUNT_DELETION === 'true';
+export const DELETION_ENABLED = MEMBER_PRIVACY || (ACCOUNT_SESSIONS && import.meta.env.VITE_CUPCAKE_ACCOUNT_DELETION === 'true');
 export const DELETE_PHRASE = 'DELETE MY ACCOUNT AND DATA';
 const SCOPE = 'account-delete-request-2026-11-07-v1';
 const PREFIX = 'cupcake-account-deletion-v1:';

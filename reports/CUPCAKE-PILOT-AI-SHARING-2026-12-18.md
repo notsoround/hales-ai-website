@@ -1,5 +1,7 @@
 # Cupcake pilot AI sharing
 
+**Scope of this document.** This is the offline server-receipt experiment. The December 18 member release uses [page-session permissions and manual deletion](CUPCAKE-MEMBER-PRIVACY.md). Do not enable the experimental flags on the public build.
+
 **Local web candidate, disabled by default.** This is a client-side gate and a proposed API contract. It does not establish server enforcement, processor safeguards, App Review approval or a live deployment. The existing build keeps its previous behavior when the flag is absent. Do not invite external testers on the assumption that this protection is already active.
 
 [Apple App Review Guidelines, sections 5.1.1 and 5.1.2](https://developer.apple.com/app-store/review/guidelines/#privacy) require disclosure of how and where personal information is shared, including third-party AI, explicit permission before sharing, a privacy policy and a way to withdraw consent. Recheck [section 5.1.3](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research) and the actual permitted uses of each health source. A browser dialog alone cannot establish that any particular use of health information is permitted.

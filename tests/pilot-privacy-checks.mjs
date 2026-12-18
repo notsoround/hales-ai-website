@@ -37,7 +37,7 @@ export async function publicPrivacy(browser, base) {
 
 export async function privacyWindow(page, deletion = false) {
   const url = page.url();
-  const trigger = page.getByRole('button',{name:deletion?'Delete account and data':'Privacy policy',exact:true});
+  const trigger = page.getByRole('button',{name:deletion?/^(Delete account and data|Deletion help)$/:'Privacy policy',exact:true});
   const referers = [];
   const check = request => {
     if (/\/cupcake-(privacy|delete-account)\.html/.test(request.url()) && request.resourceType()==='document')

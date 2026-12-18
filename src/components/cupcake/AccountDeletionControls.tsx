@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { invalidateSession, sessionSnapshot } from './accountSession';
 import { DELETE_PHRASE, DELETION_ENABLED, MissingDeletionReceipt, deletionRequest, newDeletion, readDeletion, type Review } from './accountDeletion';
 
-export function AccountDeletionControls({ owner }: { owner?: string }) {
+import { MEMBER_PRIVACY } from './accountMode';
+import { ManualDeletion } from './ManualDeletion';
+
+export function AccountDeletionControls({owner}:{owner?:string}) {
+  if (MEMBER_PRIVACY) return owner ? <ManualDeletion owner={owner}/> : null;
+  return <ReceiptDeletion owner={owner}/>;
+}
+
+function ReceiptDeletion({ owner }: { owner?: string }) {
   const [intent, setIntent] = useState(() => readDeletion(owner));
   const [retryPrepare, setRetryPrepare] = useState(false);
   const [review, setReview] = useState<Review>();

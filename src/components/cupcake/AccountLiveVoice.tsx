@@ -11,6 +11,7 @@ import { accountData, sessionSnapshot, subscribeSession } from './accountSession
 import { isCallNote, type Conversation } from './library';
 import { aiSharing, cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
+import { isNativeIPhone } from './accountDeviceChoice';
 import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
 import { sceneMessage } from './voiceCameraFrame';
 import CompactVoiceOrb, { type VoiceOrbPhase } from './CompactVoiceOrb';
@@ -874,12 +875,12 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const details = (mediaState === 'live' || canRetryCompact) && <>
       {hold !== undefined && <p>{mediaState === 'live' ? `Held from your shared AI allowance · ${money(hold)}`
         : `Starting temporarily holds up to ${money(hold)}.`}</p>}
-      {session?.cameraFrameReserveMicros && <p>Sharing a view uses up to {money(session.cameraFrameReserveMicros)} of this hold. Camera images go to Cupcake’s image provider. The call receives a description.</p>}
+      {!isNativeIPhone() && session?.cameraFrameReserveMicros && <p>Sharing a view uses up to {money(session.cameraFrameReserveMicros)} of this hold. Camera images go to Cupcake’s image provider. The call receives a description.</p>}
       <p>{session?.purpose === 'intake' || intakeInterview ? 'Vapi receives your microphone audio for this setup interview.'
         : 'Vapi receives your microphone audio and saved account context.'}</p>
     </>;
     const orb = <section className="cc-account-voice" aria-label="Account live voice">
-      <CompactVoiceOrb camera={mediaState === 'live' && session?.cameraFrameLimit ? (
+      <CompactVoiceOrb camera={!isNativeIPhone() && mediaState === 'live' && session?.cameraFrameLimit ? (
         <LiveCallCamera key={session.sessionId} active={active && compact} onFrame={shareCameraFrame}
           onSharingChange={cameraSharingChanged} frameLimit={session.cameraFramesRemaining ?? session.cameraFrameLimit} />
       ) : undefined} phase={phase} assistantName={assistantName} idleMessage={idleMessage} muted={muted}

@@ -4,11 +4,11 @@ export const AI_NOTICE_VERSION = 'cupcake-ai-sharing-2026-12-18-v1';
 export const AI_FEATURES = {
   chat: {
     label: 'Chat and plans', provider: 'OpenRouter, OpenAI and Exa for confirmed web searches',
-    details: 'To answer you, the service can receive messages, coach choices, current commitments, recent activity, meal and health records and relevant Library excerpts. A confirmed search can send the search query to Exa.',
+    details: 'To answer you, the service can receive messages, coach choices, current commitments, recent activity, meal and health records, spending, receipt details and relevant Library excerpts. A confirmed search can send the search query to Exa.',
   },
   voice: {
     label: 'Talk and voice setup', provider: 'Daily, Vapi, its speech services and xAI',
-    details: 'Daily carries live audio. Vapi and its speech services process your voice. Conversation text, coach settings, relevant recent records and any goals or reviews you include can reach the AI coach. Cupcake can save call details, notes and transcripts.',
+    details: 'Daily carries live audio. Vapi and its speech services process your voice. Conversation text, coach settings, recent health, meal, spending and receipt records, relevant Library excerpts and any goals or reviews you include can reach the AI coach. Cupcake can save call details, notes and transcripts.',
   },
   camera: {
     label: 'Camera during Talk', provider: 'OpenRouter, OpenAI, Vapi and xAI',
@@ -64,7 +64,7 @@ function scopeOf(route: string, body?: Record<string,unknown>): AiScope | null {
   }
 }
 
-export function makeAiSharing() {
+export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
   const grants = new Map<AiScope, Grant>();
   const pending = new Map<AiScope,string>();
   const withdrawals = new Set<AiScope>();
@@ -92,6 +92,7 @@ export function makeAiSharing() {
   return {
     subscribe(listener:Listener) { listeners.add(listener); return () => {listeners.delete(listener);}; },
     snapshot: () => revision,
+    hours: mode==='tab'?4:8,
     prompt: () => prompt,
     pending: (scope:AiScope) => pending.has(scope),
     withdrawalFailed: (scope:AiScope) => withdrawals.has(scope) && !pending.has(scope),
@@ -117,23 +118,44 @@ export function makeAiSharing() {
       review(scope);
       return false;
     },
-    // Called directly before capture and transport, including any retry. Only a
-    // specific positive server receipt creates an in-memory, short-lived grant.
+    // Called directly before capture and transport, including any retry. A tab
+    // decision is local to the current account and document. It never creates
+    // a server credential or revokes an action already submitted.
     authorize(route:string, body:Record<string,unknown>|undefined, account?:string) {
       const scope = scopeOf(route,body);
       if (!scope) return undefined;
       if (!account || owner !== account) throw Error(AI_BLOCKED);
       if (!allowed(scope)) { review(scope); throw Error(AI_BLOCKED); }
       const token = grants.get(scope)!.token;
-      return () => {
+      return (): Record<string,string> => {
         if (owner !== account || !allowed(scope) || grants.get(scope)?.token !== token) throw Error(AI_BLOCKED);
-        return {'X-Cupcake-AI-Grant':token};
+        return mode === 'tab' ? {} : {'X-Cupcake-AI-Grant':token};
       };
     },
     async decide(scope:AiScope, grant:boolean, submit:(body:Record<string,unknown>)=>Promise<{sharing?:unknown}>) {
       if (!owner || pending.has(scope) || (grant && (prompt !== scope || withdrawals.has(scope)))) throw Error(AI_BLOCKED);
       const id = crypto.randomUUID();
       const account = owner;
+      if (mode==='tab') {
+        if (grant && (document.visibilityState!=='visible' || (scope==='camera' && !allowedVoice()))) throw Error(AI_BLOCKED);
+        remove(scope);
+        if (grant) {
+          const duration = 4 * 3600000;
+          const timer = window.setTimeout(() => {
+            if (grants.get(scope)?.token !== id) return;
+            remove(scope);
+            if (scope==='voice') remove('camera');
+            publish();
+          }, duration);
+          grants.set(scope,{token:id,expires:Date.now()+duration,timer});
+          prompt=null;
+        } else if (scope==='voice') {
+          remove('camera');
+          if (prompt==='camera') prompt=null;
+        }
+        publish();
+        return;
+      }
       pending.set(scope,id);
       if (!grant) {
         withdrawals.add(scope);

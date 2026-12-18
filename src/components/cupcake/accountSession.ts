@@ -413,6 +413,8 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       invalidateSession('Your session expired or changed. Sign in again.');
       throw Error('Your session expired or changed. Sign in again.');
     }
+    if (route.startsWith('privacy/delete/manual/') && response.status===403 && result?.error==='deletion_password_incorrect')
+      throw new AccountRequestError('Check your password.',result.error);
     if (route === 'data' && (body?.action === 'intake_get' || body?.action === 'intake_save') && !response.ok) {
       const code = typeof result?.error === 'string' ? result.error : 'intake_unavailable';
       throw new AccountRequestError('Personal setup is unavailable right now.', ['invalid_request', 'account_action_not_ready'].includes(code) && body.action === 'intake_get' ? 'intake_not_ready' : code);
@@ -604,6 +606,12 @@ export async function accountData<T>(body: Record<string, unknown>, signal?:Abor
   if (typeof body.action !== 'string' || !DATA_ACTIONS.has(body.action)) throw Error(ACCOUNT_UNAVAILABLE);
   return accountJSON<T>('data', body, snapshot, signal);
 }
+export async function memberDeletion(confirmation?:{current_password:string;confirmation:string;scope_version:string}) {
+  if (!mode.MEMBER_PRIVACY) throw Error(ACCOUNT_UNAVAILABLE);
+  return accountJSON<{ok:boolean; manual_deletion?:Record<string,unknown>}>(
+    'privacy/delete/manual/'+(confirmation?'request':'status'), confirmation ?? {}, state);
+}
+
 async function accountJSON<T>(route: string, body: Record<string, unknown>, snapshot: Session, signal?: AbortSignal): Promise<T> {
   if (!snapshot.identity) throw Error('Sign in to open your Cupcake.');
   if (['owner_id','ownerId','accountId','account_id','role','actor','reportOwnerId','report_owner_id'].some(key => key in body)) throw Error('Request fields cannot choose an account.');

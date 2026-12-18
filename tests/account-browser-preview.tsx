@@ -85,7 +85,7 @@ window.fetch=async(input,init)=>{
     const remote=(window as unknown as {syntheticDeletionServer?:(owner:string|null,route:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>;closeOwner?:boolean;dropResponse?:boolean}>}).syntheticDeletionServer;
     if(!remote)throw Error('No synthetic deletion server');
     const stored=owner?JSON.parse(localStorage.getItem('cupcake-account-deletion-v1:'+encodeURIComponent(owner.account_id))||'null'):null;
-    if(owner&&(stored?.request_id!==body.request_id||stored?.receipt_token!==body.receipt_token))throw Error('Receipt missing');
+    if(owner&&!route.startsWith('privacy/delete/manual/')&&(stored?.request_id!==body.request_id||stored?.receipt_token!==body.receipt_token))throw Error('Receipt missing');
     const result=await remote(owner?.account_id||null,route,body);
     if(result.closeOwner&&current()?.account_id===owner?.account_id)fixture.serverOwner(null);
     if(result.dropResponse)throw TypeError('Synthetic response interrupted');

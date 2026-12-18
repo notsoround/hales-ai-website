@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AI_FEATURES, scopes, type AiScope, type makeAiSharing } from './accountAiSharing';
+import { isNativeIPhone } from './accountDeviceChoice';
 import { accountData } from './accountSession';
 import { PilotPrivacy } from './PilotPrivacy';
 import './account-ai-controls.css';
@@ -31,9 +32,10 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
       <div id="cc-ai-details">
         <h3>Who receives your data</h3>
         <p>{details.provider}</p>
+        {details.provider.includes('OpenRouter') && <p>OpenRouter can route the request to a provider hosting the model.</p>}
         <h3>What they use</h3>
         <p>{details.details}</p>
-        <p>Permission lasts in this tab until you reload, sign out or reach the time limit of up to eight hours. Turn it off sooner under <strong>Settings → AI sharing</strong>.</p>
+        <p>Permission lasts in this tab until you reload, sign out or reach the time limit of up to {guard.hours} hours. Turn it off sooner under <strong>Settings → AI sharing</strong>.</p>
         <p>You can still type notes, review your history and log manually. Allowing sharing won’t resend anything. Repeat your action when ready.</p>
       </div>
       <PilotPrivacy/>
@@ -81,7 +83,7 @@ export function AccountAiControls({guard}:{guard:Guard}) {
   useSyncExternalStore(guard.subscribe,guard.snapshot);
   return <section aria-label="AI sharing choices">
     <p>Choose each feature separately. Permissions apply to this tab and end on reload, sign-out or expiry. Turning off Talk also stops camera sharing. Phone check-ins have separate controls.</p>
-    <p>Turning sharing off stops new requests here. It cannot take back data already sent. Use deletion help for existing copies.</p>
-    {scopes.map(scope=><Choice key={scope} guard={guard} scope={scope}/>)}
+    <p>Turning sharing off stops new requests here. Requests already sent may finish. Use deletion help for existing copies.</p>
+    {scopes.filter(scope=>scope!=='camera'||!isNativeIPhone()).map(scope=><Choice key={scope} guard={guard} scope={scope}/>)}
   </section>;
 }
