@@ -1,10 +1,11 @@
 import { chicagoTime, chicagoWallTime, EXERCISE_MAX_AGE_MS, type ExerciseItem } from './exerciseApi';
 import { addDays, dayLabel, nutritionDay, validDay } from './nutritionModel';
 import type { QuickLogContext } from './quickLog';
+import type { RepeatChoice } from './repeatOrder';
 
 export type QuickLogKind = 'meal' | 'exercise' | 'steps' | 'nap' | 'note';
 export type QuickLogWhen = { day: string; time: string };
-export type QuickLogDraft = QuickLogWhen & { snack?: boolean; stepCount?: string; expectedSteps?: number | null; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
+export type QuickLogDraft = QuickLogWhen & { copied?: RepeatChoice; snack?: boolean; stepCount?: string; expectedSteps?: number | null; expectedRevision?: number; approximate?: boolean; kind: QuickLogKind; text: string; requestId: string };
 const compact = (value: string) => value.trim().replace(/\s+/g, ' ');
 const normalized = (value: string) => compact(value).toLowerCase().replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-');
 const trailingRequest = /\b(?:can|could|would|will) you (?:please )?(?:log|save|record) (?:that|it|this)(?: (?:under|as|in) (?:my |an? )?(exercise|workout|food|meal|snack|nap|steps))?(?: for me)?[.?!]*$/;
@@ -335,11 +336,14 @@ export function quickLogRequest(draft: QuickLogDraft, now: number) {
     action: 'clock_steps_save' as const, requestId, day, reason: text.trim(),
     steps: Number(draft.stepCount ?? (stepIncrement(text) || stepTotal(text))), expectedRevision: draft.expectedRevision!,
   };
+  const copied = draft.copied?.description===description ? draft.copied : undefined;
   if (kind === 'meal') return {
     ...(draft.snack ? {mealKind: 'snack' as const} : {}),
     action: 'food_manual_log' as const, confirmConsumed: true, dedupeKey: requestId, description,
-    consumedAt: new Date(chicagoWallTime(day, time)).toISOString(), source: 'manual-entry', total: {},
-    note: (draft.approximate ? 'Approximate meal time · ' : '') + 'Confirmed in Quick log · ' + requestId, autoApplyEstimate: true, descriptionEstimateId: requestId,
+    consumedAt: new Date(chicagoWallTime(day, time)).toISOString(), source: 'manual-entry', total: copied?.total ?? {},
+    note: (draft.approximate ? 'Approximate meal time · ' : '') + 'Confirmed in Quick log · ' + requestId
+      + (copied ? ' · '+copied.source+' from '+copied.day+(copied.total?' · reused nutrition':'') : ''),
+    ...(copied?.total ? {} : {autoApplyEstimate: true, descriptionEstimateId: requestId}),
   };
   const minutes = explicitMinutes(text);
   if (kind === 'exercise') return {
@@ -393,13 +397,16 @@ export async function saveQuickLog(request: QuickLogRequest, send: Send): Promis
     if (!result.meal?.id || result.matchesRequest !== true) throw Error('Unconfirmed food log entry');
     const { meal } = await send<{ meal?: {
       id: string; mealKind?: 'snack'; source: string; description: string; consumedAt: string; manualLoggedAt?: string;
-      logState: string; countedInTotals: boolean; nutritionEstimateStatus?: string;
+      logState: string; countedInTotals: boolean; nutritionEstimateStatus?: string; total?: Record<string,number|null>;
     } }>({ action: 'food_get', mealId: result.meal.id });
     if (!meal || meal.id !== result.meal.id || meal.mealKind !== request.mealKind || meal.source !== request.source || meal.description !== request.description
       || Date.parse(meal.consumedAt) !== Date.parse(request.consumedAt) || !meal.manualLoggedAt
       || meal.logState !== 'logged' || meal.countedInTotals !== true) throw Error('Meal not confirmed in food history');
+    if (Object.entries(request.total).some(([key,value])=>meal.total?.[key]!==value)) throw Error('Meal totals not confirmed');
     const detail = meal.nutritionEstimateStatus === 'pending' ? 'Estimating nutrition now.'
-      : meal.nutritionEstimateStatus === 'applied' ? 'Nutrition estimate applied.' : 'No nutrition estimate yet.';
+      : meal.nutritionEstimateStatus === 'applied' ? 'Nutrition estimate applied.'
+      : meal.nutritionEstimateStatus === 'unavailable' ? 'Calories unavailable. Open this meal in Food to add details.'
+      : meal.total?.calories!=null ? meal.total.calories+' kcal saved.' : 'No nutrition estimate yet.';
     return { area: 'food', id: meal.id, title: request.mealKind ? 'Snack saved to Food' : 'Saved to Food', detail };
   }
   if (request.action === 'exercise_log') {

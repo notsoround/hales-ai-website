@@ -83,6 +83,35 @@ try {
   const start = button('Start recording');
   const code = capture.getByLabel('Widget pairing code');
   const link = button('Link & record');
+  const once = button('Record once');
+  const setup = button('Set up one-tap recording');
+  const switchApps = async (advance = 0) => page.evaluate(async elapsed => {
+    for (const hidden of [true,false]) {
+      for (const [key,value] of Object.entries({hidden,visibilityState:hidden?'hidden':'visible'})) {
+        if (hidden) Object.defineProperty(document,key,{configurable:true,value});
+        else delete document[key];
+      }
+      if (!hidden && elapsed) {
+        const now=Date.now();
+        Date.now=()=>now+elapsed;
+      }
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+  },advance);
+  const unpaired = async () => {
+    await once.waitFor();
+    assert.equal(await code.count(),0);
+    assert.equal(await setup.getAttribute('aria-expanded'),'false');
+    await checkActivity();
+  };
+  const expand = async () => {
+    await unpaired();
+    await setup.tap();
+    await code.waitFor();
+    assert.match(await capture.innerText(),/Cupcake Widget[\s\S]*Clock score[\s\S]*Quick note pairing code/);
+    assert.ok(await link.isDisabled());
+  };
   const checkActivity = async (speech = 0) => assert.deepEqual(await page.evaluate(() => ({
     speech:window.speeches.length,
     mic:window.accountFixture.micRequests,
@@ -114,12 +143,79 @@ try {
   await page.getByRole('textbox',{name:'Quick log text'}).waitFor();
   await checkActivity();
 
+  await open(note + device.tap());
+  await unpaired();
+  await shot('unpaired');
+  await button('Type instead').tap();
+  await page.getByRole('textbox',{name:'Quick log text'}).waitFor();
+  await checkActivity();
+  await open(note + device.tap());
+  await unpaired();
+  await once.tap();
+  await capture.getByText('Listening').waitFor();
+  await checkActivity(1);
+  await switchApps();
+  await capture.waitFor({state:'hidden'});
+  await checkActivity(1);
+
+  await open(note + device.tap());
+  await expand();
+  await switchApps(121000);
+  await capture.getByRole('alert').waitFor();
+  assert.equal(await code.count(),0);
+  await start.waitFor();
+  await checkActivity();
+
+  await open(note + device.tap());
+  await expand();
+  for (let attempt=1; attempt<=3; attempt++) {
+    await code.fill(device.code==='999999'?'000000':'999999');
+    await link.tap();
+    await capture.getByRole('alert').waitFor();
+  }
+  await start.waitFor();
+  assert.equal(await code.count(),0);
+  await checkActivity();
+
+  // Simulate a slow Web Lock. Hiding or dismissing a pending link must
+  // cancel the preference write, including after focus comes back.
+  for (const hide of [true,false]) {
+    await open(note + device.tap());
+    await expand();
+    await page.evaluate(()=>new Promise(ready=>{
+      window.held=navigator.locks.request('cupcake-note-widget-v1',()=>new Promise(release=>{
+        window.unlock=release;
+        ready();
+      }));
+    }));
+    await code.fill(device.code);
+    await link.tap();
+    await button('Linking…').waitFor();
+    for (const el of [code,setup,once,button('Type instead')]) assert.ok(await el.isDisabled());
+    if (hide) await switchApps();
+    else await button('Close quick note').tap();
+    await capture.waitFor({state:'hidden'});
+    await page.evaluate(async()=>{
+      window.unlock();
+      await window.held;
+      await navigator.locks.request('cupcake-note-widget-v1',()=>{});
+    });
+    await checkActivity();
+  }
   const first = device.tap();
   await open(note + first);
-  await code.waitFor();
-  await checkActivity();
-  assert.ok(await link.isDisabled());
+  await expand();
+  await page.setViewportSize({width:320,height:640});
+  await shot('small');
+  assert.ok(await capture.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.setViewportSize({width:360,height:760});
   await shot('link');
+  await code.fill('123');
+  await switchApps(20000);
+  await code.waitFor();
+  assert.equal(await code.inputValue(),'');
+  assert.ok(await link.isDisabled());
+  await checkActivity();
   await code.fill(device.code === '000000' ? '000001' : '000000');
   await link.tap();
   await capture.getByRole('alert').waitFor();
@@ -142,7 +238,7 @@ try {
   await manual(device.tap());
   await page.evaluate(() => sessionStorage.removeItem('widget-browser'));
   await open(note + phone().tap());
-  await code.waitFor();
+  await unpaired();
   await checkActivity();
   const current = device.tap();
   await open(note + current);
@@ -153,7 +249,7 @@ try {
   await capture.getByText('One-tap widget recording off.').waitFor();
   await checkActivity(1);
   await open(note + device.tap());
-  await code.waitFor();
+  await unpaired();
   await checkActivity();
 
   await open(talk);
@@ -170,7 +266,7 @@ try {
   await page.waitForFunction(() => window.accountFixture.requests.some(r => r.route === 'voice/start'));
   assert.equal(await page.evaluate(() => window.accountFixture.requests.filter(r => r.route === 'voice/start').length),1);
   assert.deepEqual(errors, []);
-  console.log('PASS simulated Quick note widget, explicit link, replay, freshness, tamper, standalone gating, new tap, unlink and gesture-only Talk.');
+  console.log('PASS simulated Quick note widget, no-code voice and typing, app switching, expired pairing, attempt limit, explicit link, replay, freshness, tamper, standalone gating, new tap, unlink and gesture-only Talk.');
 } finally {
   await browser?.close();
   await server.close();

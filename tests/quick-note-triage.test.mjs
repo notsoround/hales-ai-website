@@ -85,6 +85,7 @@ try {
   await page.evaluate(() => {
     const prior = window.fetch;
     const identity = {account_id:'acc_synthetic_a', email:'a@example.invalid', name:'Synthetic A'};
+    let savedMeal;
     window.writes = [];
     window.fetch = async (url, init) => {
       if (!String(url).endsWith('/api/account/data')) return prior(url, init);
@@ -92,6 +93,29 @@ try {
       if (new Headers(init.headers).get('X-Cupcake-Account-Context') !== identity.account_id) throw Error('Missing account guard');
       const ok = data => Response.json({ok:true, identity, ...data});
       if (body.action === 'clock_steps_get') return ok({day:body.day, source:'device', steps:1200, deviceSteps:1200, revision:4});
+      if (window.repeatReads && body.action === 'receipt_list') {
+        window.repeatReads.push(body.action);
+        return ok({receipts:[{
+          id:'receipt_' + 'b'.repeat(32), status:'matched', merchant:'Clover Tacos',
+          createdAt:'2026-12-11T18:37:00Z', date:'2026-12-11', matchedTransactionId:'synthetic_payment_73',
+          lineItems:[{description:'Lime taco', quantity:2, amount:17.25}],
+          total:19.75, currency:'USD', tax:2.50, tip:null,
+        }]});
+      }
+      if (window.repeatReads && body.action === 'food_history') {
+        window.repeatReads.push(body.action);
+        return ok({meals:[], total:0, nextCursor:null, pendingCount:0, undatedLoggedCount:0});
+      }
+      if (window.repeatReads && body.action === 'food_manual_log') {
+        window.writes.push(body);
+        savedMeal = {...body, id:'meal_' + 'c'.repeat(32), manualLoggedAt:new Date().toISOString(),
+          logState:'logged', countedInTotals:true, nutritionEstimateStatus:'pending'};
+        return ok({meal:savedMeal, matchesRequest:true});
+      }
+      if (savedMeal && body.action === 'food_get' && body.mealId === savedMeal.id) {
+        window.repeatReads.push(body.action);
+        return ok({meal:savedMeal});
+      }
       if (['exercise_log','clock_steps_save','food_manual_log','outcome_record','clock_purchase_review'].includes(body.action)) {
         window.writes.push(body);
         return ok({entry:{...body, id:'exercise_demo'}});
@@ -103,11 +127,11 @@ try {
   const transcript = sheet.getByRole('textbox', { name:'Quick log text' });
   const question = sheet.locator('.cc-qlr-question');
   const button = name => sheet.getByRole('button', { name, exact:true });
-  const open = async (text, context = {}) => {
-    await trigger.evaluate(async (el, c) => {
+  const open = async (text, context = {}, mode = 'record') => {
+    await trigger.evaluate(async (el, args) => {
       const { openQuickLog } = await import('/src/components/cupcake/quickLog.ts');
-      openQuickLog(el, c);
-    }, context);
+      openQuickLog(el, args.context, args.mode);
+    }, {context, mode});
     await sheet.getByText('Listening').waitFor();
     await page.evaluate(phrase => window.mic.speak(phrase), text);
     await transcript.waitFor();
@@ -170,9 +194,46 @@ try {
   assert.equal(writes[0].description, 'I did a workout at 3:45 PM 12 push-ups');
   assert.equal(writes[0].items[0].reps, 12);
   assert.equal(writes[0].performedAt, '2026-12-07T21:45:00.000Z');
+  await button('Done').click();
+  await sheet.waitFor({state:'hidden'});
+
+  // A previous purchase can supply a description. Only Log food confirms consumption.
+  await page.evaluate(() => { window.repeatReads = []; window.writes = []; });
+  await open('I got the exact same tacos from Clover Tacos as last time via DoorDash');
+  await sheet.getByRole('group',{name:'Past orders'}).getByText(/Lime taco/).waitFor();
+  assert.ok(await button('Log food').isDisabled());
+  if (process.env.CUPCAKE_LAYOUT_SHOTS) await page.screenshot({path:join(process.env.CUPCAKE_LAYOUT_SHOTS,'repeat.png')});
+  await button('Note').click();
+  assert.ok(await button('Save note').isEnabled());
+  assert.equal(await sheet.getByRole('group',{name:'Past orders'}).count(),0);
+  await close();
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.evaluate(()=>{window.repeatReads=[];});
+  await open('I had the same order from Clover Tacos this morning at 8:00 a.m.', {}, 'note');
+  const order = sheet.getByRole('button', {name: /(?=.*Clover Tacos)(?=.*Lime taco)/i});
+  await order.waitFor();
+  const reads = await page.evaluate(() => window.repeatReads);
+  assert.ok(reads.includes('receipt_list') && reads.includes('food_history'));
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+  await order.click();
+  await button('Log food').waitFor();
+  assert.equal(await sheet.locator('input[type=time]').inputValue(), '08:00');
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+  await button('Log food').click();
+  await sheet.getByText('Saved to Food', {exact:true}).waitFor();
+  const mealWrites = await page.evaluate(() => window.writes);
+  assert.equal(mealWrites.length, 1);
+  const [meal] = mealWrites;
+  assert.equal(meal.action, 'food_manual_log');
+  assert.equal(meal.confirmConsumed, true);
+  assert.match(meal.description, /Clover Tacos/i);
+  assert.match(meal.description, /Lime taco/i);
+  assert.equal(meal.consumedAt, '2026-12-15T14:00:00.000Z');
+  assert.doesNotMatch(JSON.stringify(meal), /receipt_|synthetic_payment_73|transactionId|receiptId|amount|price|currency|USD|\$|17\.25|19\.75/i);
+  assert.ok(await page.evaluate(() => window.repeatReads.includes('food_get')));
   assert.equal(await page.evaluate(() => window.accountFixture.requests.some(r => r.route === 'voice/start')), false);
   assert.deepEqual(errors, []);
-  console.log('Quick note passed one-question triage, typed + chip replies, clear notes, steps, dates, no implicit writes and 320px fit.');
+  console.log('Quick note passed one-question triage, repeat order review, typed + chip replies, clear notes, steps, dates, no implicit writes and 320px fit.');
 } finally {
   await browser?.close();
   await server.close();

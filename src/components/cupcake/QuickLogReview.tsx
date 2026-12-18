@@ -3,7 +3,9 @@ import { ArrowUp, Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } fro
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { cue } from './feedback';
-import { nutritionDay, validDay } from './nutritionModel';
+import { dayLabel, nutritionDay, validDay } from './nutritionModel';
+import { repeatOrderIntent, type RepeatChoice } from './repeatOrder';
+import { RepeatOrderReview } from './RepeatOrderReview';
 import type { QuickLogContext } from './quickLog';
 import {
   pastMealTime, spokenQuickLogTime, stepTotal, stepIncrement,
@@ -60,6 +62,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const [stamp] = useState(() => ({ now: startedAt ?? Date.now(), generation: sessionSnapshot().generation }));
   const [isSnack, setSnack] = useState<boolean>();
   const [selected, setSelected] = useState<QuickLogKind>();
+  const [order, setOrder] = useState<{original:string; choice:RepeatChoice}>();
   const [when, setWhen] = useState<Partial<QuickLogWhen>>({});
   const [editedCount, override] = useState<{ text: string; count: string }>();
   const [receipt, setReceipt] = useState<QuickLogReceipt>();
@@ -74,7 +77,9 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
     onMulti?.(multi);
     return () => onMulti?.(false);
   }, [multi, onMulti]);
-  const kind = selected ?? quickLogKind(text);
+  const detected = quickLogKind(text);
+  const repeat = !order && (detected==='meal' || detected==='note') && repeatOrderIntent(text);
+  const kind = selected ?? (repeat ? 'meal' : detected);
   const suggested = quickLogWhen(text, context, stamp.now);
   const day = when.day ?? suggested.day;
   const explicit = when.time ?? (day === suggested.day ? suggested.time : spokenQuickLogTime(text));
@@ -85,10 +90,12 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const delta = steps ? stepIncrement(text) : '';
   const stepCount = editedCount?.text === text ? editedCount.count : delta || stepTotal(text);
   const snack = isSnack ?? /\bsnack(?:ed|ing)?\b/i.test(text);
-  const draft = { snack, text, requestId, kind, day, time, approximate: !!approximate, stepCount, expectedSteps: entry?.steps, expectedRevision: entry?.revision };
+  const copied = kind==='meal' && order?.choice.description===text && order.choice.day<day ? order.choice : undefined;
+  const draft = { snack, text, requestId, kind, day, time, copied, approximate: !!approximate, stepCount, expectedSteps: entry?.steps, expectedRevision: entry?.revision };
   const problem = quickLogProblem(draft, Date.now());
   const question = quickLogQuestion(draft, context, stamp.now);
-  const blocked = !!question || !!problem;
+  const needsOrder = kind==='meal' && repeat;
+  const blocked = needsOrder || !!question || !!problem;
   const details = kinds[kind];
   async function save() {
     if (lock.current || receipt || (!retry && blocked)) return;
@@ -141,6 +148,21 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
       })}
     </div>
     {kind === 'meal' && <FoodKind snack={snack} change={setSnack} disabled={busy || !!retry}/>}
+    {needsOrder && validDay(day) && !retry && !busy && <RepeatOrderReview text={text} day={day} generation={stamp.generation}
+      choose={choice=>{
+        setOrder({original:text,choice});
+        setWhen({day,time});
+        setSelected('meal');
+        setSnack(snack);
+        setTyped(choice.description);
+        onTextChange(choice.description);
+      }}/>}
+    {order && !busy && !retry && <div className="cc-qlr-question">
+      <p>{order.choice.source} · {dayLabel(order.choice.day)}. Check the items and portions above.</p>
+      <button type="button" onClick={()=>{
+        setTyped(order.original); onTextChange(order.original); setOrder(undefined); setSelected(undefined);
+      }}>Back to original note</button>
+    </div>}
     {!!question && !busy && !retry && <FollowUp key={question.field + '/' + text} question={question}
       answer={value => {
         if (question.field === 'day') setWhen({ day: value });
@@ -165,7 +187,8 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
       <button type="button" className="cc-secondary" onClick={() => { refresh(); setRetry(undefined); }}>Check latest total</button>
     </> : <>
       {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
-        : !question && <p role="status">{text.trim() && problem ? problem : steps ? '' : details.hint}</p>}
+        : !question && <p role="status">{text.trim() && problem ? problem : steps || needsOrder ? '' :
+          copied?.total ? 'Log the same portions and reuse the saved '+copied.total.calories+' kcal. Edit the items above to get a new estimate.' : details.hint}</p>}
       <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && blocked)} onClick={() => void save()}>
         {busy ? 'Saving…' : retry ? 'Retry same entry' : kind === 'meal' && snack ? 'Log snack' : delta ? 'Add steps' : details.save}
       </button>

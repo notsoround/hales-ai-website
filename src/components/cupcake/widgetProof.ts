@@ -25,6 +25,11 @@ function signature(bytes: Uint8Array) {
 
 export type NoteTap = { at: number; key: string; code: string };
 
+export function pairingTimeLeft(tap: NoteTap) {
+  const age = Date.now() - tap.at;
+  return age < 0 ? 0 : Math.max(0, 120_000 - age);
+}
+
 export async function checkWidgetProof(fragment: string):Promise<NoteTap|null> {
   try {
     if (!/^#cq1\.\d{13}\.[\w-]{22}\.[\w-]{122}\.[\w-]{88,96}$/.test(fragment)) return null;
@@ -61,16 +66,16 @@ export function forgetWidget() {
 // Only a fresh gesture from the key explicitly linked to this browser and account can
 // request speech recognition. A stale link, another tab replaying it, or any failure
 // leaves the microphone off. Nothing in a widget link can start a paid conversation.
-export async function consumeWidgetTap(tap:NoteTap, code?:string): Promise<'manual'|'link'|'record'> {
+export async function consumeWidgetTap(tap:NoteTap, active:()=>boolean, code?:string): Promise<'manual'|'link'|'record'> {
   try {
     if (window.top!==window || !matchMedia('(display-mode: standalone)').matches || !navigator.locks) return 'manual';
     const storage=personalStorage('localStorage');
     return await navigator.locks.request(binding,()=>{
-      if (document.hidden || !document.hasFocus()) return 'manual';
+      if (!active() || document.hidden || !document.hasFocus()) return 'manual';
       const linked=paired(storage);
       if (linked?.key!==tap.key && code===undefined) return 'link';
       if (code!==undefined) {
-        if (tap.code!==code || Date.now()-tap.at>120_000) return 'manual';
+        if (tap.code!==code || !pairingTimeLeft(tap) || (linked?.key===tap.key && linked.at>=tap.at)) return 'manual';
       } else if (!fresh(tap.at) || !linked || linked.at>=tap.at) return 'manual';
       storage.setItem(binding,JSON.stringify({key:tap.key,at:tap.at}));
       return 'record';

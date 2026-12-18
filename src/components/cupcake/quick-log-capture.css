@@ -37,3 +37,20 @@
   font: inherit; font-size: 1.1rem; letter-spacing: .14em; background: var(--cc-surface-2); color: var(--cc-text);
   border: 1px solid var(--cc-border); border-radius: 14px; }
 .cc-quick-capture .cc-note-unlink { margin-top: 10px; font-size: .8rem; color: var(--cc-text-2); }
+.cc-note-widget .cc-primary, .cc-note-widget .cc-note-setup {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px;
+}
+.cc-note-widget .cc-note-setup {
+  background: transparent; border: 0; border-top: 1px solid var(--cc-border);
+  color: var(--cc-text-2); font: inherit; font-size: .9rem; cursor: pointer;
+}
+.cc-note-widget .cc-note-setup[aria-expanded=true] svg { transform: rotate(180deg); }
+.cc-note-widget #cc-note-pair:not([hidden]) { display: grid; gap: 12px; }
+.cc-note-widget ol { font-size: .9rem; line-height: 1.45; margin: 0; padding-left: 1.25rem; }
+.cc-note-widget li + li { margin-top: 6px; }
+@media (max-height: 700px) {
+  .cc-note-widget, .cc-note-widget #cc-note-pair:not([hidden]) { gap: 7px; }
+  .cc-note-widget .cc-note-setup, .cc-note-widget .cc-primary { min-height: 44px; }
+  .cc-note-widget ol, .cc-note-widget p { line-height: 1.35; font-size: .85rem; }
+  .cc-note-widget li + li { margin-top: 3px; }
+}

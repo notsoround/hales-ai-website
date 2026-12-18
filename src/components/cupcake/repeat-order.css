@@ -1,0 +1,29 @@
+.cc-app .cc-repeat-order {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--cc-accent-wash);
+  border-radius: 16px;
+  color: var(--cc-text);
+  overflow-wrap: anywhere;
+}
+.cc-app .cc-repeat-order p { margin: 0; font-size: 15px; font-weight: 600; color: inherit; }
+.cc-app .cc-repeat-order button {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  min-height: 48px;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 10px 12px;
+  color: var(--cc-text);
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  background: var(--cc-bg);
+  cursor: pointer;
+}
+.cc-app .cc-repeat-order button span { color: var(--cc-pink); font-weight: 600; }
+.cc-app .cc-repeat-order small { color: var(--cc-text-2); font-size: 13px; line-height: 1.45; }
