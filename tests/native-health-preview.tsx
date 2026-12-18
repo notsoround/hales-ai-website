@@ -15,7 +15,7 @@ const identity = { account_id: 'acc_native_test_a', name: 'Synthetic Client', em
 const nativeFetch = window.fetch.bind(window);
 const ios = new URLSearchParams(location.search).get('ios') === '1';
 const partial = ios && new URLSearchParams(location.search).get('partial') === '1';
-const weightScope = ios ? new URLSearchParams(location.search).get('weight') : null;
+const weightScope = new URLSearchParams(location.search).get('weight');
 let revoked = false, healthRevoked = false;
 const receipt = {ok:true,format:'cupcake.health.native-receipt.v1',request_id:'00000000-0000-4000-8000-000000000789',connection_id:'00000000-0000-4000-8000-000000000456',connection_epoch:1,installation_id:'00000000-0000-4000-8000-000000000123',epoch:1,body_sha256:'a'.repeat(64),received_at:'2026-11-08T13:00:00Z',observed_at:'2026-11-08T12:00:00Z',types:[{type:'sleep',status:'complete',record_count:1},{type:'heart_rate',status:'permission_required',record_count:0},{type:'steps',status:'complete',record_count:1}],record_count:2,upserted:2,deleted:0,coverage:'requested_window_only',source:'android_health_connect',estimated_sleep:true as boolean | null};
 const observationWindow={start:'2026-11-07T18:00:00Z',end:'2026-11-08T13:00:00Z',queryZoneId:'America/Chicago',historyCoverage:'requested_window_only'};
@@ -23,13 +23,16 @@ if (ios) {
   receipt.source = 'ios_healthkit'; receipt.estimated_sleep = null; receipt.observed_at = '2026-11-08T12:00:00.123456789Z';
   receipt.types[1].status = 'no_readable_data';
   if (partial) receipt.types[2].status = 'incomplete';
-  if (weightScope) {
-    if (weightScope === 'only') receipt.types = [];
+}
+if (weightScope) {
+    if (weightScope !== 'all') {
+      receipt.types = [];
+      receipt.estimated_sleep = null;
+    }
     receipt.types.push({type:'weight',status:'complete',record_count:1});
     receipt.upserted = receipt.record_count = receipt.types.reduce((sum, row) => sum + row.record_count, 0);
-  }
 }
-const detail={receipt,...(ios?{sourceBundleIdentifiers:['test.synthetic.watch']}:{sourcePackages:['test.synthetic.ring']}),coverage:'requested_window_only',observationWindow,recordingMethods:ios?['not_user_entered']:['automatic'],sleepLabel:weightScope==='only'?null:ios?'HealthKit sleep categories; not verified measured sleep':'Source-reported sleep estimate'};
+const detail={receipt,...(ios?{sourceBundleIdentifiers:['test.synthetic.watch']}:{sourcePackages:['test.synthetic.ring']}),coverage:'requested_window_only',observationWindow,recordingMethods:ios?['not_user_entered']:['automatic'],sleepLabel:!receipt.types.some(row=>row.type==='sleep')?null:ios?'HealthKit sleep categories; not verified measured sleep':'Source-reported sleep estimate'};
 function iosSample(type: string) {
   if (type === 'weight') return {
     id:'00000000-0000-4000-8000-000000000889', source:{bundleIdentifier:'test.synthetic.watch',name:'Fictional watch'},
@@ -38,7 +41,10 @@ function iosSample(type: string) {
   };
   return {id:'00000000-0000-4000-8000-000000000888',source:{bundleIdentifier:'test.synthetic.watch',name:'Fictional watch'},start:'2026-11-08T11:00:00.123456789Z',end:'2026-11-08T12:00:00.123456789Z',wasUserEntered:false,value:type==='sleep'?{sleep:{rawStage:3}}:{steps:{count:123}}};
 }
-const batch={format:'cupcake.health.native-batch.v1',request_id:receipt.request_id,connection_id:receipt.connection_id,connection_epoch:1,installation_id:receipt.installation_id,epoch:1,platform:receipt.source,capturedAt:'2026-11-08T12:30:00Z',window:observationWindow,stepTotal:null,stepTotalStatus:'not_aggregated_multiple_sources_may_overlap',types:receipt.types.map(row=>({...row,record_count:undefined,reason:row.status==='incomplete'?'Synthetic bounded query':null,records:row.record_count?[ios?iosSample(row.type):{metadata:{recordId:'test-'+row.type,sourcePackage:'test.synthetic.ring'},startTime:'2026-11-08T11:00:00Z',endTime:'2026-11-08T12:00:00Z'}]:[]})),deletions:[]};
+const batch={format:'cupcake.health.native-batch.v1',request_id:receipt.request_id,connection_id:receipt.connection_id,connection_epoch:1,installation_id:receipt.installation_id,epoch:1,platform:receipt.source,capturedAt:'2026-11-08T12:30:00Z',window:observationWindow,stepTotal:null,stepTotalStatus:'not_aggregated_multiple_sources_may_overlap',types:receipt.types.map(row=>({...row,record_count:undefined,reason:row.status==='incomplete'?'Synthetic bounded query':null,records:row.record_count?[ios?iosSample(row.type):row.type==='weight'?{
+  metadata:{recordId:'test-weight',sourcePackage:'test.synthetic.scale'},
+  time:receipt.observed_at,unit:'kilograms',weightKg:weightScope==='malformed'?'invalid':74.25,
+}:{metadata:{recordId:'test-'+row.type,sourcePackage:'test.synthetic.ring'},startTime:'2026-11-08T11:00:00Z',endTime:'2026-11-08T12:00:00Z'}]:[]})),deletions:[]};
 const connection=()=>({connection_id:receipt.connection_id,connection_epoch:1,installation_id:receipt.installation_id,epoch:1,...(ios?{source:'ios_healthkit'}:{}),types:weightScope?receipt.types.map(row=>row.type):['sleep','steps'],created:Date.now()/1000-3600,expires:Date.now()/1000+86400,revoked:healthRevoked?Date.now()/1000:null,status:healthRevoked?'revoked':'active',last_received_at:Date.parse(receipt.received_at)/1000,last_observed_at:receipt.observed_at});
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);

@@ -134,7 +134,7 @@ try { for(const engine of ['chromium','webkit']) {
         d.nativeHealthReceipt({...receipt,types:[weight]}).record_count===0,
         rejected(()=>d.nativeHealthReceipt({...receipt,types:[weight,weight]})),
         rejected(()=>d.nativeHealthReceipt({...receipt,types:[{...weight,status:'complete'}]})),
-        rejected(()=>d.nativeHealthReceipt({...receipt,source:'android_health_connect',types:[{...weight,status:'no_data'}]})),
+        d.nativeHealthReceipt({...receipt,source:'android_health_connect',types:[{...weight,status:'no_data'}]}).record_count===0,
         !h.validNativeHealthConnection({...req,client_id:'unknown',redirect_uri:undefined}),
         rejected(()=>h.nativeHealthCallback({...result,redirect_uri:'ai.hales.cupcake.health.preview:/health/callback'},req,'owner')),
         rejected(()=>h.nativeHealthCallback(result,req,'other-owner')),

@@ -40,7 +40,7 @@ export function nativeHealthReceipt(value: unknown): NativeHealthReceipt {
       || (value.source === 'ios_healthkit' && value.estimated_sleep === true)
       || !count(value.record_count) || !count(value.upserted) || value.upserted > value.record_count || !count(value.deleted)
       || !Array.isArray(value.types) || !value.types.length) throw Error('Unconfirmed sync receipt');
-  const allowed = nativeHealthTypes(value.source === 'ios_healthkit');
+  const allowed = nativeHealthTypes();
   if (value.types.length > allowed.length) throw Error('Unconfirmed sync receipt');
   const seen = new Set<string>(); let total = 0, sleep = 0;
   for (const row of value.types) {
@@ -84,6 +84,10 @@ function detail(value: unknown): Detail {
   return { receipt, [sourceKey]:sources, recordingMethods:value.recordingMethods,
            observationWindow:observationWindow(value.observationWindow), sleepLabel:value.sleepLabel as string | null };
 }
+function validAndroidWeight(record: Record<string, unknown>): boolean {
+  return instant(record.time) && record.unit === 'kilograms'
+    && typeof record.weightKg === 'number' && record.weightKg > 20 && record.weightKg <= 500;
+}
 function validHealthKitWeight(value: unknown): boolean {
   if (!object(value) || Object.keys(value).length !== 1 || !object(value.weight) || Object.keys(value.weight).length !== 1) return false;
   const kg = value.weight.kilograms;
@@ -110,7 +114,7 @@ function savedBatch(result: unknown, expected: NativeHealthReceipt): Record<stri
             || !object(record.source) || !text(record.source.bundleIdentifier) || !instant(record.start) || !instant(record.end)
             || (row.type === 'weight' && !validHealthKitWeight(record.value))
           : !object(record.metadata) || !text(record.metadata.recordId) || !text(record.metadata.sourcePackage)
-            || !instant(record.startTime) || !instant(record.endTime)))) throw Error('Unconfirmed saved batch');
+            || (row.type === 'weight' ? !validAndroidWeight(record) : !instant(record.startTime) || !instant(record.endTime))))) throw Error('Unconfirmed saved batch');
     seen.add(row.type);
   }
   if (JSON.stringify(batch).length > 4 * 1024 * 1024) throw Error('Saved batch exceeds the readback limit');
