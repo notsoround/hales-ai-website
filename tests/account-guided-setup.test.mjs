@@ -78,6 +78,24 @@ await context.route('**/*', route => {
   return route.abort();
 });
 await context.addInitScript(() => {
+  // Exercise real Web Audio timing and pitches without playing cues on the host.
+  // This script runs in every fixture document, including reloads and new tabs.
+  const connect = AudioNode.prototype.connect;
+  const mutedOutputs = new WeakMap();
+  window.mutedSetupCues = 0;
+  AudioNode.prototype.connect = function(destination, ...ports) {
+    if (destination !== this.context.destination) return connect.call(this, destination, ...ports);
+    let silent = mutedOutputs.get(destination);
+    if (!silent) {
+      silent = this.context.createGain();
+      silent.gain.value = 0;
+      connect.call(silent, destination);
+      mutedOutputs.set(destination, silent);
+    }
+    connect.call(this, silent, ...ports);
+    window.mutedSetupCues++;
+    return destination;
+  };
   sessionStorage.setItem('synthetic-legacy-seeded', '1');
   localStorage.setItem('synthetic-account-server', new URL(location.href).searchParams.get('syntheticOwner') === 'B'
     ? 'acc_synthetic_b' : 'acc_synthetic_a');
@@ -175,6 +193,7 @@ try {
   await page.waitForFunction(()=>window.setupPulses.some(p=>String(p)==='9,55,14'));
   assert.deepEqual(await page.evaluate(()=>window.setupNotes.slice(-6).map(n=>Math.round(n.frequency.value))),
     [523,2093,659,2637,784,3136]);
+  assert.ok(await page.evaluate(()=>window.mutedSetupCues >= 6), 'milestone audio routed through muted output');
   await click('Turn vibration off');
   const stopped = await page.evaluate(()=>window.setupPulses.length);
   await next('height');
