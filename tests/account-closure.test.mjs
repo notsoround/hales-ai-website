@@ -6,11 +6,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-closure-'));
 const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-closure-root', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-browser-preview.html'; next(); }); } }], define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen(); const base = `http://127.0.0.1:${server.httpServer.address().port}`;
-const browser = await chromium.launch({ headless: true });
+const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
+const browser = await engine.launch({ headless: true });
 const A = 'acc_synthetic_a', B = 'acc_synthetic_b', scope = 'account-close-2026-11-07';
 const identities = Object.fromEntries([A, B].map(owner => [owner, { account_id: owner, email: `${owner.at(-1)}@example.invalid`, name: 'Synthetic ' + owner.at(-1).toUpperCase() }]));
 const disclosure = { version: scope, effect: 'Closes this account, signs out its devices and revokes its device uploads and coach sharing.', retained: 'Saved content, originals, profile and charge evidence remain on the server. This does not erase your data.', external: 'External integrations, existing backups and copies already saved by other people are not erased.', reopening: 'You cannot sign back in or use recovery after closing. Reopening is not available in the app.', before: 'Download your supported structured data and any originals you want before closing.', receipt: 'A private receipt can confirm closure for seven days. It cannot open your account or retrieve saved content.' };
@@ -43,6 +44,7 @@ async function syntheticClosureServer(owner, route, body) {
 }
 async function open(init) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } }); await context.exposeFunction('syntheticClosureServer', syntheticClosureServer);
+  if (engine === webkit) await context.addInitScript(() => sessionStorage.setItem('synthetic-legacy-seeded','1'));
   if (init) await context.addInitScript(init);
   const page = await context.newPage(); page.setDefaultTimeout(10000); page.on('dialog', dialog => dialog.accept());void page.addLocatorHandler(page.locator('dialog.nx-confirm'),async()=>{await page.locator('dialog.nx-confirm [data-answer=yes]').click();});
   const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -90,7 +92,11 @@ try {
   reset('lostPrepare'); const lost = await open(), l = lost.page; await login(l); await settings(l); await ui(l).getByRole('button', { name: 'Review account closure', exact: true }).click(); await ui(l).getByRole('alert').waitFor();
   const original = requests[0].body; await l.reload(); await l.getByText('MyCupcake — Synthetic A', { exact: true }).first().waitFor(); await settings(l); assert.equal(requests.length, 1);
   await ui(l).getByRole('button', { name: 'Check closure receipt', exact: true }).click(); await ui(l).getByText('This request is prepared.', { exact: false }).waitFor(); await review(l); assert.deepEqual(requests.at(-1).body, original);
-  mode = 'lostConfirm'; await fillConfirmation(l); await ui(l).getByRole('button', { name: 'Close my account access', exact: true }).click(); await ui(l).getByRole('alert').waitFor();
+  mode = 'lostConfirm'; await fillConfirmation(l); await ui(l).getByRole('button', { name: 'Close my account access', exact: true }).click();
+  // A background refresh may already have observed the closed session. In that
+  // case the private receipt replaces the inline failure notice immediately.
+  await ui(l).getByRole('alert').filter({hasText:'Synthetic response lost after server commit'}).or(recovery(l)).first().waitFor();
+  assert.equal(requests.filter(item => item.route === 'privacy/close/confirm').length, 1);
   assert.equal(await ui(l).getByRole('button', { name: 'Close my account access', exact: true }).count(), 0);
   await l.reload(); await recovery(l).waitFor(); const beforeStatus = requests.length; assert.equal(beforeStatus, 4);
   await recovery(l).getByRole('button', { name: 'Check closure receipt', exact: true }).click(); await recovery(l).getByText('Account access is closed.', { exact: true }).waitFor();
