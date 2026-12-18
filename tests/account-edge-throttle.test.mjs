@@ -22,6 +22,29 @@ vm.runInContext(ts.transpileModule(source, { compilerOptions: { target: ts.Scrip
 const session = context.exports;
 const identity = { account_id: 'acc_synthetic_owner', email: 'owner@example.invalid', name: 'Synthetic Owner' };
 
+// A write may commit just before the last pilot place disappears. A lost
+// response must lead to manual sign-in, never replay or a fabricated session.
+for (const failure of [
+  () => { throw new TypeError('network lost'); }, () => html(504), () => ({...html(200), ok:true}),
+  () => json(502, {ok:false,error:'gateway_error'}),
+  () => json(200, {ok:true,relationship:{id:32,status:'active'}}),
+  () => json(200, {ok:true, relationship:{id:'pilot',status:'pending'}}),
+]) {
+  script = [failure]; calls.length = 0;
+  await assert.rejects(session.accountInvitation('redeem', {email:'fixture@example.invalid'}), error =>
+    error.code === 'invitation_redeem_unconfirmed' && /signing in/.test(error.message));
+  assert.deepEqual(calls.map(call => call.route), ['invitations/redeem']);
+  assert.equal(session.sessionSnapshot().identity, null);
+}
+script = [() => json(404, {ok:false,error:'invitation_unavailable'})]; calls.length = 0;
+await assert.rejects(session.accountInvitation('redeem', {}), {code:'invitation_unavailable'});
+assert.equal(calls.length,1);
+script = [() => json(200, {ok:true,relationship:{id:'pilot',status:'active'}})]; calls.length = 0;
+assert.equal((await session.accountInvitation('redeem', {})).relationship.status, 'active');
+assert.equal(calls.length,1);
+assert.equal(session.sessionSnapshot().identity, null);
+console.log('PASS: interrupted pilot registration prompts sign-in without resubmitting or creating a session.');
+
 // Pure policy.
 assert.equal(session.edgeThrottleRetryDelay('data', 429, null, 0, () => 0), 400);
 assert.equal(session.edgeThrottleRetryDelay('data', 429, null, 3, () => 0), 3500);

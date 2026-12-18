@@ -19,6 +19,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const [existing,setExisting]=useState(false),[email,setEmail]=useState(''),[name,setName]=useState(''),[password,setPassword]=useState('');
   const [persona,setPersona]=useState<Persona|''>(''),[consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[complete,setComplete]=useState(false);
   const [createdEmail,setCreatedEmail]=useState<string|null>(null);
+  const [recovery,setRecovery]=useState<'unconfirmed'|'full'|'unavailable'|null>(null);
   const [newSession,setNewSession]=useState<number|null>(null);
   const [quick,setQuick]=useState(false);
   const [phoneDone,setPhoneDone]=useState(false);
@@ -32,9 +33,10 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
     setComplete(true);
   };
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{heading.current?.focus();},[complete]);
+  useEffect(()=>{heading.current?.focus();},[complete,recovery]);
   useEffect(()=>{
-    if(checking)return;
+    // A reconnect must not revive a form that may have consumed the invite.
+    if(checking||createdEmail||complete||recovery)return;
     let alive=true;setLoading(true);setError('');
     if(!validToken.test(token)){setLoading(false);setError('This invitation link is incomplete or invalid. Ask your coach for a new link.');return;}
     void accountInvitation<Preview>('preview',{invite_token:token}).then(value=>{
@@ -44,9 +46,15 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
         ||!Number.isFinite(value.invitation.expires_at)||value.invitation.expires_at<=Date.now()/1000
         ||!['cupcake','matthieu'].includes(value.invitation.persona)||!value.disclosure?.version||!value.disclosure.text)throw Error('The invitation details were not confirmed.');
       if(alive)setVerified({token,preview:value});
-    }).catch(reason=>{if(alive)setError(message(reason));}).finally(()=>{if(alive)setLoading(false);});
+    }).catch(reason=>{
+      if(!alive)return;
+      setVerified(null);
+      if(reason instanceof AccountRequestError && ['invitation_unavailable','invitation_limit'].includes(reason.code)){
+        setRecovery('unavailable');
+      }else setError(message(reason));
+    }).finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;};
-  },[token,checking]);
+  },[token,checking,createdEmail,complete,recovery]);
   const submit=async(event:React.FormEvent)=>{
     event.preventDefault();
     if(busy||checking||loading||!preview||!consent)return;
@@ -69,11 +77,14 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
       }
     }catch(reason){
       const code=reason instanceof AccountRequestError?reason.code:'';
-      if(selfSignup&&(code==='invitation_conflict'||code==='invitation_sign_in_required')){
+      if(code==='invitation_redeem_unconfirmed'){
+        setVerified(null);
+        setRecovery('unconfirmed');
+      }else if(selfSignup&&(code==='invitation_conflict'||code==='invitation_sign_in_required')){
         setError('Couldn’t create this account. If you already use Cupcake, sign in separately.');
       }else if(selfSignup&&(code==='invitation_unavailable'||code==='invitation_limit')){
         setVerified(null);
-        setError('This link can’t accept more signups. Ask for a new invitation.');
+        setRecovery('full');
       }else{
         if(code==='invitation_sign_in_required')setExisting(true);
         setError(message(reason));
@@ -87,6 +98,21 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
     finally{setBusy(false);setPassword('');}
   };
   const signOut=async()=>{setBusy(true);setError('');try{await accountControl('sign-out',{});}catch(reason){setError(message(reason));}finally{setBusy(false);}};
+  if(recovery){
+    const title=recovery==='unconfirmed'?'Cupcake couldn’t confirm signup':
+      recovery==='full'?'This link can’t accept more signups':'This invitation is unavailable';
+    return <main className="cc-app cc-account-gate" data-appearance="caribbean">
+      <section className="cc-unlock cc-invitation-entry" aria-label="Cupcake signup">
+        <h1 ref={heading} tabIndex={-1} aria-describedby="cc-signup-help">{title}</h1>
+        <p id="cc-signup-help">{identity?'You’re signed in. You can return to your account.':
+          recovery==='unconfirmed'?'Your account may already exist. Sign in with the email and password you just chose.':
+          'If you submitted your details, try signing in with the email and password you chose. Otherwise, ask your coach for a new invitation.'}</p>
+        <button type="button" className="cc-primary" disabled={busy||checking} onClick={onClose}>
+          {identity?'Open my Cupcake':'Go to Cupcake sign-in'}
+        </button>
+      </section>
+    </main>;
+  }
   if(preview&&selfSignup&&!complete&&!createdEmail){
     const {coach_name:coach,persona:preset,expires_at:expires}=preview.invitation;
     const guide=preset==='cupcake'?'Cupcake':'Matthieu';

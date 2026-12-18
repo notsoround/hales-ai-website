@@ -4,6 +4,12 @@ export type AccountIdentity = Readonly<{ account_id: string; email: string; name
 export class AccountRequestError extends Error {
   constructor(message: string, readonly code: string) { super(message); this.name = 'AccountRequestError'; }
 }
+// Redemption may have committed before its response was lost. Never infer a
+// successful registration or send the password again without a fresh action.
+const unconfirmedSignup = () => new AccountRequestError(
+  'Cupcake couldn’t confirm signup. Try signing in with the email and password you just chose.',
+  'invitation_redeem_unconfirmed',
+);
 type Session = Readonly<{ identity: AccountIdentity | null; generation: number; checking: boolean; message: string; transient: boolean }>;
 let state: Session = { identity: null, generation: 0, checking: true, message: '', transient: false };
 const listeners = new Set<() => void>();
@@ -312,6 +318,7 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
         });
       } catch (networkError) {
         assertGeneration(generation);
+        if (route === 'invitations/redeem') throw unconfirmedSignup();
         if (route === 'session' && !controller.signal.aborted && sessionTransientAttempt < sessionRetryDelays.length) {
           const wait = sessionRetryDelays[sessionTransientAttempt++]!;
           await abortableDelay(wait, controller.signal);
@@ -333,6 +340,11 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       assertGeneration(generation);
       result = await response.json().catch(() => null);
       assertGeneration(generation);
+      if (route === 'invitations/redeem' && (response.status >= 500 || (response.ok &&
+          (typeof result?.relationship?.id !== 'string' || !result.relationship.id.trim() ||
+           result.relationship.status !== 'active' || result.ok === false)))) {
+        throw unconfirmedSignup();
+      }
       // Only an explicit, temporary account throttle or a bare edge 429
       // pauses data reads. Quotas, mutations and paid starts are never replayed.
       const wait = retryableRead || route === 'session'
