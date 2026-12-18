@@ -24,7 +24,7 @@ export const AI_FEATURES = {
   },
   recordings: {
     label: 'Transcripts and summaries', provider: 'OpenRouter and OpenAI',
-    details: 'A selected saved recording can be sent for transcription and its text for a summary. You can save audio without asking for either.',
+    details: 'A selected saved recording can be sent for transcription and its text, title, internal document link and transcription details for a summary. You can save audio without asking for either.',
   },
   speech: {
     label: 'Browser dictation', provider: 'Your browser or device speech recognition service',
