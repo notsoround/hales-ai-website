@@ -9,7 +9,7 @@ import { AccountRequestError, AccountVoiceClient, voiceError, voiceQuoteFitsDisp
 import { claimVoiceStartIntent, voiceStartIntentIsCurrent, type VoiceStartIntent } from './accountVoiceStartIntent';
 import { accountData, sessionSnapshot, subscribeSession } from './accountSession';
 import { isCallNote, type Conversation } from './library';
-import { cupcakeHref } from './accountMode';
+import { aiSharing, cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
 import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
 import { sceneMessage } from './voiceCameraFrame';
@@ -391,7 +391,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     return () => clearTimeout(timer);
   }, [active, session, mediaState, checking, polls, checkCurrent, freshWaiting]);
   // Load the audio library while the panel is open so the first tap connects sooner.
-  useEffect(() => { if (active && config?.available) void import('@daily-co/daily-js').catch(() => {}); }, [active, config?.available]);
+  useEffect(()=>aiSharing?.subscribe(()=>{
+    if (aiSharing && !aiSharing.allowed('voice') && (state.current==='live' || state.current==='connecting')) requestStop('user');
+  }),[requestStop]);
+  useEffect(() => { if ((!aiSharing || aiSharing.allowed('voice')) && active && config?.available) void import('@daily-co/daily-js').catch(() => {}); }, [active, config?.available]);
   useEffect(() => {
     if (mediaState !== 'live' || currentSession.current?.allowanceLimited) return;
     const tick = () => { const end = Math.min(joinedDeadline.current || Infinity, deadline(currentSession.current?.expiresAt) || Infinity); const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000)); setRemaining(Number.isFinite(seconds) ? seconds : null); if (seconds <= 0) requestStop('limit'); };
@@ -490,6 +493,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       try { if (!oneTap.stillCurrent() || owner.readRecovery()) return; }
       catch (cause) { setError(voiceError(cause)); return; }
     }
+    if (aiSharing && !aiSharing.check('voice')) {
+      setNotice('Microphone off. To continue, allow Talk and tap Start again.'); return;
+    }
     setCompactEndedId(null);
     connecting.current = true; stopRequested.current = false; stopCause.current = null; setError(''); setNotice('Waiting for microphone permission and startup…'); setPolls(0); changeState('connecting');
     const token = ++generation.current, controller = new AbortController(); acquisition.current = controller;
@@ -513,6 +519,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (!alive.current || client.current !== owner || token !== generation.current) { mic.getTracks().forEach(track => track.stop()); return; }
       microphone.current = mic;
       if (stopUnstartedOneTap()) return;
+      if (aiSharing && !aiSharing.allowed('voice')) throw Error('Talk permission ended.');
       const Daily = (await import('@daily-co/daily-js')).default;
       if (!alive.current || client.current !== owner || token !== generation.current) return;
       if (stopUnstartedOneTap()) return;
@@ -598,9 +605,11 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       setNotice(`Connecting your microphone to ${assistantName}…`);
       let joinTimer = 0;
       try {
+        if (aiSharing && !aiSharing.allowed('voice')) throw Error('Talk permission ended.');
         await Promise.race([call.join({ url: value.webCallUrl }), new Promise((_, reject) => { joinTimer = window.setTimeout(() => reject(Error('The audio connection did not open in time. Microphone off; tap Start conversation to try again.')), JOIN_LIMIT_MS); })]);
       } finally { clearTimeout(joinTimer); }
       if (!current() || stopRequested.current) { try { await call.destroy(); } catch { /* Local audio was already stopped. */ } return; }
+      if (aiSharing && !aiSharing.allowed('voice')) throw Error('Talk permission ended.');
       await call.setLocalAudio(true);
       if (!current() || stopRequested.current) return;
       joinedDeadline.current = value.allowanceLimited ? 0 : Date.now() + value.maxSeconds * 1000;
@@ -823,6 +832,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     signal.throwIfAborted();
     owner.assert();
     if (client.current !== owner || liveCameraTransport(id) !== call) throw new DOMException('Call changed.', 'AbortError');
+    if (aiSharing && !aiSharing.allowed('camera')) throw new DOMException('Sharing stopped.', 'AbortError');
     call.sendAppMessage(sceneMessage(observation, lastSharedCameraSession.current !== id));
     lastSharedCameraSession.current = id;
   }

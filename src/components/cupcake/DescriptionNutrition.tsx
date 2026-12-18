@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { accountData, AccountRequestError } from './accountSession';
+import { aiSharing } from './accountMode';
 import { matchingLoggedMeals } from './mealOverlap';
 import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { readLab } from './labsFlags';
@@ -56,7 +57,8 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   });
   const [meal,setMeal]=useState(restored?.description??description);
   const [draft,setDraft]=useState(meal), [editing,setEditing]=useState(false);
-  const [started,start]=useState(Boolean(restored || autoStart)),[revision,retry]=useState(0);
+  const [started,start]=useState(() => Boolean(restored?.accepted ||
+    ((restored || autoStart) && (aiSharing?.allowed('meals') ?? true)))),[revision,retry]=useState(0);
   const [result,setResult]=useState<Result|null>(null),[analysisError,setAnalysisError]=useState('');
   const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId, ...(restored.autoApplyEstimate ? {autoApplyEstimate:true} : {}), ...(restored.generateIllustration ? {generateIllustration:true} : {})}:null);
   const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
@@ -104,10 +106,11 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
     if(busy.current)return;
     busy.current=true;setSaving(true);setSaveError('');
     try {
+      const allowAI = aiSharing?.allowed('meals') ?? true;
       const value: MealReview = pendingSave ?? review?.value ?? {
-        description:meal, estimateId:autoApply ? (estimateId || await descriptionEstimateId(seed,meal)) : estimateId,
-        ...(autoApply ? {autoApplyEstimate:true} : {}),
-        ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}),
+        description:meal, estimateId:autoApply && allowAI ? (estimateId || await descriptionEstimateId(seed,meal)) : estimateId,
+        ...(autoApply && allowAI ? {autoApplyEstimate:true} : {}),
+        ...(allowAI && readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}),
       };
       assertStorageScope(scope);
       if (compareMeal && !pendingSave && !separate) {

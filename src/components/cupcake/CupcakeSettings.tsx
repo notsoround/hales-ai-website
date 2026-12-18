@@ -1,3 +1,5 @@
+import { aiSharing } from './accountMode';
+import { AccountAiControls } from './AccountAiControls';
 import { sessionSnapshot } from './accountSession';
 import { AccountDeletionControls } from './AccountDeletionControls';
 import { DELETION_ENABLED } from './accountDeletion';
@@ -161,6 +163,7 @@ export default function CupcakeSettings({
           </button>
         </div>
         {children}
+        {aiSharing && menuTriggerId && <SettingsGroup title="AI sharing"><AccountAiControls guard={aiSharing}/></SettingsGroup>}
         {owner && open && <SettingsGroup title="Delete account and data" danger
           openRequest={deletionRequest} onToggle={shown => {setOpenDeletion(shown);setDeletionRequest(0);}}>
           {openDeletion && <AccountDeletionControls key={owner} owner={owner}/>}
