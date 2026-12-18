@@ -264,6 +264,16 @@ try{
     assert.equal(owner,B);
     phoneCalls.push(body);
     if(body.action==='phone_contact_get')return ok({contact:phone});
+    if(body.action==='phone_proof_status')return ok({phoneProof:{available:phone.approved}});
+    if(body.action==='phone_proof_start'){
+      assert.equal(body.expectedRevision,phone.revision);assert.equal(body.sendRequested,true);
+      return ok({phoneProof:{challengeId:'a'.repeat(32),expiresAt:Math.floor(Date.now()/1000)+300}});
+    }
+    if(body.action==='phone_proof_check'){
+      assert.equal(body.expectedRevision,phone.revision);assert.equal(body.challengeId,'a'.repeat(32));
+      if(body.code!=='013579')return fail(400,'phone_proof_unavailable');
+      return ok({phoneProof:{state:'operator_confirmation_required'}});
+    }
     if(conflict){conflict=false;return fail(409,'phone_contact_changed');}
     assert.equal(body.expectedRevision,phone.revision);
     const revision=phone.revision+1;
@@ -365,6 +375,21 @@ try{
   await contact.getByRole('checkbox').check();
   await approve.click();
   await contact.getByText('Verification pending').waitFor();
+  const send=phoneButton('Text me a code');
+  await send.waitFor();
+  assert.equal(phoneCalls.filter(c=>c.action==='phone_proof_start').length,0);
+  await send.click();
+  const digits=contact.getByLabel('Verification code',{exact:true});
+  await digits.fill('765432');
+  await phoneButton('Confirm code').click();
+  await contact.getByText(/couldn’t confirm that code/).waitFor();
+  assert.equal(await digits.inputValue(),'');
+  await digits.fill('013579');
+  await phoneButton('Confirm code').click();
+  await contact.getByText(/Code confirmed/).waitFor();
+  assert.equal(await contact.getByText('Eligible for calls').count(),0);
+  assert.equal(phoneCalls.filter(c=>c.action==='phone_proof_start').length,1);
+  assert.ok(!await fresh.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}).includes('013579')));
   // Simulate the separate coordinator's verification. No app action can verify or place a call.
   phone={...phone,verifiedAt:now,eligible:true,revision:phone.revision+1};
   await settings.getByText('Phone check-ins',{exact:true}).click();

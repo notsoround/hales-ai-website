@@ -160,7 +160,14 @@ window.fetch=async(input,init)=>{
     const result=remote ? await remote(owner.account_id,body) : dailyGoalReply(localStorage,owner.account_id,body);
     return response(result.status,{...result.value,identity});
   }
-  if (typeof body.action==='string' && (body.action.startsWith('phone_contact_') || body.action==='phone_call_consent')) {
+  if (typeof body.action==='string' && body.action.startsWith('pilot_mail_')) {
+    const remote=(window as unknown as {syntheticMailServer?:(owner:string,input:Record<string,unknown>)=>Promise<{status:number;value:object}>}).syntheticMailServer;
+    if (!remote) return body.action==='pilot_mail_status' ? ok({pilotMail:{available:false}})
+      : response(503,{ok:false,error:'pilot_mail_unavailable',identity});
+    const result=await remote(owner.account_id,body);
+    return response(result.status,{...result.value,identity});
+  }
+  if (typeof body.action==='string' && (body.action.startsWith('phone_contact_') || body.action.startsWith('phone_proof_') || body.action==='phone_call_consent')) {
     const remote=(window as unknown as {syntheticPhoneServer?:(owner:string,input:Record<string,unknown>)=>Promise<{status:number;value:object}>}).syntheticPhoneServer;
     if (!remote) return response(503,{ok:false,error:'phone_contact_unavailable',identity});
     const result=await remote(owner.account_id,body);

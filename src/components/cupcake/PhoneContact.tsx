@@ -3,6 +3,7 @@ import { Check, Clock3, PhoneCall, ShieldCheck } from 'lucide-react';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { SettingsGroup } from './CupcakeSettings';
 import { FirstVisitIPhone } from './AccountInstallInstructions';
+import { PhoneProof } from './PhoneProof';
 import './phone-contact.css';
 
 const VERSION = 'cupcake-phone-v1';
@@ -140,6 +141,8 @@ export function PhoneContact({generation,onContinue}:{generation:number;onContin
           </div>
         </div>
         {contact.approved ? <>
+          {!contact.verifiedAt && contact.maskedPhone && !writing && <PhoneProof
+            key={generation+'-'+contact.revision} generation={generation} revision={contact.revision} maskedPhone={contact.maskedPhone}/>}
           {!contact.verifiedAt && session.generation===generation && session.identity && <details>
             <summary>Private verification details</summary>
             <p>Share these only with your pilot coordinator during a direct ownership check.</p>
