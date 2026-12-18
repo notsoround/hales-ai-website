@@ -1,3 +1,4 @@
+import { aiSharing } from './accountMode';
 import { personalNamespace, personalStorage } from './personalStorage';
 export type ChatReply = {ok:true;reply:string;model:string;sources?:{title?:string;url?:string}[];libraryUnavailable?:boolean;recordsUnavailable?:boolean;unavailableSources?:string[]};
 /** Plain-words notice naming what the answer could not read, or null when nothing was missing. */
@@ -92,6 +93,10 @@ export function speechPieces(text: string): string[] {
 export function speakText(text: string, onDone?: () => void, voice?: SpeechSynthesisVoice, onError?: () => void): boolean {
   const synth = typeof window === 'undefined' ? undefined : window.speechSynthesis;
   if (!synth) return false;
+  if (aiSharing && !voice?.localService) {
+    voice = synth.getVoices?.().find(v=>v.localService && /^en(?:-|$)/i.test(v.lang));
+    if (!voice) return false;
+  }
   const chunks = speechPieces(text);
   if (!chunks.length) return true;
   synth.cancel();

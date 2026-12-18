@@ -6,6 +6,7 @@ import { readLab } from './labsFlags';
 import { FoodKind } from './FoodKind';
 import { MealTimeInput } from './MealTimeInput';
 import { sessionSnapshot } from './accountSession';
+import { aiSharing } from './accountMode';
 import { cue } from './feedback';
 import { notifyMealLogged } from './dataChanges';
 import type { FoodMeal } from './DashboardView';
@@ -60,7 +61,16 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
     if (sending.current || (!intent && !valid)) return;
     const generation = sessionSnapshot().generation;
     sending.current = true; setBusy(true); setError(''); setNotice('');
-    const request: Intent = intent || { action: 'food_manual_log', ...(snack ? { mealKind: 'snack' as const } : {}), ...(!values.calories?.trim() ? {autoApplyEstimate:true,descriptionEstimateId:crypto.randomUUID()} : {}), ...(readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}), dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt, source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])) };
+    // A new manual save can omit AI entirely. An uncertain retry must retain
+    // the original payload and pass the transport's current permission check.
+    const allowAI = aiSharing?.allowed('meals') ?? true;
+    const request: Intent = intent || {
+      action: 'food_manual_log', ...(snack ? { mealKind: 'snack' as const } : {}),
+      ...(allowAI && !values.calories?.trim() ? {autoApplyEstimate:true,descriptionEstimateId:crypto.randomUUID()} : {}),
+      ...(allowAI && readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}),
+      dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt,
+      source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])),
+    };
     try {
       // Save before sending: navigation or a lost response must not create a new intent.
       store.setItem(recoveryKey, JSON.stringify(request)); setIntent(request);
@@ -87,7 +97,9 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
     {(!compact || intent) && <button ref={trigger} type="button" className="cc-primary" onClick={() => setOpen(true)}>{intent ? 'Resume meal save' : 'Add meal'}</button>}
     <MealDialog open={open} onClose={() => setOpen(false)} returnFocus={compact ? undefined : trigger} heading="Log a meal manually" closeLabel="Close manual meal">
       {receipt ? <div className="cc-manual-receipt" role="status"><h3>{receipt.mealKind === 'snack' ? 'Snack saved to your food log' : 'Meal saved to your food log'}</h3><strong>{receipt.description}</strong><p>Eaten {new Date(receipt.consumedAt!).toLocaleString()}</p><p>{receipt.nutritionEstimateStatus==='pending' ? 'Estimating calories for Today and Food.' : receipt.nutritionEstimateStatus==='applied' ? 'Your nutrition estimate is saved.' : receipt.nutritionEstimateStatus==='unavailable' ? 'Calorie estimate unavailable. You can edit calories in Food.' : 'Owner-entered nutrition. Blank values remain unknown.'}</p><small>Receipt: {receipt.id}</small><button type="button" className="cc-secondary" onClick={() => startNew(false)}>Add another meal</button></div> : <form className="cc-manual-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-        <p className="cc-muted">Describe the food and portion. Leave calories blank for an estimate, or enter your own.</p>
+        <p className="cc-muted">Describe the food and portion. {aiSharing
+          ? 'Enter calories if you know them. Blank calories stay unknown unless you allow meal estimates in Settings → AI sharing.'
+          : 'Leave calories blank for an estimate, or enter your own.'}</p>
         {notice && <p role="status" className="cc-muted">{notice}</p>}
         <fieldset disabled={busy || !!intent} className="cc-manual-fields">
           <FoodKind snack={snack} change={setSnack}/>

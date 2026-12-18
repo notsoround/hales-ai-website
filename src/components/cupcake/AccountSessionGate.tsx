@@ -1,3 +1,5 @@
+import { aiSharing } from './accountMode';
+import { AccountAiReview } from './AccountAiControls';
 import { AccountDeletionControls } from './AccountDeletionControls';
 import { DELETION_ENABLED } from './accountDeletion';
 import { PilotPrivacy } from './PilotPrivacy';
@@ -94,7 +96,7 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
   if(invitation!==null)return <AccountInvitationEntry token={invitation} identity={session.identity} checking={session.checking} onClose={()=>setInvitation(null)}/>;
   if (nativeHealthConnection && (session.identity || nativeHealthConnection.error)) return <NativeHealthConnectionAuthorize key={`${session.identity?.account_id || 'unsigned'}:${session.generation}`} pending={nativeHealthConnection} identity={session.identity} appearance={brand.appearance} onClose={closeNativeRequest}/>;
   if (nativeConnection && (session.identity || nativeConnection.error)) return <NativeConnectionAuthorize key={`${session.identity?.account_id || 'unsigned'}:${session.generation}`} pending={nativeConnection} identity={session.identity} appearance={brand.appearance} onClose={closeNativeRequest}/>;
-  if (session.identity) return <AccountNavCamera key={`${session.identity.account_id}:${session.generation}`}>{children(session.identity)}</AccountNavCamera>;
+  if (session.identity) return <AccountNavCamera key={`${session.identity.account_id}:${session.generation}`}>{children(session.identity)}{aiSharing && <AccountAiReview guard={aiSharing}/>}</AccountNavCamera>;
   if (launching && session.checking && !session.message && !error) return <AccountSplash key={session.generation} checkingSession onRetry={() => void restoreSession()}/>;
   return <main className="cc-app cc-account-gate" data-appearance={brand.appearance}><form className="cc-unlock" onSubmit={event => void submit(event)}>
     <img src={assistantIcon(brand.persona)} alt={brand.name}/><span className="cc-eyebrow">YOUR PRIVATE {brand.name.toUpperCase()}</span>

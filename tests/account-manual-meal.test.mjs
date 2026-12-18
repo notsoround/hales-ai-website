@@ -5,12 +5,16 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const consentPilot = process.env.CUPCAKE_TEST_AI_SHARING === '1';
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-manual-meal-'));
-const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-manual-meal', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-manual-meal-preview.html'; next(); }); } }], define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
+const server = await createServer({ cacheDir, plugins: [{ name: 'synthetic-manual-meal', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-manual-meal-preview.html'; next(); }); } }], define: {
+  'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"',
+  'import.meta.env.VITE_CUPCAKE_ACCOUNT_AI_CONSENT': JSON.stringify(String(consentPilot)),
+}, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen();
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
-const browser = await chromium.launch({ headless: true });
+const browser = await (process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true });
 async function open() {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage(); page.setDefaultTimeout(10000);
@@ -39,6 +43,35 @@ const requests = page => page.evaluate(() => window.manualFixture.requests.filte
 const mode = (page, value) => page.evaluate(value => { window.manualFixture.mode = value; }, value);
 async function saved(page) { await dialog(page).getByRole('heading', { name: 'Meal saved to your food log', exact: true }).waitFor(); }
 try {
+  if (consentPilot) {
+    for (const consent of [false, true]) {
+      const {page, context, errors} = await open();
+      await page.evaluate(async consent => {
+        const {aiSharing} = await import('/src/components/cupcake/accountMode.ts');
+        const {writeLab} = await import('/src/components/cupcake/labsFlags.ts');
+        if (!aiSharing || !writeLab('custom-meal-illustrations', true)) throw Error('Consent fixture missing');
+        if (consent) {
+          aiSharing.review('meals');
+          await aiSharing.decide('meals', true, async body => ({sharing: {
+            ...body, allowed:true, grant_token:'ai_'+'m'.repeat(43), expires_at:Math.floor(Date.now()/1000)+600,
+          }}));
+        }
+      }, consent);
+      const form = await draft(page, 'Synthetic meal without calories');
+      await form.getByText(/Blank calories stay unknown/).waitFor();
+      await form.getByRole('button', {name:'Save meal', exact:true}).click();
+      await saved(page);
+      const rows = await requests(page);
+      assert.equal(rows.length, 1);
+      assert.deepEqual(rows[0].body.total, {});
+      for (const key of ['autoApplyEstimate','descriptionEstimateId','generateIllustration']) {
+        assert.equal(key in rows[0].body, consent, key);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    console.log('PASS: manual meals with blank calories and illustrations enabled honor AI sharing on and off');
+  }
   const partial = await open(), page = partial.page;
   let form = await draft(page, 'Synthetic partial meal', { 'Calories (kcal)': 300 });
   await mode(page, 'holdGet'); await form.getByRole('button', { name: 'Save meal', exact: true }).click();
@@ -143,7 +176,10 @@ try {
   const reload = await open(), r = reload.page;
   form = await draft(r, 'Synthetic unknown nutrition after reload'); await mode(r, 'lost');
   await form.getByRole('button', { name: 'Save meal', exact: true }).click(); await form.getByRole('alert').waitFor();
-  const beforeReload = (await requests(r))[0]; await r.reload();
+  const beforeReload = (await requests(r))[0];
+  assert.equal('autoApplyEstimate' in beforeReload.body, !consentPilot);
+  assert.equal('descriptionEstimateId' in beforeReload.body, !consentPilot);
+  await r.reload();
   await r.getByRole('button', { name: 'Resume meal save', exact: true }).click();
   await dialog(r).getByRole('button', { name: 'Retry same meal', exact: true }).click(); await saved(r);
   assert.deepEqual((await requests(r))[0], beforeReload); assert.deepEqual(beforeReload.body.total, {});

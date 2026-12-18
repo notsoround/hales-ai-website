@@ -1,3 +1,4 @@
+import { aiSharing } from './accountMode';
 import { assertGeneration, invalidateSession, sessionSnapshot, subscribeSession } from './accountSession';
 import type { Draft } from './storage';
 import type { UploadProgress } from './recordingUpload';
@@ -40,14 +41,17 @@ export class AccountRecordingClient {
   }
   async request<T>(route: string, body: Record<string, unknown> | Blob): Promise<T> {
     const owner = this.assert();
+    if (aiSharing && !/^(?:start|list|get|finish|original-link|transcribe|transcription-(?:retry|status|publish)|part\?id=[a-zA-Z0-9_-]+&index=\d+)$/.test(route))
+      throw Error('This recording action is unavailable.');
+    const permission = aiSharing?.authorize('recordings/'+route, undefined, owner);
     const request = new AbortController(), abort = () => request.abort();
     this.controller.signal.addEventListener('abort', abort, {once: true});
     const timer = setTimeout(abort, 60000);
     try {
     const response = await fetch(API + route, {
-      method: 'POST', credentials: 'include', cache: 'no-store', signal: request.signal,
+      method: 'POST', credentials: 'include', cache: 'no-store', signal: request.signal, ...(permission ? {redirect:'error'} : {}),
       headers: {'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json',
-        'X-Cupcake-Request': 'account', 'X-Cupcake-Account-Context': owner},
+        'X-Cupcake-Request': 'account', 'X-Cupcake-Account-Context': owner, ...permission?.()},
       body: body instanceof Blob ? body : JSON.stringify(body),
     });
     this.assert();

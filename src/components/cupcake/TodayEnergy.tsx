@@ -1,5 +1,5 @@
 import { useQuietDuringDictation } from './feedback';
-import { ACCOUNT_SESSIONS } from './accountMode';
+import { ACCOUNT_SESSIONS, aiSharing } from './accountMode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Mic, Square } from 'lucide-react';
 import { libraryRequest } from './library';
@@ -274,6 +274,11 @@ function ExerciseQuickLog({ state, openRequest = 0 }: { state: ExerciseState; op
   const [partialPick, setPartialPick] = useState<number | null>(null);
   const dictation = useRef<DictationSession | null>(null), returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => () => dictation.current?.abort(), []);
+  useEffect(()=>aiSharing?.subscribe(()=>{
+    if (aiSharing && !aiSharing.allowed('speech') && dictation.current) {
+      dictation.current.abort(); dictation.current=null; setListening(false);
+    }
+  }),[]);
   // The Today header's "Log exercise" quick action opens this same form.
   useEffect(() => { if (!openRequest) return; returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setOpen(true); }, [openRequest]);
   const close = () => { dictation.current?.abort(); setOpen(false); setText(''); setWhenPick(null); setPartialPick(null); };
@@ -311,6 +316,7 @@ function ExerciseQuickLog({ state, openRequest = 0 }: { state: ExerciseState; op
   };
   const listen = () => {
     if (listening) { dictation.current?.stop(); return; }
+    if (aiSharing && !aiSharing.check('speech')) return;
     const session = startDictation({ onTranscript: setText, onEnd: final => { setListening(false); dictation.current = null; if (final) setText(final); }, onError: () => { setListening(false); setMessage('Dictation stopped. You can type instead.'); } }, 'en-US');
     if (session) { dictation.current = session; setListening(true); }
   };
