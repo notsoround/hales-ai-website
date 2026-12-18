@@ -31,7 +31,43 @@ try{for(const engine of ['chromium','webkit']){const browser=await pw[engine].la
   assert.equal(await count(p,'authorize'),1);await p.getByRole('button',{name:'Stay on the web',exact:true}).click();await p.getByRole('heading',{name:'Web account: Synthetic Client'}).waitFor();assert.equal(new URL(p.url()).searchParams.has('native_health_connect'),false);assert.equal(await p.evaluate(()=>sessionStorage.getItem('cupcake-native-health-request-v1')),null);await context.close();checks++;
   for(const mode of ['health-lost','health-wrong-uri']){const item=await open(browser);await item.page.getByLabel('Step records',{exact:true}).check();await item.page.evaluate(mode=>{window.nativeFixture.mode=mode;},mode);await allow(item.page).click();await item.page.getByRole('alert').filter({hasText:'Health upload permission was not confirmed'}).waitFor();assert.equal(await allow(item.page).isDisabled(),true);assert.equal(await item.page.getByRole('link',{name:'Return to Android app'}).count(),0);assert.equal(await count(item.page,'authorize'),1);await item.context.close();checks++;}
   const foreign=await open(browser);await foreign.page.getByLabel('Sleep sessions',{exact:true}).check();await foreign.page.evaluate(()=>{window.nativeFixture.wrongOwner=true;});await allow(foreign.page).click();await foreign.page.getByRole('heading',{name:/^Sign in to /}).waitFor();assert.equal(await foreign.page.getByRole('link',{name:'Return to Android app'}).count(),0);await foreign.context.close();checks++;
-  for(const body of [{...request,epoch:'0'},{...request,epoch:'1e0'},{...request,types:'steps,sleep'},{...request,types:'sleep,sleep'},{...request,types:'weight'},{...request,redirect_uri:'ai.hales.cupcake.health.preview:/oauth/callback'},{...request,owner_id:'different'}]){const item=await open(browser,link(body));await item.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();assert.equal(await count(item.page,'authorize'),0);await item.context.close();checks++;}
+  const play = {...request,client_id:'cupcake-android-play-v1',redirect_uri:'ai.hales.cupcake:/health/callback'};
+  const profile = {...play,redirect_uri:'ai.hales.cupcake:/oauth/callback'};
+  delete profile.types; delete profile.epoch;
+  {
+    const item=await open(browser,link(profile,'native_connect=1'));
+    await item.page.getByRole('button',{name:'Connect Android app'}).click();
+    const callback=new URL(await item.page.getByRole('link',{name:'Return to Android app'}).getAttribute('href'));
+    assert.equal(callback.protocol+callback.pathname,profile.redirect_uri);
+    await item.context.close();checks++;
+  }
+  for(const payload of [request,play]) {
+    const item=await open(browser,link({...payload,types:'steps,weight'})), page=item.page;
+    const weight=page.getByLabel('Weight readings',{exact:true});
+    assert.equal(await weight.isChecked(),false);
+    await weight.check();await allow(page).click();
+    const target=new URL(await page.getByRole('link',{name:'Return to Android app'}).getAttribute('href'));
+    assert.equal(target.protocol+target.pathname,payload.redirect_uri);
+    const approved=await page.evaluate(()=>window.nativeFixture.requests.filter(r=>r.route==='native/health/authorize').map(r=>r.body.types));
+    assert.deepEqual(approved,[['weight']]);
+    await item.context.close();checks++;
+  }
+  for(const bad of [{...play,redirect_uri:request.redirect_uri},{...request,redirect_uri:play.redirect_uri}]){
+    const item=await open(browser,link(bad));await item.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();
+    assert.equal(await count(item.page,'authorize'),0);await item.context.close();checks++;
+  }
+  for(const mode of ['only','all','malformed']){
+    const item=await open(browser,base+'/cupcake/account?weight='+mode), page=item.page;
+    await page.getByRole('button',{name:'Load saved original batch'}).click();
+    if(mode==='malformed') await page.getByRole('alert').filter({hasText:'original batch is unavailable'}).waitFor();
+    else {
+      await page.getByText('Saved original batch (JSON)',{exact:true}).click();
+      const saved=JSON.parse(await page.getByLabel('Saved original health batch JSON').innerText());
+      assert.equal(saved.types.find(r=>r.type==='weight').records[0].weightKg,74.25);
+    }
+    await item.context.close();checks++;
+  }
+  for(const body of [{...request,epoch:'0'},{...request,epoch:'1e0'},{...request,types:'steps,sleep'},{...request,types:'sleep,sleep'},{...request,types:'weight,steps'},{...request,types:'weight,weight'},{...request,types:'invalid'},{...request,redirect_uri:'ai.hales.cupcake.health.preview:/oauth/callback'},{...request,owner_id:'different'}]){const item=await open(browser,link(body));await item.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();assert.equal(await count(item.page,'authorize'),0);await item.context.close();checks++;}
   const mixed=await open(browser,link(request,'native_health_connect=1&native_connect=1'));await mixed.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();assert.equal(new URL(mixed.page.url()).hash,'');await mixed.page.getByRole('button',{name:'Cancel health connection'}).click();await mixed.page.getByRole('heading',{name:'Web account: Synthetic Client'}).waitFor();assert.equal(new URL(mixed.page.url()).searchParams.has('native_connect'),false);await mixed.context.close();checks++;
   const expired=await open(browser);await allow(expired.page).waitFor();await expired.page.evaluate(()=>{const key='cupcake-native-health-request-v1',value=JSON.parse(sessionStorage.getItem(key));value.createdAt-=601000;sessionStorage.setItem(key,JSON.stringify(value));});await expired.page.reload();await expired.page.getByRole('alert').filter({hasText:'invalid or expired'}).waitFor();assert.equal(await count(expired.page,'authorize'),0);await expired.context.close();checks++;
   const slow=await open(browser);await slow.page.clock.install();await slow.page.getByLabel('Sleep sessions',{exact:true}).check();await slow.page.evaluate(()=>{window.nativeFixture.mode='health-hold';});await allow(slow.page).click();await slow.page.getByRole('button',{name:'Confirming permission…'}).waitFor();await slow.page.clock.fastForward(121000);await slow.page.evaluate(()=>window.nativeFixture.release());await slow.page.getByRole('alert').filter({hasText:'not confirmed'}).waitFor();assert.equal(await slow.page.getByRole('link',{name:'Return to Android app'}).count(),0);await slow.context.close();checks++;

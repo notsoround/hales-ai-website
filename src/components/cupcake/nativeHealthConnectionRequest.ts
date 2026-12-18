@@ -1,25 +1,24 @@
-import { nativeClient, NATIVE_IOS_CLIENT } from './nativeClients';
+import { nativeClient } from './nativeClients';
 
 export const NATIVE_HEALTH_REDIRECT = 'ai.hales.cupcake.health.preview:/health/callback';
 const KEY = 'cupcake-native-health-request-v1';
 const LIFETIME = 10 * 60 * 1000;
 const FIELDS = ['client_id','redirect_uri','installation_id','epoch','state','code_challenge','code_challenge_method','types'] as const;
-const TYPES = ['sleep','heart_rate','steps'] as const;
-const IOS_TYPES = [...TYPES, 'weight'] as const;
+const TYPES = ['sleep','heart_rate','steps','weight'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RANDOM = /^[A-Za-z0-9_-]{43}$/;
-export type NativeHealthType = typeof IOS_TYPES[number];
+export type NativeHealthType = typeof TYPES[number];
 export const nativeHealthLabels: Record<NativeHealthType, string> = {
   sleep: 'Sleep sessions', heart_rate: 'Heart rate samples', steps: 'Step records', weight: 'Weight readings',
 };
 
-export function nativeHealthTypes(ios: boolean): readonly string[] {
-  return ios ? IOS_TYPES : TYPES;
+export function nativeHealthTypes(): readonly string[] {
+  return TYPES;
 }
 
 // The server requires grants in canonical order, with each requested type listed once.
-export function validNativeHealthTypes(value: unknown, ios: boolean): value is NativeHealthType[] {
-  const allowed = nativeHealthTypes(ios);
+export function validNativeHealthTypes(value: unknown): value is NativeHealthType[] {
+  const allowed = nativeHealthTypes();
   return Array.isArray(value) && value.length > 0 && value.length <= allowed.length
     && value.every((type, i) => allowed.includes(type) && (i === 0 || allowed.indexOf(type) > allowed.indexOf(value[i - 1])));
 }
@@ -39,7 +38,7 @@ export function validNativeHealthConnection(value: unknown): value is NativeHeal
     && typeof row.epoch === 'number' && Number.isSafeInteger(row.epoch) && row.epoch > 0
     && typeof row.state === 'string' && RANDOM.test(row.state)
     && typeof row.code_challenge === 'string' && RANDOM.test(row.code_challenge) && row.code_challenge_method === 'S256'
-    && validNativeHealthTypes(row.types, row.client_id === NATIVE_IOS_CLIENT);
+    && validNativeHealthTypes(row.types);
 }
 
 export function nativeHealthRequestCurrent(pending: PendingNativeHealthConnection, now = Date.now()): boolean {

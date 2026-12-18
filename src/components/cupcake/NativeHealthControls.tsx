@@ -21,7 +21,7 @@ function connections(result: unknown): Connection[] {
         || typeof row.installation_id !== 'string' || !UUID.test(row.installation_id) || row.connection_epoch !== 1
         || (row.source !== undefined && !['android_health_connect','ios_healthkit'].includes(row.source as string))
         || typeof row.epoch !== 'number' || !Number.isSafeInteger(row.epoch) || row.epoch < 1
-        || !validNativeHealthTypes(row.types, row.source === 'ios_healthkit')
+        || !validNativeHealthTypes(row.types)
         || !stamp(row.created) || !stamp(row.expires) || row.expires <= row.created
         || (row.revoked !== null && !stamp(row.revoked)) || !['active','expired','revoked'].includes(row.status as string)
         || (row.last_received_at !== null && !stamp(row.last_received_at))
