@@ -1,3 +1,7 @@
+import { sessionSnapshot } from './accountSession';
+import { AccountDeletionControls } from './AccountDeletionControls';
+import { DELETION_ENABLED } from './accountDeletion';
+import { PilotPrivacy } from './PilotPrivacy';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LockKeyhole, Settings, X } from 'lucide-react';
 import { useBackClose } from './nativeFeel';
@@ -74,8 +78,19 @@ export default function CupcakeSettings({
   signOutAriaLabel?: string;
   signOutDisabled?: boolean;
 }) {
+  const owner = DELETION_ENABLED && menuTriggerId ? sessionSnapshot().identity?.account_id : undefined;
   const root = useRef<HTMLDetailsElement>(null), panel = useRef<HTMLDivElement>(null), trigger = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
+  const [openDeletion, setOpenDeletion] = useState(false);
+  const [deletionRequest, setDeletionRequest] = useState(0);
+  useEffect(() => {
+    if (!owner || !root.current || location.hash !== '#delete-account') return;
+    // A public link opens a review only. Never submit or reauthenticate on navigation.
+    history.replaceState(history.state, '', location.pathname + location.search);
+    root.current.open = true;
+    setOpen(true);
+    setDeletionRequest(1);
+  }, [owner]);
   const wasOpen = useRef(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
@@ -146,6 +161,11 @@ export default function CupcakeSettings({
           </button>
         </div>
         {children}
+        {owner && open && <SettingsGroup title="Delete account and data" danger
+          openRequest={deletionRequest} onToggle={shown => {setOpenDeletion(shown);setDeletionRequest(0);}}>
+          {openDeletion && <AccountDeletionControls key={owner} owner={owner}/>}
+        </SettingsGroup>}
+        {menuTriggerId && <div className="cc-privacy-row"><PilotPrivacy/><PilotPrivacy start="delete-account" label={owner ? "Deletion help" : undefined}/></div>}
         {onSignOut && (
           <div className="cc-settings-footer">
             <button

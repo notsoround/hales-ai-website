@@ -76,6 +76,21 @@ window.fetch=async(input,init)=>{
     const result=await remote(owner?.account_id||null,route,body);
     return response(result.status,{...result.value,...(route==='invitations/accept'||route.startsWith('sharing/')?{identity:owner}:{})});
   }
+  if(route.startsWith('privacy/delete/')) {
+    const owner=current();
+    if(init?.method!=='POST'||init.credentials!==(owner?'include':'omit')||headers['x-cupcake-request']!=='account'
+      ||init.redirect!=='error'||init.cache!=='no-store')throw Error('Unexpected deletion transport');
+    if(headers['x-cupcake-account-context']!==owner?.account_id)return response(409,{ok:false,error:'account_context_changed'});
+    if(!owner&&route!=='privacy/delete/status')return response(401,{ok:false,error:'unauthenticated'});
+    const remote=(window as unknown as {syntheticDeletionServer?:(owner:string|null,route:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>;closeOwner?:boolean;dropResponse?:boolean}>}).syntheticDeletionServer;
+    if(!remote)throw Error('No synthetic deletion server');
+    const stored=owner?JSON.parse(localStorage.getItem('cupcake-account-deletion-v1:'+encodeURIComponent(owner.account_id))||'null'):null;
+    if(owner&&(stored?.request_id!==body.request_id||stored?.receipt_token!==body.receipt_token))throw Error('Receipt missing');
+    const result=await remote(owner?.account_id||null,route,body);
+    if(result.closeOwner&&current()?.account_id===owner?.account_id)fixture.serverOwner(null);
+    if(result.dropResponse)throw TypeError('Synthetic response interrupted');
+    return response(result.status,result.value);
+  }
   if(route.startsWith('privacy/close/')) {
     const owner=current(), status=route==='privacy/close/status';
     if(owner&&headers['x-cupcake-account-context']!==owner.account_id)return response(409,{ok:false,error:'account_context_changed'});
