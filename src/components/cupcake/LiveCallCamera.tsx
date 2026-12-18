@@ -1,5 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Camera, CameraOff } from 'lucide-react';
+import { aiSharing } from './accountMode';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import './live-call-camera.css';
 
@@ -142,12 +143,16 @@ export default function LiveCallCamera({
     };
   }, [stop]);
 
+  useLayoutEffect(()=>aiSharing?.subscribe(()=>{
+    if (aiSharing && !aiSharing.allowed('camera') && share.current) stop();
+  }),[stop]);
   useLayoutEffect(() => { if (!active || limit === 0) stop(); }, [active, limit, stop]);
 
   async function toggle(event: MouseEvent<HTMLButtonElement>) {
     if (share.current) { stop(); return; }
     const owner = sessionSnapshot();
     if (!event.nativeEvent.isTrusted || !active || document.hidden || unavailable || limit === 0 || !owner.identity) return;
+    if (aiSharing && !aiSharing.check('camera')) return;
     setError('');
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setError('Camera sharing needs a browser with camera access over HTTPS.');

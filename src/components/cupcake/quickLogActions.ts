@@ -323,7 +323,7 @@ export function quickLogProblem(draft: QuickLogDraft, now: number) {
   return '';
 }
 
-export function quickLogRequest(draft: QuickLogDraft, now: number) {
+export function quickLogRequest(draft: QuickLogDraft, now: number, estimate = true) {
   const problem = quickLogProblem(draft, now);
   if (problem) throw Error(problem);
   const { kind, requestId, day, time, text } = draft;
@@ -343,7 +343,7 @@ export function quickLogRequest(draft: QuickLogDraft, now: number) {
     consumedAt: new Date(chicagoWallTime(day, time)).toISOString(), source: 'manual-entry', total: copied?.total ?? {},
     note: (draft.approximate ? 'Approximate meal time · ' : '') + 'Confirmed in Quick log · ' + requestId
       + (copied ? ' · '+copied.source+' from '+copied.day+(copied.total?' · reused nutrition':'') : ''),
-    ...(copied?.total ? {} : {autoApplyEstimate: true, descriptionEstimateId: requestId}),
+    ...(copied?.total || !estimate ? {} : {autoApplyEstimate: true, descriptionEstimateId: requestId}),
   };
   const minutes = explicitMinutes(text);
   if (kind === 'exercise') return {

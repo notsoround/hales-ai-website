@@ -1,3 +1,8 @@
+import { aiSharing } from './accountMode';
+import { AccountAiReview } from './AccountAiControls';
+import { AccountDeletionControls } from './AccountDeletionControls';
+import { DELETION_ENABLED } from './accountDeletion';
+import { PilotPrivacy } from './PilotPrivacy';
 import { nativeClient } from './nativeClients';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccountNavCamera } from './AccountNavCamera';
@@ -91,7 +96,7 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
   if(invitation!==null)return <AccountInvitationEntry token={invitation} identity={session.identity} checking={session.checking} onClose={()=>setInvitation(null)}/>;
   if (nativeHealthConnection && (session.identity || nativeHealthConnection.error)) return <NativeHealthConnectionAuthorize key={`${session.identity?.account_id || 'unsigned'}:${session.generation}`} pending={nativeHealthConnection} identity={session.identity} appearance={brand.appearance} onClose={closeNativeRequest}/>;
   if (nativeConnection && (session.identity || nativeConnection.error)) return <NativeConnectionAuthorize key={`${session.identity?.account_id || 'unsigned'}:${session.generation}`} pending={nativeConnection} identity={session.identity} appearance={brand.appearance} onClose={closeNativeRequest}/>;
-  if (session.identity) return <AccountNavCamera key={`${session.identity.account_id}:${session.generation}`}>{children(session.identity)}</AccountNavCamera>;
+  if (session.identity) return <AccountNavCamera key={`${session.identity.account_id}:${session.generation}`}>{children(session.identity)}{aiSharing && <AccountAiReview guard={aiSharing}/>}</AccountNavCamera>;
   if (launching && session.checking && !session.message && !error) return <AccountSplash key={session.generation} checkingSession onRetry={() => void restoreSession()}/>;
   return <main className="cc-app cc-account-gate" data-appearance={brand.appearance}><form className="cc-unlock" onSubmit={event => void submit(event)}>
     <img src={assistantIcon(brand.persona)} alt={brand.name}/><span className="cc-eyebrow">YOUR PRIVATE {brand.name.toUpperCase()}</span>
@@ -99,6 +104,7 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
     <p>{recovering ? 'Enter your recovery code and choose a new password.' : brand.persona === 'cupcake' ? 'There you are. Let’s see what you’ve been up to.' : 'Welcome back. Your numbers are waiting.'}</p>
     {nativeConnection && <p role="status">Sign in to review the {nativeClient(nativeConnection.request?.client_id)?.device ?? 'mobile'} app connection. Nothing connects until you approve it.</p>}
     {nativeHealthConnection && <p role="status">Sign in to choose which health types the {nativeClient(nativeHealthConnection.request?.client_id)?.device ?? 'mobile'} app may upload. Nothing uploads until you approve it.</p>}
+    {DELETION_ENABLED && location.hash === '#delete-account' && <p role="status">Sign in to review account deletion. Signing in alone changes nothing.</p>}
     <label className="cc-label">Email<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)} disabled={busy||session.checking}/></label>
     {recovering ? <><label className="cc-label">Recovery code<input autoComplete="off" required value={recovery} onChange={e=>setRecovery(e.target.value)} disabled={busy}/></label><label className="cc-label">New password<input type="password" autoComplete="new-password" required value={newPassword} onChange={e=>setNewPassword(e.target.value)} disabled={busy}/></label></>
       : <><label className="cc-label">Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} disabled={busy||session.checking}/></label><label className="cc-account-check"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>Remember me on this device</label></>}
@@ -110,7 +116,8 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
     {!session.checking&&!session.transient&&<button type="button" className="cc-text-button" disabled={busy} onClick={()=>void restoreSession()}>Check saved session</button>}
     <p className="cc-muted cc-small">Passwords and recovery codes stay out of browser storage. Use Sign out on shared devices.</p>
     <a className="cc-text-button" href="/">← Hales.ai</a>
-  </form><AccountClosureRecovery key={session.generation}/></main>;
+    <PilotPrivacy/>
+  </form><AccountClosureRecovery key={session.generation}/>{DELETION_ENABLED && <AccountDeletionControls key={'delete-'+session.generation}/>}</main>;
 }
 
 export function AccountControls({ identity, assistantName = 'Cupcake', includePrivacy = true }: { identity: AccountIdentity; assistantName?: string; includePrivacy?: boolean }) {

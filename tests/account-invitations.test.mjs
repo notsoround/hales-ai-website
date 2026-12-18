@@ -1,3 +1,4 @@
+import { publicPrivacy, privacyWindow } from './pilot-privacy-checks.mjs';
 import { openAccountSettings } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -107,6 +108,7 @@ async function sharedSignup(){
   await member.getByRole('button',{name:'Already have an account? Sign in'}).click();
   await member.getByRole('button',{name:'Sign in',exact:true}).waitFor();
   assert.equal(requests.filter(r=>r.body.invite_token===SELF&&r.route!=='invitations/preview').length,0);
+  await privacyWindow(member);
   await safe(member);
   await signedIn.close();
   const interrupted=await context();
@@ -164,6 +166,8 @@ async function sharedSignup(){
     await page.getByText('Pilot disclosure',{exact:true}).click();
     await page.getByText('Synthetic adult pilot disclosure for shared signups.').waitFor();
     await page.getByText('Pilot disclosure',{exact:true}).click();
+    await privacyWindow(page);
+    assert.equal(await page.getByRole('checkbox').isChecked(),false);
     const password=page.getByLabel('Password',{exact:true});
     const email=page.getByLabel('Your email',{exact:true});
     await page.getByLabel('Your name',{exact:true}).fill(id.toUpperCase()+' Tester');
@@ -216,8 +220,11 @@ async function sharedSignup(){
   console.log('PASS: private two-member link uses self-entered identities, independent phone and setup, no account linking, explicit disclosure, safe conflicts and exhaustion');
 }
 try{
+  await publicPrivacy(browser, base);
   await sharedSignup();
   const coachBrowser=await context(),coachPage=coachBrowser.page;await coachPage.goto(base+'/cupcake/account');await login(coachPage,'b');await openReports(coachPage);
+  assert.equal(await coachPage.getByRole('region',{name:'Account deletion request'}).count(),0);
+  await privacyWindow(coachPage,true);
   await coachPage.getByRole('tab',{name:'My sharing & clients',exact:true}).click();
   await coachPage.locator('.cc-pilot-disclosure > summary').click();
   await coachPage.getByRole('button',{name:'My clients & invitations',exact:true}).click();
@@ -239,6 +246,7 @@ try{
 
   const clientBrowser=await context({width:320,height:800}),client=clientBrowser.page;await client.goto(link);await client.getByRole('heading',{name:'Your Cupcake invitation',exact:true}).waitFor();await client.getByText('Synthetic B',{exact:true}).waitFor();
   assert.equal(new URL(client.url()).hash,'');assert.equal(new URL(client.url()).search,'');assert.equal(relationships.length,0);assert.equal(grantCount,0);
+  await privacyWindow(client);
   await client.getByRole('button',{name:'I already have an account',exact:true}).click();await client.getByLabel('Invited email',{exact:true}).fill('a@example.invalid');await client.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');await client.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');await client.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
   await client.getByRole('button',{name:'Sign in to accept',exact:true}).click();await client.getByRole('button',{name:'Accept invitation',exact:true}).click();await client.getByRole('heading',{name:'You’re connected',exact:true}).waitFor();assert.equal(relationships.length,1);assert.equal(grantCount,0);
   assert.equal(await client.getByRole('form',{name:'Optional personal setup'}).count(),0);

@@ -197,7 +197,12 @@ function NoirFoodHero({ daySummary, isToday, active, history, loading, refreshin
 
     <div className="nx-food-hero-actions" role="group" aria-label="Quick log">
       <button type="button" className="nx-food-snap-btn" onClick={() => requestFoodCamera('meal')}><Camera size={17} aria-hidden="true" />Snap photo</button>
-      <button type="button" className="nx-food-manual-btn" onClick={() => window.dispatchEvent(new Event(OPEN_MANUAL_MEAL_EVENT))}><PenLine size={16} aria-hidden="true" />Manual entry</button>
+      <button type="button" className="nx-food-manual-btn" onClick={event => {
+        // WebKit doesn't always focus a tapped button. Give the dialog a
+        // reliable return target when the member dismisses it.
+        event.currentTarget.focus({preventScroll:true});
+        window.dispatchEvent(new Event(OPEN_MANUAL_MEAL_EVENT));
+      }}><PenLine size={16} aria-hidden="true" />Manual entry</button>
     </div>
 
     {(!last || !band?.preview.some(meal => meal.id === last.id)) && <div className="nx-food-hero-meta">

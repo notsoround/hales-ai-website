@@ -1,5 +1,5 @@
 import { useQuietDuringDictation } from './feedback';
-import { ACCOUNT_SESSIONS, cupcakeHref } from './accountMode';
+import { ACCOUNT_SESSIONS, aiSharing, cupcakeHref } from './accountMode';
 import './noir/noir-pages.css';
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUp,Disc,Headphones,Info,Mic,Plus,RotateCw,Square,Volume2,VolumeX} from 'lucide-react';
@@ -61,6 +61,13 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
   threadRef.current=thread;
   const bootId=useRef<string|null|undefined>(undefined);
   const selectedThreadId=thread?.id;
+  useEffect(()=>aiSharing?.subscribe(()=>{
+    if (aiSharing && !aiSharing.allowed('speech') && recognition.current) {
+      const activeRecognition = recognition.current;
+      recognition.current=null; setListening(false);
+      try { activeRecognition.stop(); } catch { /* Already stopped by browser. */ }
+    }
+  }),[]);
   const speakOn=speakEnabled??speak;
   audioAllowed.current=active&&speak&&!mediaBusy;
   useEffect(()=>{if(active&&selectedThreadId)updateThreadUrl(selectedThreadId)},[active,selectedThreadId]);
@@ -142,6 +149,8 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
       }
     }
     if(suggest&&!regenerate&&typed.length>MAX_WRAPPED_INPUT){setError(`With assistant suggestions on, keep a message under ${MAX_WRAPPED_INPUT} characters.`);setRetryable(null);return}
+    // Ask before even creating a server thread from the first words.
+    if(aiSharing && !aiSharing.check('chat')) return;
     inFlight.current=true;
     setBusy(true);setSending(true);setError('');setRetryable(null);setUncertainSettled('');recognition.current?.stop();
     const gen=++loadGen.current;
@@ -238,7 +247,14 @@ export const QuickChat:React.FC<{speak:boolean;mediaBusy:boolean;active?:boolean
     const w=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition};
     const SR=w.SpeechRecognition||w.webkitSpeechRecognition;
     if(!SR){setError('Voice typing is unavailable in this browser. Your phone keyboard may offer dictation.');setRetryable(null);return}
-    const rec=new SR();rec.lang='en-US';rec.onresult=e=>setInput(v=>(v+(v?' ':'')+e.results[0][0].transcript).slice(0,8000));rec.onerror=()=>{setListening(false);setError('Voice typing could not start. Check microphone access.');setRetryable(null)};rec.onend=()=>setListening(false);recognition.current=rec;
+    if (aiSharing && !aiSharing.check('speech')) return;
+    const rec=new SR();rec.lang='en-US';rec.onresult=e=>{
+      if (aiSharing && (!aiSharing.allowed('speech') || recognition.current !== rec)) return;
+      setInput(v=>(v+(v?' ':'')+e.results[0][0].transcript).slice(0,8000));
+    };rec.onerror=()=>{setListening(false);setError('Voice typing could not start. Check microphone access.');setRetryable(null)};rec.onend=()=>{
+      if (aiSharing) { if (recognition.current !== rec) return; recognition.current=null; }
+      setListening(false);
+    };recognition.current=rec;
     try{rec.start();setListening(true)}catch{setError('Voice typing could not start. Check microphone access.');setRetryable(null)}
   };
   const toggleSpeak=()=>{

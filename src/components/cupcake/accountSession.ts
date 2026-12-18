@@ -1,4 +1,5 @@
-import { ACCOUNT_SESSIONS, ACCOUNT_UNAVAILABLE } from './accountMode.ts';
+import * as mode from './accountMode.ts';
+const { ACCOUNT_SESSIONS, ACCOUNT_UNAVAILABLE, aiSharing } = mode;
 
 export type AccountIdentity = Readonly<{ account_id: string; email: string; name: string }>;
 export class AccountRequestError extends Error {
@@ -76,6 +77,7 @@ function transition(identity: AccountIdentity | null, message = '', checking = f
   drainQueueForTransition();
   verifying = null;
   state = { identity, message, checking, transient, generation: state.generation + 1 };
+  aiSharing?.reset(identity?.account_id);
   try { window.speechSynthesis?.cancel(); } catch { /* Media components also stop on keyed unmount. */ }
   listeners.forEach(listener => listener());
   window.dispatchEvent(new Event(SESSION_EVENT));
@@ -281,6 +283,10 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
   if (!ACCOUNT_SESSIONS) throw Error('Account sign-in is disabled in this build.');
   assertGeneration(generation);
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  // Check the exact bytes that will be sent. Recheck the same permission
+  // after waiting for a queue slot and before each transport retry.
+  const encoded = aiSharing && body ? JSON.stringify(body) : undefined;
+  const permission = aiSharing?.authorize(route, encoded ? JSON.parse(encoded) : body, expectedAccount);
   let release: (() => void) | undefined;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -305,6 +311,7 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       release = shouldQueue(route) ? await acquireSlot(requestPriority(route, body), generation, controller.signal, dataRead) : undefined;
       assertGeneration(generation);
       if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      const grant = permission?.();
       try {
         response = await fetch('https://automate.hales.ai/api/account/' + route, {
           method: body === undefined ? 'GET' : 'POST', credentials: 'include',
@@ -312,9 +319,10 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
           // The server marks every account response no-store. Only allowlisted
           // POST reads can reuse its OPTIONS grant. Each still goes to the server.
           cache: dataRead && body !== undefined ? 'default' : 'no-store',
+          ...(aiSharing ? {redirect:'error'} : {}),
           headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Cupcake-Request': 'account',
-            ...(expectedAccount ? {'X-Cupcake-Account-Context':expectedAccount} : {}) },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: controller.signal,
+            ...(expectedAccount ? {'X-Cupcake-Account-Context':expectedAccount} : {}), ...grant },
+          ...(body === undefined ? {} : { body: encoded ?? JSON.stringify(body) }), signal: controller.signal,
         });
       } catch (networkError) {
         assertGeneration(generation);
@@ -405,6 +413,8 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       invalidateSession('Your session expired or changed. Sign in again.');
       throw Error('Your session expired or changed. Sign in again.');
     }
+    if (route.startsWith('privacy/delete/manual/') && response.status===403 && result?.error==='deletion_password_incorrect')
+      throw new AccountRequestError('Check your password.',result.error);
     if (route === 'data' && (body?.action === 'intake_get' || body?.action === 'intake_save') && !response.ok) {
       const code = typeof result?.error === 'string' ? result.error : 'intake_unavailable';
       throw new AccountRequestError('Personal setup is unavailable right now.', ['invalid_request', 'account_action_not_ready'].includes(code) && body.action === 'intake_get' ? 'intake_not_ready' : code);
@@ -589,12 +599,19 @@ const DATA_ACTIONS = new Set(('billing_status billing_checkout billing_portal di
   + 'quick_chat_list quick_chat_get quick_chat_create quick_chat_begin quick_chat_cancel account_self_export food_photo_status food_photo_retry recording_summary_get recording_summary_begin '
   + 'phone_contact_get phone_contact_save phone_call_consent phone_contact_remove '
   + 'ai_budget_status recap_meal_draft_get recap_meal_draft_save notifications_summary missed_call_review_list missed_call_review_set missed_call_review_mark_all reset_list reset_start reset_get reset_outcome voice_extract_updates').split(' '));
+if (aiSharing) { DATA_ACTIONS.add('ai_sharing_grant'); DATA_ACTIONS.add('ai_sharing_revoke'); }
 export async function accountData<T>(body: Record<string, unknown>, signal?:AbortSignal): Promise<T> {
   const snapshot = state;
   if (!snapshot.identity) throw Error('Sign in to open your Cupcake.');
   if (typeof body.action !== 'string' || !DATA_ACTIONS.has(body.action)) throw Error(ACCOUNT_UNAVAILABLE);
   return accountJSON<T>('data', body, snapshot, signal);
 }
+export async function memberDeletion(confirmation?:{current_password:string;confirmation:string;scope_version:string}) {
+  if (!mode.MEMBER_PRIVACY) throw Error(ACCOUNT_UNAVAILABLE);
+  return accountJSON<{ok:boolean; manual_deletion?:Record<string,unknown>}>(
+    'privacy/delete/manual/'+(confirmation?'request':'status'), confirmation ?? {}, state);
+}
+
 async function accountJSON<T>(route: string, body: Record<string, unknown>, snapshot: Session, signal?: AbortSignal): Promise<T> {
   if (!snapshot.identity) throw Error('Sign in to open your Cupcake.');
   if (['owner_id','ownerId','accountId','account_id','role','actor','reportOwnerId','report_owner_id'].some(key => key in body)) throw Error('Request fields cannot choose an account.');
