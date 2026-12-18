@@ -4,6 +4,7 @@ import { dayLabel, nutritionDay } from './nutritionModel';
 import { ClockLogReview } from './ClockLogReview';
 import { QuickLogReview } from './QuickLogReview';
 import { SignalSheet } from './SignalSheet';
+import { aiSharing } from './accountMode';
 import { sessionSnapshot } from './accountSession';
 import { useQuietDuringDictation } from './feedback';
 import { useScreenAwake } from './nativeFeel';
@@ -46,6 +47,11 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
     try { current?.session?.abort(); } catch { /* The browser may already have released the mic. */ }
   }, []);
   useLayoutEffect(() => abort, [abort]);
+  useEffect(()=>aiSharing?.subscribe(()=>{
+    if (aiSharing && !aiSharing.allowed('speech') && capture.current) {
+      abort(); setPhase('ready'); setHint('Dictation stopped. Type below to continue.');
+    }
+  }),[abort]);
 
   const close = useCallback(() => {
     abort();
@@ -62,6 +68,9 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
 
   const start = useCallback((prefix: string) => {
     if (disabled || capture.current || document.hidden || !sessionSnapshot().identity) return;
+    if (aiSharing && !aiSharing.check('speech')) {
+      setHint('Type below, or tap the mic again after allowing dictation.'); return;
+    }
     const generation = sessionSnapshot().generation;
     const current: Capture = { stop };
     capture.current = current;
@@ -106,7 +115,7 @@ export function QuickLogCapture({ disabled }: { disabled: boolean }) {
     if (request || !trigger.isConnected || !sessionSnapshot().identity || document.hidden) return;
     trigger.focus({ preventScroll: true });
     setRequest({ id: crypto.randomUUID(), startedAt: Date.now(), context, held: mode === 'hold', note: mode === 'note' });
-    if (mode !== 'type' && speechDictationSupported()) start('');
+    if (mode !== 'type' && speechDictationSupported() && (!aiSharing || aiSharing.allowed('speech'))) start('');
     const current = capture.current;
     if (mode !== 'hold') return;
     return cancelled => {

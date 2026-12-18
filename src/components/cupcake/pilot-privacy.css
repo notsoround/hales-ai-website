@@ -1,0 +1,21 @@
+.cc-app button.cc-privacy-trigger {
+  background: none; border: none; color: inherit; cursor: pointer;
+  font: inherit; font-size: .94rem; line-height: 1.3; font-weight: 600;
+  padding: .4rem .25rem; min-height: 44px; text-decoration: underline; text-underline-offset: .22em;
+}
+.cc-app .cc-privacy-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .15rem .7rem; }
+.cc-privacy-sheet {
+  width: min(44rem, calc(100% - 1rem)); height: min(54rem, 90dvh); margin: auto; padding: 0;
+  background: #fafbf7; border: 0; border-radius: 1rem; color: #162b28; overflow: hidden;
+  font: 1rem system-ui, -apple-system, sans-serif;
+}
+.cc-privacy-sheet::backdrop { background: rgb(4 18 17 / 70%); }
+.cc-privacy-sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.cc-privacy-actions { display: flex; flex-wrap: wrap; align-items: center; padding: .35rem; gap: .2rem; }
+.cc-privacy-actions button { font: inherit; font-size: .88rem; font-weight: 600; min-height: 44px; padding: .25rem .48rem; color: inherit; background: transparent; border: none; cursor: pointer; border-radius: .7rem; }
+.cc-privacy-actions button:last-child { margin-left: auto; }
+.cc-privacy-actions button[aria-pressed=true] { background: #006452; color: white; }
+.cc-privacy-sheet iframe { display: block; width: 100%; height: 100%; border: 0; }
+.cc-privacy-sheet p { margin: 0; padding: .65rem; text-align: center; font-size: .85rem; overflow-wrap: anywhere; }
+.cc-privacy-actions button:focus-visible, .cc-app button.cc-privacy-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+@media (prefers-color-scheme: dark) { .cc-privacy-sheet { background: #101715; color: #f4faf8; } }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } from 'lucide-react';
+import { aiSharing } from './accountMode';
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { cue } from './feedback';
@@ -99,7 +100,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
   const details = kinds[kind];
   async function save() {
     if (lock.current || receipt || (!retry && blocked)) return;
-    const request = retry ?? quickLogRequest(draft, Date.now());
+    const request = retry ?? quickLogRequest(draft, Date.now(), aiSharing?.allowed('meals') ?? true);
     lock.current = true;
     setBusy(true);
     onBusy?.(true);
@@ -188,7 +189,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
     </> : <>
       {retry ? <p role="alert">Save unconfirmed. Retry this same entry before starting another.</p>
         : !question && <p role="status">{text.trim() && problem ? problem : steps || needsOrder ? '' :
-          copied?.total ? 'Log the same portions and reuse the saved '+copied.total.calories+' kcal. Edit the items above to get a new estimate.' : details.hint}</p>}
+          copied?.total ? 'Log the same portions and reuse the saved '+copied.total.calories+' kcal. Edit the items above to get a new estimate.' : kind === 'meal' && aiSharing && !aiSharing.allowed('meals') ? 'Saving manually. Enable meal estimates in Settings → AI sharing to include nutrition.' : details.hint}</p>}
       <button type="button" className="cc-primary cc-qlr-save" disabled={busy || (!retry && blocked)} onClick={() => void save()}>
         {busy ? 'Saving…' : retry ? 'Retry same entry' : kind === 'meal' && snack ? 'Log snack' : delta ? 'Add steps' : details.save}
       </button>

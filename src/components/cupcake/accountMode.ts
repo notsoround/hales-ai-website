@@ -1,9 +1,15 @@
+import { makeAiSharing } from './accountAiSharing';
+
 /** The account entry selects a transport, never an authenticated identity. */
 export const ACCOUNT_ENTRY = '/cupcake/account';
 export const ACCOUNT_BUILD_ENABLED = import.meta.env?.VITE_CUPCAKE_ACCOUNT_SESSIONS === 'true';
 export const isAccountEntryPath = (pathname: string) => /^\/cupcake\/account\/?$/.test(pathname);
 export const ACCOUNT_ENTRY_REQUESTED = isAccountEntryPath(window.location.pathname);
 export const ACCOUNT_SESSIONS = ACCOUNT_BUILD_ENABLED && ACCOUNT_ENTRY_REQUESTED;
+// Release only with the matching, verified server enforcement. Existing builds
+// stay on their current behavior. Enabling the pilot starts with zero grants.
+export const aiSharing = ACCOUNT_SESSIONS && import.meta.env?.VITE_CUPCAKE_ACCOUNT_AI_CONSENT === 'true'
+  ? makeAiSharing() : undefined;
 export const CUPCAKE_ENTRY = ACCOUNT_SESSIONS ? ACCOUNT_ENTRY : '/cupcake';
 export const ACCOUNT_UNAVAILABLE = 'This feature is not available for account sign-in yet. Your saved data stays unchanged.';
 /** Keep internal record/source links in this entry; external URLs stay intact. */

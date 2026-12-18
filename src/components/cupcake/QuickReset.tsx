@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CloudSun, MapPin } from 'lucide-react';
+import { aiSharing } from './accountMode';
 import { libraryRequest } from './library';
 import { ReadAloudButton } from './ReadAloudButton';
 import {
@@ -324,6 +325,10 @@ export function QuickReset({
   return (
     <section className="cc-reset space-y-5 pb-6">
       <button type="button" onClick={onBack} className="cc-secondary cc-reset-back">← Today</button>
+      {aiSharing ? <div>
+        <h2 className="mt-2 text-3xl font-bold">Quick Tips and Resets</h2>
+        <p className="cc-muted mt-3">New requests and weather sharing are off in this pilot. You can still review saved results.</p>
+      </div> : <>
       <div>
         <p className="cc-eyebrow">Cupcake in your corner</p>
         <h2 className="mt-2 text-3xl font-bold">{mode === 'tip' ? 'Three good next moves.' : 'Take back the next ten minutes.'}</h2>
@@ -375,14 +380,15 @@ export function QuickReset({
       </div>
       {weatherNote && <p className="cc-muted cc-small" role="status">{weatherNote}</p>}
 
+      </>}
       {recovery && (
         <div className="cc-card cc-reset-recovery">
           <p>Your {recovery.mode === 'tip' ? 'tip' : 'reset'} request is saved on this device. Closing this page will not change its request ID.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="cc-secondary" disabled={busy || checking} onClick={() => void checkSaved()}>Check saved request</button>
-            <button type="button" className="cc-secondary" disabled={busy || checking} onClick={() => void start(true)}>Retry same saved request</button>
+            {!aiSharing && <button type="button" className="cc-secondary" disabled={busy || checking} onClick={() => void start(true)}>Retry same saved request</button>}
           </div>
-          <p className="cc-muted cc-small mt-2">Checking is read-only. Retrying uses the same ID and will not restart an already saved job.</p>
+          <p className="cc-muted cc-small mt-2">Checking is read-only.{!aiSharing && ' Retrying uses the same ID and will not restart an already saved job.'}</p>
         </div>
       )}
 

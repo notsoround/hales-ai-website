@@ -5,6 +5,7 @@ import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { dayLabel, nutritionDay, validDay } from './nutritionModel';
 import { cue } from './feedback';
 import { quickLogProblem, quickLogQuestion, quickLogRequest, quickLogWhen, stepTotal, type QuickLogKind } from './quickLogActions';
+import { aiSharing } from './accountMode';
 import { destinations, reviewRows, saveQuickEntries, type BatchEntry, type QuickPart, type ReviewRow } from './quickLogBatch';
 import { FoodKind } from './FoodKind';
 import { useStepReading } from './useQuickSteps';
@@ -57,7 +58,7 @@ export function MixedQuickReview({ text, requestId, now, generation, context, pa
       // A stale, replace-only step total must never hold up independent additions.
       const pending = plan ?? drafts.filter(r => r.checked)
         .sort((a,b) => Number(a.kind === 'steps') - Number(b.kind === 'steps')).map(r => ({
-        kind: r.kind, request: quickLogRequest(r, Date.now()),
+        kind: r.kind, request: quickLogRequest(r, Date.now(), aiSharing?.allowed('meals') ?? true),
       }));
       freeze(pending);
       edit(-1);
@@ -138,7 +139,7 @@ export function MixedQuickReview({ text, requestId, now, generation, context, pa
           {entry === null && <button type="button" className="cc-text-button" onClick={refresh}>Check again</button>}
         </>}
         {row.checked && <p role="status">{receipt?.detail || (problem ?
-          <button type="button" className="cc-text-button" onClick={() => edit(i)}>{problem}</button> : hints[row.kind])}</p>}
+          <button type="button" className="cc-text-button" onClick={() => edit(i)}>{problem}</button> : row.kind==='meal' && aiSharing && !aiSharing.allowed('meals') ? 'Saving without a nutrition estimate.' : hints[row.kind])}</p>}
       </section>;
     })}
     {failed && <p role="alert">{stepConflict

@@ -1,3 +1,4 @@
+import { PilotPrivacy } from './PilotPrivacy';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import './pilot-join.css';
@@ -134,6 +135,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
               </details>
             </div>
           </div>
+          <PilotPrivacy/>
           <label className="cc-account-check">
             <input type="checkbox" required checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>
             <span>I am 18 or older and accept this pilot disclosure.</span>
@@ -179,6 +181,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
             </>}
           <label className="cc-label">Confirm assistant preset<select aria-label="Confirm assistant preset" required value={persona} onChange={event=>setPersona(event.target.value as Persona|'')} disabled={busy}><option value="">Choose a preset</option><option value="cupcake">Cupcake · Caribbean</option><option value="matthieu">Matthieu · Violet</option></select></label>
           <div className="cc-invitation-disclosure"><h2>Pilot disclosure</h2><p>{preview.disclosure.text}</p><p>This adult pilot provides personal wellness and accountability tools. It is not an emergency service. Joining does not share your data: report and optional photo access are off until you explicitly authorize them.</p></div>
+          <PilotPrivacy/>
           <label className="cc-account-check"><input type="checkbox" required checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>I am 18 or older and accept this pilot disclosure.</label>
           <button className="cc-primary" disabled={busy||checking||loading||!consent||!persona}>{busy?'Please wait…':identity?'Accept invitation':existing?'Sign in to accept':'Create account and accept'}</button>
           {!identity&&existing&&<p className="cc-muted cc-small">After sign-in, confirm the invitation for the intended account.</p>}

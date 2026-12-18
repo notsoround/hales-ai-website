@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Loader2, Sparkles } from 'lucide-react';
-import { ACCOUNT_SESSIONS } from './accountMode';
+import { ACCOUNT_SESSIONS, aiSharing } from './accountMode';
 import { accountData } from './accountSession';
 import { notifyDataChanged, type DataArea } from './dataChanges';
 import { chicagoDate } from './exerciseApi';
@@ -12,7 +12,7 @@ type NutrientKey = 'calories' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g' | 
 type MealTotal = Partial<Record<NutrientKey, number>>;
 
 export type ExtractedUpdateItem =
-  | { kind: 'meal'; generateIllustration?: boolean; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
+  | { kind: 'meal'; autoApplyEstimate?: boolean; generateIllustration?: boolean; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
   | { kind: 'weight'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; weightLb: number }
   | { kind: 'exercise'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; minutes: number; kcal: number }
   | { kind: 'outcome'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; title: string; outcome: 'win' | 'loss'; note: string; date: string };
@@ -226,7 +226,7 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
     case 'meal':
       await libraryRequest({
         action: 'food_manual_log',
-        ...(ACCOUNT_SESSIONS && item.total.calories==null ? {autoApplyEstimate:true,descriptionEstimateId:item.requestId} : {}),
+        ...(item.autoApplyEstimate ? {autoApplyEstimate:true,descriptionEstimateId:item.requestId} : {}),
         ...(item.generateIllustration ? {generateIllustration:true} : {}),
         dedupeKey: item.requestId,
         confirmConsumed: true,
@@ -327,8 +327,12 @@ export default function VoiceUpdatesCard({ transcriptText, onApplied }: { transc
         next.push(item);
         continue;
       }
+      // Capture the original choice once. Retries must never add AI work to
+      // an existing manual save or silently change an uncertain request.
+      const allowMealAI = ACCOUNT_SESSIONS && (aiSharing?.allowed('meals') ?? true);
       const intent = item.kind === 'meal' && item.generateIllustration === undefined
-        ? {...item, generateIllustration:ACCOUNT_SESSIONS && readLab('custom-meal-illustrations')} : item;
+        ? {...item, autoApplyEstimate:allowMealAI && item.total.calories==null,
+          generateIllustration:allowMealAI && readLab('custom-meal-illustrations')} : item;
       try {
         const area = await applyItem(intent);
         changedAreas.add(area);
