@@ -27,7 +27,7 @@ async function syntheticDeletionServer(owner,route,body) {
   } else assert.deepEqual(body,{});
   const id=records.get(owner);
   return {status:200,dropResponse:mode==='lost', value:{ok:true,identity:identities[mode==='mismatch'?B:owner],manual_deletion:{
-    scope_version:'manual-deletion-v1',state:id?'requested':'none',request_id:id||null,requested_at:id?Math.floor(Date.now()/1000):null,
+    scope_version:'manual-deletion-v1',state:id?'requested':'none',request_id:id||null,requested_at:id?Math.floor(Date.now()/1000)-0.375:null,
     access_closed:false,data_erased:mode==='bogus'}}};
 }
 async function open(deep) {

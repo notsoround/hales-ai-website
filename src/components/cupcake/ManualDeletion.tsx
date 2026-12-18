@@ -29,7 +29,7 @@ export function ManualDeletion({owner}:{owner:string}) {
         setMode('review');
       } else if (r.state==='requested' && typeof r.request_id==='string' &&
         /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(r.request_id) &&
-        typeof r.requested_at==='number' && Number.isSafeInteger(r.requested_at) && r.requested_at>0 && r.requested_at<=Date.now()/1000+600) {
+        typeof r.requested_at==='number' && Number.isFinite(r.requested_at) && r.requested_at>0 && r.requested_at<=Date.now()/1000+600) {
         setReceipt({id:r.request_id,date:new Date(r.requested_at*1000).toLocaleDateString()});
         setMode('start');
       } else throw Error();
