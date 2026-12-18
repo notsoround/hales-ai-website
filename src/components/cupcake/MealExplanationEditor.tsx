@@ -3,6 +3,9 @@ import { Check, PencilLine, Sparkles } from 'lucide-react';
 import type { FoodMeal } from './DashboardView';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { personalStorage } from './personalStorage';
+import { RepeatOrderReview } from './RepeatOrderReview';
+import { repeatOrderIntent } from './repeatOrder';
+import { nutritionDay } from './nutritionModel';
 import './meal-explanation.css';
 
 type Job = { requestId:string; note:string; revision:string };
@@ -118,6 +121,15 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
       {capability.adjusted&&<button type="button" className="cc-text-button" disabled={busy||locked} onClick={()=>void save(true)}>Restore original plate</button>}</div>
       {saved&&<p role="status" className="cc-meal-explanation-saved"><Check size={16} aria-hidden="true"/>Meal updated. Food and Today use these totals.</p>}
     </>:<>
+      {!job && !busy && !note && !capability.adjusted && meal.source==='manual-entry' &&
+        meal.total?.calories==null && meal.nutritionEstimateStatus!=='pending' && meal.consumedAt && meal.description &&
+        repeatOrderIntent(meal.description) && <RepeatOrderReview text={meal.description} day={nutritionDay(meal.consumedAt)}
+          generation={generation} savedId={meal.id} choose={item=>{
+            const value='Replace the original placeholder with just these items I ate. '+item.description;
+            setNote(value); setSaved(false);
+            try { store(value,null); } catch { setError('This browser could not keep your draft.'); }
+            textarea.current?.focus();
+          }}/>}
       <label htmlFor="cc-meal-explanation-note">Tell Cupcake what changed</label>
       <textarea id="cc-meal-explanation-note" ref={textarea} rows={3} maxLength={1000} value={note} disabled={!!job||busy}
         placeholder={onBack ? "Tell Cupcake what was inside…" : "I ate all the chicken and vegetables, but none of the rice. I also had another piece of chicken."}
