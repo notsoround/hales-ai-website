@@ -10,11 +10,13 @@ const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-account-voice-'));
-const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-voice', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-voice-preview.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''); next(); }); } }], resolve: { alias: { '@daily-co/daily-js': path.resolve('tests/account-voice-daily.ts') } }, define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
+const interviewE2E = process.argv.includes('--interview-e2e');
+const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-voice', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-voice-preview.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''); next(); }); } }], resolve: { alias: { '@daily-co/daily-js': path.resolve('tests/account-voice-daily.ts') } }, define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"', 'import.meta.env.VITE_CUPCAKE_MEMBER_PRIVACY': JSON.stringify(String(interviewE2E)) }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen();
 const base = server.resolvedUrls.local[0], browser = await engine.launch({ headless: true });
 let completed = 0;
 const orbOnly = process.argv.includes('--orb-only'), liveOnly = process.argv.includes('--live-control-only');
+const interviewOnly = interviewE2E || process.argv.includes('--interview-only');
 const orbScreenshots = process.env.CUPCAKE_ORB_SCREENSHOTS;
 if (orbScreenshots) mkdirSync(orbScreenshots, { recursive: true });
 const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
@@ -24,6 +26,11 @@ const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
   if (virtualClock) await page.clock.install();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + 'cupcake/account?' + query, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  if (query.includes('embedded')) {
+    const panel = page.getByRole('region', { name: 'Interview audio' });
+    await panel.getByText(/Vapi receives microphone audio/).waitFor();
+    return {context,page,panel,errors};
+  }
   const panel = page.getByRole('region', { name: 'Account live voice', exact: true });
   if (query.includes('liveControl')) {
     const controls = page.getByRole('region', { name: 'Live call controls' });
@@ -850,8 +857,225 @@ async function fullVoiceSuite() {
   }
 }
 
+// Exercise the real per-tab consent dialog, setup controller, media and account
+// receipt/readback together. Run with --interview-e2e to turn on the tab guard.
+async function interviewSetupCases(){
+  for(const path of ['quick','full','corrected','manual','cancel']){
+    const view=await open('onboarding&embedded&allowance&voiceCap=1000000',path==='manual'?320:390);
+    const {page,panel}=view;
+    const getButton=name=>page.getByRole('button',{name,exact:true});
+    const heading=name=>page.getByRole('heading',{name,exact:true}).waitFor();
+    const consent=page.getByRole('dialog',{name:'Talk and voice setup'});
+    if(path!=='quick')await getButton('Full · Up to 14').click();
+    const begin=panel.getByRole('button',{name:'Start interview'});
+    await begin.click();
+    await consent.getByRole('button',{name:'Keep off'}).click();
+    assert.equal((await counts(page)).mic,0);
+    await begin.click();
+    await consent.getByRole('button',{name:'Allow for this tab'}).click();
+    await consent.waitFor({state:'hidden'});
+    assert.equal((await counts(page)).starts,0);
+    assert.equal((await counts(page)).mic,0);
+    if(path==='cancel'){
+      await voice(page,()=>{window.voiceFixture.micMode='hold';});
+      await begin.click();
+      await wait(page,()=>window.voiceFixture.micRequests===1);
+      await getButton('Switch to tapping').click();
+      await voice(page,()=>window.voiceFixture.releaseMic());
+      await getButton('Log my meals').waitFor();
+      assert.equal((await counts(page)).starts,0);
+      await finish(view,'tap fallback while microphone permission is pending');
+      continue;
+    }
+    await begin.click();
+    await getButton('Repeat the question').waitFor();
+    await wait(page,()=>window.voiceFixture.joins.length===1);
+    const request=await voice(page,()=>window.voiceFixture.requests.find(r=>r.route==='voice/start').body);
+    assert.equal(request.purpose,'intake');
+    assert.equal(request.intakeStep,'goal');
+    assert.equal(request.max_hold_micros,1000000);
+    const turns=[
+      ['What’s one thing you want to make easier?','Log my meals'],
+      ['What food style works for you?','Balanced'],
+      ['Any foods you want me to leave out?','Dairy'],
+      ['How should I coach you, gentle, direct or practical?','Direct'],
+      ['How old are you?','35'],
+      ['How tall are you, in feet and inches or centimeters?','5 ft 11 in'],
+      ['How active are you on a typical day?','Lightly active'],
+      ['What’s your current weight, in pounds or kilos?','175 pounds'],
+      ['Would you like to lose, maintain or gain weight?','Lose'],
+      ['What’s your target weight, in pounds or kilos?','165 pounds'],
+      ['How many days a week would you like to check in?','5'],
+      ['Which meals do you want to track?','Lunch'],
+      ['What check-in time works best, morning, midday or evening?','Midday'],
+      ['Anything else you’d like to tell me about your routine?','I work nights'],
+    ];
+    const replies=path==='full'?turns:turns.slice(0,path==='quick'?3:6);
+    for(const [i,[question,value]] of replies.entries()){
+      await heading(question);
+      await page.evaluate(([q,a,proof])=>{
+        const f=window.voiceFixture;
+        f.endMessages.push({role:'assistant',message:q},{role:'user',message:proof});
+        f.utterance(q,'assistant');
+        f.utterance(a);
+      },[question,value,i===0&&path==='corrected'?'Move more often':value]);
+      if(i===0)await page.locator('.iv-reply').getByText('Log my meals',{exact:true}).waitFor();
+      if(i===5)await page.locator('.iv-tall img').waitFor();
+    }
+    if(path==='manual'){
+      await getButton('Switch to tapping').click();
+      await heading(turns[6][0]);
+      await getButton('Review or pause').click();
+    } else if(path==='corrected') await getButton('End interview').click();
+    await heading('Did I get it right?');
+    const proofGoal=path==='corrected'?'Move more often':'Log my meals';
+    await page.locator('.iv-edit').filter({hasText:proofGoal}).waitFor();
+    if(path==='corrected')await page.getByText(/speech didn’t match/).waitFor();
+    assert.equal((await counts(page)).active,0);
+    assert.equal(await voice(page,()=>window.voiceFixture.requests.filter(r=>r.body.action==='intake_save').length),0);
+    await getButton('Save my preferences').click();
+    await wait(page,()=>window.voiceFixture.verified?.status==='complete');
+    const {data,session,saved}=await voice(page,()=>{
+      const f=window.voiceFixture;
+      return {data:f.requests.filter(r=>r.body.action?.startsWith('intake_')).map(r=>r.body),
+        session:f.records()[0].session,saved:f.verified};
+    });
+    assert.deepEqual(data.map(r=>r.action),['intake_save','intake_get']);
+    assert.equal(session.state,'ended');
+    assert.equal(data[0].voiceSessionId,session.sessionId);
+    assert.equal(data[0].confirmed,true);
+    assert.equal(saved.answers.goal,proofGoal);
+    assert.equal(saved.answers.guided.heightIn,path==='quick'?undefined:71);
+    assert.deepEqual(saved.answers.foodsToAvoid,['Dairy']);
+    await finish(view,'permission → voice interview → '+path+' → reviewed receipt and readback');
+  }
+}
+
+async function interviewCases() {
+  const begin = async ({page,panel})=>{
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await wait(page,()=>!!window.voiceFixture.guide);
+  };
+  {
+    const view=await open('embedded&allowance&voiceCap=250000',320), {page,panel}=view;
+    await panel.getByText(/Up to 1 minute 15 seconds .*\$0.25/).waitFor();
+    assert.equal((await counts(page)).mic,0);
+    assert.equal(await panel.getByRole('heading',{name:/Saved voice/}).count(),0);
+    await begin(view);
+    await panel.getByRole('timer').waitFor();
+    const [request,session]=await voice(page,()=>[window.voiceFixture.requests.find(row=>row.route==='voice/start').body,window.voiceFixture.starts[0]]);
+    assert.deepEqual(request,{request_id:(await counts(page)).recovery.requestId,purpose:'intake',intakeStep:'diet',max_hold_micros:250000});
+    assert.equal(session.maxSeconds,75);
+    assert.ok(!session.webCallUrl && !session.callId);
+    const {turns,control}=await voice(page,()=>{
+      const f=window.voiceFixture;
+      const emit=(role,transcript,id)=>f.remote('app-message',{data:{type:'transcript',transcriptType:'final',role,transcript,id}});
+      f.utterance('Partial','user','partial');
+      emit('assistant','How do you like to eat?','a');
+      emit('user','Skip');
+      emit('user','Skip');
+      emit('assistant','Which foods should I leave out?','b');
+      emit('assistant','Which foods should I leave out?','b');
+      emit('user','Skip');
+      emit('assistant','How should I coach you?','c');
+      emit('user','Be direct','d');
+      emit('user','Duplicate event with other text','d');
+      f.guide('age'); f.guide('height',true); f.guide('untrusted answer');
+      f.endMessages=[{role:'user',message:'Verified response only'}];
+      return {turns:f.turns,control:f.voiceAppMessages.map(s=>JSON.parse(s))};
+    });
+    assert.deepEqual(turns.filter(x=>x.role==='user').map(x=>x.text),['Skip','Skip','Be direct']);
+    assert.equal(turns.length,6);assert.equal(new Set(turns.map(x=>x.id)).size,6);
+    assert.ok(turns.every(x=>x.sessionId===session.sessionId));
+    assert.deepEqual(control.map(x=>x.triggerResponseEnabled),[false,true]);
+    assert.ok(control.every(x=>x.message.role==='system'&&x.type==='add-message'));
+    assert.doesNotMatch(JSON.stringify(control),/untrusted|Be direct|Skip/);
+    await panel.getByRole('button',{name:'Switch to tapping'}).click();
+    await wait(page,()=>window.voiceFixture.reviews.length===1);
+    const end=await voice(page,()=>{
+      const f=window.voiceFixture;
+      f.utterance('Stale reply');
+      return {n:f.turns.length,reviews:f.reviews,exits:f.exits};
+    });
+    assert.equal(end.exits,1);assert.equal(end.n,6);
+    assert.equal(end.reviews[0].result.messages[0].message,'Verified response only');
+    assert.equal(end.reviews[0].sessionId,session.sessionId);
+    assert.equal((await counts(page)).starts,1); assert.equal((await counts(page)).active,0);
+    await finish(view,'75s interview uses its own quote, isolates control data, repeats identical answers on separate turns, ends before manual review');
+  }
+  {
+    const view=await open('embedded&allowance',390), {page,panel}=view;
+    await panel.getByText(/Up to 5 minutes .*\$1.00/).waitFor();
+    await voice(page,()=>{window.voiceFixture.quoteCap=200000;});
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await panel.getByText(/Check the updated interview/).waitFor();
+    assert.equal((await counts(page)).mic,0);
+    await voice(page,()=>{window.voiceFixture.micMode='deny';});
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await panel.getByRole('alert').waitFor();
+    assert.equal((await counts(page)).starts,0);
+    await finish(view,'Fresh interview terms require review before microphone access and denied permission never dispatches');
+  }
+  for(const query of ['allowance=empty','allowance&behavior=malformedQuote']) {
+    const view=await open('embedded&'+query), {page,panel}=view;
+    await panel.getByRole('button',{name:'Check availability'}).waitFor();
+    assert.equal(await panel.getByRole('button',{name:'Start interview'}).count(),0);
+    await panel.getByRole('button',{name:'Switch to tapping'}).click();
+    assert.equal((await counts(page)).mic,0);
+    await finish(view,'Unavailable or oversized interview quote blocks capture, keeps tapping available');
+  }
+  for(const [cap,seconds] of [[250000,75],[1000000,300]]){
+    const view=await open('embedded&allowance&voiceCap='+cap,390,{virtualClock:true}), {page,panel}=view;
+    await begin(view);
+    await panel.getByRole('timer').waitFor();
+    await voice(page,()=>{window.voiceFixture.endMessages=[{role:'user',message:'Only this call'}];});
+    await page.clock.fastForward(61000);
+    assert.equal((await counts(page)).active,1);
+    await page.clock.fastForward((seconds-60)*1000);
+    await wait(page,()=>window.voiceFixture.reviews.length===1);
+    assert.equal((await counts(page)).active,0);
+    assert.equal((await counts(page)).starts,1);
+    await finish(view,'Interview outlasts one minute, ends once at the '+seconds+'s quote and never auto-restarts');
+  }
+  {
+    const view=await open('embedded&allowance&behavior=mismatchedCall'), {page,panel}=view;
+    await begin(view);
+    await voice(page,()=>{const f=window.voiceFixture;f.endMessages=[{role:'user',message:'Other session'}];f.stop();});
+    await panel.getByText(/No verified answers yet/).waitFor();
+    assert.equal(await voice(page,()=>window.voiceFixture.reviews.length),0);
+    await finish(view,'Mismatched provider call cannot feed a setup review');
+  }
+  {
+    const view=await open('embedded&allowance'), {page}=view;
+    await begin(view);
+    await voice(page,()=>window.voiceFixture.switchOwner('B'));
+    await wait(page,()=>window.voiceFixture.activeTracks===0);
+    await voice(page,()=>window.voiceFixture.utterance('Incoming late caption'));
+    assert.equal(await voice(page,()=>window.voiceFixture.turns.length),0);
+    await finish(view,'Identity switch closes the interview and ignores late speech');
+  }
+  {
+    const view=await open('allowance'), {context,page}=view;
+    await start(view);
+    const second=await context.newPage();
+    second.setDefaultTimeout(10000);
+    await second.goto(base+'cupcake/account?embedded&allowance');
+    await second.getByText(/Another conversation needs attention/).waitFor();
+    await wait(second,()=>window.voiceFixture.requests.some(r=>r.route==='voice/recover'));
+    await voice(second,()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+    assert.equal(await voice(second,()=>window.voiceFixture.requests.some(r=>r.route==='voice/end')),false);
+    await second.close();
+    assert.equal(await voice(page,()=>window.voiceFixture.records()[0].session.state),'live');
+    await view.panel.getByRole('button',{name:'End conversation',exact:true}).click();
+    await wait(page,()=>window.voiceFixture.activeTracks===0);
+    await finish(view,'Opening or leaving an interview never ends ordinary Talk in a different tab');
+  }
+}
+
 try {
-  if (!orbOnly && !liveOnly) for (const [query, optIn, extra] of [
+  if (interviewE2E) await interviewSetupCases();
+  else if (!orbOnly && !liveOnly && !process.argv.includes('--saved-only')) await interviewCases();
+  if (!orbOnly && !liveOnly && !interviewOnly) for (const [query, optIn, extra] of [
     ['intake', false, { purpose: 'intake' }],
     ['setup', false, {}],
     ['setup', true, { includeSetup: true }],
@@ -870,10 +1094,10 @@ try {
     assert.deepEqual(sent, extra);
     await finish(view, 'Explicit Start with ' + JSON.stringify(extra));
   }
-  if (!orbOnly && !liveOnly) await savedConversationCases();
-  if (!orbOnly && !liveOnly && !process.argv.includes('--saved-only')) await fullVoiceSuite();
-  if (!orbOnly && !process.argv.includes('--saved-only')) await liveControlCases();
-  if (!process.argv.includes('--saved-only')) await voiceOrbCases();
+  if (!orbOnly && !liveOnly && !interviewOnly) await savedConversationCases();
+  if (!orbOnly && !liveOnly && !interviewOnly && !process.argv.includes('--saved-only')) await fullVoiceSuite();
+  if (!orbOnly && !interviewOnly && !process.argv.includes('--saved-only')) await liveControlCases();
+  if (!interviewOnly && !process.argv.includes('--saved-only')) await voiceOrbCases();
   console.log(`PASS ${completed} focused account-voice scenarios on ${engine.name()}. All media, accounts, transcripts and API replies simulated; no live calls, deployment or provider requests.`);
 } catch (error) {
   const page = browser.contexts().at(-1)?.pages().at(-1);

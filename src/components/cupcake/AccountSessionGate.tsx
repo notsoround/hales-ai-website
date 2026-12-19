@@ -93,7 +93,7 @@ export function AccountSessionGate({ children }: { children: (identity: AccountI
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Sign-in could not finish.'); }
     finally { setBusy(false); setPassword(''); setNewPassword(''); setRecovery(''); }
   };
-  if(invitation!==null)return <AccountInvitationEntry token={invitation} identity={session.identity} checking={session.checking} onClose={()=>setInvitation(null)}/>;
+  if(invitation!==null)return <><AccountInvitationEntry token={invitation} identity={session.identity} checking={session.checking} onClose={()=>setInvitation(null)}/>{session.identity&&aiSharing&&<AccountAiReview guard={aiSharing}/>}</>;
   if (nativeHealthConnection && (session.identity || nativeHealthConnection.error)) return <NativeHealthConnectionAuthorize key={`${session.identity?.account_id || 'unsigned'}:${session.generation}`} pending={nativeHealthConnection} identity={session.identity} appearance={brand.appearance} onClose={closeNativeRequest}/>;
   if (nativeConnection && (session.identity || nativeConnection.error)) return <NativeConnectionAuthorize key={`${session.identity?.account_id || 'unsigned'}:${session.generation}`} pending={nativeConnection} identity={session.identity} appearance={brand.appearance} onClose={closeNativeRequest}/>;
   if (session.identity) return <AccountNavCamera key={`${session.identity.account_id}:${session.generation}`}>{children(session.identity)}{aiSharing && <AccountAiReview guard={aiSharing}/>}</AccountNavCamera>;

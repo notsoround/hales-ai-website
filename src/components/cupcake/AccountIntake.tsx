@@ -1,3 +1,4 @@
+import { InterviewSetup } from './onboarding/InterviewSetup';
 import { useRef, useState } from 'react';
 import { Headphones, PencilLine } from 'lucide-react';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
@@ -34,6 +35,7 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
   onInterview: () => void; onSaved: (profile: Intake) => void; onClose: () => void;
 }) {
   const generation = useRef(sessionSnapshot().generation);
+  const [guidedVoice,setGuidedVoice]=useState(false);
   const [base, setBase] = useState(profile);
   const [editing, setEditing] = useState(!!interview || profile.status !== 'not_started');
   const [goal, setGoal] = useState(profile.answers.goal || '');
@@ -80,8 +82,12 @@ export function AccountIntake({ profile, interview, busy, onInterview, onSaved, 
       } else { setError('Save could not be confirmed. Your answers are still here. Try again.'); }
     } finally { lock.current = false; setSaving(false); }
   }
+  if(guidedVoice)return <InterviewSetup profile={base} generation={generation.current} onClose={()=>setGuidedVoice(false)} onSaved={onSaved}/>;
   return <MealDialog open heading={interview ? 'Review your interview' : 'Personal setup'} closeLabel="Close personal setup" onClose={() => { if (!saving) onClose(); }}>
     <div className="cc-intake">
+      {!interview&&!edited&&(base.status==='not_started'||(base.status==='draft'&&base.answers.guided?.step?.startsWith('iv-')))&&!conflict&&
+        <button type="button" className="cc-secondary" disabled={busy||saving} onClick={()=>setGuidedVoice(true)}>
+          <Headphones size={18}/>{base.status==='draft'?'Resume Cupcake interview':'Interview me, Cupcake'}</button>}
       {!editing ? <><h3>How would you like to start?</h3>
         <button className="cc-primary" disabled={busy} onClick={onInterview}><Headphones size={18}/> Talk it through</button>
         <p className="cc-muted">A short voice interview in the app. You review your answers before they become preferences.</p>

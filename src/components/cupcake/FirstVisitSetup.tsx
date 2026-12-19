@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, Check, ChevronDown, Footprints, HeartPulse, Moon, PhoneCall, Sparkles, Utensils } from 'lucide-react';
+import { ArrowRight, Headphones, BookOpen, Check, ChevronDown, Footprints, HeartPulse, Moon, PhoneCall, Sparkles, Utensils } from 'lucide-react';
 import { AccountRequestError, assertGeneration } from './accountSession';
 import { saveVerifiedIntake, type Intake } from './useAccountIntake';
 import { createFirstNote, saveFirstNote } from './firstNote';
@@ -9,6 +9,8 @@ import { useSetupSound } from './onboarding/Sound';
 import GuidedSetup from './onboarding/GuidedSetup';
 import { coachOpening, featured, guides, picture, reasons, targetTab, type Engagement, type Featured } from './onboarding/model';
 import './first-visit.css';
+import { InterviewSetup } from './onboarding/InterviewSetup';
+import { blank } from './onboarding/model';
 
 const goals = [
   { label:'Meals', goal:reasons.meals, icon:Utensils, prompt:'What did you last eat? I want the good stuff, right down to the sauce.', hint:'A taco on the way home…' },
@@ -32,6 +34,7 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
   const [avatar, setAvatar] = useState<Featured>(preset === 'cupcake' ? 'roxy' : 'knox');
   const [mode, setMode] = useState<Engagement>('coach');
   const [goal, setGoal] = useState('');
+  const [interview, setInterview] = useState(false);
   const [profile, setProfile] = useState<Intake>();
   const [note, setNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -44,13 +47,15 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
   const attempt = useRef<ReturnType<typeof createFirstNote>>();
   const {play, toggleButton, touchButton} = useSetupSound(true);
   const guide = guides.find(([id]) => id === avatar)!;
+  const displayGuide = guides.find(([id]) => id === profile?.answers.guided?.avatar) || guide;
   const active = goals.find(item => goal === item.goal);
   const guided = mode === 'coach' ? {avatar, engagement:mode} : {avatar, engagement:mode, engagementFor:avatar};
   const first = name.trim().split(/\s+/)[0];
   const greeting = first && first.length <= 26 && !first.includes('@') ? 'Hey, '+first+'.' : 'Hey, you.';
   const step = confirmed ? 'done' : profile ? 'note' : 'pick';
   const headline = confirmed ? 'First note saved.' : profile ? 'One quick note.' : greeting;
-  const line = confirmed ? applause[avatar][modes.findIndex(([id]) => id === mode)] :
+  const line = confirmed ? (featured(displayGuide[0]) ? applause[displayGuide[0]][modes.findIndex(([id]) => id === mode)] :
+    'There it is. One real note we can build on.') :
     profile ? (active?.prompt || 'What’s one thing worth remembering about today?') :
     avatar==='roxy' && mode==='coach' ? 'I’m in your corner. Your excuses can find their own. Pick one thing we can do today.' :
     coachOpening(guide, guided);
@@ -118,16 +123,21 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
           <div>
             <h1 ref={heading} tabIndex={-1}>{headline}</h1>
             <div aria-live="polite" aria-atomic="true">
-              <span className="fv-name">{guide[1]} · AI coach</span>
+              <span className="fv-name">{displayGuide[1]} · AI coach</span>
               <p>{line}</p>
             </div>
           </div>
           <div className="fv-portrait">
-            <img key={avatar+mode} src={picture(avatar,mode)} alt=""/>
+            <img key={displayGuide[0]+mode} src={picture(displayGuide[0],mode)} alt=""/>
             {confirmed && <span><Check size={26} strokeWidth={3} aria-hidden/></span>}
           </div>
         </div>
         {!profile ? <form aria-label="Optional personal setup" onSubmit={e=>{e.preventDefault(); void submit();}}>
+          <button type="button" className="fv-interview" disabled={saving || !!error}
+            onClick={()=>setInterview(true)}>
+            <Headphones size={21} aria-hidden/><span><b>Interview me, Cupcake</b>
+            <small>Talk it through or tap your answers</small></span><ArrowRight size={19} aria-hidden/>
+          </button>
           <fieldset disabled={saving || error==='conflict'}>
             <legend className="fv-sr">Choose your coach</legend>
             <div className="fv-guides">
@@ -197,5 +207,15 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
         </>}
       </div>
     </section>
+    {interview&&<InterviewSetup generation={generation}
+      profile={{...blank,answers:{...blank.answers,goal:goal.trim()||null,coachingStyle:guide[3],guided:{avatar}}}}
+      onClose={()=>setInterview(false)}
+      onSaved={saved=>{
+        setInterview(false);
+        if(saved.status==='draft'){onDone();return;}
+        const id=saved.answers.guided?.avatar;
+        if(featured(id))setAvatar(id);
+        setMode('coach'); setGoal(saved.answers.goal||''); setProfile(saved);
+      }}/>}
   </main>;
 }

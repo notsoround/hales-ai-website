@@ -6,8 +6,11 @@ import CupcakeStudio from '../src/components/cupcake/CupcakeStudio';
 import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { createVoiceStartIntent, type VoiceStartIntent } from '../src/components/cupcake/accountVoiceStartIntent';
 import { personalStorage, personalNamespace } from '../src/components/cupcake/personalStorage';
-import { ACCOUNT_SESSIONS } from '../src/components/cupcake/accountMode';
-import type { LiveVoiceQuoteState, VoiceConfig, VoiceMessage, VoiceSession } from '../src/components/cupcake/accountVoice';
+import { ACCOUNT_SESSIONS, aiSharing } from '../src/components/cupcake/accountMode';
+import { AccountAiReview } from '../src/components/cupcake/AccountAiControls';
+import { blank } from '../src/components/cupcake/onboarding/model';
+import type { Intake } from '../src/components/cupcake/useAccountIntake';
+import type { InterviewTurn, LiveVoiceQuoteState, VoiceConfig, VoiceMessage, VoiceSession } from '../src/components/cupcake/accountVoice';
 import type { CallReviewActivity, VoicePostCall } from '../src/components/cupcake/accountVoicePostCall';
 import '../src/index.css';
 import '../src/components/cupcake/assistant-appearance.css';
@@ -34,6 +37,9 @@ const params = new URLSearchParams(location.search);
 if (params.has('light')) document.documentElement.dataset.ccScheme = 'light';
 const maxSeconds = params.has('minute') ? 60 : 180;
 const fixture = {
+  turns: [] as InterviewTurn[], reviews: [] as VoiceSession[], starts: [] as VoiceSession[], exits:0,
+  intake:blank as Intake, verified:null as Intake|null,
+  guide: null as null | ((field:string,repeat?:boolean)=>void), stop: null as null | (()=>void),
   requests: [] as { route: string; body: Record<string, unknown>; owner: string; headers: Record<string, string>; credentials?: RequestCredentials; recovery: unknown }[],
   blocked: [] as string[], calls: [] as SyntheticCall[], joins: [] as string[], leaves: 0, destroys: 0,
   voiceAppMessages: [] as unknown[], failVoiceDelivery: false, endMessages: [] as VoiceMessage[], reviewMode: 'normal', reviewHeld: false, releaseReview: () => {},
@@ -117,6 +123,14 @@ window.fetch = async (input, init) => {
   if (headers['x-cupcake-account-context'] !== identity.account_id) return response(409, { error: 'account_context_changed' });
   fixture.requests.push({ route, body, owner: identity.account_id, headers, credentials: init?.credentials, recovery: fixture.recovery() });
   if (route === 'data') {
+    if (params.has('onboarding') && body.action==='intake_save') {
+      const proof=fixture.records().find(row=>row.owner===identity.account_id && row.session.state==='ended'
+        && row.session.purpose==='intake' && row.session.sessionId===body.voiceSessionId);
+      if(!proof || !body.confirmed || body.expectedRevision!==0 || fixture.intake.revision!==0) throw Error('Unverified or duplicate save');
+      fixture.intake={schemaVersion:1, revision:1, status:body.status as Intake['status'], answers:body.answers as Intake['answers']};
+      return response(200,{intake:fixture.intake});
+    }
+    if (params.has('onboarding') && body.action==='intake_get') return response(200,{intake:fixture.intake});
     if (body.action === 'missed_call_review_list') {
       const rows = reviewState(identity.account_id);
       if (fixture.reviewMode === 'readFails' && rows.receipt) return response(503, {error: 'synthetic_read_failed'});
@@ -172,6 +186,11 @@ window.fetch = async (input, init) => {
       fixture.releaseQuote = () => { init?.signal?.removeEventListener('abort', abort); resolve(); };
     });
     if (fixture.failQuote) return response(503, { error: 'account_voice_not_ready' });
+    if (params.has('embedded')) return response(200, {
+      available: fixture.available, intakeAvailable:true, audioFits:true, maxSeconds:60, reservedMicros:200000,
+      intakeQuote: { available:true, intakeAvailable:true, ...allowanceQuote(identity.account_id, Math.min(1000000,fixture.quoteCap)),
+        ...(fixture.behavior==='malformedQuote' ? {maxSeconds:301} : {}) },
+    });
     return response(200, { available: fixture.available, intakeAvailable: params.has('intake') || params.has('setup'), ...(allowance
       ? allowanceQuote(identity.account_id, fixture.quoteCap) : { maxSeconds, reservedMicros: params.has('minute') ? 200000 : 750000 }) });
   }
@@ -190,6 +209,7 @@ window.fetch = async (input, init) => {
       if ('startError' in quote) return response(429, { error: quote.startError });
       row = { owner: identity.account_id, requestId: String(body.request_id), session: { sessionId: rows.length ? crypto.randomUUID() : LIVE,
         state: 'live', ...quote, ...(body.purpose === 'intake' ? {purpose: 'intake' as const} : {}),
+        ...(typeof body.intakeStep==='string' ? {intakeStep:body.intakeStep} : {}),
         ...(body.includeSetup === true ? {includedSetup: true as const} : {}), createdAt: Date.now() / 1000,
         expiresAt: Date.now() / 1000 + (fixture.behavior === 'deadline' ? 1.1 : quote.maxSeconds + 30),
         webCallUrl: 'https://vapi.daily.co/synthetic-room', callId: CALL } };
@@ -230,6 +250,7 @@ window.fetch = async (input, init) => {
     row.session = ended(row.session);
     if (fixture.behavior === 'emptyResult') row.session.result = { ...row.session.result!, transcript: null, messages: [] };
     if (fixture.endMessages.length) row.session.result = { ...row.session.result!, transcript: null, messages: fixture.endMessages };
+    if (fixture.behavior==='mismatchedCall') row.session.result = {...row.session.result!,providerCallId:HIST};
     if (fixture.postCallMode === 'unverified') row.session.postCall = { version: 1, state: 'unavailable', followUpNotes: [] };
     else if (fixture.postCallMode === 'late') row.session.postCall = { version: 1, state: 'awaiting_evidence', followUpNotes: [] };
     else if (fixture.postCallMode && row.session.reviewSnapshot) {
@@ -339,5 +360,26 @@ function LiveControlPreview() {
     </div>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(params.has('liveControl')
+function InterviewPreview() {
+  const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  return <div className="cc-app" data-entry="account" data-appearance="caribbean">
+    {session.identity && <AccountLiveVoice key={session.generation} assistantName="Cupcake" active disabled={false}
+      keepMediaOnHide={false} intakeInterview embeddedInterview interviewStartField="diet"
+      onStateChange={()=>{}} onStopReady={stop=>{fixture.stop=stop;}}
+      onInterviewStart={value=>{fixture.starts.push(value);}}
+      onInterviewTurn={turn=>{fixture.turns.push(turn);}}
+      onReviewIntake={value=>{fixture.reviews.push(value);}}
+      onInterviewGuideReady={guide=>{fixture.guide=guide;}}
+      onExitInterview={()=>{fixture.exits++;}} />}
+  </div>;
+}
+const root=createRoot(document.getElementById('root')!);
+if(params.has('onboarding')){
+  const { InterviewSetup } = await import('../src/components/cupcake/onboarding/InterviewSetup');
+  if (!aiSharing) throw Error('Onboarding test requires real tab permission controls.');
+  root.render(<StrictMode>
+    <InterviewSetup profile={blank} generation={sessionSnapshot().generation} onSaved={value=>{fixture.verified=value;}} onClose={()=>{fixture.exits++;}}/>
+    <AccountAiReview guard={aiSharing}/>
+  </StrictMode>);
+} else root.render(params.has('embedded') ? <StrictMode><InterviewPreview/></StrictMode> : params.has('liveControl')
   ? <StrictMode><LiveControlPreview /></StrictMode> : <Preview />);
