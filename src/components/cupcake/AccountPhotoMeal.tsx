@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, X } from 'lucide-react';
 import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
+import { aiSharing } from './accountMode';
 import { receiptWorkspaceUrl } from './receiptNavigation';
 import { receiptDraftStore } from './accountReceiptDraft';
 import { photoDraftStore, type PhotoIntent } from './accountFoodPhotoDraft';
@@ -38,7 +39,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : '
 function validTime(value: string) { const now = Date.now(), time = Date.parse(value); return Number.isFinite(time) && time >= now - 400 * 86400000 && time <= now + 300000; }
 
 type PhotoChoice = { photo: PhotoIntent; meals: FoodHistoryMeal[] | null; course: AccountMealCourse | null };
-type PickedPrint = { file: File; kind: 'package' | 'receipt' | null };
+type PickedPrint = { file: File; kind: 'package' | 'receipt' | 'meal' | null };
 
 /** File picker only. Reuse the same review controls without starting a camera. */
 function PickedPrintReview({ photo, close, choose }: { photo: PickedPrint; close: () => void; choose: (file: File) => void }) {
@@ -362,8 +363,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     sending.current = true; setBusy(true);
     try {
       if (fromPicker && /^image\/(jpeg|png|webp)$/.test(file.type)) {
-        // Meals from the direct file picker skip the camera. Review packages and
-        // likely receipts locally before committing a meal or uploading anything.
+        // The direct picker skips the camera. Keep a local review when sharing needs approval.
         const abort = new AbortController();
         readingPrint.current = abort;
         const timeout = setTimeout(() => abort.abort(), 20_000);
@@ -375,6 +375,10 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
           active();
           if (result === 'package' || result === 'receipt' || result === null) {
             setPickedPrint({file, kind:result});
+            return;
+          }
+          if (aiSharing && !aiSharing.allowed('meals')) {
+            setPickedPrint({file, kind:'meal'});
             return;
           }
         } finally { clearTimeout(timeout); readingPrint.current = null; }

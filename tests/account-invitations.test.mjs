@@ -83,6 +83,24 @@ async function lifecycle(owner,route,body){
 async function context(viewport={width:390,height:844}){
   const context=await browser.newContext({viewport});await context.exposeFunction('syntheticCoachServer',coach);await context.exposeFunction('syntheticInvitationServer',lifecycle);
   await context.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+  await context.addInitScript(() => {
+    // Exercise real Web Audio timing and pitches without playing cues on the host.
+    // This script runs in every fixture document, including reloads and new tabs.
+    const connect = AudioNode.prototype.connect;
+    const mutedOutputs = new WeakMap();
+    AudioNode.prototype.connect = function(destination, ...ports) {
+      if (destination !== this.context.destination) return connect.call(this, destination, ...ports);
+      let silent = mutedOutputs.get(destination);
+      if (!silent) {
+        silent = this.context.createGain();
+        silent.gain.value = 0;
+        connect.call(silent, destination);
+        mutedOutputs.set(destination, silent);
+      }
+      connect.call(this, silent, ...ports);
+      return destination;
+    };
+  });
   // Playwright's private WebKit context cannot seed the unrelated legacy
   // recorder Blob in IndexedDB. Chromium retains that full isolation check.
   if (engine === webkit) await context.addInitScript(() => sessionStorage.setItem('synthetic-legacy-seeded','1'));
@@ -95,6 +113,60 @@ async function openReports(page) {
 }
 async function login(page,who){await page.getByLabel('Email',{exact:true}).fill(who+'@example.invalid');await page.getByLabel('Password',{exact:true}).fill('Synthetic password 123!');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByText('MyCupcake — Synthetic '+who.toUpperCase(),{exact:true}).first().waitFor();}
 async function safe(page){const state=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads,stored:[...Object.values(localStorage),...Object.values(sessionStorage)]}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);assert.ok(state.stored.every(value=>!value.includes('ci_'+'a'.repeat(43))&&!value.includes('ci_'+'b'.repeat(43))&&!value.includes(SELF)));for(const request of state.requests){assert.equal(request.headers['x-cupcake-key'],undefined);if(request.route.startsWith('sharing/')||request.route==='invitations/accept')assert.match(request.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(request.body.owner_id,undefined);assert.equal(request.body.account_id,undefined);}}
+const setup = page => page.getByRole('form',{name:'Optional personal setup'});
+const writes = page => page.evaluate(() => window.accountFixture.requests.filter(item => item.body.action === 'intake_save'));
+const choice = (form,name) => form.getByRole('button',{name,exact:true});
+const tone = (form,name) => choice(form.getByRole('group',{name:'Coaching tone'}), name);
+async function assertFirstVisit(page,coach) {
+  const form = setup(page);
+  await form.waitFor();
+  assert.equal(await choice(form,coach).getAttribute('aria-pressed'),'true');
+  assert.equal(await tone(form,'Coach').getAttribute('aria-pressed'),'true');
+  assert.equal(await choice(form,'Save and continue').isDisabled(),true);
+  assert.equal(await page.getByRole('region',{name:'Optional phone check-ins'}).count(),0);
+  assert.equal(await page.getByRole('dialog',{name:'Guided setup'}).count(),0);
+  assert.equal(await page.evaluate(()=>window.accountFixture.requests.some(item=>item.body.action?.startsWith('phone_'))),false);
+  assert.equal((await writes(page)).length,0);
+  return form;
+}
+async function skipNote(page) {
+  const note=page.getByRole('form',{name:'First Quick note'});
+  await choice(note,'Skip this note').click();
+  await page.getByRole('button',{name:'Go to Today'}).first().waitFor();
+  assert.equal(await note.count(),0);
+  assert.equal(await page.evaluate(()=>window.accountFixture.requests.some(item=>item.body.action==='outcome_record')),false);
+  assert.equal(await page.evaluate(()=>window.accountFixture.micRequests),0);
+}
+async function mockIntake(page,account) {
+  await page.addInitScript(account => {
+    const blank = { schemaVersion: 1, revision: 0, status: 'not_started',
+      answers: { goal: null, coachingStyle: null, dietaryPreferences: [], foodsToAvoid: [] } };
+    let saved, original;
+    window.syntheticReceiptNavigation = (owner, body) => {
+      if (owner !== account) return;
+      if (body.action === 'intake_save') {
+        const payload = JSON.stringify(body);
+        if (saved) {
+          if (payload !== original) throw Error('Duplicate write with different payload');
+          return { intake: saved, saved: true, replayed: true };
+        }
+        original = payload;
+        saved = { schemaVersion: 1, revision: 1, status: body.status, answers: body.answers };
+        return { intake: saved, saved: true, replayed: false };
+      }
+      if (body.action === 'intake_get') {
+        if (window.badRead && saved) {
+          const mismatch = window.badRead === 'tone'
+            ? { guided: { avatar: 'roxy', engagement: 'coach' } } : { goal: 'Different goal' };
+          window.badRead = false;
+          return { intake: { ...saved, answers: { ...saved.answers, ...mismatch } } };
+        }
+        return { intake: saved || blank };
+      }
+    };
+  },account);
+}
+
 async function sharedSignup(){
   const link=base+'/cupcake/account?assistant=cupcake#invite='+SELF;
   const {context:signedIn,page:member}=await context();
@@ -138,6 +210,7 @@ async function sharedSignup(){
   for (const id of ['a','b']){
     const {context:ctx,page}=await context();
     const owner=id==='a'?A:B;
+    await mockIntake(page,owner);
     await page.exposeFunction('syntheticPhoneServer',(account,body)=>{
       assert.equal(account,owner);
       assert.equal(body.action,'phone_contact_get');
@@ -188,9 +261,25 @@ async function sharedSignup(){
       await password.fill('Synthetic password 123!');
     }
     await create.click();
-    await page.getByRole('region',{name:'Optional phone check-ins'}).getByLabel('Mobile number').waitFor();
-    await page.getByRole('button',{name:'Skip for now',exact:true}).click();
-    await page.getByRole('dialog',{name:'Guided setup'}).waitFor();
+    const form=await assertFirstVisit(page,'Cupcake');
+    await choice(form,'Activity').click();
+    const save=choice(form,'Save and continue');
+    if(id==='b'){
+      await tone(form,'Partner').click();
+      assert.equal(await tone(form,'Partner').getAttribute('aria-pressed'),'true');
+      await page.evaluate(()=>{window.badRead='tone';});
+      await save.click();
+      await form.getByText(/Couldn’t verify/).waitFor();
+      assert.equal(await page.getByRole('form',{name:'First Quick note'}).count(),0);
+    }
+    await save.click();
+    await skipNote(page);
+    const posts=await writes(page);
+    assert.equal(posts.length,id==='a'?1:2);
+    assert.equal(posts[0].headers['x-cupcake-account-context'],owner);
+    assert.deepEqual(posts[0].body.answers,{goal:'Move more often',coachingStyle:'direct',dietaryPreferences:[],foodsToAvoid:[],
+      guided:id==='a'?{avatar:'roxy',engagement:'coach'}:{avatar:'roxy',engagement:'partner',engagementFor:'roxy'}});
+    if(id==='b') assert.deepEqual(posts[0].body,posts[1].body);
     assert.deepEqual(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route==='sign-in').map(r=>r.body.email)),[id+'@example.invalid']);
     await safe(page);
     await ctx.close();
@@ -217,7 +306,7 @@ async function sharedSignup(){
   await safe(stale);
   await remaining.context.close();
   assert.equal(grantCount,0);
-  console.log('PASS: private two-member link uses self-entered identities, independent phone and setup, no account linking, explicit disclosure, safe conflicts and exhaustion');
+  console.log('PASS: private two-member link uses self-entered identities, independent coach settings, explicit Partner opt-in, no account linking, explicit disclosure, safe conflicts and exhaustion');
 }
 try{
   await publicPrivacy(browser, base);
@@ -262,27 +351,7 @@ try{
 
   const wrongBrowser=await context(),wrong=wrongBrowser.page;await wrong.addInitScript(()=>localStorage.setItem('synthetic-account-server','acc_synthetic_b'));await wrong.goto(link);await wrong.getByText('Synthetic B',{exact:true}).waitFor();await wrong.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');await wrong.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();await wrong.getByRole('button',{name:'Accept invitation',exact:true}).click();await wrong.getByText('This invitation is for a different account. Sign in with the intended email.',{exact:true}).waitFor();assert.equal(new URL(wrong.url()).hash,'');assert.equal(grantCount,3);await safe(wrong);
   async function register(fresh) {
-    await fresh.addInitScript(() => {
-      const blank = { schemaVersion: 1, revision: 0, status: 'not_started',
-        answers: { goal: null, coachingStyle: null, dietaryPreferences: [], foodsToAvoid: [] } };
-      let saved, id;
-      window.syntheticReceiptNavigation = (owner, body) => {
-        if (owner !== 'acc_synthetic_b') return;
-        if (body.action === 'intake_save') {
-          if (id && body.requestId !== id) throw Error('Duplicate write');
-          id = body.requestId;
-          saved = { schemaVersion: 1, revision: 1, status: body.status, answers: body.answers };
-          return { intake: saved, saved: true };
-        }
-        if (body.action === 'intake_get') {
-          if (window.badRead && saved) {
-            window.badRead = false;
-            return { intake: { ...saved, answers: { ...saved.answers, goal: 'Different goal' } } };
-          }
-          return { intake: saved || blank };
-        }
-      };
-    });
+    await mockIntake(fresh,B);
     await fresh.goto(base+'/cupcake/account?strict=1#invite='+NEW);
     await fresh.getByLabel('Invited email',{exact:true}).fill('b@example.invalid');
     await fresh.getByLabel('Your name',{exact:true}).fill('My chosen name');
@@ -318,9 +387,50 @@ try{
   await fresh.getByText('Free pilot access. No payment method needed.').waitFor();
   await fresh.evaluate(()=>{window.accountFixture.failSignIn=true;});await fresh.getByRole('button',{name:'Create account and accept',exact:true}).click();
   await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).waitFor();assert.equal(await fresh.getByRole('heading',{name:'You’re connected',exact:true}).count(),0);assert.equal(await fresh.getByRole('button',{name:'Create account and accept',exact:true}).count(),0);assert.equal(await fresh.getByLabel('Your password',{exact:true}).inputValue(),'');assert.equal(await fresh.getByLabel('Created account email',{exact:true}).inputValue(),'b@example.invalid');await fresh.getByText(/If you need recovery, leave this invitation/).waitFor();
-  await fresh.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).click();await fresh.getByRole('heading',{name:'You’re connected',exact:true}).waitFor();
+  await fresh.getByLabel('Your password',{exact:true}).fill('Synthetic password 123!');
+  await fresh.getByRole('button',{name:'Sign in to my Cupcake',exact:true}).click();
+  const interview=await assertFirstVisit(fresh,'Matthieu');
   const signupRequests=await fresh.evaluate(()=>window.accountFixture.requests);assert.equal(signupRequests.filter(item=>item.route==='invitations/redeem').length,1);assert.equal(signupRequests.filter(item=>item.route==='sign-in').length,2);await safe(fresh);
   console.log('PASS: confirmed signup with failed sign-in clears password, offers sign-in/recovery and retries sign-in without redeeming again');
+  const save = choice(interview,'Save and continue');
+  await tone(interview,'Flirty').click();
+  assert.equal(await tone(interview,'Flirty').getAttribute('aria-pressed'),'true');
+  await choice(interview,'Jade').click();
+  assert.equal(await choice(interview,'Jade').getAttribute('aria-pressed'),'true');
+  assert.equal(await tone(interview,'Coach').getAttribute('aria-pressed'),'true');
+  await choice(interview,'Activity').click();
+  assert.equal(await save.isEnabled(),true);
+  assert.equal(await interview.getByLabel('Your goal',{exact:true}).inputValue(),'Move more often');
+  assert.equal((await writes(fresh)).length, 0);
+  for (const width of [320,390,1280]) {
+    await fresh.setViewportSize({width,height:width===320?640:844});
+    await fresh.evaluate(() => document.fonts.ready);
+    assert.equal(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const undersized = await interview.locator('button').evaluateAll(nodes => nodes
+      .filter(n => n.clientWidth < 44 || n.clientHeight < 44)
+      .map(n => [n.getAttribute('aria-label') || n.innerText, n.clientWidth, n.clientHeight]));
+    assert.deepEqual(undersized,[],`First-visit buttons at ${width}px`);
+    await fresh.screenshot({path:'/tmp/cupcake-invitation-evidence/first-visit-'+engine.name()+'-'+width+'.png', animations:'disabled', fullPage:true});
+  }
+  await interview.getByLabel('Your goal').fill('Walk with my dog');
+  await fresh.evaluate(() => {window.badRead = true;});
+  await save.click();
+  await interview.getByRole('alert').filter({hasText:/Couldn’t verify/}).waitFor();
+  assert.equal(await interview.getByLabel('Your goal').inputValue(), 'Walk with my dog');
+  await save.click();
+  await skipNote(fresh);
+  const posts = await writes(fresh);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].body.requestId, posts[1].body.requestId);
+  assert.ok(posts.every(({headers,body}) => headers['x-cupcake-account-context'] === B
+    && body.schemaVersion === 1 && body.expectedRevision === 0 && body.status === 'complete' && body.confirmed === true && !('voiceSessionId' in body)));
+  assert.match(posts[0].body.requestId,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.deepEqual(posts[0].body.answers, {goal:'Walk with my dog',coachingStyle:'gentle',dietaryPreferences:[],foodsToAvoid:[],
+    guided:{avatar:'jade',engagement:'coach'}});
+  assert.equal(await fresh.evaluate(() => window.accountFixture.micRequests), 0);
+  assert.equal(grantCount,3);
+  const settings = await openAccountSettings(fresh);
+  await settings.getByText('Phone check-ins',{exact:true}).click();
   const contact=fresh.getByRole('region',{name:'Optional phone check-ins'});
   const phoneButton=name=>contact.getByRole('button',{name,exact:true});
   const field=contact.getByLabel('Mobile number',{exact:true});
@@ -346,46 +456,7 @@ try{
   await contact.getByText('Verification pending').waitFor();
   await contact.getByText('Private verification details').click();
   await contact.getByText(B,{exact:true}).waitFor();
-  await phoneButton('Continue to setup').click();
-  console.log('PASS: free invite signup, separate masked phone save and explicit approval before independent verification');
-  const setup = page => page.getByRole('form', {name:'Optional personal setup'});
-  const writes = page => page.evaluate(() => window.accountFixture.requests.filter(item => item.body.action === 'intake_save'));
-  await fresh.getByRole('dialog',{name:'Guided setup'}).getByRole('button',{name:'Quick setup'}).click();
-  const interview = setup(fresh);
-  await interview.waitFor();
-  const save = interview.getByRole('button', {name:'Save and continue'});
-  assert.equal(await save.isDisabled(), true);
-  assert.equal(await interview.locator('[aria-pressed=true]').count(), 0);
-  await interview.getByRole('button', {name:'Activity'}).click();
-  assert.equal(await interview.getByLabel('Your goal').inputValue(), 'Move more often');
-  await interview.getByRole('button', {name:'Gentle'}).click();
-  await interview.getByText(/Nice work/).waitFor();
-  assert.equal((await writes(fresh)).length, 0);
-  for (const width of [320,390,1280]) {
-    await fresh.setViewportSize({width,height:width===320?640:844});
-    await fresh.evaluate(() => document.fonts.ready);
-    assert.equal(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    assert.equal(await interview.locator('button').evaluateAll(nodes => nodes.every(n => n.clientWidth >= 44 && n.clientHeight >= 44)), true);
-    await fresh.screenshot({path:'/tmp/cupcake-invitation-evidence/first-visit-'+engine.name()+'-'+width+'.png', animations:'disabled', fullPage:true});
-  }
-  await interview.getByLabel('Your goal').fill('Walk with my dog');
-  await fresh.evaluate(() => {window.badRead = true;});
-  await save.click();
-  await interview.getByRole('alert').getByText(/Couldn’t verify/).waitFor();
-  assert.equal(await interview.getByLabel('Your goal').inputValue(), 'Walk with my dog');
-  await save.click();
-  await fresh.getByRole('button',{name:'Go to Today'}).first().waitFor();
-  const posts = await writes(fresh);
-  assert.equal(posts.length, 2);
-  assert.equal(posts[0].body.requestId, posts[1].body.requestId);
-  assert.ok(posts.every(({headers,body}) => headers['x-cupcake-account-context'] === B
-    && body.expectedRevision === 0 && body.status === 'complete' && body.confirmed === true && !('voiceSessionId' in body)));
-  assert.deepEqual(posts[0].body.answers, {goal:'Walk with my dog',coachingStyle:'gentle',dietaryPreferences:[],foodsToAvoid:[]});
-  assert.equal(await fresh.evaluate(() => window.accountFixture.micRequests), 0);
-  assert.equal(grantCount,3);
-  const settings = await openAccountSettings(fresh);
-  await settings.getByText('Phone check-ins',{exact:true}).click();
-  await contact.getByText('Verification pending').waitFor();
+  console.log('PASS: phone opt-in lives in Settings with separate number save and approval before independent verification');
   await phoneButton('Change number').click();
   await field.fill('+12025550124');
   conflict=true;
@@ -432,15 +503,14 @@ try{
     const {context:ctx,page}=await context();
     await register(page);
     await page.getByRole('button',{name:'Create account and accept',exact:true}).click();
-    await page.getByText(/Phone settings are unavailable/).waitFor();
-    await page.getByRole('button',{name:'Skip for now',exact:true}).click();
-    assert.ok(await page.evaluate(()=>window.accountFixture.requests.every(item=>!(item.body.action?.startsWith('phone_contact_')||item.body.action==='phone_call_consent')||item.body.action==='phone_contact_get')));
-    await page.getByRole('dialog',{name:'Guided setup'}).getByRole('button',{name:'Quick setup'}).click();
+    await assertFirstVisit(page,'Matthieu');
     await setup(page).getByRole('button',{name:'Meals'}).click();
     if (mode==='skip') await setup(page).getByRole('button',{name:'Skip for now'}).click();
     else await page.reload();
     await page.getByRole('button',{name:'Go to Today'}).first().waitFor();
     assert.equal(await setup(page).count(),0);
+    assert.equal(await page.getByRole('form',{name:'First Quick note'}).count(),0);
+    assert.ok(await page.evaluate(()=>window.accountFixture.requests.every(item=>!item.body.action?.startsWith('phone_') || item.body.action==='phone_contact_get')));
     assert.equal((await writes(page)).length,0);
     assert.equal(await page.evaluate(() => window.accountFixture.micRequests),0);
     assert.equal(grantCount,3);

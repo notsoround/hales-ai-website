@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Check, Clock3, PhoneCall, ShieldCheck } from 'lucide-react';
+import { Check, Clock3, ShieldCheck } from 'lucide-react';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { SettingsGroup } from './CupcakeSettings';
-import { FirstVisitIPhone } from './AccountInstallInstructions';
 import './phone-contact.css';
 
 const VERSION = 'cupcake-phone-v1';
@@ -38,7 +37,7 @@ export function PhoneContactSettings({generation,closeRequest}:{generation:numbe
 }
 
 const invalid = 'Include + and your country code, followed by your number. Use 8 to 15 digits in all.';
-export function PhoneContact({generation,onContinue}:{generation:number;onContinue?:()=>void}) {
+export function PhoneContact({generation}:{generation:number}) {
   const [contact, setContact] = useState<Contact|null>(null);
   const [phone, setPhone] = useState('');
   const [edit, setEdit] = useState(false);
@@ -109,13 +108,7 @@ export function PhoneContact({generation,onContinue}:{generation:number;onContin
   }
   const hasNumber = !!contact?.maskedPhone;
   const session = sessionSnapshot();
-  const pendingChoice = !!phone.trim() || consent;
-  return <section className="cc-phone" aria-label="Optional phone check-ins" data-first={onContinue ? '' : undefined}>
-    {onContinue && <FirstVisitIPhone/>}
-    {onContinue && <div className="cc-phone-intro">
-      <span className="cc-phone-hero"><PhoneCall aria-hidden="true" size={27}/></span>
-      <div><span>Optional</span><h2>Want a phone check-in?</h2></div>
-    </div>}
+  return <section className="cc-phone" aria-label="Optional phone check-ins">
     <p>You can use Talk in the app without a phone number. Phone calls need your separate approval and an independent check that the number is yours.</p>
     {contact ? <>
       {hasNumber && <div className="cc-phone-number">
@@ -170,9 +163,5 @@ export function PhoneContact({generation,onContinue}:{generation:number;onContin
     {error && <p role="alert">{error}</p>}
     {error && !contact && <button className="cc-secondary" type="button" onClick={()=>setRefresh(n=>n+1)}>Reload phone settings</button>}
     <div role="status">{writing?'Saving…':notice}</div>
-    {onContinue && <>
-      <button type="button" className={pendingChoice ? "cc-secondary" : "cc-primary"} disabled={writing} onClick={onContinue}>{pendingChoice ? 'Continue without saving' : hasNumber?'Continue to setup':'Skip for now'}</button>
-      <p className="cc-phone-later">Manage this anytime in Settings → Phone check-ins.</p>
-    </>}
   </section>;
 }

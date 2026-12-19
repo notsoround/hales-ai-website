@@ -3,9 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import './pilot-join.css';
 import { accountControl, accountInvitation, acceptAccountInvitation, AccountRequestError, sessionSnapshot, signIn, type AccountIdentity } from './accountSession';
-import GuidedSetup from './onboarding/GuidedSetup';
-import { targetTab } from './onboarding/model';
-import { PhoneContact } from './PhoneContact';
 import { FirstVisitSetup } from './FirstVisitSetup';
 import { TestFlightHandoff } from './TestFlightHandoff';
 
@@ -22,8 +19,6 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const [createdEmail,setCreatedEmail]=useState<string|null>(null);
   const [recovery,setRecovery]=useState<'unconfirmed'|'full'|'unavailable'|null>(null);
   const [newSession,setNewSession]=useState<number|null>(null);
-  const [quick,setQuick]=useState(false);
-  const [phoneDone,setPhoneDone]=useState(false);
   const [reveal,setReveal]=useState(false);
   const selfSignup=preview?.invitation.self_signup===true;
   const firstVisit=complete && newSession!==null && newSession===sessionSnapshot().generation
@@ -114,6 +109,10 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
       </section>
     </main>;
   }
+  if(firstVisit){
+    return <FirstVisitSetup key={newSession} generation={newSession} name={identity.name}
+      preset={persona || preview?.invitation.persona || 'cupcake'} onDone={onClose}/>;
+  }
   if(preview&&selfSignup&&!complete&&!createdEmail){
     const {coach_name:coach,persona:preset,expires_at:expires}=preview.invitation;
     const guide=preset==='cupcake'?'Cupcake':'Matthieu';
@@ -128,6 +127,9 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
           </div>
           <div className="cc-join-portrait"><img src={'/cupcake-setup/'+portrait+'.webp'} alt="" /></div>
         </header>
+        {!identity && <p className="cc-join-line">{preset==='cupcake'
+          ? '“I’m Cupcake. Big fan of you. Deeply suspicious of ‘I’ll start Monday.’”'
+          : '“I’m Matthieu. Give me one honest minute. We’ll make it count.”'}</p>}
         {identity ? <>
           <p>You’re already signed in. This invitation is for new accounts. Your account hasn’t changed.</p>
           <button className="cc-primary" disabled={busy} onClick={onClose}>Open my Cupcake</button>
@@ -176,14 +178,10 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
       </section>
     </main>;
   }
-  return <main className="cc-app cc-account-gate" data-appearance={(persona||preview?.invitation.persona)==='matthieu'?'rose':'caribbean'}><section className="cc-unlock cc-invitation-entry" data-first-visit={firstVisit || undefined} aria-label="Pilot invitation">
+  return <main className="cc-app cc-account-gate" data-appearance={(persona||preview?.invitation.persona)==='matthieu'?'rose':'caribbean'}><section className="cc-unlock cc-invitation-entry" aria-label="Pilot invitation">
     <span className="cc-eyebrow">INVITATION ONLY · ADULT PILOT</span>
     <h1 ref={heading} tabIndex={-1}>{complete?'You’re connected':'Your Cupcake invitation'}</h1>
-    {firstVisit ? (!phoneDone ? <PhoneContact generation={newSession} onContinue={()=>setPhoneDone(true)}/> : quick ? <FirstVisitSetup generation={newSession} onDone={onClose}/> :
-      <GuidedSetup generation={newSession} onQuick={()=>setQuick(true)} onDone={action=>{
-        if(action) window.history.replaceState(history.state,'','/cupcake/account?tab='+targetTab[action]);
-        onClose();
-      }}/>) : complete?<><p>Your personal Cupcake is yours. Accepting this invitation did not share any health report or meal photos.</p><p>Open Reports → Sharing controls whenever you want to authorize a specific report, choose an expiry or revoke access.</p><button className="cc-primary" onClick={onClose}>Open my Cupcake</button></>:
+    {complete?<><p>Your personal Cupcake is yours. Accepting this invitation did not share any health report or meal photos.</p><p>Open Reports → Sharing controls whenever you want to authorize a specific report, choose an expiry or revoke access.</p><button className="cc-primary" onClick={onClose}>Open my Cupcake</button></>:
       <>{(checking||loading)&&<p role="status">Checking invitation…</p>}{preview&&<>
         <p>Free pilot access. No payment method needed.</p>
         {!selfSignup&&<>

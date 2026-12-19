@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Smartphone, HeartPulse, Droplet, Landmark } from 'lucide-react';
 import { HealthUploadCheck } from '../NativeHealthControls';
 import { AccountBankConnection } from '../AccountBankConnection';
+import { useCGMSupported } from '../accountCGMVisibility';
 import { AndroidInstallInstructions } from '../AccountInstallInstructions';
 import { isInstalledApp } from '../accountInstall';
 import { detectPlatform, isNativeIPhone, type DeviceChoice } from '../accountDeviceChoice';
@@ -41,6 +42,7 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
 }) {
   const [browserPlatform] = useState(detectPlatform);
   const native = isNativeIPhone();
+  const cgmSupported = useCGMSupported();
   const [narrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const platform = native || choice === 'auto' ? browserPlatform : choice;
   const androidFirst = platform === 'android';
@@ -64,11 +66,13 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
   const installIphone: Row = { key: 'install-ios', icon: <Smartphone size={18} aria-hidden="true" />, title: 'iPhone Home Screen', note: 'Add from Safari', detail: iphoneInstall };
   const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · sleep, heart rate, steps and weight',
     detail: <IPhoneHealthSetup onIPhone={browserPlatform === 'ios'} exporter={appleHealth}/> };
-  const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · sleep, heart rate and steps',
-    detail: <><p className="nx-connect-note">In the Cupcake Android preview, open Health Connect and choose what to share.</p><HealthUploadCheck source="android_health_connect"/></> };
+  const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · sleep, heart rate, steps and weight',
+    detail: <><p className="nx-connect-note">In Cupcake by Hales on Android, open Sign in &amp; Health Connect and choose what to share.</p><HealthUploadCheck source="android_health_connect"/></> };
   const cgm: Row = { key: 'cgm', icon: <Droplet size={18} aria-hidden="true" />, title: 'Libre glucose sensor', note: 'Shown on Today when connected', detail: <p className="nx-connect-note">Your latest saved sensor reading appears on Today. Manual readings always work alongside it.</p> };
   const bank: Row = { key: 'bank', icon: <Landmark size={18} aria-hidden="true" />, title: 'Bank connection', note: 'Connect transactions for receipt matching', detail: <AccountBankConnection/> };
-  const rows = native ? [health, cgm, bank] : androidFirst ? [installAndroid, android, installIphone, health, cgm, bank] : [installIphone, health, installAndroid, android, cgm, bank];
+  const rows = native ? [health] : androidFirst ? [installAndroid, android, installIphone, health] : [installIphone, health, installAndroid, android];
+  if (cgmSupported) rows.push(cgm);
+  rows.push(bank);
   return <section className="nx-connect" aria-label="Connections">
     {!native && <div className="nx-device-choice">
       <label htmlFor="account-setup-device">Phone setup instructions</label>

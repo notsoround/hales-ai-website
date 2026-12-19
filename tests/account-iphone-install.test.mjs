@@ -88,11 +88,11 @@ async function safe(page){
   await noCredentialSaved(page);
 }
 const nativeUA=profiles['iPhone 13'].userAgent.replace(/Version\/.*/,'Mobile/15E148 CupcakeNative/0.6.0');
-async function invitationOnIPhone(mode) {
+async function firstVisitOnMobile(mode) {
   const ua = profiles['iPhone 13'].userAgent;
   const context=await browser.newContext({
     viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
-    userAgent:mode==='native' ? nativeUA : mode==='embedded' ? ua.replace(/Version\/.*/,'Mobile/15E148') : ua,
+    userAgent:mode==='android' ? profiles['Pixel 7'].userAgent : mode==='native' ? nativeUA : mode==='embedded' ? ua.replace(/Version\/.*/,'Mobile/15E148') : ua,
   });
   try {
     await context.route('**/*',route=>{
@@ -112,13 +112,47 @@ async function invitationOnIPhone(mode) {
       assert.equal(route,'invitations/redeem');
       return ok({relationship:{id:'example',status:'active'},sign_in_required:true});
     });
+    let profile, entry, reads=0, writes=0, phoneCalls=0;
+    await context.exposeFunction('syntheticFirstVisit', (owner,body)=>{
+      assert.equal(owner,'acc_synthetic_b');
+      if(body.action==='intake_save') {
+        assert.equal(body.expectedRevision,0);
+        assert.equal(body.answers.guided.avatar,'roxy');
+        assert.equal(body.answers.guided.engagement,'coach');
+        profile={schemaVersion:1,revision:1,status:body.status,answers:body.answers};
+        return ok({intake:profile});
+      }
+      if(body.action==='intake_get')return ok({intake:profile});
+      if(body.action==='outcome_record') {
+        writes++;
+        if(entry)assert.deepEqual(body,entry);
+        entry=body;
+        if(mode==='native')return {status:503,value:{ok:false,error:'uncertain'}};
+        return ok({entry,replayed:writes>1,libraryIndexed:false});
+      }
+      assert.equal(body.action,'outcome_get');
+      assert.equal(body.id,entry.id);
+      reads++;
+      if(mode==='android'&&reads===1)return ok({found:true,entry:{...entry,note:'Different entry'}});
+      return ok({found:true,entry});
+    });
     await context.exposeFunction('syntheticPhoneServer', (owner,body)=>{
+      phoneCalls++;
       assert.equal(owner,'acc_synthetic_b');
       assert.equal(body.action,'phone_contact_get');
       return ok({contact:{revision:0,maskedPhone:null,approved:false,approvedAt:null,revokedAt:null,
         verifiedAt:null,eligible:false,consentVersion:'cupcake-phone-v1'}});
     });
     await context.addInitScript(mode=>{
+      window.syntheticDisplayName='Sam Example';
+      // Exercise feedback without routing the test sounds to the computer.
+      if(window.AudioNode){
+        const connect=AudioNode.prototype.connect;
+        AudioNode.prototype.connect=function(destination,...ports){
+          if(destination===this.context.destination)return destination;
+          return connect.call(this,destination,...ports);
+        };
+      }
       sessionStorage.setItem('synthetic-legacy-seeded','1');
       Object.defineProperty(navigator,'standalone',{value:mode==='installed'});
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
@@ -130,22 +164,71 @@ async function invitationOnIPhone(mode) {
     page.setDefaultTimeout(12000);
     const clean=base+'/cupcake/account?assistant=cupcake';
     await page.goto(clean+(mode==='extra'?'&tracking=ignore':'')+'#invite='+token);
+    if(['native','android'].includes(mode)){
+      await page.getByText(/Big fan of you/).waitFor();
+      if(process.env.CUPCAKE_IPHONE_EVIDENCE){
+        await page.locator('.cc-join-portrait img').evaluate(img=>img.decode());
+        await page.screenshot({path:path.join(process.env.CUPCAKE_IPHONE_EVIDENCE,mode+'-invite.png'),animations:'disabled',fullPage:true});
+      }
+    }
     await page.getByLabel(shared?'Your email':'Invited email',{exact:true}).fill('b@example.invalid');
     assert.equal(new URL(page.url()).hash,'');
-    await page.getByLabel('Your name',{exact:true}).fill('My name');
+    await page.getByLabel('Your name',{exact:true}).fill('Sam');
     await page.getByLabel(shared?'Password':'Choose your own password',{exact:true}).fill('Synthetic password 123!');
     if(!shared)await page.getByLabel('Confirm assistant preset',{exact:true}).selectOption('cupcake');
     await page.getByLabel('I am 18 or older and accept this pilot disclosure.',{exact:true}).check();
     await page.getByRole('button',{name:shared?'Create free account':'Create account and accept',exact:true}).click();
-    await page.getByLabel('Mobile number',{exact:true}).waitFor();
+    const shot=async phase=>{
+      if (!process.env.CUPCAKE_IPHONE_EVIDENCE||!['native','android'].includes(mode))return;
+      await page.evaluate(()=>Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{}))));
+      await page.screenshot({path:path.join(process.env.CUPCAKE_IPHONE_EVIDENCE,mode+'-'+phase+'.png'),animations:'disabled',fullPage:true});
+    };
+    await page.getByRole('form',{name:'Optional personal setup'}).waitFor();
+    await page.getByRole('heading',{name:'Hey, Sam.',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Cupcake',exact:true}).getAttribute('aria-pressed'),'true');
+    await page.getByRole('button',{name:'Activity',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Skip for now'}).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),true);
+    await shot('coach');
+    await page.getByRole('button',{name:'Save and continue'}).click();
+    await page.getByLabel('Your Quick note').fill('Walked my dog after dinner.');
+    assert.equal(await page.locator('.fv-extras').count(),0);
+    await shot('note');
+    await page.getByRole('button',{name:'Save my first note'}).click();
+    if(mode==='android'){
+      await page.getByRole('alert').filter({hasText:'Couldn’t verify this note'}).waitFor();
+      assert.equal(await page.locator('.fv-receipt, .fv-extras').count(),0);
+      assert.equal(await page.getByLabel('Your Quick note').isEditable(),false);
+      await page.getByRole('button',{name:'Retry same note'}).click();
+    }
+    await page.getByRole('heading',{name:'First note saved.',exact:true}).waitFor();
+    assert.equal(writes,mode==='android'?2:1);
+    assert.equal(reads,writes);
+    assert.equal(entry.note,'Walked my dog after dinner.');
+    assert.equal(entry.outcome,'unscored');
+    assert.equal(phoneCalls,0);
+    assert.equal(await page.getByLabel('Mobile number',{exact:true}).count(),0);
+    assert.equal(await page.evaluate(()=>window.accountFixture.requests.some(r=>r.route.startsWith('health/')||r.route.startsWith('native/health/'))),false);
+    await shot('saved');
+    await page.locator('.fv-extras summary').filter({hasText:'Phone check-ins'}).click();
+    await page.getByText(/Calls require separate permission/).waitFor();
+    await page.locator('.fv-extras summary').filter({hasText:'Phone check-ins'}).click();
+    if(mode==='android'){
+      const panel=page.locator('details').filter({hasText:'Optional Android connection'});
+      await panel.locator('summary').click();
+      assert.match(await panel.innerText(),/Sign in & Health Connect/);
+      assert.equal(await page.getByText('Apple Health',{exact:true}).count(),0);
+      assert.equal(phoneCalls,0);
+      await page.getByRole('button',{name:'Open Today',exact:true}).click();
+      await page.getByRole('navigation',{name:'Cupcake',exact:true}).waitFor();
+      return;
+    }
     assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/cupcake-mascot-v1-touch-180.png');
     assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'),'/cupcake-account.webmanifest');
     assert.equal(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute('content'),'Cupcake');
-    const panel=page.locator('.cc-iphone-first');
+    const panel=page.locator('.cc-iphone-first').first();
     await panel.locator('summary').waitFor();
     if (mode==='safari') {
       assert.equal(page.url(),clean);
-      assert.equal(await page.getByRole('button',{name:'Skip for now'}).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),true);
       if(process.env.CUPCAKE_IPHONE_EVIDENCE)await page.screenshot({path:path.join(process.env.CUPCAKE_IPHONE_EVIDENCE,'iphone-first.png'),animations:'disabled',fullPage:true});
     }
     const count=await page.evaluate(()=>window.accountFixture.requests.length);
@@ -170,14 +253,14 @@ async function invitationOnIPhone(mode) {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.equal(await page.evaluate(()=>window.accountFixture.requests.length),count);
     await panel.locator('summary').click();
-    await page.getByRole('button',{name:'Skip for now',exact:true}).click();
+    await page.getByRole('button',{name:'Personalize my full plan',exact:true}).click();
     await page.getByRole('dialog',{name:'Guided setup'}).waitFor();
   } finally { await context.close(); }
 }
 
 try{
-  for (const mode of ['safari','embedded','installed','extra','native']) await invitationOnIPhone(mode);
-  console.log('PASS: five iPhone signup contexts preserve clean install metadata, opt-in Health guidance and independent skip');
+  for (const mode of ['native','android','safari','embedded','installed','extra']) await firstVisitOnMobile(mode);
+  console.log('PASS: five iPhone signup contexts and Android verify coach, diary readback, retry safety and optional setup');
   const native=await open('/cupcake/account?assistant=cupcake',{userAgent:nativeUA,viewport:{width:320,height:700}});
   await login(native.page);
   await openAccountSettings(native.page);

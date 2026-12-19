@@ -56,8 +56,8 @@ async function check(mode) {
     await context.exposeFunction('syntheticInvitationServer', (_owner, route, body) => {
       assert.equal(route,'invitations/preview');
       assert.deepEqual(body,{invite_token:token});
-      if (['spent','conflict'].includes(mode))
-        return {status:409,value:{ok:false,error:mode === 'spent' ? 'invitation_unavailable' : 'invitation_conflict'}};
+      if (mode === 'spent') return {status:404,value:{ok:false,error:'invitation_unavailable'}};
+      if (mode === 'conflict') return {status:409,value:{ok:false,error:'invitation_conflict'}};
       const shared = mode !== 'personal';
       const seconds = mode === 'expired' ? -1 : mode === 'expiring' ? 2 : 120;
       return {status:200,value:{ok:true,
@@ -82,7 +82,15 @@ async function check(mode) {
     const email = page.getByLabel('Your email',{exact:true});
     if (mode === 'signed-in') await page.getByRole('button',{name:'Open my Cupcake'}).waitFor();
     else if (mode === 'personal') await page.getByLabel('Invited email').waitFor();
-    else if (['expired','spent','conflict'].includes(mode)) await page.getByRole('alert').waitFor();
+    else if (mode === 'spent') {
+      // A consumed invitation opens signup recovery instead of an inline alert.
+      const heading = page.getByRole('heading',{name:'This invitation is unavailable',exact:true});
+      await heading.waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches('h1[aria-describedby="cc-signup-help"]'));
+      assert.equal(await page.locator('form').count(),0);
+      await page.getByRole('button',{name:'Go to Cupcake sign-in'}).click();
+      await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+    } else if (['expired','conflict'].includes(mode)) await page.getByRole('alert').waitFor();
     else if (['active','denied','expiring'].includes(mode)) {
       await flight.waitFor();
       assert.equal(await email.count(),0);
