@@ -7,10 +7,9 @@ import { FirstVisitIPhone } from './AccountInstallInstructions';
 import { detectPlatform } from './accountDeviceChoice';
 import { useSetupSound } from './onboarding/Sound';
 import GuidedSetup from './onboarding/GuidedSetup';
-import { coachOpening, featured, guides, picture, reasons, targetTab, type Engagement, type Featured } from './onboarding/model';
+import { blank, coachOpening, engagementMode, featured, guides, modeLabels, picture, reasons, targetTab, type Engagement, type Featured } from './onboarding/model';
 import './first-visit.css';
 import { InterviewSetup } from './onboarding/InterviewSetup';
-import { blank } from './onboarding/model';
 
 const goals = [
   { label:'Meals', goal:reasons.meals, icon:Utensils, prompt:'What did you last eat? I want the good stuff, right down to the sauce.', hint:'A taco on the way home…' },
@@ -35,6 +34,8 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
   const [mode, setMode] = useState<Engagement>('coach');
   const [goal, setGoal] = useState('');
   const [interview, setInterview] = useState(false);
+  const [interviewSaved, setInterviewSaved] = useState(false);
+  const [choosingTone, setChoosingTone] = useState(false);
   const [profile, setProfile] = useState<Intake>();
   const [note, setNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -48,6 +49,7 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
   const {play, toggleButton, touchButton} = useSetupSound(true);
   const guide = guides.find(([id]) => id === avatar)!;
   const displayGuide = guides.find(([id]) => id === profile?.answers.guided?.avatar) || guide;
+  const currentTone = featured(displayGuide[0]) ? modeLabels(displayGuide[0])[mode] : 'Coach';
   const active = goals.find(item => goal === item.goal);
   const guided = mode === 'coach' ? {avatar, engagement:mode} : {avatar, engagement:mode, engagementFor:avatar};
   const first = name.trim().split(/\s+/)[0];
@@ -174,6 +176,13 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
           </button>
           <button type="button" className="fv-skip" disabled={saving} onClick={onDone}>{error?'Open my Cupcake':'Skip for now'}</button>
         </form> : !confirmed ? <form aria-label="First Quick note" onSubmit={e=>{e.preventDefault();void submit();}}>
+          {interviewSaved && <button type="button" className="fv-coach-tone" disabled={saving || !!attempt.current}
+            onClick={()=>setChoosingTone(true)}>
+            <Sparkles size={19} aria-hidden/>
+            <span><strong>Choose coach &amp; tone</strong>
+              <small>{displayGuide[1]} · {currentTone} · Optional</small>
+            </span><ArrowRight size={17} aria-hidden/>
+          </button>}
           <label htmlFor="fv-note">Your Quick note</label>
           <textarea id="fv-note" autoComplete="off" rows={4} maxLength={500} value={note}
             placeholder={active?.hint || 'One thing I did for myself today…'} readOnly={saving||!!attempt.current}
@@ -215,7 +224,17 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
         if(saved.status==='draft'){onDone();return;}
         const id=saved.answers.guided?.avatar;
         if(featured(id))setAvatar(id);
+        setInterviewSaved(true);
         setMode('coach'); setGoal(saved.answers.goal||''); setProfile(saved);
+      }}/>}
+    {choosingTone && profile && <GuidedSetup profile={profile} generation={generation} coachOnly startWithTone
+      onDone={(_,saved)=>{
+        setChoosingTone(false);
+        if(!saved)return;
+        const id=saved.answers.guided?.avatar;
+        setAvatar(featured(id)?id:preset==='cupcake'?'roxy':'knox');
+        setMode(engagementMode(saved.answers.guided));
+        setProfile(saved);
       }}/>}
   </main>;
 }

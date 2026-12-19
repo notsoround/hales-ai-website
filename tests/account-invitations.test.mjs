@@ -169,16 +169,78 @@ async function mockIntake(page,account) {
   },account);
 }
 
+async function separateSignup(link){
+  mkdirSync('/tmp/cupcake-invitation-evidence',{recursive:true});
+  for(const [platform,clipboard] of [['Android','allow'],['iPhone','denied'],['Android','absent']]){
+    const {context:ctx,page}=await context({width:320,height:480});
+    await page.addInitScript(({platform,clipboard})=>{
+      localStorage.setItem('synthetic-account-server','acc_synthetic_b');
+      Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 ('+platform+')'});
+      window.copies=[];
+      Object.defineProperty(navigator,'clipboard',{value:clipboard==='absent'?undefined:{
+        writeText:async value=>{
+          if(clipboard==='denied')throw Error('Clipboard blocked');
+          window.copies.push(value);
+        }
+      }});
+    },{platform,clipboard});
+    await page.goto(link);
+    const copy=page.getByRole('button',{name:'Copy private invite'});
+    await copy.waitFor();
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(await page.locator('input,form').count(),0);
+    assert.equal(await page.getByRole('button',{name:'Sign out to create a new account'}).count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.match(await page.locator('main').innerText(),platform==='Android'?/New Incognito tab/:/new Private tab/);
+    if(clipboard==='allow')await page.screenshot({path:'/tmp/cupcake-invitation-evidence/separate-'+engine.name()+'-320.png',fullPage:true,animations:'disabled'});
+    assert.deepEqual(await page.evaluate(()=>window.copies),[]);
+    await copy.click();
+    await page.getByText(clipboard==='allow'?/Invite copied/:/Copy was blocked/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.copies),clipboard==='allow'?['https://hales.ai/cupcake/account?assistant=cupcake#invite='+SELF]:[]);
+    assert.equal((await page.content()).includes(SELF),false);
+    await page.getByRole('button',{name:'Open my Cupcake',exact:true}).click();
+    await page.getByRole('button',{name:'Go to Today'}).first().waitFor();
+    assert.equal(await page.evaluate(()=>localStorage.getItem('synthetic-account-server')),B);
+    assert.deepEqual(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route.startsWith('sign-')||r.route.startsWith('invitations/')).map(r=>r.route)),['invitations/preview']);
+    await safe(page);
+    await ctx.close();
+  }
+  console.log('PASS: signed-in Android and iPhone users keep their session, copy by choice only and recover from missing or denied clipboard');
+}
 async function sharedSignup(){
   const link=base+'/cupcake/account?assistant=cupcake#invite='+SELF;
+  await separateSignup(link);
   const {context:signedIn,page:member}=await context();
   await member.addInitScript(()=>localStorage.setItem('synthetic-account-server','acc_synthetic_b'));
   await member.goto(link);
   await member.getByRole('button',{name:'Open my Cupcake',exact:true}).waitFor();
   assert.equal(await member.locator('input').count(),0);
   assert.equal(await member.getByRole('button',{name:'Accept invitation'}).count(),0);
+  await member.evaluate(()=>{
+    window.accountFixture.failLogout=true;
+    const fetch=window.fetch;
+    window.fetch=async(...args)=>{
+      if(String(args[0]).endsWith('/sign-out')&&window.accountFixture.failLogout)
+        await new Promise(resolve=>window.releaseLogout=resolve);
+      return fetch(...args);
+    };
+  });
+  await member.getByText('Sign out here instead').click();
+  await member.getByRole('button',{name:'Sign out to create a new account'}).click();
+  await member.getByText('Checking your session…').waitFor();
+  assert.equal(await member.locator('input,form').count(),0);
+  await member.evaluate(()=>window.releaseLogout());
+  await member.getByText(/couldn’t confirm sign-out/).waitFor();
+  assert.equal(await member.locator('input,form').count(),0);
+  await member.getByRole('button',{name:'Check session'}).click();
+  await member.getByRole('button',{name:'Open my Cupcake',exact:true}).waitFor();
+  await member.evaluate(()=>{window.accountFixture.failLogout=false;});
+  await member.getByText('Sign out here instead').click();
   await member.getByRole('button',{name:'Sign out to create a new account'}).click();
   await member.getByRole('form',{name:'Create a free Cupcake account'}).waitFor();
+  assert.equal(await member.getByRole('checkbox').isChecked(),false);
+  assert.equal(await member.evaluate(()=>window.accountFixture.requests.filter(r=>r.route==='sign-out').length),2);
+  assert.equal(await member.evaluate(()=>localStorage.getItem('synthetic-account-server')),null);
   await member.getByRole('button',{name:'Already have an account? Sign in'}).click();
   await member.getByRole('button',{name:'Sign in',exact:true}).waitFor();
   assert.equal(requests.filter(r=>r.body.invite_token===SELF&&r.route!=='invitations/preview').length,0);
@@ -241,6 +303,7 @@ async function sharedSignup(){
         await page.setViewportSize({width,height:width===320?640:844});
         await page.evaluate(()=>document.fonts.ready);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        if(width===390)assert.ok(await create.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
         await page.screenshot({path:'/tmp/cupcake-invitation-evidence/shared-'+engine.name()+'-'+width+'.png',fullPage:true,animations:'disabled'});
       }
       await page.setViewportSize({width:390,height:844});
@@ -254,7 +317,14 @@ async function sharedSignup(){
     const email=page.getByLabel('Your email',{exact:true});
     await page.getByLabel('Your name',{exact:true}).fill(id.toUpperCase()+' Tester');
     await email.fill(id+'@example.invalid');
+    await password.fill('12345678901');
+    await page.getByText(/1 more needed/).waitFor();
+    assert.ok(await create.isDisabled());
     await password.fill('Synthetic password 123!');
+    await password.press('Enter');
+    assert.equal(await page.getByRole('checkbox').evaluate(el=>el===document.activeElement&&!el.checked),true);
+    assert.equal(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route==='invitations/redeem').length),0);
+    await page.getByText(/check the 18\+ box/).waitFor();
     await page.getByRole('button',{name:'Show password'}).click();
     assert.equal(await password.getAttribute('type'),'text');
     await page.getByRole('button',{name:'Hide password'}).click();
@@ -264,6 +334,8 @@ async function sharedSignup(){
       await email.fill('conflict@example.invalid');
       await create.click();
       await page.getByText(/Couldn’t create this account/).waitFor();
+      await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='alert');
+      assert.match(await page.getByRole('alert').innerText(),/Re-enter your password/);
       assert.equal(await password.inputValue(),'');
       assert.equal(selfMembers.size,0);
       await email.fill(id+'@example.invalid');

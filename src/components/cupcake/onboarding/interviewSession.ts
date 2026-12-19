@@ -41,6 +41,9 @@ export function interviewPayload(state:InterviewState,draft:boolean):Answers {
 
 export type Dialogue = {
   sessionId:string; state:InterviewState; ready:boolean; received:Set<string>; missed:number;
+  // Only keep unfinished, adjacent list captions in this call's in-memory view.
+  pendingFood?:string;
+  questionPart?:string;
 };
 export function beginDialogue(state:InterviewState,sessionId:string):Dialogue {
   return {state:{...state,paused:false},sessionId,ready:false,received:new Set(),missed:0};
@@ -54,14 +57,43 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
   const received=new Set(d.received).add(key);
   const field=d.state.field;
   if(turn.role==='assistant'){
-    const asked=interviewQuestionFromText(turn.text);
-    if(!asked)return {...d,received,ready:turn.text.includes('?')?false:d.ready};
-    return {...d,received,ready:asked===field};
+    const sample=turn.text.trim();
+    const joined=d.questionPart ? d.questionPart+' '+sample : sample;
+    const asked=interviewQuestionFromText(sample) ?? interviewQuestionFromText(joined);
+    const next={...d,received,pendingFood:undefined,questionPart:undefined};
+    if(!asked){
+      const questionPart=!sample.includes('?') && joined.length<320 ? joined : undefined;
+      return {...next,questionPart,ready:sample.includes('?')?false:d.ready};
+    }
+    // A skipped or unparseable reply cannot make the rest of a call disappear.
+    // Only resync on a clearly recognized *next* prompt after a failed answer.
+    // Preserve any existing value, flag it for review and never borrow speech
+    // from that turn to fill another field.
+    if(asked!==field && d.state.clarify && !d.state.returnTo &&
+        interviewFields.indexOf(asked)===interviewFields.indexOf(field)+1 &&
+        !d.state.completed.includes(asked) && asked!=='direction' && asked!=='target'){
+      const needsReview=[...new Set([...(d.state.needsReview||[]),field])];
+      return {...next,ready:true,missed:d.missed+1,state:{...d.state,field:asked,clarify:undefined,needsReview}};
+    }
+    // A separate “In pounds or kilos?” caption completes the same prompt.
+    // Keep only the short lead-in, never a preceding answer or a stale prompt.
+    const questionPart=asked===field && sample.length<250 && /\b(?:weight|height|tall)[.?!]?$/i.test(sample) ? sample : undefined;
+    return {...next,ready:asked===field,questionPart};
   }
   const stop=interviewControlWord(turn.text);
-  if(!d.ready && !stop)return {...d,received,missed:d.missed+1};
-  const state=answerInterview(d.state,{sessionId:d.sessionId,turnId:turn.id,field,text:turn.text,final:true});
-  return {...d,received,state,ready:false};
+  const next={...d,received,pendingFood:undefined,questionPart:undefined,ready:false};
+  if(!d.ready && !stop)return {...next,missed:d.missed+1};
+  const text=d.pendingFood && !stop && !/^(?:skip|pass|next|prefer not to|no\b|none\b)/i.test(turn.text.trim())
+    ? d.pendingFood+' '+turn.text : turn.text;
+  // Vapi sometimes sends one final caption before a list has ended.
+  // A trailing conjunction, hesitation or comma can continue until Cupcake
+  // speaks. Never accept an incomplete list as a confirmed empty exclusion.
+  if(!stop && (field==='diet'||field==='avoid') && text.length<=1000 &&
+      /(?:[,;&]|\b(?:and|um+|u+h+|erm+|let['’]s see)[.,]?)\s*$/i.test(text)){
+    return {...next,ready:true,pendingFood:text,state:{...d.state,clarify:'Finish the list, or check it at review.'}};
+  }
+  const state=answerInterview(d.state,{sessionId:d.sessionId,turnId:turn.id,field,text,final:true});
+  return {...next,state};
 }
 
 // Discard the speculative view. Re-run the same reducer only over the server's

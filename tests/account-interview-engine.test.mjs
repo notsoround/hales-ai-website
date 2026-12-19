@@ -388,3 +388,40 @@ test('editing from partial review preserves the next question and keeps skip sem
   assert.deepEqual(checkpoint.skipped,['avoid']);
   assert.deepEqual(checkpoint.answers.dietaryPreferences,['More protein']);
 });
+
+test('verified review follows split lists, ignores stale prompts and keeps tone opt-in separate',()=>{
+  const q=interviewQuestions;
+  const session=received([
+    ['bot',q.goal],['user','Pack lunch'],['bot',q.diet],['user','Probably balanced and, uh, higher protein.'],
+    ['bot',q.avoid],['user','Um, dairy, sesame, and, uh,'],['user','Let’s see, uh, walnuts.'],
+    ['bot',q.avoid],['user','That is all.'],['bot',q.style],['user','Coach me real direct and a little playful.'],
+    ['bot',q.style],['user','Girlfriend experience'],['bot',q.age],['user','34'],
+    ['bot',q.height],['user','Five feet seven inches'],['bot',q.activity],['user','Moderately.'],
+    ['bot','What’s your current weight?'],['bot','In pounds or kilos?'],['user','148 pounds'],
+    ['bot',q.direction],['user','Gain. Weight.'],['bot',q.target],['user','156 lb'],['bot',q.days],
+  ]);
+  const review=verifiedDialogue(startInterview({...base(),coachingStyle:'gentle'}),session);
+  const {answers,completed,field}=review.state;
+  assert.deepEqual(completed,interviewFields.slice(0,10));
+  assert.equal(field,'days');
+  assert.deepEqual(answers.dietaryPreferences,['Balanced','Higher protein']);
+  assert.deepEqual(answers.foodsToAvoid,['Dairy','Sesame','Walnuts']);
+  assert.equal(answers.coachingStyle,'direct');
+  assert.deepEqual(answers.guided,{age:34,heightIn:67,units:'imperial',activity:'moderate',weightLb:148,direction:'gain',targetWeightLb:156});
+  assert.equal(interviewPayload(review.state,false).guided.engagement,undefined);
+});
+
+test('unfinished food list stays unconfirmed and the next clearly asked question resumes review',()=>{
+  const seed=startInterview({...base(),foodsToAvoid:['Eggs']},'avoid');
+  const fragment=say(ask(beginDialogue(seed,'s1')),'Um, peanuts and, uh,');
+  assert.ok(fragment.state.clarify);
+  assert.deepEqual(fragment.state.answers.foodsToAvoid,['Eggs']);
+  const wrong=say(ask(fragment,'age'),'45');
+  assert.equal(wrong.state.field,'avoid');
+  const recovered=say(ask(fragment,'style'),'Practical');
+  assert.deepEqual(recovered.state.needsReview,['avoid']);
+  assert.equal(recovered.state.field,'age');
+  assert.deepEqual(recovered.state.answers.foodsToAvoid,['Eggs']);
+  assert.equal(recovered.state.answers.coachingStyle,'practical');
+  assert.ok(step('style','Direct and playful, actually gentle instead.').clarify);
+});

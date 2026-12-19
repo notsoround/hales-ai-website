@@ -918,19 +918,29 @@ async function interviewSetupCases(){
       await heading(question);
       await page.evaluate(([q,a,proof])=>{
         const f=window.voiceFixture;
-        f.endMessages.push({role:'assistant',message:q},{role:'user',message:proof});
+        f.endMessages.push({role:'assistant',message:q});
         f.utterance(q,'assistant');
-        f.utterance(a);
+        if (a==='Dairy') {
+          for (const item of ['Uh, dairy, and, um,','let’s see, sesame.']){
+            f.endMessages.push({role:'user',message:item});
+            f.utterance(item);
+          }
+        } else {
+          f.endMessages.push({role:'user',message:proof});
+          f.utterance(a);
+        }
       },[question,value,i===0&&path==='corrected'?'Move more often':value]);
       if(i===0)await page.locator('.iv-reply').getByText('Log my meals',{exact:true}).waitFor();
       if(i===5)await page.locator('.iv-tall img').waitFor();
     }
+    assert.deepEqual(await voice(page,()=>window.voiceFixture.voiceAppMessages),[],'captions must never send a second prompt');
     if(path==='manual'){
       await getButton('Switch to tapping').click();
       await heading(turns[6][0]);
       await getButton('Review or pause').click();
     } else if(path==='corrected') await getButton('End interview').click();
     await heading('Did I get it right?');
+    await page.locator('.iv-edit').filter({hasText:'Dairy, Sesame'}).waitFor();
     const proofGoal=path==='corrected'?'Move more often':'Log my meals';
     await page.locator('.iv-edit').filter({hasText:proofGoal}).waitFor();
     if(path==='corrected')await page.getByText(/speech didn’t match/).waitFor();
@@ -949,7 +959,7 @@ async function interviewSetupCases(){
     assert.equal(data[0].confirmed,true);
     assert.equal(saved.answers.goal,proofGoal);
     assert.equal(saved.answers.guided.heightIn,path==='quick'?undefined:71);
-    assert.deepEqual(saved.answers.foodsToAvoid,['Dairy']);
+    assert.deepEqual(saved.answers.foodsToAvoid,['Dairy','Sesame']);
     await finish(view,'permission → voice interview → '+path+' → reviewed receipt and readback');
   }
 }
@@ -983,15 +993,15 @@ async function interviewCases() {
       emit('assistant','How should I coach you?','c');
       emit('user','Be direct','d');
       emit('user','Duplicate event with other text','d');
-      f.guide('age'); f.guide('height',true); f.guide('untrusted answer');
+      f.guide('age'); f.guide('untrusted answer',true); f.guide('height',true); f.guide('height',true);
       f.endMessages=[{role:'user',message:'Verified response only'}];
       return {turns:f.turns,control:f.voiceAppMessages.map(s=>JSON.parse(s))};
     });
     assert.deepEqual(turns.filter(x=>x.role==='user').map(x=>x.text),['Skip','Skip','Be direct']);
     assert.equal(turns.length,6);assert.equal(new Set(turns.map(x=>x.id)).size,6);
     assert.ok(turns.every(x=>x.sessionId===session.sessionId));
-    assert.deepEqual(control.map(x=>x.triggerResponseEnabled),[false,true]);
-    assert.ok(control.every(x=>x.message.role==='system'&&x.type==='add-message'));
+    assert.deepEqual(control,[{type:'say',message:'How tall are you, in feet and inches or centimeters?',
+      endCallAfterSpoken:false,interruptionsEnabled:true,interruptAssistantEnabled:false}]);
     assert.doesNotMatch(JSON.stringify(control),/untrusted|Be direct|Skip/);
     await panel.getByRole('button',{name:'Switch to tapping'}).click();
     await wait(page,()=>window.voiceFixture.reviews.length===1);

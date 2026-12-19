@@ -198,7 +198,7 @@ function EngagementPicker({id,mode,choose}:{id:Featured;mode:Engagement;choose:(
   const options = [
     ['coach', MessageCircle, 'Straight talk. No flirting.'],
     ['spark', Sparkles, 'Playful, cheeky teasing.'],
-    ['partner', Heart, 'Affection, banter and tough love.'],
+    ['partner', Heart, id==='roxy' ? 'Sugar & Side-Eye · Affection and tough love.' : 'Affection, banter and tough love.'],
   ] as const;
   return <div className="gs-engagement">
     <div className="gs-sample" data-mode={mode}>

@@ -1,6 +1,7 @@
 .cc-account-gate .cc-unlock.cc-join {
   padding: clamp(0px, 3vh, 54px) 2px max(8px, env(safe-area-inset-bottom));
   max-width: 408px;
+  grid-template-columns: minmax(0, 1fr);
   text-align: left;
 }
 .cc-account-gate .cc-join > header {
@@ -68,7 +69,40 @@
 }
 .cc-account-gate .cc-unlock.cc-join .cc-join-password { display: grid; gap: 7px; position: relative; }
 .cc-account-gate .cc-unlock.cc-join .cc-join-password input { padding-right: 48px; }
-.cc-join-password input::placeholder { color: var(--cc-text-3); }
+.cc-account-gate .cc-join form { grid-template-columns: minmax(0, 1fr); }
+.cc-account-gate .cc-join :is(input, [role=alert]) { scroll-margin-block: 24px 84px; }
+.cc-account-gate .cc-join :is(.cc-join-rule, .cc-join-hint) {
+  margin: -6px 0 0;
+  color: var(--cc-text-2);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.cc-account-gate .cc-join .cc-account-check input { flex: none; }
+.cc-account-gate .cc-join .cc-join-separate {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--cc-border);
+  line-height: 1.45;
+}
+.cc-account-gate .cc-join-separate h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.cc-account-gate .cc-join-separate p { margin: 0; font-size: 15px; color: var(--cc-text-2); }
+.cc-account-gate .cc-join-separate summary { padding: 12px 0; cursor: pointer; }
+.cc-account-gate .cc-join-separate [role=status] { font-size: 14px; color: var(--cc-pink); }
+.cc-account-gate .cc-join-separate [role=status]:empty { display: none; }
+.cc-account-gate .cc-join-separate .cc-secondary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  color: var(--cc-pink);
+  background: var(--cc-surface-2);
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+}
+.cc-account-gate .cc-join-separate details .cc-text-button { min-height: 48px; }
 .cc-join-password button {
   position: absolute;
   right: 2px;
@@ -105,3 +139,13 @@
 .cc-join .cc-account-check input { accent-color: var(--cc-pink); width: 22px; height: 22px; margin: 0; }
 .cc-account-gate .cc-join form .cc-primary { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .cc-account-gate .cc-join form .cc-primary + .cc-text-button { margin: -8px 0 0; justify-self: center; }
+@media (max-width: 520px) {
+  .cc-app.cc-account-gate:has(> .cc-join) {
+    padding-block: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+  }
+  .cc-account-gate .cc-unlock.cc-join { padding-top: 6px; }
+  .cc-account-gate .cc-join > header { margin-bottom: 20px; }
+  .cc-account-gate .cc-join .cc-join-line { margin-bottom: 14px; }
+  .cc-account-gate .cc-join form { gap: 10px; }
+  .cc-account-gate .cc-join .cc-join-info { padding: 12px 12px 0; }
+}

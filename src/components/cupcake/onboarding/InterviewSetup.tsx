@@ -149,9 +149,9 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
     const q=next.state.field;
     if(q==='review'||next.state.paused||(short&&q==='style')){stop.current?.();return;}
     if(t.role==='user'){
-      const askAgain=!!next.state.clarify||next.missed>before.missed;
-      steer.current?.(q,askAgain);
-      setNotice(askAgain?'Let’s check that answer before moving on.':'');
+      // Vapi already answers each speech turn. A second model trigger here
+      // races that response, including when a caption is only half a list.
+      setNotice(next.missed>before.missed?'Check this answer at review.':'');
     }
   }
   function receive(call:VoiceSession,fromHistory=false) {
@@ -166,6 +166,9 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
     const manual=fallback.current;
     fallback.current=false;
     const next={...proof.state,paused:false};
+    if(next.clarify && next.field!=='review'){
+      next.needsReview=[...new Set([...(next.needsReview||[]),next.field])];
+    }
     update(next);setMode(manual&&next.field!=='review'?'manual':'review');
     setNotice(changed||proof.missed?'Some speech didn’t match the live preview. Check the answers below.':
       (next.field==='review'||(short&&next.field==='style'))?'Interview finished. Check your answers before saving.':'Your microphone is off. Finish here or pick up where you left off.');
@@ -254,7 +257,7 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
     else switchTo(answer,m);
   };
   const reviewButton=(f:InterviewField)=><button key={f} type="button" className="iv-edit" onClick={()=>edit(f)}>
-    <span><small>{interviewLabels[f]}</small>{valueOf(state,f)}</span><Pencil size={16} aria-hidden/></button>;
+    <span><small>{interviewLabels[f]}{state.needsReview?.includes(f) ? ' · Check answer' : ''}</small>{valueOf(state,f)}</span><Pencil size={16} aria-hidden/></button>;
   return createPortal(<dialog className="iv-modal cc-app" ref={dialog} aria-label="Cupcake interview"
     data-appearance="caribbean" onCancel={e=>{e.preventDefault();back();}}>
     <header>
@@ -320,7 +323,7 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
             <details className="iv-note iv-coach">
               <summary><img src={picture(coach[0])} alt=""/><span><small>Your coach · {coach[2]}</small><strong>{coach[1]}</strong></span>
                 <span>Change</span><ChevronRight size={16} aria-hidden/></summary>
-              <p>Choosing a coach also sets the coaching style. Flirty and Partner modes stay off unless you choose one separately in Settings.</p>
+              <p>Choosing a coach also sets the coaching style. Flirty and Partner stay off until you choose one. After saving, use Choose coach &amp; tone on the welcome screen or Coach in Chat or Talk.</p>
               {guides.filter(([id])=>id!=='sam').map(([id,name,label,style])=>
                 <button key={id} type="button" className="cc-secondary" aria-pressed={id===coach[0]} onClick={e=>{
                   const group=e.currentTarget.closest('details');
@@ -330,7 +333,8 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
                     ...state.answers,coachingStyle:style,guided:{...state.answers.guided,avatar:id}}});
                 }}><img src={picture(id)} alt=""/>{name} · {label}{id===coach[0]&&<Check size={15} aria-hidden/>}</button>)}
             </details>
-            <div>{interviewFields.filter(f=>state.completed.includes(f)||interviewValue(state.answers,f)||f==='goal'||f==='style').map(reviewButton)}</div>
+             {!!state.needsReview?.length && <p className="iv-alert" role="status">I missed part of an answer. Check the marked rows before saving.</p>}
+            <div>{interviewFields.filter(f=>state.needsReview?.includes(f)||state.completed.includes(f)||interviewValue(state.answers,f)||f==='goal'||f==='style').map(reviewButton)}</div>
             {source&&<p>Check spoken answers carefully, especially units and foods to avoid.</p>}
             <p>These are profile preferences. They won’t log a measurement, schedule a call or turn on reminders.</p>
             <button type="button" className="cc-primary" disabled={!state.answers.goal?.trim()} onClick={()=>void save('complete')}>
