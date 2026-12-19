@@ -823,6 +823,39 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     catch (cause) { if (alive.current && client.current === owner) setError(voiceError(cause)); }
     finally { if (alive.current && client.current === owner) setChecking(false); }
   }
+  // Bell links carry no transcript. Read the selected result again under
+  // the current sign-in and never open a new call or restart its microphone.
+  const selectedResult = compactReceiptHost?.result;
+  const consumeResult = useRef(compactReceiptHost?.consumeResult);
+  consumeResult.current = compactReceiptHost?.consumeResult;
+  const lastLink = useRef<typeof selectedResult>();
+  useEffect(() => {
+    if (!historyOnly || !active || !selectedResult || lastLink.current === selectedResult) return;
+    lastLink.current = selectedResult;
+    const owner = client.current;
+    const { sessionId, generation } = selectedResult;
+    consumeResult.current?.();
+    if (!owner || sessionSnapshot().generation !== generation) return;
+    const serial = ++conversationSelection.current;
+    const current = () => alive.current && client.current === owner && serial === conversationSelection.current
+      && sessionSnapshot().generation === generation;
+    setOpened(null);
+    setSavedFocus(null);
+    setCompactEndedId(null);
+    setError('');
+    void owner.status(sessionId).then(value => {
+      if (!current()) return;
+      if (value.sessionId !== sessionId || value.state !== 'ended' || value.includedSetup || value.purpose) {
+        throw Error('Unverified conversation');
+      }
+      updateSavedConversation(value);
+      setOpened(value);
+      setSavedFocus({ sessionId });
+    }).catch(() => {
+      if (current()) setError('Couldn’t open that recap. Refresh voice history and try again.');
+    });
+  }, [historyOnly, active, selectedResult, updateSavedConversation]);
+
   const pending = !!recovery && !terminal(session);
   const canResume = pending && session?.state === 'live' && mediaState === 'idle';
   const startAgain = session?.state === 'ended' && mediaState === 'idle';
@@ -838,7 +871,18 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const openedSource = opened?.documentId ?? rows.find(row => row.sessionId === opened?.sessionId)?.documentId;
   const receiptSession = !compact && compactEndedId && session?.sessionId === compactEndedId && session.state === 'ended' ? session : null;
   const receiptPending = receiptSession?.postCall?.state === 'awaiting_evidence';
-  const awaitingEvidence = receiptPending ? receiptSession : opened?.postCall?.state === 'awaiting_evidence' ? opened : null;
+  // A dismissed or expired toast must not cancel the server evidence check.
+  const pendingTalk = session?.state === 'ended' && session.postCall?.state === 'awaiting_evidence'
+    && !session.purpose && !session.includedSetup ? session : null;
+  const awaitingEvidence = pendingTalk ?? (opened?.postCall?.state === 'awaiting_evidence' ? opened : null);
+  const readyTalk = session?.state === 'ended' && session.postCall && !session.postCall.state
+    && !session.purpose && !session.includedSetup ? session.sessionId : undefined;
+  const announcedTalk = useRef<string>();
+  useEffect(() => {
+    if (!readyTalk || announcedTalk.current === readyTalk) return;
+    announcedTalk.current = readyTalk;
+    notifyDataChanged('call-review');
+  }, [readyTalk]);
   const evidenceSession = awaitingEvidence?.sessionId;
   const evidenceExpiresAt = awaitingEvidence ? deadline(awaitingEvidence.expiresAt) : 0;
   const settledSession = opened?.sessionId === session?.sessionId ? opened : session;
@@ -866,8 +910,16 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const expireReceipt = useCallback((id: string) => setCompactEndedId(current => current === id ? null : current), []);
   const receiptSpeech = hasSpeech(receiptSession);
   const receiptCanOpen = receiptSpeech || receiptPending || !!(receiptSession?.postCall && !receiptSession.postCall.state);
-  const receiptMessage = callActivityMessage(receiptSession?.postCall) || (receiptSession?.reason === 'voice_no_customer_audio' ? 'No microphone audio received.'
-    : receiptSpeech ? 'Conversation saved.' : receiptPending ? 'Transcript still processing.'
+  const recap = receiptSession?.postCall;
+  const verifiedBatch = recap?.review?.receipt?.newlyMarked;
+  const recapMessage = [
+    callActivityMessage(recap),
+    recap && 'activityReview' in recap && recap.activityReview ? 'Check your activity before saving.' : '',
+    verifiedBatch !== undefined ? (verifiedBatch === 1 ? '1 missed call marked reviewed.' : `${verifiedBatch} missed calls marked reviewed.`)
+      : recap?.review?.state === 'pending_confirmation' ? 'Missed calls still need confirmation.' : '',
+  ].filter(Boolean).join(' ');
+  const receiptMessage = recapMessage || (receiptSession?.reason === 'voice_no_customer_audio' ? 'No microphone audio received.'
+    : receiptPending ? 'Transcript still processing.' : receiptSpeech ? 'Conversation saved.'
     : receiptCanOpen ? 'Post-call details available.' : 'No speech transcript was returned.');
   const receipt = compactReceiptHost?.element ? <CompactVoiceReceipt target={compactReceiptHost.element}
     sessionId={receiptSession?.sessionId}
@@ -899,7 +951,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   }, [opened, result, session?.sessionId]);
   useEffect(() => {
     const owner = client.current;
-    if ((!active && !receiptPending) || !owner || !evidenceSession) return;
+    if ((!active && !pendingTalk) || !owner || !evidenceSession) return;
     const until = evidenceExpiresAt + POST_CALL_EVIDENCE_GRACE_MS;
     if (Date.now() + POST_CALL_CHECK_MS > until) return;
     let ended = false;
@@ -917,7 +969,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     };
     timer = window.setTimeout(check, POST_CALL_CHECK_MS);
     return () => { ended = true; clearTimeout(timer); };
-  }, [active, receiptPending, evidenceSession, evidenceExpiresAt, updateSavedConversation]);
+  }, [active, pendingTalk, evidenceSession, evidenceExpiresAt, updateSavedConversation]);
   const canReport = useLab('reply-reports') && active;
   const voiceCards = useLab('voice-save-cards');
   const missedCallReview = <VoiceMissedCallReview signal={callReviewIntent} settled={settledSession?.postCall?.review ? { sessionId: settledSession.sessionId, review: settledSession.postCall.review } : undefined} onConfirmed={(sessionId, { receipt, currentPendingCount }) => {
@@ -1153,6 +1205,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     {!!provisional.length && <section className="cc-voice-provisional"><h3>Live captions · provisional</h3><p className="cc-muted cc-small">Temporary connection messages. They may be incomplete and are not your saved transcript.</p><div className="cc-transcript" aria-live="polite">{provisional.map((line, index) => <p key={index}><strong>{line.role === 'user' ? 'You' : assistantName}</strong>{line.text}</p>)}</div></section>}
     </>}
     {!historyOnly && missedCallReview}
+    {historyOnly && error && <p role="alert" className="cc-voice-error">{error}</p>}
     <section className="cc-voice-history" aria-label="Saved voice conversations"><div className="cc-heading-row"><h3 ref={historyHeading} tabIndex={-1}>Saved voice conversations</h3><button className="cc-text-button" disabled={checking} onClick={() => void refresh()}>Refresh history</button></div><p className="cc-muted cc-small">Your latest 25 ended conversations. Opening one keeps the microphone off.</p>
       {opened && <article ref={savedCard} className="cc-card cc-voice-saved" aria-labelledby={savedHeadingId}><div className="cc-heading-row"><h3 id={savedHeadingId} ref={savedHeading} tabIndex={-1}>Saved conversation</h3><button type="button" className="cc-text-button cc-voice-close" aria-label="Close conversation" onClick={closeConversation}><X size={18} aria-hidden="true"/></button></div>
       {openedDate && <p className="cc-muted cc-small">{dateLabel(openedDate)}</p>}
@@ -1162,6 +1215,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
           setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation,
             intent: { kind: 'review', count: opened.postCall?.review?.requestedCount ?? null }, snapshot: opened.reviewSnapshot, openedByOwner: true });
         } : undefined}/>}
+      {historyOnly && missedCallReview}
       {active && openedSource && savedFocus?.sessionId === opened.sessionId &&
         <VoiceLibraryNotes key={opened.sessionId + openedSource} sessionId={opened.sessionId} transcriptId={openedSource}/>}
       {opened.purpose === 'intake' && opened.result?.messages.some(line => line.role === 'user' && line.message.trim()) && onReviewIntake && <button className="cc-primary" onClick={() => onReviewIntake(opened)}>Review interview answers</button>}
@@ -1191,7 +1245,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         </div>
       </article>)}
     </section>
-    {historyOnly && missedCallReview}
+    {historyOnly && !opened && missedCallReview}
   </section>;
   return <>{content}{receipt}</>;
 }

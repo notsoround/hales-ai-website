@@ -7,6 +7,8 @@ const VISIBLE_MS = 15000;
 
 export type CompactVoiceReceiptHost = {
   element: HTMLElement | null;
+  result?: { sessionId: string; generation: number };
+  consumeResult?: () => void;
   openHistory: () => void;
   restoreFocus: () => void;
 };
@@ -43,7 +45,7 @@ export default function CompactVoiceReceipt({ target, sessionId, message, action
     if (!sessionId || paused) return;
     const timer = window.setTimeout(() => onExpire(sessionId), VISIBLE_MS);
     return () => window.clearTimeout(timer);
-  }, [sessionId, paused, onExpire]);
+  }, [sessionId, paused, onExpire, message]);
 
   return createPortal(<div className={sessionId ? 'cc-voice-receipt' : 'cc-account-nav-sr-only'}
     aria-label={sessionId ? 'Call update' : undefined} role={sessionId ? 'region' : undefined}

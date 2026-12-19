@@ -488,7 +488,11 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     goHome();
     setWeighRequest(n => n + 1);
   };
-  const handleNotificationNavigate = useCallback((target: NotificationTarget) => {
+  const [talkResult, setTalkResult] = useState<{sessionId: string; generation: number}>();
+  const handleNotificationNavigate = useCallback((target: NotificationTarget, talkSessionId?: string) => {
+    if (target === 'voice-history' && talkSessionId) {
+      setTalkResult({sessionId: talkSessionId, generation: sessionSnapshot().generation});
+    }
     if (target === 'settings') { openSettings(); return; }
     if (target === 'receipts') {
       openLibraryReceipts();
@@ -684,7 +688,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         coachMode={engagementMode(intake.profile?.answers.guided)}
         onCoach={ACCOUNT_SESSIONS && accountIdentity && intake.profile && displayMode!=='record' && !interviewMode
           ? ()=>setGuided(intake.profile?.status==='complete' ? 'coach' : 'personal') : undefined}>
-        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{element:panelReceiptHost ?? receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} onTypeInstead={typeInstead} startIntent={voiceStartIntent} setupRevision={intake.profile?.revision} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
+        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{result:talkResult, consumeResult:()=>setTalkResult(undefined), element:panelReceiptHost ?? receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} onTypeInstead={typeInstead} startIntent={voiceStartIntent} setupRevision={intake.profile?.revision} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
           onExitInterview={() => {setTab('feed'); setReviewInterview(undefined); setSetupOpen(true);}}
           onReviewIntake={intake.profile ? session => {setTab('feed'); setReviewInterview(session); setSetupOpen(true);} : undefined}
           assistantName={interviewMode?'Cupcake':conversationName} active={compactCall||historyView||tab==='library'||(assistantOpen&&displayMode!=='text')} keepMediaOnHide showAllowance contextVersion={talkContextVersion} mode={historyView?'talk':tab==='library'?'library':displayMode==='voice'?'talk':'record'} onBusy={setMediaBusy} onActivity={setActivity}/></div>

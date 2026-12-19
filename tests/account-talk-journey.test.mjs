@@ -81,6 +81,12 @@ async function fixture(width, height) {
   let linkedSessionId;
   let endResult = 'empty';
   let evidenceReady = false;
+  await context.exposeFunction('syntheticTalkBell', owner => {
+    const found = rows.find(row => row.owner === owner && row.session.state === 'ended'
+      && row.session.postCall && !row.session.postCall.state);
+    return found ? { unreadCount:1, items:[{kind:'talk_result', id:'talk-' + found.session.sessionId,
+      title:'Your Talk recap is ready', count:1, targetTab:'voice-history'}] } : {unreadCount:0, items:[]};
+  });
   await context.exposeFunction('syntheticVoiceServer', async (owner, route, body) => {
     const result = (status, value) => ({ status, value: { ok: status < 400, ...value } });
     requests.push({ owner, route, body });
@@ -663,6 +669,29 @@ async function delayedCallUpdate(view) {
   await noCapture(view,1,1);
 }
 
+async function talkResultBell(view) {
+  const {page} = view;
+  await visit(view,'tab=feed');
+  view.endAs('saved');
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  const receipt=callUpdate(page);
+  await receipt.getByText('Conversation saved.',{exact:true}).waitFor();
+  await tap(view,receipt.getByRole('button',{name:'Dismiss call update'}));
+  await page.reload();
+  const bell=page.locator('button.nx-notif-btn:visible').first();
+  await tap(view,bell);
+  const entry=page.locator('.nx-notif-item').filter({hasText:'Your Talk recap is ready'});
+  await entry.waitFor();
+  await tap(view,entry);
+  const saved=page.getByRole('article',{name:'Saved conversation',exact:true});
+  await saved.locator('.cc-voice-line').filter({hasText:'Exact conversation 1.'}).waitFor();
+  assert.equal(view.starts().length,1);
+  assert.equal((await metrics(page)).media.length,0,'No capture to read a saved recap');
+  assert.ok(!page.url().includes('talk-'),'Session ID stays out of shared URLs');
+}
+
 async function emptyCallUpdate(view) {
   const {page} = view;
   await visit(view,'tab=clock');
@@ -927,6 +956,7 @@ try {
   await check('call-library-note', 390, 760, linkedLibraryNote);
   await check('call-update-on-history', 390, 760, callUpdateOnHistory);
   await check('pending-call-update', 390, 760, pendingCallUpdate);
+  await check('talk-result-bell', 390, 760, talkResultBell);
   await check('delayed-call-update', 390, 760, delayedCallUpdate);
   await check('empty-call-update', 1280, 820, emptyCallUpdate);
   await check('no-microphone-call-update', 390, 760, noMicrophoneCallUpdate);
