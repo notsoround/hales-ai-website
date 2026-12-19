@@ -1,8 +1,10 @@
 import { PilotPrivacy } from './PilotPrivacy';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Copy, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { detectPlatform } from './accountDeviceChoice';
+import { CUPCAKE_ACCOUNT_INSTALL_URL } from './accountInstall';
 import './pilot-join.css';
-import { accountControl, accountInvitation, acceptAccountInvitation, AccountRequestError, sessionSnapshot, signIn, type AccountIdentity } from './accountSession';
+import { accountControl, accountInvitation, acceptAccountInvitation, AccountRequestError, restoreSession, sessionSnapshot, signIn, type AccountIdentity } from './accountSession';
 import { FirstVisitSetup } from './FirstVisitSetup';
 import { TestFlightHandoff } from './TestFlightHandoff';
 
@@ -10,6 +12,38 @@ type Persona = 'cupcake'|'matthieu';
 type Preview = {invitation:{id:string;coach_name:string;email_hint:string;expires_at:number;persona:Persona;self_signup?:boolean};disclosure:{version:string;text:string}};
 const validToken = /^ci_[A-Za-z0-9_-]{43}$/;
 const message = (reason:unknown) => reason instanceof Error ? reason.message : 'The invitation could not be confirmed.';
+
+function SeparateSignup({token,expires,signOut}:{token:string;expires:number;signOut:()=>void}) {
+  const [status,setStatus]=useState<'idle'|'copying'|'copied'|'blocked'|'expired'>('idle');
+  const platform=detectPlatform();
+  async function copyInvite() {
+    if(Date.now()>=expires*1000){setStatus('expired');return;}
+    setStatus('copying');
+    try {
+      // Only this gesture can reproduce the private URL. Never display or persist it.
+      await navigator.clipboard.writeText('https://hales.ai'+CUPCAKE_ACCOUNT_INSTALL_URL+'#invite='+token);
+      setStatus('copied');
+    } catch {setStatus('blocked');}
+  }
+  return <section className="cc-join-separate" aria-label="Create a separate account">
+    <h2>Create a separate account</h2>
+    <p>Keep this account open. Copy the invite and use a different email in a private tab.</p>
+    <button type="button" className="cc-secondary" onClick={()=>void copyInvite()}
+      disabled={status==='copying'||status==='expired'}><Copy size={17} aria-hidden/>Copy private invite</button>
+    <div role="status">
+      {status==='expired'&&'This invite expired. Ask your coach for a new one.'}
+      {status==='blocked'&&'Copy was blocked. Press and hold the original invite in your message and choose Copy link.'}
+      {status==='copied'&&'Invite copied. Keep it private.'}
+    </div>
+    {status!=='expired'&&<p>{platform==='ios'?'In Safari, open a new Private tab.':
+      platform==='android'?'In Chrome, tap ⋮ → New Incognito tab.':'Open a new private or Incognito window.'} Paste the link in the address bar.</p>}
+    <details>
+      <summary>Sign out here instead</summary>
+      <p>This signs you out across this browser’s tabs. You’ll need to sign in again to reopen this account.</p>
+      <button type="button" className="cc-text-button" onClick={signOut}>Sign out to create a new account</button>
+    </details>
+  </section>;
+}
 
 export function AccountInvitationEntry({token,identity,checking,onClose}:{token:string;identity:AccountIdentity|null;checking:boolean;onClose:()=>void}) {
   const [verified,setVerified]=useState<{token:string;preview:Preview}|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -20,6 +54,9 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const [recovery,setRecovery]=useState<'unconfirmed'|'full'|'unavailable'|null>(null);
   const [newSession,setNewSession]=useState<number|null>(null);
   const [reveal,setReveal]=useState(false);
+  const [switching,setSwitching]=useState<'idle'|'pending'|'unconfirmed'>('idle');
+  const signupError=useRef<HTMLParagraphElement>(null);
+  const consentBox=useRef<HTMLInputElement>(null);
   const selfSignup=preview?.invitation.self_signup===true;
   const firstVisit=complete && newSession!==null && newSession===sessionSnapshot().generation
     && !!identity && !!createdEmail && identity.email.trim().toLowerCase()===createdEmail.trim().toLowerCase();
@@ -31,8 +68,11 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{heading.current?.focus();},[complete,recovery]);
   useEffect(()=>{
+    if(error&&!busy)signupError.current?.focus();
+  },[error,busy]);
+  useEffect(()=>{
     // A reconnect must not revive a form that may have consumed the invite.
-    if(checking||createdEmail||complete||recovery)return;
+    if(checking||switching!=='idle'||createdEmail||complete||recovery)return;
     let alive=true;setLoading(true);setError('');
     if(!validToken.test(token)){setLoading(false);setError('This invitation link is incomplete or invalid. Ask your coach for a new link.');return;}
     void accountInvitation<Preview>('preview',{invite_token:token}).then(value=>{
@@ -50,7 +90,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
       }else setError(message(reason));
     }).finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;};
-  },[token,checking,createdEmail,complete,recovery]);
+  },[token,checking,switching,createdEmail,complete,recovery]);
   const submit=async(event:React.FormEvent)=>{
     event.preventDefault();
     if(busy||checking||loading||!preview||!consent)return;
@@ -93,7 +133,29 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
     catch(reason){setError(message(reason));}
     finally{setBusy(false);setPassword('');}
   };
-  const signOut=async()=>{setBusy(true);setError('');try{await accountControl('sign-out',{});}catch(reason){setError(message(reason));}finally{setBusy(false);}};
+  const signOut=async()=>{
+    if(!identity||sessionSnapshot().identity!==identity||checking||busy)return;
+    // Local identity disappears before the server answers. Do not show a fresh
+    // signup form until the previous browser session is confirmed closed.
+    setSwitching('pending');setError('');setVerified(null);
+    setPassword('');setEmail('');setName('');setConsent(false);setReveal(false);setExisting(false);setPersona('');
+    try{await accountControl('sign-out',{});setSwitching('idle');}
+    catch{setSwitching('unconfirmed');}
+  };
+  const checkSession=async()=>{
+    setSwitching('pending');
+    await restoreSession();
+    setSwitching(sessionSnapshot().transient?'unconfirmed':'idle');
+  };
+  if(switching!=='idle')return <main className="cc-app cc-account-gate" data-appearance="caribbean">
+    <section className="cc-unlock cc-invitation-entry">
+      {switching==='pending'?<p role="status">Checking your session…</p>:<>
+        <p role="alert">Cupcake couldn’t confirm sign-out. Check your session before creating another account.</p>
+        <button type="button" className="cc-primary" onClick={()=>void checkSession()}>Check session</button>
+        <button type="button" className="cc-text-button" onClick={onClose}>Leave invitation</button>
+      </>}
+    </section>
+  </main>;
   if(recovery){
     const title=recovery==='unconfirmed'?'Cupcake couldn’t confirm signup':
       recovery==='full'?'This link can’t accept more signups':'This invitation is unavailable';
@@ -117,6 +179,9 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
     const {coach_name:coach,persona:preset,expires_at:expires}=preview.invitation;
     const guide=preset==='cupcake'?'Cupcake':'Matthieu';
     const portrait=preset==='cupcake'?'cupcake-tennis-v2':'matthieu-coach';
+    const remaining=Math.max(0,12-password.length);
+    const missing=!name.trim()?'Enter your name.':!email?'Enter your email.':
+      remaining?'Use a password with at least 12 characters.':!consent?'Review the pilot disclosure and check the 18+ box to continue.':'';
     return <main className="cc-app cc-account-gate" data-appearance={preset==='cupcake'?'caribbean':'rose'}>
       <section className="cc-unlock cc-invitation-entry cc-join" aria-label="Free Cupcake invitation">
         <header>
@@ -127,31 +192,38 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
           </div>
           <div className="cc-join-portrait"><img src={'/cupcake-setup/'+portrait+'.webp'} alt="" /></div>
         </header>
-        {!identity && <p className="cc-join-line">{preset==='cupcake'
+        {!checking&&!identity && <p className="cc-join-line">{preset==='cupcake'
           ? '“I’m Cupcake. Big fan of you. Deeply suspicious of ‘I’ll start Monday.’”'
           : '“I’m Matthieu. Give me one honest minute. We’ll make it count.”'}</p>}
-        {identity ? <>
-          <p>You’re already signed in. This invitation is for new accounts. Your account hasn’t changed.</p>
-          <button className="cc-primary" disabled={busy} onClick={onClose}>Open my Cupcake</button>
-          <button className="cc-text-button" disabled={busy} onClick={()=>void signOut()}>Sign out to create a new account</button>
+        {checking||loading?<p role="status">Checking invitation…</p>:identity ? <>
+          <p className="cc-join-line">You’re already signed in. This invite is for new accounts. Your account hasn’t changed.</p>
+          <button type="button" className="cc-primary" disabled={busy} onClick={onClose}>Open my Cupcake</button>
+          <SeparateSignup key={identity.account_id} token={token} expires={expires} signOut={()=>void signOut()}/>
         </> : <TestFlightHandoff token={token} expiresAt={expires}
           eligible={!checking && !loading && !busy && !error && !existing && !sessionSnapshot().identity && !sessionSnapshot().transient}>
           <form onSubmit={event=>void submit(event)} aria-label="Create a free Cupcake account">
           <label className="cc-label">Your name
-            <input autoComplete="name" required maxLength={100} value={name} onChange={event=>setName(event.target.value)} disabled={busy} />
+            <input autoComplete="name" enterKeyHint="next" required maxLength={100} value={name} onChange={event=>setName(event.target.value)} disabled={busy} />
           </label>
           <label className="cc-label">Your email
-            <input type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254} value={email}
+            <input type="email" autoComplete="username" enterKeyHint="next" autoCapitalize="none" spellCheck={false} required maxLength={254} value={email}
               onChange={event=>setEmail(event.target.value)} disabled={busy} />
           </label>
           <div className="cc-join-password">
             <label className="cc-label" htmlFor="cc-join-password">Password</label>
             <input id="cc-join-password" type={reveal?'text':'password'} autoComplete="new-password" autoCapitalize="none" spellCheck={false}
-              required minLength={12} placeholder="At least 12 characters" value={password} onChange={event=>setPassword(event.target.value)} disabled={busy} />
+              required minLength={12} aria-describedby="cc-password-rule" enterKeyHint="done" value={password}
+              onChange={event=>{setPassword(event.target.value);setError('');}} disabled={busy}
+              onKeyDown={event=>{
+                if(event.key==='Enter'&&!event.nativeEvent.isComposing&&!consent&&!remaining){
+                  event.preventDefault();consentBox.current?.focus();
+                }
+              }}/>
             <button type="button" aria-label={reveal?'Hide password':'Show password'} disabled={busy} onClick={()=>setReveal(!reveal)}>
               {reveal?<EyeOff size={19} aria-hidden="true"/>:<Eye size={19} aria-hidden="true"/>}
             </button>
           </div>
+          <p className="cc-join-rule" id="cc-password-rule">At least 12 characters{remaining&&password?' · '+remaining+' more needed':''}</p>
           <div className="cc-join-info">
             <ShieldCheck aria-hidden="true" size={20}/>
             <div>
@@ -165,16 +237,17 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
           </div>
           <PilotPrivacy/>
           <label className="cc-account-check">
-            <input type="checkbox" required checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>
+            <input ref={consentBox} type="checkbox" required checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>
             <span>I am 18 or older and accept this pilot disclosure.</span>
           </label>
-          <button className="cc-primary" disabled={busy||checking||loading||!consent||!name.trim()||!email||password.length<12}>
+          {error?<p ref={signupError} tabIndex={-1} role="alert">{error} Re-enter your password to try again.</p>:
+            missing&&<p className="cc-join-hint" role="status">{missing}</p>}
+          <button className="cc-primary" disabled={busy||!!missing}>
             {busy?'Creating your account…':'Create free account'} <ArrowRight size={19} aria-hidden="true"/>
           </button>
           <button type="button" className="cc-text-button" disabled={busy} onClick={onClose}>Already have an account? Sign in</button>
           </form>
         </TestFlightHandoff>}
-        {error&&<p role="alert">{error}</p>}
       </section>
     </main>;
   }

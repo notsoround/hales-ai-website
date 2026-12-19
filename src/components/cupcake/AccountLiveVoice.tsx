@@ -1,3 +1,4 @@
+import { fieldKey } from './onboarding/interviewSession';
 import { callStepMessage } from './accountVoicePostCall';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -152,7 +153,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const [baseConfig, setConfig] = useState<VoiceConfig | null>(null);
   // The older Settings form only understands its four-question interview.
   const config = embedded ? baseConfig?.intakeQuote ?? baseConfig : baseConfig;
-  const interviewUnavailable = embedded && (!baseConfig?.intakeQuote || !interviewControl(interviewStartField,false));
+  const interviewUnavailable = embedded && (!baseConfig?.intakeQuote || !fieldKey(interviewStartField));
   const usesAllowance = useRef(false); usesAllowance.current = config?.allowanceLimited === true;
   const [explicitStart, setExplicitStart] = useState(false);
   const [checkingAllowance, setCheckingAllowance] = useState(!!onQuoteChange);
@@ -184,6 +185,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const joinedInCompact = useRef(false);
   const transport = useRef<DailyCall | null>(null), players = useRef(new Map<string, RemoteAudio>());
   const speakingHold = useRef(0);
+  const lastInterviewRepeat = useRef<{session:string;until:number}>();
+  const speaking = useRef(false);
+  speaking.current = assistantSpeaking;
   const lastSharedCameraSession = useRef<string | null>(null);
   const stopRequested = useRef(false), connecting = useRef(false), reading = useRef(false), ending = useRef(false), joinedDeadline = useRef(0);
   const stopCause = useRef<StopCause | null>(null);
@@ -370,8 +374,13 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         || !entry.current.active || !interview.current.embedded || state.current !== 'live'
         || joinedCall.current !== id || currentSession.current?.sessionId !== id || stopRequested.current
         || document.visibilityState !== 'visible' || (aiSharing && !aiSharing.allowed('voice'))) return;
-      try { owner.assert(); call.sendAppMessage(message); }
-      catch { setError('Cupcake couldn’t follow the page change. You can switch to tapping.'); }
+      const recent=lastInterviewRepeat.current;
+      if (speaking.current || (recent?.session===id && recent.until>performance.now())) return;
+      try {
+        owner.assert();
+        call.sendAppMessage(message);
+        lastInterviewRepeat.current={session:id,until:performance.now()+3000};
+      } catch { setError('Cupcake couldn’t repeat that. You can switch to tapping.'); }
     });
     return () => publish?.(null);
   }, [embedded, mediaState, active]);

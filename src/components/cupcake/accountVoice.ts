@@ -1,3 +1,5 @@
+import { fieldKey } from './onboarding/interviewSession';
+import { interviewQuestions } from './onboarding/interview';
 import { encodeVoiceFrame } from './voiceCameraFrame';
 import { accountVoice, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { personalStorage } from './personalStorage';
@@ -7,13 +9,13 @@ export { AccountRequestError } from './accountSession';
 type VoiceQuote = { signupCreditMicros?:number; audioFits?:boolean; intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
 export type VoiceConfig = VoiceQuote & { intakeQuote?: Readonly<VoiceQuote> };
 export type InterviewTurn = { role:'user'|'assistant'; text:string; id:string; sessionId:string };
-// Keep all free-form answers, previous preferences and session IDs out of controls.
-const interviewSteps = new Set(['goal','diet','avoid','style','age','height','activity','weight','direction','target','days','meals','reminder','notes']);
+// A deliberate tap can replay only the displayed question. Use the web
+// transport's say command, with no model turn or persistent system message.
 export function interviewControl(field: string, repeat: boolean) {
-  if (!interviewSteps.has(field)) return;
+  if (!repeat || !fieldKey(field)) return;
   return JSON.stringify({
-    type:'add-message', triggerResponseEnabled:repeat,
-    message:{role:'system', content:`The current setup question is ${field}. ${repeat ? 'Repeat only this question now.' : 'Use only this question for the next prompt.'} Wait for an answer.`},
+    type:'say', message:interviewQuestions[field],
+    endCallAfterSpoken:false, interruptionsEnabled:true, interruptAssistantEnabled:false,
   });
 }
 export type LiveVoiceQuoteState =
@@ -129,7 +131,7 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
   if (reviewSnapshot) out.reviewSnapshot = reviewSnapshot;
   if (value.purpose === 'intake') out.purpose = 'intake';
   if (value.intakeStep !== undefined) {
-    if (!out.purpose || typeof value.intakeStep !== 'string' || !interviewSteps.has(value.intakeStep)) throw invalid();
+    if (!out.purpose || typeof value.intakeStep !== 'string' || !fieldKey(value.intakeStep)) throw invalid();
     out.intakeStep=value.intakeStep;
     // Preserve the session ID for hangup even if the credit echo is invalid.
     // An absent or invalid echo cannot satisfy an approved credited start.
@@ -284,7 +286,7 @@ export class AccountVoiceClient {
   }
   async start(requestId: string, maxHoldMicros?: number, clockPeriod?: VoiceClockPeriod, intakeStep?: string) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
-    if (intakeStep !== undefined && (held.purpose !== 'intake' || !interviewSteps.has(intakeStep) || !validHold(maxHoldMicros))) throw invalid();
+    if (intakeStep !== undefined && (held.purpose !== 'intake' || !fieldKey(intakeStep) || !validHold(maxHoldMicros))) throw invalid();
     return this.accept(await this.request('start',{request_id:requestId,
       ...(intakeStep ? {intakeStep} : {}),
       ...(clockPeriod && !held.purpose && !held.includeSetup ? {clockPeriod:{start:clockPeriod.start,end:clockPeriod.end}} : {}),

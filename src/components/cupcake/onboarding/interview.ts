@@ -13,6 +13,7 @@ export type InterviewState = {
   field: Page;
   completed: InterviewField[];
   skipped: InterviewField[];
+  needsReview?: InterviewField[];
   seen: string[];
   last?: InterviewField;
   clarify?: string;
@@ -106,7 +107,11 @@ const fieldHints: Record<InterviewField, RegExp> = {
 // A caption may include an acknowledgement from the previous turn. Only use
 // the final question. An ambiguous assistant cue must never advance the form.
 export function interviewQuestionFromText(text: string): InterviewField | undefined {
-  const question = words(text).replace(/\?$/,'').split(/[.?!]\s+/).pop() || '';
+  // Some transcribers put a period (or a second question mark) before
+  // the units. Treat the trailing options as part of the same question.
+  const joined = text.replace(/(weight|height|tall)[.?!]\s+(in (?:pounds|kilos|feet|inches|centimeters)\b)/ig, '$1, $2')
+    .replace(/(lose|maintain|gentle|direct)[.?!]\s+((?:or )?(?:maintain|gain|direct|practical)\b)/ig, '$1, $2');
+  const question = words(joined).replace(/\?$/,'').split(/[.?!]\s+/).pop() || '';
   if (!question || question.length > 500) return;
   const canonical = interviewFields.find(f=>question.endsWith(words(interviewQuestions[f]).slice(0,-1)));
   if (canonical) return canonical;
@@ -192,6 +197,12 @@ const dietAliases = new Map([
   ['intermittent fasting','Intermittent fasting'], ['vegan','Vegan'], ['vegetarian','Vegetarian'],
 ]);
 function foodList(text:string, avoid:boolean): string[] | undefined {
+  // A hesitation is never a food. Remove spoken list separators before
+  // splitting, without dropping negations or qualifying exceptions.
+  text=text.replace(/\b(?:u+h+|u+m+|erm+|let['’]s see)\b[,.]?/gi,' ')
+    .replace(/\s+/g,' ').trim().replace(/^(?:well[, ]+)?probably[, ]+/i,'')
+    .replace(/\band\s*,\s*/gi,'and ').replace(/,\s*,/g,',').trim();
+  if (!text || /(?:[,;&]|\band)\s*$/i.test(text)) return;
   if (none.test(words(text)) || (!avoid && /^(?:anything|i'm flexible|i am flexible)$/.test(words(text)))) return [];
   const list=text.replace(/[’‘]/g,"'").replace(/[.!]+$/,'').replace(/,? please$/i,'')
     .replace(avoid ? /^(?:(?:please )?(?:i |i'm |i am )?(?:avoid|avoiding|skip|allergic to|can't have|don't eat|leave out)|no|just) /i
@@ -248,7 +259,13 @@ function parse(a:Answers, field:InterviewField, raw:string): Answers | string {
       return next;
     }
     case 'style': {
-      const style=text.replace(/^(?:i prefer|i want|let's do|i'd like|be|keep it|please be) (?:a )?/,'').replace(/(?: coaching(?: style)?| please| with me| coach)$/,'');
+      // A style choice may be the first part of a longer reply. Only
+      // match an explicit positive choice, never infer a relationship mode.
+      const simple=text.replace(/\b(?:uh+|um+|you know)\b,?/g,' ').replace(/\s+/g,' ').trim()
+        .replace(/^(?:coach me|i like it) (?:like |to be )?(?:really |real |very )?/,'')
+        .replace(/^(direct|gentle|practical),? (?:and |but )(?:also )?(?:very |a little )?(?:sexy|flirty|playful|funny|fun)\b(?:[,.].*)?$/,(_,tone:string)=>
+          /\b(?:not|instead|actually|rather|or|except|prefer)\b/.test(text) || (text.match(/\b(?:direct|practical|gentle)\b/g)||[]).length!==1 ? text : tone);
+      const style=simple.replace(/^(?:i prefer|i want|let's do|i'd like|be|keep it|please be) (?:a )?/,'').replace(/(?: coaching(?: style)?| please| with me| coach)$/,'');
       if (/^(?:gentle|kind|soft|supportive)$/.test(style)) return {...a,coachingStyle:'gentle'};
       if (/^(?:direct|tough love|straight talk|blunt|firm)$/.test(style)) return {...a,coachingStyle:'direct'};
       if (/^(?:practical|pragmatic|actionable)$/.test(style)) return {...a,coachingStyle:'practical'};
@@ -267,7 +284,7 @@ function parse(a:Answers, field:InterviewField, raw:string): Answers | string {
       const day=text.replace(/^(?:i'm usually |i am usually |i'm |i am |i work )/,'');
       if (/^(?:mostly seated|seated|sedentary|at (?:a |my )?desk|desk(?: job)?|mostly sitting)$/.test(day)) return guided({activity:'desk'});
       if (/^(?:light|lightly active|a little active|short walks)$/.test(day)) return guided({activity:'light'});
-      if (/^(?:moderate|moderately active|on the move|on my feet|often walking)$/.test(day)) return guided({activity:'moderate'});
+      if (/^(?:moderate|moderately|moderately active|on the move|on my feet|often walking)$/.test(day)) return guided({activity:'moderate'});
       if (/^(?:high|very active|physical work|extremely active|highly active)$/.test(day)) return guided({activity:'high'});
       return 'Try mostly seated, lightly active, on the move or very active.';
     }
@@ -289,7 +306,7 @@ function parse(a:Answers, field:InterviewField, raw:string): Answers | string {
       return {...a,guided:g};
     }
     case 'direction': {
-      const choice=text.replace(/^(?:i want to |i'd like to |i would like to |i'm trying to |i want )/,'');
+      const choice=text.replace(/\. weight$/, ' weight').replace(/^(?:i want to |i'd like to |i would like to |i'm trying to |i want )/,'');
       if (/^(?:leave (?:my )?weight out|remove (?:my )?weight|skip weight)$/.test(choice)) {
         delete g.weightLb;
         g.direction='skip';
@@ -397,6 +414,6 @@ export function answerInterview(s:InterviewState, turn:InterviewTurn): Interview
   const following=skip && field==='weight' ? 'days' :
     interviewFields.slice(index+1).find(f=>!completed.includes(f)&&applicable(f,answers)) ?? 'review';
   const destination=field!==s.field?s.field:s.returnTo;
-  return {...next,answers,completed,skipped,last:field,returnTo:undefined,
+  return {...next,answers,completed,skipped,needsReview:s.needsReview?.filter(f=>f!==field),last:field,returnTo:undefined,
     field:destination && destination!==field && applicable(destination,answers) ? destination : following};
 }

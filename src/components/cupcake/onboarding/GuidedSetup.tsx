@@ -44,7 +44,7 @@ const art: Partial<Record<Step,number>> = {
   week:14,meals:15,avoid:15,diet:1,reminder:12,details:13,notes:13,action:4,
 };
 type Props = {
-  profile?: Intake; generation?: number; membership?: boolean; coachOnly?: boolean;
+  profile?: Intake; generation?: number; membership?: boolean; coachOnly?: boolean; startWithTone?: boolean;
   onDone: (action?:Guided['firstAction'], saved?: Intake)=>void;
   onQuick?: ()=>void;
 };
@@ -74,7 +74,7 @@ function MeetCoaches() {
   </div>;
 }
 
-export default function GuidedSetup({profile=blank, generation, membership=false, coachOnly=false, onDone, onQuick}: Props) {
+export default function GuidedSetup({profile=blank, generation, membership=false, coachOnly=false, startWithTone=false, onDone, onQuick}: Props) {
   const {play, toggleButton, touchButton} = useSetupSound(!coachOnly && !membership && profile.status !== 'complete');
   const preview = generation===undefined;
   const initial = profile.answers.guided || {};
@@ -89,7 +89,8 @@ export default function GuidedSetup({profile=blank, generation, membership=false
   const [extra, setExtra] = useState(!!initial.notes || initial.step==='notes');
   // The short editor only opens for a previously confirmed profile.
   const switching = coachOnly && !preview && profile.status==='complete';
-  const [step, setStep] = useState<Step>(switching?'guide':membership?'access':'welcome');
+  const firstCoachStep = startWithTone && featured(a.guided?.avatar) ? 'engagement' : 'guide';
+  const [step, setStep] = useState<Step>(switching?firstCoachStep:membership?'access':'welcome');
   const [back, setBack] = useState(false);
   const [returning, setReturning] = useState(false);
   const [closing, setClosing] = useState(false);
