@@ -79,7 +79,7 @@ try {
         await page.goto(base+'/cupcake/account');
         const button=(where,name)=>where.getByRole('button',{name,exact:true});
         const writes=()=>page.evaluate(()=>window.requests.filter(r=>r.body.action==='intake_save').map(r=>r.body));
-        await button(page,'Partner').click();
+        await button(page,'Challenge').click();
         await page.locator('.fv-interview').click();
         const interview=page.getByRole('dialog',{name:'Cupcake interview'});
         for (const name of ['Switch to tapping','Log my meals','Higher protein']) await button(interview,name).click();
@@ -94,12 +94,12 @@ try {
         assert.equal(original.answers.guided.engagement??'coach','coach');
         assert.match(await opener.innerText(),/Cupcake · Coach/);
         const chooser=page.getByRole('dialog',{name:'Guided setup'});
-        const partner=button(chooser,'Girlfriend experience');
+        const challenge=button(chooser,'Challenge');
         for (const action of ['Close setup','Save Cupcake as my coach']) {
           await opener.click();
-          await chooser.getByText(/Sugar & Side-Eye/).waitFor();
-          assert.equal(await partner.getAttribute('aria-pressed'),'false');
-          await partner.click();
+          await chooser.getByText(/side of sass/).waitFor();
+          assert.equal(await challenge.getAttribute('aria-pressed'),'false');
+          await challenge.click();
           assert.equal((await writes()).length,1);
           await button(chooser,action).click();
           await chooser.waitFor({state:'detached'});
@@ -110,17 +110,17 @@ try {
         assert.equal(saved[1].expectedRevision,1);
         assert.equal(saved[1].voiceSessionId,undefined);
         assert.deepEqual(saved[1].answers,{...original.answers,guided:{...original.answers.guided,engagement:'partner',engagementFor:'roxy'}});
-        assert.match(await opener.innerText(),/Girlfriend experience/);
+        assert.match(await opener.innerText(),/Challenge/);
         assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth+1 && !window.done));
-        assert.match(await page.locator('.fv-portrait img').getAttribute('src'),/cupcake-morning-v2/);
+        assert.match(await page.locator('.fv-portrait img').getAttribute('src'),/cupcake-tennis-v2/);
         await opener.click();
-        assert.equal(await partner.getAttribute('aria-pressed'),'true');
+        assert.equal(await challenge.getAttribute('aria-pressed'),'true');
         await button(chooser,'Back').click();
         await button(chooser,'Miles · Quiet confidence').click();
         await button(chooser,'Continue').click();
         assert.equal(await button(chooser,'Coach').getAttribute('aria-pressed'),'true');
-        assert.equal(await button(chooser,'Boyfriend experience').getAttribute('aria-pressed'),'false');
-        assert.equal(await chooser.getByText(/Sugar & Side-Eye/).count(),0);
+        assert.equal(await button(chooser,'Challenge').getAttribute('aria-pressed'),'false');
+        assert.equal(await chooser.getByText(/side of sass/).count(),0);
         await button(chooser,'Close setup').click();
         assert.deepEqual(await writes(),saved);
         assert.equal(await note.inputValue(),'I walked home today');

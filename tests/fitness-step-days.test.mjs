@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createServer } from 'vite';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-step-days-'));
 const server = await createServer({
   cacheDir,
@@ -24,9 +24,11 @@ let browser;
 try {
   await server.listen();
   const base = 'http://127.0.0.1:' + server.httpServer.address().port;
-  browser = await chromium.launch();
+  browser = await (process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium).launch();
   const page = await browser.newPage({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(10000);
+  // WebKit cannot seed the legacy IndexedDB audio draft in this fixture.
+  if (browser.browserType() === webkit) await page.addInitScript(() => sessionStorage.setItem('synthetic-legacy-seeded', '1'));
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   await page.clock.setFixedTime(new Date('2026-03-18T16:00:00Z'));
   // Allow Vite to compile the signed-in route on a cold cache. Keep UI action timeouts unchanged.
@@ -153,6 +155,15 @@ try {
   assert.equal(await history.getByRole('listitem').count(), 0);
   await page.goBack();
   await page.waitForFunction(() => document.activeElement?.classList.contains('nx-steps-mini'));
+  await page.locator('.nx-steps-mini').getByText('Check account & sync').waitFor();
+  await page.locator('.nx-steps-mini').click();
+  await card.getByText(/No steps have synced to this account/).waitFor();
+  await card.getByText('a@example.invalid', {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await card.getByRole('button',{name:'Check account',exact:true}).click();
+  const account=page.getByRole('dialog',{name:'Settings'}).getByRole('region',{name:'Your account'});
+  await account.getByText('a@example.invalid', {exact:true}).waitFor();
+  await account.getByRole('button',{name:'Sign out',exact:true}).waitFor();
   console.log('Passed: every day of the averaged window as a row (missing, other source, partial, zero, today), paging focus, date jump, mobile step goals, dated drill-down, 7/30-day logged averages, sparse/zero/absent data, rolling sources and 30-day boundary.');
 } finally {
   await browser?.close();

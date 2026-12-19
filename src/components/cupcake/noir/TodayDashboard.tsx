@@ -75,7 +75,7 @@ const feedClock = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t); if (!
 type Nutrition = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; refreshing?: boolean; stale?: boolean; historyError?: string; error?: string; reload?: () => void };
 type SignalErrors = { weight: boolean; steps: boolean; glucose: boolean; nights: boolean };
 type SignalsState = { weightPage: WeightPage | null; body: BodyWeightSummary | null; loaded: boolean; glucose: GlucoseReading[] | null; nights: RingconnNight[] | null; steps: StepsDay | null; errors: SignalErrors };
-type Signals = SignalsState & { retrySignals: () => void; retrySteps: () => void };
+type Signals = SignalsState & { stepsStatus: ReturnType<typeof useStepsHistory>['status']; retrySignals: () => void; retrySteps: () => void };
 
 /** Latest counted meal up to now (+5 min tolerance for device clock skew), including manual-entry meals. */
 function latestConsumedMeal(meals: FoodHistoryMeal[] | undefined, nowMs: number): { meal: FoodHistoryMeal; at: number } | null {
@@ -135,7 +135,7 @@ function useSignals(): Signals {
     });
     return () => { live = false; };
   }, [version]);
-  return { ...signals, steps: steps.days[0] ?? null, errors: { ...signals.errors, steps: steps.status === 'error' }, retrySteps: steps.reload, retrySignals };
+  return { ...signals, stepsStatus: steps.status, steps: steps.days[0] ?? null, errors: { ...signals.errors, steps: steps.status === 'error' }, retrySteps: steps.reload, retrySignals };
 }
 
 function useScrollAtmosphere() {
@@ -465,7 +465,9 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
       ? stepsStale
         ? `${stepsSourceSummary(stepsShown)} · Last synced ${shortDay(stepsShown.date)} · Open Fitness`
         : `${stepsSourceSummary(stepsShown)} · ${stepsUpdatedLabel(stepsShown, nowMs)}`
-      : 'Open Fitness to see synced steps';
+      : signals.stepsStatus === 'loading' ? 'Checking steps…'
+        : signals.stepsStatus === 'unavailable' ? 'Check connections'
+        : 'Check account & sync';
   const localHour = new Date(nowMs).getHours();
   const mealsTodayCount = day?.mealCount ?? 0;
   const stepsTodayCount = stepsToday?.count ?? 0;
@@ -627,7 +629,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
                   ? stepsToday
                     ? `Steps today ${fmtInt(stepsShown.count)}, ${stepSub}. Open Fitness`
                     : `Steps ${shortDay(stepsShown.date)} ${fmtInt(stepsShown.count)}, ${stepSub}. Open Fitness`
-                  : 'Steps not synced yet. Open Fitness'
+                  : `Steps · ${stepProvenance}. Open Fitness`
             }
           >
             <span className="nx-steps-mini-gauge" aria-hidden="true">
@@ -647,7 +649,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
             </span>
             <span className="nx-steps-mini-copy">
               <small>{stepsToday ? 'Steps today' : stepsShown ? `Steps · ${shortDay(stepsShown.date)}` : 'Steps'}</small>
-              <b>{stepsShown ? fmtInt(stepsShown.count) : '—'}</b>
+              <b>{stepsShown ? fmtInt(stepsShown.count) : signals.stepsStatus === 'ready' ? 'No data' : '—'}</b>
               <span>{stepSub}</span>
             </span>
             {stepsError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}

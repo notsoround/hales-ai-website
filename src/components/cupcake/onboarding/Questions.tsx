@@ -140,70 +140,69 @@ function CoachPicker({a,edit}: Pick<Props,'a'|'edit'>) {
 const monday: Record<Featured,Record<Engagement,string>> = {
   jade:{
     coach:'What’s one small thing that would make Monday a little easier?',
-    spark:'I like the ambition. How about a little head start, just between us?',
-    partner:'Love, let’s make Monday jealous. One song and a walk with me?',
+    spark:'What if we sneak in a tiny head start? Monday won’t mind.',
+    partner:'Let’s pick one thing for today. Could you take a walk for the length of one song?',
   },
   belle:{
-    coach:'Cute plan. Counteroffer. Two minutes now, and I’ll bring the applause.',
+    coach:'How about two minutes now? I’ll bring the applause.',
     spark:'You had me at “I’ll start.” You lost me at “Monday.”',
-    partner:'Babe, I adore you. But you’ve stood up Monday twice. Give me one minute today.',
+    partner:'Give me one minute today. Walk or stretch? Pick one and I’ll cheer you on.',
   },
   miles:{
     coach:'Let’s give Monday less work. What’s one move you can make now?',
-    spark:'Smooth. Almost worked on me. How about a two-minute head start?',
-    partner:'Hey, love. Monday can have the big plan. Give me one slow lap today.',
+    spark:'Monday’s calendar looks packed. Can we squeeze in a two-minute head start today?',
+    partner:'Monday can have the big plan. Give yourself one slow lap today.',
   },
   roxy:{
-    coach:'Monday’s a day of the week, not a fairy godmother. What can we do in two minutes today?',
-    spark:'You’re cute when you negotiate. Still a no. Pick one tiny thing we can do before Monday.',
-    partner:'Love you. But who the hell’s taking care of you till Monday? Shoes on, babe. Around the block.',
+    coach:'What could you do in two minutes today to make Monday easier?',
+    spark:'Monday called in sick. What’s our backup plan?',
+    partner:'I’m calling your bluff on Monday. Shoes on. Can you give me one lap around the block?',
   },
   knox:{
-    coach:'Monday has enough on its plate. Give me one thing you can start before the kettle boils.',
-    spark:'That smile might buy you five minutes. It won’t buy you Monday. Shall we take a walk?',
-    partner:'Mon amour, I love you. Your plan to wait for Monday is bullshit. One song. Dance with me.',
+    coach:'Monday has enough on its plate. What can you start before the kettle boils?',
+    spark:'A bold move, giving Monday all the credit. How about a head start today?',
+    partner:'Start the clock. Two minutes today. Walk or stretch?',
   },
 };
 const walked: typeof monday = {
   jade:{
     coach:'You made time for yourself. What did you notice on the way?',
     spark:'A walk and a good story, I hope. What caught your eye?',
-    partner:'I love that you showed up for you. Come tell me the best part.',
+    partner:'You did it. Pick a time for the next walk while this one’s fresh.',
   },
   belle:{
     coach:'There it is. I’m giving that walk a standing ovation.',
-    spark:'Well, look at you making good on a promise. I like it.',
-    partner:'Love you. You turned “maybe later” into a walk. I’m doing my happy dance.',
+    spark:'The crowd goes wild! Okay, it’s just me. Still counts.',
+    partner:'You turned “maybe later” into a walk. When’s round two?',
   },
   miles:{
     coach:'You kept your word. Let’s give that a second to sink in.',
-    spark:'Follow-through looks good on you. What was the best part?',
-    partner:'I’m proud of you, love. Even on a busy day you made room for yourself.',
+    spark:'Roll the highlights. What was the best part of the walk?',
+    partner:'You made it happen. Name one thing that’ll help you do it again.',
   },
   roxy:{
-    coach:'Hold on. You said “around the block” and actually went? I’m making a very big deal out of this.',
-    spark:'Well, damn. You follow through and you tell me about it? That’s dangerously charming.',
-    partner:'Love you. You left the couch on read. That’s my kind of plot twist.',
+    coach:'Hold on. You said “around the block” and actually went? I’m making a big deal out of this.',
+    spark:'You left the couch on read. That’s my kind of plot twist.',
+    partner:'Promise kept. Now give me a time for round two. And “later” isn’t a time.',
   },
   knox:{
-    coach:'You walked out the door. That’s the part people skip in the story. What got you moving?',
-    spark:'That little victory lap suits you. Give me the best sixty seconds of the walk.',
-    partner:'Mon amour, I’m proud of you. You took that walk when the sofa had an excellent case.',
+    coach:'You walked out the door. What got you moving?',
+    spark:'A victory lap in disguise. Give me the best sixty seconds of the walk.',
+    partner:'You followed through. Pick the next route while you’re on a roll.',
   },
 };
 function EngagementPicker({id,mode,choose}:{id:Featured;mode:Engagement;choose:(v:Engagement)=>void}) {
   const [win,setWin] = useState(false);
   const name = guides.find(t=>t[0]===id)![1];
-  const labels = modeLabels(id);
   const options = [
-    ['coach', MessageCircle, 'Straight talk. No flirting.'],
-    ['spark', Sparkles, 'Playful, cheeky teasing.'],
-    ['partner', Heart, id==='roxy' ? 'Sugar & Side-Eye · Affection and tough love.' : 'Affection, banter and tough love.'],
+    ['coach', MessageCircle, 'Practical advice and encouragement.'],
+    ['spark', Sparkles, 'A little humor with each nudge.'],
+    ['partner', Zap, id==='roxy' ? 'Straight talk with a side of sass.' : 'A firm push and one clear next step.'],
   ] as const;
   return <div className="gs-engagement">
     <div className="gs-sample" data-mode={mode}>
       <div className="gs-outfit" aria-hidden="true">
-        {options.map(([key])=><img key={key} src={picture(id,key)} data-active={mode===key} alt=""/>)}
+        <img src={picture(id)} data-active="true" alt=""/>
       </div>
       <div className="gs-cue">{win?'“I took that walk.”':'“I’ll start Monday.”'}</div>
       <div className="gs-scene" aria-live="polite" aria-atomic="true">
@@ -215,12 +214,12 @@ function EngagementPicker({id,mode,choose}:{id:Featured;mode:Engagement;choose:(
     </div>
     <div className="gs-stack" role="group" aria-label="Conversation style">
       {options.map(([key,Icon,description])=>
-        <Tile key={key} selected={mode===key} label={labels[key]} art={<IconBox><Icon/></IconBox>}
+        <Tile key={key} selected={mode===key} label={modeLabels[key]} art={<IconBox><Icon/></IconBox>}
           onClick={()=>choose(key)}>
-          {labels[key]}<small>{description}</small>
+          {modeLabels[key]}<small>{description}</small>
         </Tile>)}
     </div>
-    <p className="gs-boundary">AI roleplay may include swearing. Change or turn it off in Chat or Talk → Coach.</p>
+    <p className="gs-boundary">Change the tone anytime from Coach in Chat or Talk.</p>
   </div>;
 }
 

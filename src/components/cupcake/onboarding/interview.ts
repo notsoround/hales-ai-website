@@ -190,7 +190,7 @@ function weight(text:string): Measure | undefined {
 
 const none = /^(?:no|none|nothing|nope|nothing to avoid|no restrictions|no preferences?|none at all|no,? thanks)$/;
 const ambiguous = /\?|…|\.{3}|\b(?:maybe|perhaps|not sure|i don't know|i guess|sometimes|it depends|can't remember|i think|approximately|roughly|about \d|around \d|between \d)\b/i;
-const privateDetails = /\b(?:pass(?:word|code)|credit card|confirmation code|verification code|social security|account number|sign me up|give permission|i consent|change my coach|girlfriend mode|boyfriend mode|partner mode|my pronouns)\b|@|(?:\d[\s().+-]*){7}/i;
+const privateDetails = /\b(?:pass(?:word|code)|credit card|confirmation code|verification code|social security|account number|sign me up|give permission|i consent|change my coach|(?:(?:girl|boy)friend|partner|challenge|playful) (?:mode|experience)|my pronouns)\b|@|(?:\d[\s().+-]*){7}/i;
 // A unitless weight is never an answer. Keep only a single, clear number
 // in this call until an explicit unit arrives, never a range or raw speech.
 export function pendingWeightNumber(text:string): number | undefined {
@@ -268,10 +268,10 @@ function parse(a:Answers, field:InterviewField, raw:string): Answers | string {
     }
     case 'style': {
       // A style choice may be the first part of a longer reply. Only
-      // match an explicit positive choice, never infer a relationship mode.
+      // match an explicit positive choice, never infer a tone selection.
       const simple=text.replace(/\b(?:uh+|um+|you know)\b,?/g,' ').replace(/\s+/g,' ').trim()
         .replace(/^(?:coach me|i like it) (?:like |to be )?(?:really |real |very )?/,'')
-        .replace(/^(direct|gentle|practical),? (?:and |but )(?:also )?(?:very |a little )?(?:sexy|flirty|playful|funny|fun)\b(?:[,.].*)?$/,(_,tone:string)=>
+        .replace(/^(direct|gentle|practical),? (?:and |but )(?:also )?(?:very |a little )?(?:playful|funny|fun)\b(?:[,.].*)?$/,(_,tone:string)=>
           /\b(?:not|instead|actually|rather|or|except|prefer)\b/.test(text) || (text.match(/\b(?:direct|practical|gentle)\b/g)||[]).length!==1 ? text : tone);
       const style=simple.replace(/^(?:i prefer|i want|let's do|i'd like|be|keep it|please be) (?:a )?/,'').replace(/(?: coaching(?: style)?| please| with me| coach)$/,'');
       if (/^(?:gentle|kind|soft|supportive)$/.test(style)) return {...a,coachingStyle:'gentle'};

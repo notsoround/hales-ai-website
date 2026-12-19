@@ -5,7 +5,7 @@ import {
   answerInterview, editInterview, interviewChoices, interviewFields, interviewLabels,
   interviewQuestions, interviewQuestionFromText, interviewValue, startInterview,
 } from '../src/components/cupcake/onboarding/interview.ts';
-import {blank} from '../src/components/cupcake/onboarding/model.ts';
+import {blank, coachOpening, engagementMode, featured, guides, picture, review} from '../src/components/cupcake/onboarding/model.ts';
 
 const base = () => structuredClone(blank.answers);
 const withWeight = () => ({...base(),guided:{weightLb:165,direction:'lose'}});
@@ -13,6 +13,23 @@ let seq=0;
 const turn = (s,text,data={}) => ({field:s.field,text,sessionId:'synthetic',turnId:'reply-'+(++seq),...data});
 const reply = (s,text,data) => answerInterview(s,turn(s,text,data));
 const step = (field,text,a=base()) => reply(startInterview(a,field),text);
+
+test('saved coaching tones keep their key and change only coaching, never the coach portrait',()=>{
+  for (const guide of guides.filter(([id])=>featured(id))) {
+    const avatar=guide[0], openings=new Set();
+    for (const [engagement,label] of [['coach','Coach'],['spark','Playful'],['partner','Challenge']]) {
+      const guided={avatar,engagement,engagementFor:avatar};
+      assert.equal(engagementMode(guided),engagement);
+      assert.equal(review({...base(),guided}).find(([key])=>key==='engagement')[2],label);
+      assert.equal(picture(avatar,engagement),picture(avatar));
+      const opening=coachOpening(guide,guided);
+      assert.doesNotMatch(opening,/girlfriend|boyfriend|flirt|roleplay|sweetheart|mon amour|love you|\bbabe\b|\bpartner\b/i);
+      openings.add(opening);
+      assert.equal(engagementMode({...guided,engagementFor:undefined}),'coach');
+    }
+    assert.equal(openings.size,3);
+  }
+});
 
 test('all turns have recognisable questions, labels, and usable examples',()=>{
   assert.equal(interviewFields.length,14);
@@ -183,7 +200,7 @@ test('never modify coach identity, opt-ins, pronouns, or trigger unrelated activ
   const style=step('style','Gentle',a);
   assert.equal(style.answers.coachingStyle,'gentle');
   assert.deepEqual(style.answers.guided,guided);
-  for(const text of ['My password is not for you','My pronouns are she/her','I consent to calls','my credit card','myname@example.org','turn on girlfriend mode']){
+  for(const text of ['My password is not for you','My pronouns are she/her','I consent to calls','my credit card','myname@example.org','turn on girlfriend mode','turn on boyfriend experience','switch to challenge mode','use playful mode']){
     const s=step('notes',text,a);
     assert.equal(s.answers,a);
     assert.ok(s.clarify);

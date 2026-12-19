@@ -124,7 +124,9 @@ function useStepTargets(today: string, historyDay: string | null) {
 export function FitnessWorkspace({
   sleepDate,
   onOpenWeight,
+  onOpenSettings,
 }: {
+  onOpenSettings?: (section: 'account' | 'connections') => void;
   onOpenWeight: () => void;
   sleepDate?: string | null;
 }) {
@@ -263,7 +265,8 @@ export function FitnessWorkspace({
   const stepsStale = Boolean(!selectedStepDate && activeSteps && isOlderThan36h(activeSteps.date, activeSteps.updatedAt, nowMs));
   const emptyStepsLabel = selectedStepDate
     ? `No step reading for ${stepsDayLabel(selectedStepDate)}.`
-    : 'No steps synced in the last 30 days. Check Settings → Connections.';
+    : 'No steps have synced to this account in the last 30 days.';
+  const accountEmail = ACCOUNT_SESSIONS ? sessionSnapshot().identity?.email : undefined;
 
   return (
     <section className="nx-fitness" aria-label="Fitness">
@@ -311,6 +314,13 @@ export function FitnessWorkspace({
           <div className="nx-steps-empty">
             <strong className="nx-steps-big">—</strong>
             <p className="cc-muted">{emptyStepsLabel}</p>
+            {!selectedStepDate && !latestSteps && accountEmail && onOpenSettings && <>
+              <p className="cc-muted" style={{ overflowWrap: 'anywhere' }}>Signed in as <strong>{accountEmail}</strong>. Use the same account you connected to your phone.</p>
+              <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+                <button type="button" className="cc-secondary" onClick={() => onOpenSettings('account')}>Check account</button>
+                <button type="button" className="cc-secondary" onClick={() => onOpenSettings('connections')}>Check connections</button>
+              </div>
+            </>}
           </div>
         ) : (
           <>
