@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { sessionSnapshot, subscribeSession } from './accountSession';
 import { CGMStatusClient, visibleCGMFreshness, type CGMStatus } from './accountCGM';
+import { setCGMSupported } from './accountCGMVisibility';
 import { ToneIcon } from './design/ToneIcon';
 import './account-cgm.css';
 
 const time = (value: string | null) => value === null ? 'Unknown' : new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const freshnessLabel = { current: 'Recent saved reading · not a live stream', stale: 'Stale reading · not live', future: 'Source time is ahead · timing unverified', unknown: 'Reading time unknown · freshness unverified' };
 const unavailableLabel = (data: CGMStatus) => data.reason === 'no_saved_reading' ? 'No saved CGM reading' : data.reason === 'not_connected' ? 'CGM source is not connected' : 'Saved CGM source is unavailable';
-function CGMCard() {
+function CGMCard({ generation }: { generation: number }) {
   const [client] = useState(() => new CGMStatusClient());
   const [data, setData] = useState<CGMStatus | null>(null), [busy, setBusy] = useState(true), [error, setError] = useState(''), [elapsed, setElapsed] = useState(0);
   const alive = useRef(false), pending = useRef<AbortController | null>(null), receivedAt = useRef(0), shown = useRef(false);
@@ -18,11 +19,16 @@ function CGMCard() {
     setBusy(true); setError(''); setData(null); setElapsed(0);
     try {
       const result = await client.read(controller.signal);
-      if (alive.current && !controller.signal.aborted) { receivedAt.current = performance.now(); shown.current = result.reason !== 'unsupported_account'; setData(result); }
+      if (alive.current && !controller.signal.aborted) {
+        receivedAt.current = performance.now();
+        shown.current = result.reason !== 'unsupported_account';
+        setCGMSupported(generation, shown.current);
+        setData(result);
+      }
     } catch (cause) {
       if (alive.current && !controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError('Couldn’t check the saved Libre reading. Your manual readings still count.');
     } finally { if (pending.current === controller) { pending.current = null; if (alive.current) setBusy(false); } }
-  }, [client]);
+  }, [client, generation]);
   useEffect(() => {
     alive.current = true; void refresh();
     const timer = window.setInterval(() => setElapsed(Math.max(0, performance.now() - receivedAt.current)), 60000);
@@ -52,5 +58,5 @@ function CGMCard() {
 }
 export default function AccountCGMCard() {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
-  return ACCOUNT_SESSIONS && session.identity ? <CGMCard key={session.generation}/> : null;
+  return ACCOUNT_SESSIONS && session.identity ? <CGMCard key={session.generation} generation={session.generation}/> : null;
 }

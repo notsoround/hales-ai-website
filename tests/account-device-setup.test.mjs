@@ -28,6 +28,7 @@ const { chromium, webkit } = createRequire(import.meta.url)(
   process.env.PLAYWRIGHT_MODULE || join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'),
 );
 const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
+const memberPrivacy = process.env.VITE_CUPCAKE_MEMBER_PRIVACY === 'true';
 const browser = await engine.launch({ headless: true });
 const pageErrors = new Map();
 const userAgents = {
@@ -52,7 +53,7 @@ async function open(platform) {
     const messages = [{ role: 'user', message: 'I want to try meal capture.' }, { role: 'assistant', message: 'Try the meal camera on Today.' }];
     window.syntheticVoiceServer = async (owner, route, body) => {
       const reply = value => ({ status: 200, value: { ok: true, ...value } });
-      if (route === 'voice/config') return reply({ available: true, maxSeconds: 60, reservedMicros: 200000 });
+      if (route === 'voice/config') return reply({ available: true, audioFits: true, maxSeconds: 60, reservedMicros: 200000 });
       if (route === 'voice/list') return reply({ sessions: live.get(owner)?.state === 'ended' ? [live.get(owner)] : [] });
       if (route === 'voice/start' && !live.has(owner) && body.request_id) {
         const session = { sessionId, callId, state: 'live', maxSeconds: 60, expiresAt: Date.now() / 1000 + 90, webCallUrl: 'https://vapi.daily.co/synthetic-room' };
@@ -138,6 +139,15 @@ async function openMenuChoice(page, label) {
 }
 const openSettings = page => openMenuChoice(page, 'Settings');
 
+async function allowSharing(page, feature, countRequests) {
+  const review = page.getByRole('dialog', { name: feature, exact: true });
+  await review.waitFor();
+  assert.equal(await page.evaluate(countRequests), 0, 'waiting for explicit consent');
+  await review.getByRole('button', { name: 'Allow for this tab', exact: true }).click();
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(countRequests), 0, 'permission must not replay the action');
+}
+
 try {
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
   await signIn(page, 'a');
@@ -153,6 +163,12 @@ try {
   assert.equal(await page.evaluate(() => window.accountFixture.micRequests), 0);
   await voice.click();
   const live = page.getByRole('region', { name: 'Live conversation', exact: true });
+  if (memberPrivacy) {
+    await allowSharing(page, 'Talk and voice setup', () =>
+      window.accountFixture.micRequests + window.accountFixture.requests.filter(r => r.route === 'voice/start').length);
+    await live.getByRole('button', { name: 'Type instead', exact: true }).waitFor();
+    await live.getByRole('button', { name: 'Start conversation', exact: true }).click();
+  }
   await live.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
   assert.equal(page.url(), beforeVoice, 'a live call keeps the underlying Today route');
   await page.evaluate(() => window.firstRunFixture.messages.forEach(({ role, message }, i) => {
@@ -171,6 +187,14 @@ try {
   assert.equal(await page.evaluate(() => window.accountFixture.requests.filter(row => row.route === 'voice/start').length), 1);
   await navigation(page).getByRole('button', { name: 'Today', exact: true }).click();
 
+  if (memberPrivacy) {
+    await openSettings(page);
+    await settingsGroup(page, 'AI sharing').click();
+    await settings(page).getByRole('button', { name: 'Review Meal estimates and images', exact: true }).click();
+    await allowSharing(page, 'Meal estimates and images', () => window.firstRunFixture.uploads.length);
+    await settings(page).getByRole('button', { name: 'Turn off Meal estimates and images', exact: true }).waitFor();
+    await closeSettings(page);
+  }
   await camera.click();
   const capture = page.getByRole('dialog', { name: 'Camera', exact: true });
   await capture.getByLabel('Choose photo from library').setInputFiles('src/components/cupcake/noir/scenes/meal-art/salad.webp');
@@ -194,7 +218,10 @@ try {
   const connectionRows = settings(page).locator('.nx-connect-item > summary');
   assert.match(await connectionRows.first().innerText(), /Android Home screen/);
   assert.equal(await deviceSelect(page).evaluate(el => el.labels[0].textContent), 'Phone setup instructions');
-  await settings(page).getByText(/Cupcake Android preview/).waitFor();
+  const healthConnect = connectionRows.filter({ hasText: 'Health Connect' });
+  if (!await healthConnect.evaluate(row => row.parentElement.open)) await healthConnect.click();
+  await settings(page).getByText(/Sign in & Health Connect and choose what to share/).waitFor();
+  await healthConnect.click();
   await settings(page).getByRole('link', { name: /install page/ }).waitFor({ state: 'attached' });
   assert.equal(await page.evaluate(index => window.accountFixture.requests.slice(index).some(row => /^native\/|^health\/devices\/(create|revoke)$/.test(row.route)), beforeSetup), false);
   await settingsGroup(page, 'Appearance').click();

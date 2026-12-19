@@ -1,86 +1,201 @@
-import { useRef, useState } from 'react';
-import { Footprints, Moon, Utensils } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowRight, BookOpen, Check, ChevronDown, Footprints, HeartPulse, Moon, PhoneCall, Sparkles, Utensils } from 'lucide-react';
 import { AccountRequestError, assertGeneration } from './accountSession';
-import { saveVerifiedIntake, type CoachingStyle } from './useAccountIntake';
+import { saveVerifiedIntake, type Intake } from './useAccountIntake';
+import { createFirstNote, saveFirstNote } from './firstNote';
+import { FirstVisitIPhone } from './AccountInstallInstructions';
+import { detectPlatform } from './accountDeviceChoice';
+import { useSetupSound } from './onboarding/Sound';
+import GuidedSetup from './onboarding/GuidedSetup';
+import { coachOpening, featured, guides, picture, reasons, targetTab, type Engagement, type Featured } from './onboarding/model';
 import './first-visit.css';
 
 const goals = [
-  { label: 'Meals', goal: 'Log my meals', Icon: Utensils },
-  { label: 'Activity', goal: 'Move more often', Icon: Footprints },
-  { label: 'Sleep', goal: 'Keep a steady bedtime', Icon: Moon },
+  { label:'Meals', goal:reasons.meals, icon:Utensils, prompt:'What did you last eat? I want the good stuff, right down to the sauce.', hint:'A taco on the way home…' },
+  { label:'Activity', goal:reasons.movement, icon:Footprints, prompt:'How did you move today? Yes, dancing in the kitchen counts.', hint:'Walked the dog after lunch…' },
+  { label:'Sleep', goal:reasons.sleep, icon:Moon, prompt:'How did you sleep last night? Give me the honest version.', hint:'Slept well until the alarm…' },
 ];
-const styles = [
-  { id: 'gentle', label: 'Gentle', example: 'Nice work. That moment was yours.' },
-  { id: 'direct', label: 'Direct', example: 'Name one thing you followed through on today. Count it.' },
-  { id: 'practical', label: 'Practical', example: 'Step complete for today.' },
-] as const;
+const modes = [['coach','Coach'],['spark','Flirty'],['partner','Partner']] as const;
+const applause = {
+  roxy: ['Look at you, already making “I’ll start Monday” look ridiculous.', 'One note and you’ve already got me smiling. Show-off.', 'That’s my favorite kind of trouble. You actually showed up. Damn, I love that.'],
+  knox: ['You kept your word. That’s the part that matters.', 'You follow through. I find that unfairly attractive.', 'Mon amour, I knew you had it in you. One promise kept.'],
+  jade: ['You made a little room for yourself today. That counts.', 'That tiny step just made me smile.', 'I’m proud of you, love. We can take this one day at a time.'],
+  miles: ['One honest check-in. That’s how we build a rhythm.', 'You showed up. You have my attention.', 'I see you, love. You took a moment for yourself and I’m glad you did.'],
+  belle: ['That deserves a tiny victory dance. I’ll go first.', 'Okay, look at you making consistency cute.', 'Hell yes, sweetheart. That’s the first one in the books.'],
+};
 
-// Mounted only after a new invitation redemption and successful sign-in.
-// Revision zero prevents this shortcut replacing setup started elsewhere.
-export function FirstVisitSetup({ generation, onDone }: { generation: number; onDone: () => void }) {
+// Only rendered after a successful new account redemption and matching sign-in.
+// The profile and the diary note are separate, explicitly confirmed writes.
+export function FirstVisitSetup({ generation, name, preset, onDone }: {
+  generation:number; name:string; preset:'cupcake'|'matthieu'; onDone:()=>void;
+}) {
+  const [avatar, setAvatar] = useState<Featured>(preset === 'cupcake' ? 'roxy' : 'knox');
+  const [mode, setMode] = useState<Engagement>('coach');
   const [goal, setGoal] = useState('');
-  const [style, setStyle] = useState<CoachingStyle | null>(null);
+  const [profile, setProfile] = useState<Intake>();
+  const [note, setNote] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [expand, setExpand] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<'conflict' | 'unconfirmed' | null>(null);
-  const lock = useRef(false);
-  const request = useRef<{ payload: string; id: string } | null>(null);
-  const conflict = error === 'conflict';
-  const choice = styles.find(item => item.id === style);
+  const [error, setError] = useState<'conflict'|'unconfirmed'|'note'|'invalid'|null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const inFlight = useRef<AbortController|null>(null);
+  const setup = useRef<{ payload:string; id:string }>();
+  const attempt = useRef<ReturnType<typeof createFirstNote>>();
+  const {play, toggleButton, touchButton} = useSetupSound(true);
+  const guide = guides.find(([id]) => id === avatar)!;
+  const active = goals.find(item => goal === item.goal);
+  const guided = mode === 'coach' ? {avatar, engagement:mode} : {avatar, engagement:mode, engagementFor:avatar};
+  const first = name.trim().split(/\s+/)[0];
+  const greeting = first && first.length <= 26 && !first.includes('@') ? 'Hey, '+first+'.' : 'Hey, you.';
+  const step = confirmed ? 'done' : profile ? 'note' : 'pick';
+  const headline = confirmed ? 'First note saved.' : profile ? 'One quick note.' : greeting;
+  const line = confirmed ? applause[avatar][modes.findIndex(([id]) => id === mode)] :
+    profile ? (active?.prompt || 'What’s one thing worth remembering about today?') :
+    avatar==='roxy' && mode==='coach' ? 'I’m in your corner. Your excuses can find their own. Pick one thing we can do today.' :
+    coachOpening(guide, guided);
 
-  async function save() {
-    if (lock.current || conflict || !goal.trim()) return;
-    lock.current = true;
+  useEffect(() => () => inFlight.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (!expand) {
+      heading.current?.focus({preventScroll:true});
+      window.scrollTo(0,0);
+    }
+  }, [step, expand]);
+
+  async function submit() {
+    if (inFlight.current || confirmed || error === 'conflict' || !(profile ? note : goal).trim()) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
     setSaving(true);
     setError(null);
-    const controller = new AbortController();
-    // Keep setup optional on a slow connection. The server may still have
-    // committed, so report uncertainty and retry unchanged answers by ID.
     const timer = window.setTimeout(() => controller.abort(), 12_000);
     try {
-      const answers = { goal: goal.trim(), coachingStyle: style, dietaryPreferences: [], foodsToAvoid: [] };
-      const payload = JSON.stringify(answers);
-      if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() };
-      await saveVerifiedIntake({ expectedRevision: 0, status: 'complete', answers, requestId: request.current.id }, generation, controller.signal);
       assertGeneration(generation);
-      onDone();
+      if (!profile) {
+        const answers = { goal:goal.trim(), coachingStyle:guide[3], dietaryPreferences:[], foodsToAvoid:[], guided };
+        const payload = JSON.stringify(answers);
+        if (setup.current?.payload !== payload) setup.current = {payload, id:crypto.randomUUID()};
+        play('select');
+        const saved = await saveVerifiedIntake({ expectedRevision:0, status:'complete', answers,
+          requestId:setup.current.id }, generation, controller.signal);
+        assertGeneration(generation);
+        controller.signal.throwIfAborted();
+        setProfile(saved);
+      } else {
+        // An ambiguous response freezes the original note for safe retry.
+        attempt.current ??= createFirstNote(note);
+        play('select');
+        await saveFirstNote(attempt.current, generation, controller.signal);
+        assertGeneration(generation);
+        controller.signal.throwIfAborted();
+        setConfirmed(true);
+        play('success');
+      }
     } catch (reason) {
-      setError(reason instanceof AccountRequestError && reason.code === 'intake_changed' ? 'conflict' : 'unconfirmed');
+      setError(profile ? attempt.current ? 'note' : 'invalid' :
+        reason instanceof AccountRequestError && reason.code === 'intake_changed' ? 'conflict' : 'unconfirmed');
     } finally {
       window.clearTimeout(timer);
-      lock.current = false;
+      inFlight.current = null;
       setSaving(false);
     }
   }
 
-  return <form className="cc-first-visit" aria-label="Optional personal setup" onSubmit={event => { event.preventDefault(); void save(); }}>
-    <p>No reports or photos shared. Edit later in <strong>Settings → Personal setup</strong>.</p>
-    <fieldset disabled={saving || conflict}>
-      <legend>What’s your personal goal?</legend>
-      <div className="cc-first-choices">
-        {goals.map(({ label, goal: value, Icon }) => <button type="button" key={label}
-          aria-pressed={goal === value} onClick={() => setGoal(value)}>
-          <Icon size={20} aria-hidden/>{label}
-        </button>)}
+  if (profile && expand) return <GuidedSetup profile={profile} generation={generation} onDone={action=>{
+    if (action) window.history.replaceState(history.state,'','/cupcake/account?tab='+targetTab[action]);
+    onDone();
+  }}/>;
+
+  return <main className="cc-app cc-account-gate cc-hello" data-appearance={avatar === 'knox' ? 'rose' : 'caribbean'}>
+    <section className="cc-unlock cc-invitation-entry" data-first-visit={step} aria-label="Welcome to Cupcake">
+      <div className="fv-bar">
+        <span><Sparkles size={15} aria-hidden/> {confirmed ? 'In your diary' : profile ? '2 of 2 · First entry' : '1 of 2 · Meet your coach'}</span>
+        {touchButton}{toggleButton}
       </div>
-      <input aria-label="Your goal" type="text" autoComplete="off" maxLength={300} value={goal}
-        onChange={event => setGoal(event.target.value)} placeholder="Or write your own goal"/>
-    </fieldset>
-    <fieldset disabled={saving || conflict}>
-      <legend>How should I coach you? <small>Optional</small></legend>
-      <div className="cc-first-choices">
-        {styles.map(({ id, label }) => <button type="button" key={id} aria-pressed={style === id}
-          onClick={() => setStyle(style === id ? null : id)}>{label}</button>)}
+      <div className="fv-stage" key={step}>
+        <div className="fv-hello">
+          <div>
+            <h1 ref={heading} tabIndex={-1}>{headline}</h1>
+            <div aria-live="polite" aria-atomic="true">
+              <span className="fv-name">{guide[1]} · AI coach</span>
+              <p>{line}</p>
+            </div>
+          </div>
+          <div className="fv-portrait">
+            <img key={avatar+mode} src={picture(avatar,mode)} alt=""/>
+            {confirmed && <span><Check size={26} strokeWidth={3} aria-hidden/></span>}
+          </div>
+        </div>
+        {!profile ? <form aria-label="Optional personal setup" onSubmit={e=>{e.preventDefault(); void submit();}}>
+          <fieldset disabled={saving || error==='conflict'}>
+            <legend className="fv-sr">Choose your coach</legend>
+            <div className="fv-guides">
+              {guides.map(([id,label])=>featured(id) && <button type="button" key={id} aria-label={label}
+                aria-pressed={avatar===id} onClick={()=>{
+                  if (id!==avatar) {setAvatar(id); setMode('coach'); play('select');}
+                }}>
+                <span><img alt="" src={picture(id)}/></span>{label}
+              </button>)}
+            </div>
+          </fieldset>
+          <fieldset disabled={saving || error==='conflict'}>
+            <legend>Coaching tone</legend>
+            <div className="fv-trio fv-tone">
+              {modes.map(([id,label])=><button type="button" key={id} aria-pressed={mode===id}
+                onClick={()=>{setMode(id);play('select');}}>{label}</button>)}
+            </div>
+          </fieldset>
+          <fieldset disabled={saving || error==='conflict'}>
+            <legend>What’s your first goal?</legend>
+            <div className="fv-trio fv-goal">
+              {goals.map(({label,goal:value,icon:Icon})=><button type="button" key={label}
+                aria-pressed={goal===value} onClick={()=>{setGoal(value);play('tick');}}>
+                <Icon size={19} aria-hidden/>{label}
+              </button>)}
+            </div>
+            <input aria-label="Your goal" type="text" autoComplete="off" maxLength={300}
+              value={goal} onChange={e=>setGoal(e.target.value)} placeholder="Or write your own goal"/>
+          </fieldset>
+          {error && <p role="alert">{error==='conflict' ? 'Your setup changed on another device. Open Cupcake to see it.' :
+            'Couldn’t verify your setup. Try again with the same choices or check Settings → Personal setup.'}</p>}
+          <button className="cc-primary" disabled={saving || !goal.trim() || error==='conflict'}>
+            {saving?'Checking your setup…':'Save and continue'} <ArrowRight size={19} aria-hidden/>
+          </button>
+          <button type="button" className="fv-skip" disabled={saving} onClick={onDone}>{error?'Open my Cupcake':'Skip for now'}</button>
+        </form> : !confirmed ? <form aria-label="First Quick note" onSubmit={e=>{e.preventDefault();void submit();}}>
+          <label htmlFor="fv-note">Your Quick note</label>
+          <textarea id="fv-note" autoComplete="off" rows={4} maxLength={500} value={note}
+            placeholder={active?.hint || 'One thing I did for myself today…'} readOnly={saving||!!attempt.current}
+            onChange={e=>setNote(e.target.value)}/>
+          <p className="fv-caption">Saves a diary note only. Your nutrition and step totals stay the same.</p>
+          {error && <p role="alert">{error==='invalid'?'Check the text and try again.':
+            'Couldn’t verify this note. Retry this same entry or check your diary before writing it again.'}</p>}
+          <button className="cc-primary" disabled={saving || !note.trim()}>
+            <BookOpen size={19} aria-hidden/>{saving?'Checking your diary…':attempt.current?'Retry same note':'Save my first note'}
+          </button>
+          <button type="button" className="fv-skip" disabled={saving} onClick={onDone}>{attempt.current?'Open my Cupcake':'Skip this note'}</button>
+        </form> : <>
+          <div className="fv-receipt">
+            <span className="fv-name"><BookOpen size={16} aria-hidden/> Quick note · {attempt.current && new Date(attempt.current.date+'T12:00:00').toLocaleDateString(undefined, {month:'short', day:'numeric'})}</span>
+            <p dir="auto">{note.trim()}</p>
+          </div>
+          <p className="fv-caption">Find it again in Today → Diary. Tomorrow, try Note on the Cupcake widget.</p>
+          <button type="button" className="cc-primary" onClick={onDone}>Open Today <ArrowRight size={19} aria-hidden/></button>
+          <button type="button" className="fv-skip" onClick={()=>setExpand(true)}>Personalize my full plan</button>
+          <div className="fv-extras cc-phone">
+            <FirstVisitIPhone/>
+            {detectPlatform()==='android' && <details className="cc-iphone-first">
+              <summary><HeartPulse size={18} aria-hidden/><span>Health Connect<small>Optional Android connection</small></span><ChevronDown size={20} aria-hidden/></summary>
+              <div>In Cupcake by Hales, open Sign in &amp; Health Connect. Check your account and preview steps, sleep, heart rate or weight. You choose what to upload.</div>
+            </details>}
+            <details className="cc-iphone-first">
+              <summary><PhoneCall size={18} aria-hidden/><span>Phone check-ins<small>Optional · Calls off</small></span><ChevronDown size={20} aria-hidden/></summary>
+              <div>Talk works in the app without a phone number. Go to Settings → Phone check-ins to add a number. Calls require separate permission and verification. Pilot calls are currently off.</div>
+            </details>
+          </div>
+        </>}
       </div>
-      <p aria-live="polite">{choice ? '“' + choice.example + '”' : 'Preview the tone of Today’s next step.'}</p>
-    </fieldset>
-    {error && <p role="alert">{conflict
-      ? 'Your setup changed elsewhere. Review it in Settings.'
-      : 'Couldn’t verify your answers. Retry or check Personal setup in Settings.'}</p>}
-    {!conflict && <button className="cc-primary" disabled={!goal.trim() || saving}>
-      {saving ? 'Checking your answers…' : 'Save and continue'}
-    </button>}
-    <button className="cc-text-button" type="button" onClick={onDone} disabled={saving}>
-      {error ? 'Open my Cupcake' : 'Skip for now'}
-    </button>
-  </form>;
+    </section>
+  </main>;
 }

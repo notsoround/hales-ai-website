@@ -4,7 +4,7 @@ import { personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
-export type VoiceConfig = { intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+export type VoiceConfig = { audioFits?:boolean; intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
 export type LiveVoiceQuoteState =
   | { state: 'checking' }
   | { state: 'unavailable'; message: string }
@@ -43,12 +43,12 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 const quoteGenerations = new WeakMap<Readonly<VoiceConfig>, number>();
 
 export function voiceQuoteCanStart(quote: Readonly<VoiceConfig>): boolean {
-  return quote.available === true && !quote.startError
+  return quote.available === true && quote.audioFits !== false && !quote.startError
     && validSeconds(quote.maxSeconds, quote.allowanceLimited === true) && validHold(quote.reservedMicros);
 }
 
 export function voiceQuoteFitsDisplayed(quote: VoiceConfig, displayed: Readonly<VoiceConfig>): boolean {
-  return voiceQuoteCanStart(quote) && displayed.allowanceLimited === quote.allowanceLimited
+  return voiceQuoteCanStart(quote) && (displayed.audioFits !== true || quote.audioFits === true) && displayed.allowanceLimited === quote.allowanceLimited
     && quote.maxSeconds <= displayed.maxSeconds && quote.reservedMicros <= displayed.reservedMicros;
 }
 
@@ -213,6 +213,11 @@ export class AccountVoiceClient {
     const value=await this.request('config',{},signal);
     if (!object(value) || typeof value.available !== 'boolean'
       || (value.allowanceLimited !== undefined && value.allowanceLimited !== true)) throw invalid();
+    const hasFit = value.audioFits !== undefined;
+    if (hasFit && (typeof value.audioFits !== 'boolean' || value.allowanceLimited || value.startError !== undefined)) throw invalid();
+    if (value.audioFits === false
+      ? typeof value.audioError !== 'string' || !startErrors.has(value.audioError)
+      : value.audioError !== undefined) throw invalid();
     if (value.startError !== undefined) {
       if (value.allowanceLimited !== true || typeof value.startError !== 'string' || !startErrors.has(value.startError)
         || value.maxSeconds !== 0 || value.reservedMicros !== 0) throw invalid();
@@ -220,6 +225,8 @@ export class AccountVoiceClient {
     }
     if (!validSeconds(value.maxSeconds, value.allowanceLimited === true) || !validHold(value.reservedMicros)) throw invalid();
     const quote = Object.freeze({available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
+      ...(value.audioFits === false ? {audioFits:false, startError:value.audioError as string}
+        : value.audioFits === true ? {audioFits:true} : {}),
       ...(value.allowanceLimited === true ? {allowanceLimited:true as const} : {})});
     quoteGenerations.set(quote, this.snapshot.generation);
     return quote;

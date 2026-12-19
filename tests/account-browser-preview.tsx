@@ -20,7 +20,7 @@ import { RICH, richData } from './account-rich-data';
 
 if (!import.meta.env.DEV || !ACCOUNT_SESSIONS) throw Error('Synthetic account preview requires a local opt-in test build.');
 const A = {account_id:'acc_synthetic_a',email:'a@example.invalid',name:'Synthetic A'};
-const B = {account_id:'acc_synthetic_b',email:'b@example.invalid',name:'Synthetic B'};
+const B = {account_id:'acc_synthetic_b',email:'b@example.invalid',name:(window as Window & {syntheticDisplayName?:string}).syntheticDisplayName || 'Synthetic B'};
 const SERVER = 'synthetic-account-server';
 const nativeFetch = window.fetch.bind(window);
 const fixture = {
@@ -194,6 +194,13 @@ window.fetch=async(input,init)=>{
   }
   const receiptNavigation = (window as unknown as {syntheticReceiptNavigation?: (owner:string,body:Record<string,unknown>)=>object|undefined}).syntheticReceiptNavigation;
   if (receiptNavigation) { const result=await receiptNavigation(owner.account_id,body); if(result)return ok(result); }
+  if (['intake_get','intake_save','outcome_record','outcome_get'].includes(body.action)) {
+    const remote = (window as unknown as {syntheticFirstVisit?:(owner:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticFirstVisit;
+    if (remote) {
+      const result=await remote(owner.account_id,body);
+      return response(result.status,{...result.value,identity});
+    }
+  }
   if (body.action === 'intake_get') return response(503,{ok:false,error:'account_action_not_ready',identity});
   if(RICH){const rich=richData(String(body.action), String(body.date || ''));if(rich)return ok(rich);}
   if(['feed_get','outcome_list','exercise_list','exercise_log','exercise_delete'].includes(body.action)) {

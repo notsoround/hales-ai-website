@@ -43,6 +43,11 @@
   top: -3%;
   left: -28%;
 }
+.cc-account-gate .cc-join .cc-join-line {
+  margin: -8px 0 22px;
+  font: 450 17px/1.4 var(--nx-display, Outfit, sans-serif);
+  color: var(--cc-text);
+}
 .cc-account-gate .cc-unlock.cc-join .cc-label {
   margin: 0;
   text-transform: none;

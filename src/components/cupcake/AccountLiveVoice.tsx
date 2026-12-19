@@ -40,6 +40,13 @@ const JOIN_LIMIT_MS = 35000;
 const CLOSE_GRACE_MS = 90000;
 const WRAP_UP_SECONDS = 15;
 const REVIEW_VOICE = 'Microphone off. Check the voice details before starting a call.';
+function voiceBlock(quote: VoiceConfig) {
+  if (quote.audioFits === false) return quote.startError === 'account_budget_exceeded'
+    ? `Your remaining AI allowance won’t cover a ${quote.maxSeconds}-second call right now. Quick notes are still available.`
+    : 'I couldn’t confirm your voice allowance. Your microphone is off.';
+  return voiceError(new AccountRequestError('', quote.startError!));
+}
+
 const REVIEW_ALLOWANCE = 'Your voice allowance changed. Review the updated terms and choose Live call again.';
 const LIMIT_CLOSING = 'Time is up. Microphone off while we confirm the conversation ended.';
 const POST_CALL_CHECK_MS = 5000;
@@ -108,10 +115,10 @@ function VoiceLibraryNotes({ sessionId, transcriptId }: { sessionId: string; tra
     </a>)}</div> : null;
 }
 
-export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, setupRevision, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, compactReceiptHost, historyOnly: historyView = false, onQuoteChange, onCallEnded }: {
+export default function AccountLiveVoice({ assistantName, active, keepMediaOnHide, disabled, onStateChange, onStopReady, onTestingChange, setupRevision, hasCompleteSetup = false, intakeInterview = false, onReviewIntake, onExitInterview, startIntent, compact = false, compactHost, compactReceiptHost, historyOnly: historyView = false, onQuoteChange, onCallEnded, onTypeInstead }: {
   setupRevision?: number; hasCompleteSetup?: boolean; intakeInterview?: boolean; onReviewIntake?: (session: VoiceSession) => void; onExitInterview?: () => void;
   startIntent?: VoiceStartIntent | null; compact?: boolean; compactHost?: HTMLElement | null; compactReceiptHost?: CompactVoiceReceiptHost; historyOnly?: boolean;
-  onQuoteChange?: (update: LiveVoiceQuoteState) => void; onCallEnded?: () => void;
+  onQuoteChange?: (update: LiveVoiceQuoteState) => void; onCallEnded?: () => void; onTypeInstead?: () => void;
   assistantName: string; active: boolean; keepMediaOnHide: boolean; disabled: boolean;
   onStateChange: (state: MediaState) => void; onStopReady: (stop: (() => void) | null) => void;
   onTestingChange?: (testing: boolean) => void;
@@ -126,6 +133,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const cancelOneTapQuote = useRef<(() => void) | null>(null);
   const [config, setConfig] = useState<VoiceConfig | null>(null);
   const usesAllowance = useRef(false); usesAllowance.current = config?.allowanceLimited === true;
+  const [explicitStart, setExplicitStart] = useState(false);
   const [checkingAllowance, setCheckingAllowance] = useState(!!onQuoteChange);
   const allowanceRead = useRef<AbortController | null>(null);
   const [session, setSession] = useState<VoiceSession | null>(null), [recovery, setRecovery] = useState<VoiceRecovery | null>(null);
@@ -370,7 +378,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   }, [active, publishQuote, reloadAllowance]);
   useEffect(() => {
     if (!publishQuote) return;
-    const quoteError = config?.startError ? voiceError(new AccountRequestError('', config.startError)) : '';
+    const quoteError = config?.startError ? voiceBlock(config) : '';
     callbacks.current.onQuoteChange?.(checkingAllowance ? { state: 'checking' }
       : config?.available && !quoteError ? { state: 'ready', quote: config }
       : { state: 'unavailable', message: quoteError || 'Live voice availability could not be confirmed.' });
@@ -495,7 +503,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       catch (cause) { setError(voiceError(cause)); return; }
     }
     if (aiSharing && !aiSharing.check('voice')) {
-      setNotice('Microphone off. To continue, allow Talk and tap Start again.'); return;
+      if (compact) setExplicitStart(true);
+      setNotice('Microphone off. To continue, allow Talk and tap Start conversation.'); return;
     }
     setCompactEndedId(null);
     connecting.current = true; stopRequested.current = false; stopCause.current = null; setError(''); setNotice('Waiting for microphone permission and startup…'); setPolls(0); changeState('connecting');
@@ -509,6 +518,21 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const preparation = oneTap ? { intent: oneTap.intent, cancel: stopUnstartedOneTap } : null;
     if (preparation) preparingOneTap.current = preparation;
     try {
+      // The one-tap route has just rechecked its quote. Manual starts and
+      // consent retries also need a fresh fit before capturing any audio.
+      if (intent === 'start' && !oneTap && quote.audioFits === true) {
+        setNotice('Checking your voice allowance…');
+        const freshQuote = await reloadAllowance(owner);
+        if (!alive.current || client.current !== owner || token !== generation.current || controller.signal.aborted) return;
+        if (!freshQuote || !voiceQuoteFitsDisplayed(freshQuote, quote)
+          || !entry.current.active || document.visibilityState !== 'visible' || stopRequested.current
+          || (aiSharing && !aiSharing.allowed('voice'))) {
+          changeState('idle');
+          setNotice(freshQuote?.startError ? voiceBlock(freshQuote) : REVIEW_VOICE);
+          return;
+        }
+      }
+      setExplicitStart(false);
       // The explicit start saves its id before capture; denied permission never sends it.
       const shareSetup = !oneTap && !compact && !intakeInterview && hasCompleteSetup && includeSetup;
       const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined, shareSetup, missing) : currentRecovery.current!;
@@ -854,12 +878,17 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const phase: VoiceOrbPhase = checkingQuote ? 'checking' : mediaState !== 'live' ? mediaState
       : muted ? 'muted' : audioBlocked ? 'audio-paused' : assistantSpeaking ? 'speaking' : 'listening';
     const idleMessage = config?.startError
-      ? voiceError(new AccountRequestError('', config.startError))
+      ? voiceBlock(config)
       : config?.available === false ? 'Live voice is currently unavailable.' : notice;
     const recoveryPending = pending && (mediaState === 'idle' || mediaState === 'ending');
     const canCheckQuote = mediaState === 'idle' && !checkingAllowance && (!!config?.startError || !config?.available);
-    const hasRecovery = canRetryCompact || recoveryPending || canCheckQuote;
+    const canStartAgain = (explicitStart || (!startIntent && !session)) && !canRetryCompact && !pending && !startDisabled && mediaState === 'idle';
+    const hasRecovery = canRetryCompact || recoveryPending || canCheckQuote || canStartAgain || (explicitStart && mediaState === 'idle');
     const recovery = hasRecovery && <div className="cc-action-row cc-voice-orb__recovery">
+      {canStartAgain && config?.audioFits && <p className="cc-small">A {config.maxSeconds}-second call fits your allowance. Vapi receives microphone audio and saved context.</p>}
+      {canStartAgain && <button type="button" className="cc-primary" onClick={()=>void connect('start')}>Start conversation</button>}
+      {(canCheckQuote || canStartAgain || explicitStart) && !pending && mediaState === 'idle' && !checkingAllowance && onTypeInstead &&
+        <button type="button" className="cc-secondary" onClick={onTypeInstead}>Type instead</button>}
       {canRetryCompact && <button className="cc-primary" disabled={startDisabled} onClick={() => void connect('start')}><Headphones size={18} aria-hidden="true"/>Try live call again</button>}
       {canResume && <button className="cc-secondary" disabled={!active || disabled || testing || checking || !config?.available} onClick={() => void connect('resume')}><Headphones size={18} aria-hidden="true"/>Resume same conversation</button>}
       {allowanceVoice && pending && session && mediaState === 'idle' && <button className="cc-secondary" disabled={checking} onClick={stop}><Square size={16} aria-hidden="true"/>End saved conversation</button>}
@@ -868,7 +897,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {recoveryPending && <button className="cc-text-button" disabled={checking}
         onClick={() => void checkCurrent()}>{checking ? 'Checking…' : 'Check status now'}</button>}
       {canCheckQuote && <button type="button" className="cc-text-button" onClick={() => {
-        if (client.current) { setError(''); setNotice(REVIEW_VOICE); void reloadAllowance(client.current); }
+        if (client.current) { setExplicitStart(true); setError(''); setNotice(REVIEW_VOICE); void reloadAllowance(client.current); }
       }}>{config?.startError ? 'Check allowance' : 'Check voice availability'}</button>}
     </div>;
     const hold = activeHold ?? config?.reservedMicros;
@@ -900,7 +929,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {mediaState === 'idle' && !pending && <button type="button" className="cc-text-button" onClick={onExitInterview}>Back to setup</button>}
     </p>}
     {/* The facts that matter before you tap stay on screen in one line; the full wording is one tap away. */}
-    {allowanceVoice ? <div className="nx-voice-facts">
+    {config?.audioFits === false && !pending ? <div className="nx-voice-facts">
+      <p role="status">{voiceBlock(config)}</p>
+      <button type="button" className="cc-text-button" disabled={checkingAllowance} onClick={()=>{if(client.current)void reloadAllowance(client.current);}}>Check allowance</button>
+    </div> : allowanceVoice ? <div className="nx-voice-facts">
       {activeHold !== undefined ? <p>{money(activeHold)} is held from your shared AI allowance while this conversation runs.</p>
         : checkingAllowance ? !checkingOneTap && <p role="status">Checking what’s left in your AI allowance…</p>
         : config?.startError ? <>
@@ -908,7 +940,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
           <button type="button" className="cc-text-button" onClick={() => { if (client.current) void reloadAllowance(client.current); }}>Check allowance</button>
         </> : config?.available && <p>Up to {duration(config.maxSeconds)} with your current allowance. Starting temporarily holds up to {money(config.reservedMicros)}.</p>}
       <p>The hold also limits other AI features until the provider confirms what the call used. {intakeInterview ? 'Your audio goes to the voice provider and verified speech stays in your voice history.' : 'Your audio and saved context go to the voice provider.'}</p>
-    </div> : <p className="cc-muted cc-small nx-voice-facts">{config ? <>Up to {config.maxSeconds} seconds per conversation · reserves ${(config.reservedMicros / 1000000).toFixed(2)} of your AI allowance · </> : null}{intakeInterview ? 'your audio goes to the voice provider and verified speech stays in your voice history' : 'your audio and saved context go to the voice provider'}</p>}
+    </div> : <p className="cc-muted cc-small nx-voice-facts">{config ? <>Up to {config.maxSeconds} seconds per conversation{config.audioFits ? ' · within your allowance' : ''} · reserves ${(config.reservedMicros / 1000000).toFixed(2)} of your AI allowance · </> : null}{intakeInterview ? 'your audio goes to the voice provider and verified speech stays in your voice history' : 'your audio and saved context go to the voice provider'}</p>}
     <details className="nx-voice-about"><summary>How voice works</summary>
       <p className="cc-muted cc-small">Talk back and forth using your microphone. Voice uses your account’s shared AI allowance alongside text, photo estimates and transcription.</p>
       <p className="cc-muted cc-small">{intakeInterview ? 'Choose the answers you want to save to your profile after the interview.' : 'Starting sends your microphone audio and saved account context to the voice provider.'}</p>
@@ -918,6 +950,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     </details>
     {intakeInterview && config?.available && !config.intakeAvailable && <p role="status">Voice interviews are unavailable. You can still enter your answers in setup.</p>}
     {!checkingOneTap && !config?.available && <p role="status" className="cc-muted">{config ? 'Live voice is currently unavailable. You can still use Text or Record.' : checkingAllowance ? 'Checking live voice availability…' : 'Check voice availability before starting.'}</p>}
+    {onTypeInstead && !intakeInterview && !pending && mediaState==='idle' && !checkingAllowance && (!config?.available || config.startError) &&
+      <button type="button" className="cc-secondary" onClick={onTypeInstead}>Type instead</button>}
     {!intakeInterview && hasCompleteSetup && config?.intakeAvailable && mediaState === 'idle' && (!pending || missing) &&
       <label className="cc-voice-setup"><input type="checkbox" checked={includeSetup} onChange={event => setIncludeSetup(event.target.checked)}/>
         Include my saved goal and coaching style in this call</label>}

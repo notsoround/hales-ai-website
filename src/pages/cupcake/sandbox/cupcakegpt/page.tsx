@@ -418,8 +418,9 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     } else if (quoteState.state !== 'checking' && !talkDisabled && focusCallOrigin()) restoreCallFocus.current = false;
   }, [compactCall, quoteState.state, talkDisabled, focusCallOrigin]);
   const voiceNotice = quoteState.state === 'ready'
-    ? `Voice · ${'$' + (Math.ceil(quoteState.quote.reservedMicros / 10_000) / 100).toFixed(2)} max hold · ${quoteState.quote.allowanceLimited ? '' : `${quoteState.quote.maxSeconds}s · `}mic & saved context to Vapi`
-    : quoteState.state === 'checking' ? 'Checking voice availability…' : 'Live voice unavailable · Tap Talk for details';
+    ? `Voice · ${'$' + (Math.ceil(quoteState.quote.reservedMicros / 10_000) / 100).toFixed(2)} max hold · ${quoteState.quote.allowanceLimited ? '' : `${quoteState.quote.maxSeconds}s${quoteState.quote.audioFits?' fits':''} · `}mic & saved context to Vapi`
+    : quoteState.state === 'checking' ? 'Checking voice availability…' : 'Voice unavailable · Tap Talk for details or type in Chat';
+  const typeInstead = () => { dismissShortcut(); setTab('chat'); };
   const [install, setInstall] = useState<InstallPrompt | null>(null);
   useBackClose(!!quickAction, () => setQuickAction(null));
   useScreenAwake(mediaBusy);
@@ -681,7 +682,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         coachMode={engagementMode(intake.profile?.answers.guided)}
         onCoach={ACCOUNT_SESSIONS && accountIdentity && intake.profile && displayMode!=='record' && !interviewMode
           ? ()=>setGuided(intake.profile?.status==='complete' ? 'coach' : 'personal') : undefined}>
-        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{element:panelReceiptHost ?? receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} startIntent={voiceStartIntent} setupRevision={intake.profile?.revision} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
+        <div hidden={!(tab==='library'||displayMode!=='text')}><CupcakeStudio compact={compactCall} compactHost={compactHost} compactReceiptHost={{element:panelReceiptHost ?? receiptHost, openHistory:()=>setTab('voice-history'), restoreFocus:()=>{restoreCallFocus.current = !focusCallOrigin();}}} historyOnly={historyView && !compactCall} onQuoteChange={setQuoteState} onCallEnded={closeCompact} onTypeInstead={typeInstead} startIntent={voiceStartIntent} setupRevision={intake.profile?.revision} hasCompleteSetup={intake.profile?.status === 'complete'} intakeInterview={interviewMode}
           onExitInterview={() => {setTab('feed'); setReviewInterview(undefined); setSetupOpen(true);}}
           onReviewIntake={intake.profile ? session => {setTab('feed'); setReviewInterview(session); setSetupOpen(true);} : undefined}
           assistantName={interviewMode?'Cupcake':conversationName} active={compactCall||historyView||tab==='library'||(assistantOpen&&displayMode!=='text')} keepMediaOnHide showAllowance contextVersion={talkContextVersion} mode={historyView?'talk':tab==='library'?'library':displayMode==='voice'?'talk':'record'} onBusy={setMediaBusy} onActivity={setActivity}/></div>
@@ -696,12 +697,14 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       onKeyDown={event => { if (event.key === 'Escape') {event.stopPropagation();closeCompact();} }}>
       <header><h2 className={coach?"cc-call-coach":"cc-account-nav-sr-only"} ref={callHeading} tabIndex={-1}>Live with {conversationName}</h2><button type="button" aria-label="Minimize call" onClick={closeCompact}><Minus size={20} aria-hidden="true"/></button></header>
       {talkPreview && <CompactVoiceOrb phase={quoteState.state==='checking'?'checking':'idle'}
-        assistantName={conversationName} idleMessage={voiceNotice} muted={false} remaining={null} wrappingUp={false}
-        recovery={<button type="button" className="cc-primary" disabled={talkDisabled} onClick={event=>{
+        assistantName={conversationName} idleMessage={quoteState.state==='unavailable'?quoteState.message:voiceNotice} muted={false} remaining={null} wrappingUp={false}
+        recovery={<div className="cc-action-row"><button type="button" className="cc-primary" disabled={talkDisabled} onClick={event=>{
           if (!event.isTrusted || talkDisabled) return;
           dismissShortcut();
           openTalkFromTap(event);
-        }}>{quoteState.state==='unavailable'?'Check voice':'Start conversation'}</button>}/>}
+        }}>{quoteState.state==='unavailable'?'Check voice':'Start conversation'}</button>
+          {quoteState.state==='unavailable' && <button type="button" className="cc-secondary" onClick={typeInstead}>Type instead</button>}
+        </div>}/>}
       <div ref={setCompactHost} hidden={talkPreview}/>
     </section>}{ACCOUNT_SESSIONS && accountIdentity ? (
       <AccountNavigation assistantName={assistantName} coachName={coach?.[1]}

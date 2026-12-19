@@ -5,6 +5,7 @@ import { FoodLabelPortion } from './FoodLabelPortion';
 import { captureStorageScope } from '../personalStorage';
 import { keepReviewPhoto } from './localCaptureReview';
 import { useLab } from '../labsFlags';
+import { aiSharing } from '../accountMode';
 
 const choices: CaptureKind[] = ['meal', 'receipt', 'other'];
 const titles = { meal: 'Meal', receipt: 'Receipt', other: 'Other' };
@@ -103,6 +104,12 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
     }}><ScanLine size={17} aria-hidden="true"/>Food label</button>;
   async function finish(target: CaptureKind | null = kind, asSnack = false, portion?: LabelPortion) {
     if (busy.current || !target) return;
+    if (target === 'meal' && aiSharing && !aiSharing.check('meals')) {
+      // Stay in review. Granting permission must never restart a countdown or file the photo.
+      stopAuto();
+      setKind(target); setSnack(asSnack); setError('');
+      return;
+    }
     busy.current = true; setSaving(true); setError(''); detect.current?.abort();
     try {
       if (target === 'other') await keepReviewPhoto(file, scope);
