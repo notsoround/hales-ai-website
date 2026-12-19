@@ -163,7 +163,7 @@ try {
   await page.goto(base+'cupcake/account?setup=preview');
   await step('welcome');
   assert.equal(await button('Cupcake').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-lead img','cupcake-tennis-v2');
+  await outfit('.gs-lead img','cupcake-warmup-v1');
   assert.deepEqual(await page.evaluate(()=>[window.setupNotes.length,window.setupPulses.length]), [0,0]);
   await click('Turn sound off');
   await click('Meal scan');
@@ -197,7 +197,7 @@ try {
   await click('Turn vibration off');
   const stopped = await page.evaluate(()=>window.setupPulses.length);
   await next('height');
-  await outfit('.cmp-portrait img','cupcake-tennis-v2');
+  await outfit('.cmp-portrait img','cupcake-warmup-v1');
   assert.equal(await page.evaluate(()=>window.setupPulses.length),stopped);
   await page.reload();
   await click('Get started');
@@ -207,7 +207,7 @@ try {
   await click(/^Cupcake/);
   await next('engagement');
   assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-outfit img[data-active=true]','cupcake-tennis-v2');
+  await outfit('.gs-outfit img[data-active=true]','cupcake-warmup-v1');
   assert.deepEqual(previewRequests,[]);
   assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('synthetic-intake-server:'))),[]);
   page.off('request',observe);

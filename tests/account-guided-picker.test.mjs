@@ -165,7 +165,7 @@ async function check(browser, origin, width, height) {
     await rail.press('End');
     await saved('height', 108);
     // Tone keys from every app version must keep each coach in sportswear.
-    const portraits={sam:'sam', sunny:'sunny', knox:'matthieu-coach', roxy:'cupcake-tennis-v2',
+    const portraits={sam:'sam', sunny:'sunny', knox:'matthieu-coach', roxy:'cupcake-warmup-v1',
       jade:'jade', miles:'miles-coach', belle:'cupcake-coach'};
     for (const [name,filename] of Object.entries(portraits)) {
       await page.getByLabel('Guide').selectOption(name);

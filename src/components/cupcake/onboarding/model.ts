@@ -40,7 +40,7 @@ export const blank: Intake = {
 // coaching tone only. Every mode uses the same athletic portrait.
 const sportswear = (portrait:string) => ({coach:portrait, spark:portrait, partner:portrait});
 const outfits = {
-  roxy:sportswear('cupcake-tennis-v2'),
+  roxy:sportswear('cupcake-warmup-v1'),
   miles:sportswear('miles-coach'),
   jade:sportswear('jade'),
   belle:sportswear('cupcake-coach'),

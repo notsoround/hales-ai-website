@@ -46,7 +46,7 @@ type Scale = ReturnType<typeof scaleFor>;
 
 // Hairline and sole at 50% opacity in each 340 × 680 portrait.
 const portraitBounds: Record<string,[number,number]> = {
-  'cupcake-tennis-v2.webp':[1,678], 'miles-coach.webp':[0,680],
+  'cupcake-warmup-v1.webp':[0,680], 'miles-coach.webp':[0,680],
   'cupcake-coach.webp':[2,677], 'matthieu-coach.webp':[1,673],
   'sunny.webp':[34,671], 'sam.webp':[10,670], 'jade.webp':[10,671],
 };
