@@ -1,4 +1,4 @@
-import { addDays, nutritionDayStart } from './nutritionModel.ts';
+import { addDays, nutritionDay, nutritionDayStart } from './nutritionModel.ts';
 // Daily Health Connect / Apple Health / multi-device steps from the private library (owner-only steps_list).
 // Multi-device uploads report the daily maximum across sources (never summed across phones).
 // Until the library supports steps_list every call reports `unavailable`.
@@ -19,6 +19,7 @@ export type StepsDay = {
   winningSource?: string;
   sourcesCount?: number;
   updatedAt?: string;
+  capturedAt?: string;
   sources?: StepsSourceSample[];
   stepRevision?: number;
   deviceSteps?: number | null;
@@ -41,8 +42,8 @@ function parseSources(value: unknown): StepsSourceSample[] | undefined {
     if (!record(item)) continue;
     const source = nonEmptyString(item.source);
     const count = item.count;
-    if (!source || typeof count !== 'number' || !Number.isFinite(count) || count < 0 || count > 100000) continue;
-    out.push({ source, count: Math.round(count) });
+    if (!source || typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 100000) continue;
+    out.push({ source, count });
   }
   return out.length ? out : undefined;
 }
@@ -56,7 +57,8 @@ export function parseStepsDay(value: unknown): StepsDay | null {
   const sourcesCount = typeof value.sourcesCount === 'number' && Number.isInteger(value.sourcesCount) && value.sourcesCount >= 1
     ? value.sourcesCount
     : undefined;
-  const updatedAt = nonEmptyString(value.updatedAt) ?? nonEmptyString(value.capturedAt) ?? nonEmptyString(value.receivedAt);
+  const capturedAt = nonEmptyString(value.capturedAt);
+  const updatedAt = nonEmptyString(value.updatedAt) ?? capturedAt ?? nonEmptyString(value.receivedAt);
   const sources = parseSources(value.sources);
   const { stepRevision, deviceSteps } = value;
   const hasReport = typeof stepRevision === 'number' && Number.isSafeInteger(stepRevision) && stepRevision > 0;
@@ -74,6 +76,7 @@ export function parseStepsDay(value: unknown): StepsDay | null {
     ...(winningSource ? { winningSource } : {}),
     ...(sourcesCount !== undefined ? { sourcesCount } : {}),
     ...(updatedAt ? { updatedAt } : {}),
+    ...(capturedAt ? { capturedAt } : {}),
     ...(sources ? { sources } : {}),
     ...(hasReport ? { stepRevision } : {}),
     ...(hasReport && validDevice ? { deviceSteps } : {}),
@@ -85,20 +88,37 @@ export async function stepsHistory(request: LibraryRequest, start: string, end: 
   let data: { entries?: unknown; averageSource?: string };
   try { data = await request<typeof data>({ action: 'steps_list', start, end }); }
   catch (error) { if (isUnknownAction(error)) throw new StepsUnavailableError(); throw error; }
-  const days = (Array.isArray(data.entries) ? data.entries : []).map(parseStepsDay).filter((d): d is StepsDay => d !== null);
+  if (!Array.isArray(data.entries)) throw new Error('Invalid step history response.');
+  const days = data.entries.map(parseStepsDay).filter((d): d is StepsDay => d !== null);
+  if (start === end && data.entries.length && (days.length !== 1 || days[0].date !== start)) {
+    throw new Error('Could not verify the current step reading.');
+  }
   days.sort((a, b) => b.date.localeCompare(a.date));
-  return { days, phoneAverage: data.averageSource === 'galaxy_a55' || days.some(day => day.source === 'galaxy_a55') };
+  return { days, phoneAverage: data.averageSource === 'galaxy_a55' || days.some(day =>
+    day.source === 'galaxy_a55' || (day.source === 'ringconn' && day.sources?.some(s => s.source === 'galaxy_a55'))) };
 }
 
 export async function listStepsDays(request: LibraryRequest, start: string, end: string): Promise<StepsDay[]> {
   return (await stepsHistory(request, start, end)).days;
 }
 
-/** Require both Chicago midnights, including the 23- or 25-hour day across DST. */
+/**
+ * The daily winner and the phone average answer different questions.
+ * Only a shared calendar window proves that a second device covered
+ * the same Chicago midnights. Preserve DST boundaries and reported zero.
+ */
+export function completeA55Count(day: StepsDay): number | null {
+  if (day.windowBasis !== 'calendar_day' ||
+      Date.parse(day.windowStart ?? '') !== nutritionDayStart(day.date) ||
+      Date.parse(day.windowEnd ?? '') !== nutritionDayStart(addDays(day.date, 1))) return null;
+  if (day.source === 'galaxy_a55') return day.count;
+  if (day.source !== 'ringconn') return null;
+  const phones = day.sources?.filter(sample => sample.source === 'galaxy_a55');
+  return phones?.length === 1 && phones[0].count <= day.count ? phones[0].count : null;
+}
+
 export function isCompleteA55Day(day: StepsDay): boolean {
-  return day.source === 'galaxy_a55' && day.windowBasis === 'calendar_day'
-    && Date.parse(day.windowStart ?? '') === nutritionDayStart(day.date)
-    && Date.parse(day.windowEnd ?? '') === nutritionDayStart(addDays(day.date, 1));
+  return completeA55Count(day) !== null;
 }
 
 /** Newest uploaded day in [start, end] (YYYY-MM-DD, Chicago days), or null. */
@@ -138,22 +158,28 @@ export function stepsSourceLabel(source?: string): string {
   return raw.replace(/[_-]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
 }
 
-/** Concise last-updated label for a steps record (e.g. "Updated 12m ago", "Updated today", or "Mon, Oct 19"). */
-export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt'> | null | undefined, nowMs = Date.now()): string {
-  if (!day) return '';
-  if (day.updatedAt) {
-    const ms = Date.parse(day.updatedAt);
-    if (Number.isFinite(ms)) {
-      const diffMin = Math.max(0, Math.round((nowMs - ms) / 60000));
-      if (diffMin < 2) return 'Updated just now';
-      if (diffMin < 60) return `Updated ${diffMin}m ago`;
-      if (diffMin < 24 * 60) return `Updated ${Math.round(diffMin / 60)}h ago`;
-      return `Updated ${new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }).format(new Date(ms))}`;
-    }
+const stepClock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
+
+/** A late upload or a fresh server read does not make a sensor reading newer. */
+function stepObservation(day: string, sample: Pick<StepsDay, 'windowEnd' | 'capturedAt'>, nowMs: number) {
+  for (const stamp of [sample.windowEnd, sample.capturedAt]) {
+    const ms = Date.parse(stamp ?? '');
+    if (Number.isFinite(ms) && ms <= nowMs && nutritionDay(new Date(ms)) === day) return ms;
   }
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowMs));
-  if (day.date === today) return 'Synced today';
-  return stepsDayLabel(day.date);
+}
+
+export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt' | 'windowEnd' | 'capturedAt' | 'source'>, nowMs = Date.now(), precise = false): string {
+  const today = nutritionDay(new Date(nowMs));
+  const device = day.source !== 'owner-reported';
+  const observed = device && day.date === today ? stepObservation(day.date, day, nowMs) : undefined;
+  const ms = observed ?? Date.parse(day.updatedAt ?? '');
+  if (!Number.isFinite(ms) || ms > nowMs) return day.date === today ? 'Time unavailable' : stepsDayLabel(day.date);
+  const minutes = Math.floor((nowMs - ms) / 60000);
+  const age = minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'm ago'
+    : minutes < 24 * 60 ? Math.floor(minutes / 60) + 'h ago' : null;
+  if (precise && observed !== undefined) return 'Through ' + stepClock.format(observed) + ' CT' + (age ? ' · ' + age : '');
+  if (age) return (precise ? 'Updated ' : '') + age;
+  return 'Updated ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }).format(ms);
 }
 
 /** Concise provenance summary for a multi-device steps record (e.g. "Samsung Health · higher of 2 devices"). */

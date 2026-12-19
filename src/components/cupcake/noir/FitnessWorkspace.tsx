@@ -199,7 +199,8 @@ export function FitnessWorkspace({
   const activeSteps = stepsState.days.find(day => day.date === activeDate) ?? (archivedStep?.date === activeDate ? archivedStep : null);
   const showReport = ACCOUNT_SESSIONS && !!activeSteps?.stepRevision && !!sessionSnapshot().identity;
   const windowLabel = activeSteps && !(showReport && activeSteps.source === 'owner-reported') && stepsWindowLabel(activeSteps);
-  const deviceSamples = activeSteps?.sources?.filter(sample => !showReport || sample.source !== 'owner-reported');
+  const deviceSamples = activeSteps?.sources?.filter(sample => sample.source !== 'owner-reported');
+  const readingNow = Date.now();
   const recent7 = useMemo(() => {
     const byDate = new Map(stepsState.days.map(d => [d.date, d]));
     return Array.from({ length: 7 }, (_, i) => {
@@ -337,7 +338,7 @@ export function FitnessWorkspace({
               </div>
               <div className="nx-steps-meta">
                 <span className="nx-steps-source">{stepsSourceSummary(activeSteps)}</span>
-                <small>{stepsUpdatedLabel(activeSteps, nowMs)}</small>
+                <small>{stepsUpdatedLabel(activeSteps, readingNow, true)}</small>
                 {windowLabel && <small>{windowLabel}</small>}
               </div>
             </div>
@@ -359,12 +360,13 @@ export function FitnessWorkspace({
             {showReport && <StepSourceDetails day={activeSteps}
               key={[sessionSnapshot().generation, activeDate, activeSteps.stepRevision].join('/')}/>}
             {deviceSamples && deviceSamples.length > 1 && (
-              <div className="nx-steps-sources" aria-label="Synced devices">
+              <div className="nx-steps-sources" role="group" aria-label="Synced devices">
                 {deviceSamples.map(src => (
                   <span key={src.source} className={src.source === (activeSteps.winningSource || activeSteps.source) ? 'is-winner' : undefined}>
                     {stepsSourceLabel(src.source)} · {fmtInt(src.count)}
                   </span>
                 ))}
+                <small className="cc-muted">Devices can count the same walk. Cupcake uses the highest device count.</small>
               </div>
             )}
           </>
