@@ -238,8 +238,8 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
 }
 
 /** 1-tap talk-to-update card: extracts meals, weight, exercise, and wins/setbacks from a transcript for confirmation before logging. */
-export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt, savedExercise, onApplied }: {
-  transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; onApplied?: () => void;
+export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt, savedExercise, suppressExercise = false, onApplied }: {
+  transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; suppressExercise?: boolean; onApplied?: () => void;
 }) {
   const trimmed = voiceUserSpeech(transcriptText);
   const [extracting, setExtracting] = useState(false);
@@ -273,6 +273,9 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
     try {
       const drafts = await voiceExerciseDrafts(trimmed,sourceId,recordedAt,exercises);
       for (const draft of drafts) {
+        // The call parser owns all rep candidates, including ones it has
+        // already settled. Independent cardio clauses still belong here.
+        if (suppressExercise && draft.items.length) continue;
         const applied = items?.some(row => row.applied && row.requestId===draft.requestId) ?? false;
         parsed.push({kind:'exercise',id:draft.requestId,...draft,checked:!applied,applied});
       }
@@ -292,7 +295,8 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
   };
 
   // A verified receipt can arrive after the suggestions are displayed.
-  const alreadySaved = (item: ExtractedUpdateItem) => item.kind==='exercise' && matchesSavedExercise(item,savedExercise);
+  const alreadySaved = (item: ExtractedUpdateItem) => item.kind==='exercise' &&
+    ((suppressExercise && item.items.length > 0) || matchesSavedExercise(item,savedExercise));
   const visible = items?.filter(item => !alreadySaved(item));
   const pendingChecked = visible?.filter(item => item.checked && !item.applied) ?? [];
 
@@ -353,7 +357,9 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
       </button>
     </div>
 
-    {items?.some(alreadySaved) && <p role="status">The workout already logged from this call is excluded.</p>}
+    {items?.some(alreadySaved) && <p role="status">{suppressExercise
+      ? 'Workouts are reviewed separately for this call.'
+      : 'The workout already logged from this call is excluded.'}</p>}
     {visible && visible.length > 0 && <ul className="nx-voice-updates-list">
       {visible.map(item => {
         const info = itemSummary(item);

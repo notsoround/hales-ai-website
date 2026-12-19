@@ -669,6 +669,27 @@ async function delayedCallUpdate(view) {
   await noCapture(view,1,1);
 }
 
+async function lateTalkResult(view) {
+  const {page}=view;
+  await visit(view,'tab=clock');
+  await page.clock.install();
+  view.endAs('pending');
+  await tap(view,talk(page));
+  await active(view,1);
+  await tap(view,end(page));
+  const receipt=callUpdate(page);
+  await receipt.getByText('Transcript still processing.',{exact:true}).waitFor();
+  await page.clock.fastForward(16500);
+  await receipt.waitFor({state:'hidden'});
+  view.releaseEvidence();
+  for (let n=0; n<3 && !await receipt.count(); n++) {
+    await page.clock.fastForward(5500);
+    await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  await receipt.getByText('Conversation saved.',{exact:true}).waitFor({timeout:4000});
+  await noCapture(view,1,1);
+}
+
 async function talkResultBell(view) {
   const {page} = view;
   await visit(view,'tab=feed');
@@ -956,6 +977,7 @@ try {
   await check('call-library-note', 390, 760, linkedLibraryNote);
   await check('call-update-on-history', 390, 760, callUpdateOnHistory);
   await check('pending-call-update', 390, 760, pendingCallUpdate);
+  await check('late-talk-result', 390, 760, lateTalkResult);
   await check('talk-result-bell', 390, 760, talkResultBell);
   await check('delayed-call-update', 390, 760, delayedCallUpdate);
   await check('empty-call-update', 1280, 820, emptyCallUpdate);

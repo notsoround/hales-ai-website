@@ -879,11 +879,16 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const readyTalk = session?.state === 'ended' && session.postCall && !session.postCall.state
     && !session.purpose && !session.includedSetup ? session.sessionId : undefined;
   const announcedTalk = useRef<string>();
+  const expiredPending = useRef<string>();
   useEffect(() => {
     if (!readyTalk || announcedTalk.current === readyTalk) return;
     announcedTalk.current = readyTalk;
+    // A late result gets a fresh display window after automatic expiry.
+    // Never override an explicit dismissal, a new call or an open recap.
+    if (expiredPending.current === readyTalk && !compact && !historyOnly) setCompactEndedId(readyTalk);
+    expiredPending.current = undefined;
     notifyDataChanged('call-review');
-  }, [readyTalk]);
+  }, [readyTalk, compact, historyOnly]);
   const evidenceSession = awaitingEvidence?.sessionId;
   const evidenceExpiresAt = awaitingEvidence ? deadline(awaitingEvidence.expiresAt) : 0;
   const settledSession = opened?.sessionId === session?.sessionId ? opened : session;
@@ -908,14 +913,19 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       ? resultMessages.filter(m => m.message.trim()).map(m => `${m.role === 'user' ? 'You' : 'Assistant'}: ${m.message.trim()}`).join('\n')
       : (result.transcript || '').trim())
     : '';
-  const expireReceipt = useCallback((id: string) => setCompactEndedId(current => current === id ? null : current), []);
+  const expireReceipt = useCallback((id: string) => {
+    if (currentSession.current?.sessionId === id && currentSession.current.postCall?.state === 'awaiting_evidence') {
+      expiredPending.current = id;
+    }
+    setCompactEndedId(current => current === id ? null : current);
+  }, []);
   const receiptSpeech = hasSpeech(receiptSession);
   const receiptCanOpen = receiptSpeech || receiptPending || !!(receiptSession?.postCall && !receiptSession.postCall.state);
   const recap = receiptSession?.postCall;
   const verifiedBatch = recap?.review?.receipt?.newlyMarked;
   const recapMessage = [
     callActivityMessage(recap),
-    recap && 'activityReview' in recap && recap.activityReview ? 'Check your activity before saving.' : '',
+    (recap?.activityReview?.steps || recap?.activityReview?.exercise) ? 'Check your activity before saving.' : '',
     verifiedBatch !== undefined ? (verifiedBatch === 1 ? '1 missed call marked reviewed.' : `${verifiedBatch} missed calls marked reviewed.`)
       : recap?.review?.state === 'pending_confirmation' ? 'Missed calls still need confirmation.' : '',
   ].filter(Boolean).join(' ');
@@ -1220,9 +1230,10 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {active && openedSource && savedFocus?.sessionId === opened.sessionId &&
         <VoiceLibraryNotes key={opened.sessionId + openedSource} sessionId={opened.sessionId} transcriptId={openedSource}/>}
       {opened.purpose === 'intake' && opened.result?.messages.some(line => line.role === 'user' && line.message.trim()) && onReviewIntake && <button className="cc-primary" onClick={() => onReviewIntake(opened)}>Review interview answers</button>}
-      {opened.purpose !== 'intake' && !opened.includedSetup && liveTranscriptText && <div id="voice-suggested-updates">{voiceCards && !opened.postCall?.exercise
+      {opened.purpose !== 'intake' && !opened.includedSetup && liveTranscriptText && <div id="voice-suggested-updates">{voiceCards && !opened.postCall?.exercise && !opened.postCall?.activityReview
         ? <VoiceSaveCards key={opened.sessionId} sessionId={opened.sessionId} transcriptText={liveTranscriptText} recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)} />
         : <VoiceUpdatesCard key={opened.sessionId} sourceId={opened.sessionId}
+            suppressExercise={opened.postCall?.activityReview?.handledExercise}
             savedExercise={opened.postCall?.exercise?.state === 'saved' ? opened.postCall.exercise : undefined}
             recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)}
             transcriptText={liveTranscriptText} />}</div>}

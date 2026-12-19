@@ -330,7 +330,7 @@ export function quickLogRequest(draft: QuickLogDraft, now: number, estimate = tr
   const description = compact(text);
   if (kind === 'steps' && stepIncrement(text)) return {
     action: 'clock_steps_add' as const, requestId, day, reason: text.trim(),
-    delta: Number(draft.stepCount ?? stepIncrement(text)), expectedRevision: draft.expectedRevision!, expectedSteps: draft.expectedSteps!,
+    delta: Number(draft.stepCount ?? stepIncrement(text)), expectedRevision: draft.expectedRevision!, expectedSteps: draft.expectedSteps ?? null,
   };
   if (kind === 'steps') return {
     action: 'clock_steps_save' as const, requestId, day, reason: text.trim(),
