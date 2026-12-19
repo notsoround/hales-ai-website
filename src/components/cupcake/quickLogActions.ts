@@ -273,7 +273,7 @@ export function validStepReading(entry: StepReading, day: string) {
       : entry.source === null && entry.steps === null);
 }
 
-function explicitMinutes(text: string): number | undefined {
+export function explicitMinutes(text: string): number | undefined {
   const value = normalized(text);
   if (/\b(?:ago|sets?|each|times|and a half|hundred|thousand)\b/.test(value)
     || (value.match(/(?:minutes?|mins?|hours?|hrs?)\b/g)?.length ?? 0) > 1) return;

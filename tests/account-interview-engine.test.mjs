@@ -425,3 +425,67 @@ test('unfinished food list stays unconfirmed and the next clearly asked question
   assert.equal(recovered.state.answers.coachingStyle,'practical');
   assert.ok(step('style','Direct and playful, actually gentle instead.').clarify);
 });
+
+test('failed optional weight branches can continue at days without guessing measurements',()=>{
+  const q=interviewQuestions;
+  for(const field of ['weight','direction']) {
+    const a=withWeight();
+    const result=verifiedDialogue(startInterview(a,field),received([
+      ['bot',q[field]],['user','I am not sure.'],['bot',q[field]],['user','Maybe.'],
+      ['bot',q.days],['user','Three days'],['bot',q.meals],['user','Breakfast'],
+    ],field));
+    assert.equal(result.state.field,'reminder');
+    assert.deepEqual(result.state.needsReview,[field]);
+    assert.deepEqual(result.state.answers.guided,{...a.guided,days:3,meals:['breakfast']});
+    assert.deepEqual(result.state.completed,['days','meals']);
+    const silent=beginDialogue(startInterview(a,field),'s');
+    assert.equal(say(ask(silent,'days'),'3').state,silent.state);
+    const unclear=say(ask(silent),'Maybe');
+    assert.equal(say(ask(unclear,'meals'),'Lunch').state,unclear.state);
+  }
+});
+
+test('only attach an explicit unit to an unambiguous quantity for the same weight question',()=>{
+  const seed=beginDialogue(startInterview(base(),'weight'),'s');
+  const bare=say(ask(seed),'I weigh one hundred seventy.');
+  assert.equal(bare.state.answers.guided?.weightLb,undefined);
+  assert.equal(say(bare,'Pounds.').state.answers.guided?.weightLb,170);
+  assert.equal(say(ask(bare),'Pounds.').state.field,'direction');
+  const kg=say(speak(say(ask(seed),'70'),'assistant','Pounds or kilos?'),'Kilograms.');
+  assert.equal(kg.state.answers.guided?.weightLb,154.32);
+  assert.equal(kg.state.answers.guided?.units,'metric');
+  assert.equal(say(ask(bare),'180 lb').state.answers.guided?.weightLb,180);
+  const target=beginDialogue(startInterview(withWeight(),'target'),'s');
+  assert.equal(say(say(ask(target),'150'),'lb').state.answers.guided?.targetWeightLb,150);
+  for(const invalid of ['70 or 80','maybe 70','166 pounds?','about 70','70, no, 80']) {
+    assert.equal(say(ask(say(ask(seed),invalid)),'Pounds.').state.answers.guided?.weightLb,undefined,invalid);
+  }
+  assert.equal(say(ask(bare,'days'),'Pounds').state.answers.guided?.weightLb,undefined);
+  assert.equal(say(speak(bare,'assistant','Can I ask something else?'),'Pounds').state.answers.guided?.weightLb,undefined);
+  assert.equal(say(bare,'Stop').state.paused,true);
+});
+
+test('an adjacent explicit food addition belongs to the same answer only, even in Quick replay',()=>{
+  const q=interviewQuestions;
+  const entries=[
+    ['bot',q.goal],['user','Cook more'],['bot',q.diet],['user','Balanced.'],['user','Also high protein.'],
+    ['bot',q.avoid],['user','Sesame.'],['user','And shellfish.','tail'],['user','And shellfish.','tail'],
+    ['bot',q.style],['user','Gentle.'],
+  ];
+  for(const quick of [true,false]) {
+    const d=verifiedDialogue(startInterview(base()),received(entries),quick);
+    assert.deepEqual(d.state.answers.dietaryPreferences,['Balanced','Higher protein']);
+    assert.deepEqual(d.state.answers.foodsToAvoid,['Sesame','Shellfish']);
+    assert.equal(d.missed,0);
+    assert.equal(d.state.field,quick?'style':'age');
+    assert.deepEqual(d.state.completed,interviewFields.slice(0,quick?3:4));
+  }
+  const seed=beginDialogue(startInterview(base(),'avoid'),'s');
+  const answer=say(ask(seed),'Sesame');
+  for(const other of ['And stop','And I am 30','And maybe shellfish','And everything else','And not dairy','And my password','Gentle','And skip','And no thanks']) {
+    assert.equal(say(answer,other).state,answer.state,other);
+  }
+  assert.equal(say(speak(answer,'assistant','Okay.'),'And soy').state,answer.state);
+  assert.deepEqual(say(say(ask(seed),'None'),'And soy').state.answers.foodsToAvoid,[]);
+  assert.equal(say(answer,'Stop').state.paused,true);
+});

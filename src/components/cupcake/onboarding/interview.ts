@@ -179,8 +179,9 @@ function height(text:string): Measure | undefined {
   if (/^(in|")/.test(m[2])) return {value:n, units:'imperial'};
   return {value:n*(m[2][0]==='m'?100:1)/2.54,units:'metric'};
 }
+const weightPrefix=/^(?:i(?:'m| am| currently weigh| weigh| want to weigh)|(?:my )?(?:(?:current|target|goal|starting) )?weight(?: is)?|currently|at) /;
 function weight(text:string): Measure | undefined {
-  const value=text.replace(/^(?:i(?:'m| am| currently weigh| weigh| want to weigh)|(?:my )?(?:(?:current|target|goal|starting) )?weight(?: is)?|currently|at) /,'');
+  const value=text.replace(weightPrefix,'').replace(/[.,]\s+(?=(?:kg|lb|kilo|pound))/,' ');
   const m=value.match(/^(.+?)\s*(kg|kgs|kilos?|kilograms?|lbs?|pounds?)$/);
   if (!m) return;
   const n=quantity(m[1]);
@@ -190,6 +191,13 @@ function weight(text:string): Measure | undefined {
 const none = /^(?:no|none|nothing|nope|nothing to avoid|no restrictions|no preferences?|none at all|no,? thanks)$/;
 const ambiguous = /\?|…|\.{3}|\b(?:maybe|perhaps|not sure|i don't know|i guess|sometimes|it depends|can't remember|i think|approximately|roughly|about \d|around \d|between \d)\b/i;
 const privateDetails = /\b(?:pass(?:word|code)|credit card|confirmation code|verification code|social security|account number|sign me up|give permission|i consent|change my coach|girlfriend mode|boyfriend mode|partner mode|my pronouns)\b|@|(?:\d[\s().+-]*){7}/i;
+// A unitless weight is never an answer. Keep only a single, clear number
+// in this call until an explicit unit arrives, never a range or raw speech.
+export function pendingWeightNumber(text:string): number | undefined {
+  if(text.length>100 || privateDetails.test(text) || ambiguous.test(text))return;
+  const number=quantity(words(text).replace(weightPrefix,''));
+  if(number>0 && number<=1500)return number;
+}
 const dietAliases = new Map([
   ['high protein','Higher protein'], ['higher protein','Higher protein'], ['high-protein','Higher protein'],
   ['quick meals','Quick to cook'], ['quick to cook','Quick to cook'], ['raw','Raw food'],
@@ -338,6 +346,22 @@ function parse(a:Answers, field:InterviewField, raw:string): Answers | string {
       return 'Choose morning, midday, evening or no reminder.';
     }
   }
+}
+
+// A list can be split at a pause even when the first caption ends in a period.
+// Only extend a confirmed nonempty list with an explicit additive phrase.
+export function appendInterviewFood(s:InterviewState,field:'diet'|'avoid',text:string):InterviewState|undefined {
+  const key=field==='diet'?'dietaryPreferences':'foodsToAvoid';
+  const prior=s.answers[key];
+  if(!prior.length || text.length>100)return;
+  const addition=text.trim().match(/^(?:and(?: also)?|also|plus)\s+([\p{L} -]+)[.!]?$/iu)?.[1];
+  if(!addition || interviewControlWord(addition) ||
+    /\b(?:no|none|skip|pass|stop|pause|wait|next|done|finish|review|cancel|i|me|my|you|your|change|update|correct|please|thanks|yes|okay|actually|instead)\b/i.test(addition))return;
+  const parsed=parse(s.answers,field,addition);
+  if(typeof parsed==='string'||!parsed[key].length)return;
+  const names=new Map(prior.map(item=>[item.toLowerCase(),item]));
+  for(const item of parsed[key])if(!names.has(item.toLowerCase()))names.set(item.toLowerCase(),item);
+  if(names.size<=12)return {...s,answers:{...parsed,[key]:[...names.values()]}};
 }
 
 // Corrections can replace one named field or the immediately previous answer.

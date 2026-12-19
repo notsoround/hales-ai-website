@@ -82,7 +82,7 @@ export default function AccountRecordingTranscription({ recording, active, showA
       {request.can_publish_saved_result && <button className="cc-secondary" disabled={!active || busy} onClick={() => void act('transcription-publish')}>Save completed transcript</button>}
     </div>}
     {result?.transcript && <div className="cc-audio-transcript"><strong>Transcript saved</strong><p className="cc-muted cc-small">Speech-to-text estimate · may contain errors. Check against the original audio. You can request a summary or log updates below.</p><pre>{result.transcript.emptyTranscript ? 'No speech text was returned for this clip.' : result.transcript.text}</pre><details><summary>Transcript details</summary><p className="cc-muted cc-small">Complete clip: {result.transcript.durationSeconds.toFixed(1)} seconds. {result.transcript.modelVerification === 'unreported' ? 'The provider did not report the model used.' : 'The provider reported the requested speech-to-text model.'}</p></details>
-      {transcriptText && <VoiceUpdatesCard key={`${recording.id}:${result.transcript.originalSha256}`} transcriptText={transcriptText} />}
+      {transcriptText && <VoiceUpdatesCard key={`${recording.id}:${result.transcript.originalSha256}`} sourceId={recording.id} recordedAt={recording.createdAt} transcriptText={transcriptText} />}
     </div>}
   </section>;
 }

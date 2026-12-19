@@ -36,8 +36,36 @@ export function callStepMessage(s?: CallSteps) {
   return message + ' Recorded total ' + s.total.toLocaleString('en-US') + ' · ' + s.day;
 }
 
+type CallExercise =
+  | { state:'saved'; id:string; activity:string; reps:number }
+  | { state:'failed'|'review' };
+
+function readCallExercise(value:unknown): CallExercise | undefined {
+  if (!record(value)) return;
+  if (value.state==='failed' || value.state==='review') return {state:value.state};
+  if (value.state==='saved' && typeof value.id==='string' && /^exe_[0-9a-f]{24}$/.test(value.id) &&
+      typeof value.activity==='string' && ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'].includes(value.activity)
+      && count(value.reps) && value.reps>0 && value.reps<=1000)
+    return {state:'saved', id:value.id, activity:value.activity, reps:value.reps};
+}
+
+export function callExerciseMessage(value?:CallExercise) {
+  if (!value) return '';
+  if (value.state==='saved') {
+    const label = value.reps===1 ? value.activity.slice(0,-1) : value.activity;
+    return `Saved ${value.reps} ${label} in Fitness.`;
+  }
+  return value.state==='review' ? 'Check Fitness before adding this set. It may already be there.'
+    : 'Workout save unconfirmed. Check Fitness before retrying.';
+}
+
+export function callActivityMessage(post?:VoicePostCall) {
+  return [callStepMessage(post?.steps),callExerciseMessage(post?.exercise)].filter(Boolean).join(' ');
+}
+
 export type VoicePostCall = {
   steps?: CallSteps;
+  exercise?: CallExercise;
   version: 1;
   state?: 'awaiting_evidence' | 'unavailable';
   note?: { summary: string };
@@ -107,6 +135,7 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
     }
   }
   const steps = readCallSteps(value.steps);
-  if (!steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
-  return { version: 1, ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
+  const exercise = readCallExercise(value.exercise);
+  if (!exercise && !steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
+  return { version: 1, ...(exercise ? {exercise} : {}), ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
 }

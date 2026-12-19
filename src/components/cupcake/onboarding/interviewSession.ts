@@ -1,6 +1,7 @@
 import type { VoiceSession, InterviewTurn as Caption } from '../accountVoice';
 import type { Intake } from '../useAccountIntake';
-import { answerInterview, interviewControlWord, interviewFields, interviewQuestionFromText, startInterview, type InterviewField, type InterviewState } from './interview.ts';
+import { answerInterview, appendInterviewFood, interviewControlWord, interviewFields, interviewQuestionFromText,
+  pendingWeightNumber, startInterview, type InterviewField, type InterviewState } from './interview.ts';
 import { guides, type Answers } from './model.ts';
 
 export function fieldKey(key?: string): key is InterviewField {
@@ -43,6 +44,8 @@ export type Dialogue = {
   sessionId:string; state:InterviewState; ready:boolean; received:Set<string>; missed:number;
   // Only keep unfinished, adjacent list captions in this call's in-memory view.
   pendingFood?:string;
+  addFood?:'diet'|'avoid';
+  pendingWeight?:number;
   questionPart?:string;
 };
 export function beginDialogue(state:InterviewState,sessionId:string):Dialogue {
@@ -60,7 +63,12 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
     const sample=turn.text.trim();
     const joined=d.questionPart ? d.questionPart+' '+sample : sample;
     const asked=interviewQuestionFromText(sample) ?? interviewQuestionFromText(joined);
-    const next={...d,received,pendingFood:undefined,questionPart:undefined};
+    const next={...d,received,pendingFood:undefined,addFood:undefined,pendingWeight:undefined,questionPart:undefined};
+    // The answer may come as "165" followed by a short units question.
+    // A different question or unrelated speech always clears the number.
+    const unitsOnly=/^(?:in )?(?:pounds|kilos|kilograms)(?:,? or (?:pounds|kilos|kilograms))?[?.]?$/i.test(sample);
+    if((field==='weight'||field==='target') && unitsOnly && (d.ready||d.pendingWeight!==undefined))
+      return {...next,ready:true,pendingWeight:d.pendingWeight};
     if(!asked){
       const questionPart=!sample.includes('?') && joined.length<320 ? joined : undefined;
       return {...next,questionPart,ready:sample.includes('?')?false:d.ready};
@@ -69,8 +77,9 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
     // Only resync on a clearly recognized *next* prompt after a failed answer.
     // Preserve any existing value, flag it for review and never borrow speech
     // from that turn to fill another field.
+    const bypassWeight=(field==='weight'||field==='direction')&&asked==='days';
     if(asked!==field && d.state.clarify && !d.state.returnTo &&
-        interviewFields.indexOf(asked)===interviewFields.indexOf(field)+1 &&
+        (bypassWeight || interviewFields.indexOf(asked)===interviewFields.indexOf(field)+1) &&
         !d.state.completed.includes(asked) && asked!=='direction' && asked!=='target'){
       const needsReview=[...new Set([...(d.state.needsReview||[]),field])];
       return {...next,ready:true,missed:d.missed+1,state:{...d.state,field:asked,clarify:undefined,needsReview}};
@@ -78,12 +87,18 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
     // A separate “In pounds or kilos?” caption completes the same prompt.
     // Keep only the short lead-in, never a preceding answer or a stale prompt.
     const questionPart=asked===field && sample.length<250 && /\b(?:weight|height|tall)[.?!]?$/i.test(sample) ? sample : undefined;
-    return {...next,ready:asked===field,questionPart};
+    return {...next,ready:asked===field,questionPart,pendingWeight:asked===field?d.pendingWeight:undefined};
   }
   const stop=interviewControlWord(turn.text);
-  const next={...d,received,pendingFood:undefined,questionPart:undefined,ready:false};
-  if(!d.ready && !stop)return {...next,missed:d.missed+1};
-  const text=d.pendingFood && !stop && !/^(?:skip|pass|next|prefer not to|no\b|none\b)/i.test(turn.text.trim())
+  const next={...d,received,pendingFood:undefined,addFood:undefined,pendingWeight:undefined,questionPart:undefined,ready:false};
+  if(!d.ready && !stop && d.addFood){
+    const state=appendInterviewFood(d.state,d.addFood,turn.text);
+    if(state)return {...next,state,addFood:d.addFood};
+  }
+  const unit=d.pendingWeight!==undefined && /^(?:kg|kgs|kilos?|kilograms?|lbs?|pounds?)[.!]?$/i.test(turn.text.trim());
+  if(!d.ready && !stop && !unit)return {...next,missed:d.missed+1};
+  const text=unit ? d.pendingWeight+' '+turn.text.trim() :
+    d.pendingFood && !stop && !/^(?:skip|pass|next|prefer not to|no\b|none\b)/i.test(turn.text.trim())
     ? d.pendingFood+' '+turn.text : turn.text;
   // Vapi sometimes sends one final caption before a list has ended.
   // A trailing conjunction, hesitation or comma can continue until Cupcake
@@ -93,6 +108,10 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
     return {...next,ready:true,pendingFood:text,state:{...d.state,clarify:'Finish the list, or check it at review.'}};
   }
   const state=answerInterview(d.state,{sessionId:d.sessionId,turnId:turn.id,field,text,final:true});
+  if((field==='weight'||field==='target') && state.field===field && state.clarify)
+    return {...next,state,pendingWeight:pendingWeightNumber(text)};
+  if((field==='avoid'||field==='diet') && state.last===field && state.field!==field &&
+      !stop && !state.skipped.includes(field))return {...next,state,addFood:field};
   return {...next,state};
 }
 
@@ -104,10 +123,12 @@ export function verifiedDialogue(base:InterviewState,session:VoiceSession,short=
     result.source!=='vapi_authenticated_call_read'||!fieldKey(session.intakeStep)||
     session.intakeStep!==base.field||!result.messages.some(m=>m.role==='user'&&m.message.trim()))return;
   let d=beginDialogue(base,session.sessionId);
-  result.messages.forEach((m,i)=>{
-    if(short&&d.state.field==='style')return;
+  for(const [i,m] of result.messages.entries()){
+    // Quick ends before the fourth prompt. Include adjacent fragments of the
+    // final food answer already present in the authenticated call result.
+    if(short&&d.state.field==='style'&&(!d.addFood||m.role!=='user'||interviewControlWord(m.message)))break;
     const id=m.providerMessageId || 'turn-'+(m.providerMessageOrdinal??i);
     d=hear(d,{id,role:m.role==='user'?'user':'assistant',text:m.message,sessionId:session.sessionId});
-  });
+  }
   return d;
 }
