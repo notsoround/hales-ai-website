@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
 
-const { completeA55Count, parseStepsDay, stepsUpdatedLabel, stepsHistory } = await importCupcakeSource('stepsApi.ts');
+const { completeA55Count, parseStepsDay, stepsUpdatedLabel, stepsHistory, stepsDaySource, stepsSourceSummary } = await importCupcakeSource('stepsApi.ts');
 const ring = {
   date: '2026-11-01', source: 'ringconn', winningSource: 'ringconn', count: 5100, windowBasis: 'calendar_day',
   windowStart: '2026-11-01T05:00:00Z', windowEnd: '2026-11-02T06:00:00Z',
@@ -35,4 +35,24 @@ test('a malformed or wrong-day foreground sample cannot replace a known reading'
     await assert.rejects(stepsHistory(async () => ({entries}),today,today));
   }
   assert.deepEqual((await stepsHistory(async () => ({entries:[]}),today,today)).days, []);
+});
+
+test('untracked steps are included once in the server total and stay separate from device counts', () => {
+  const reported = { ...ring, count:5500, source:'owner-reported', winningSource:'owner-reported',
+    deviceSteps:5100, untrackedSteps:400, stepRevision:3,
+    sources:[{source:'owner-reported',count:5500},...ring.sources] };
+  const day = parseStepsDay(reported);
+  assert.equal(day.count, 5500);
+  assert.equal(day.untrackedSteps, 400);
+  assert.equal(stepsDaySource(day), 'RingConn + entries');
+  assert.equal(stepsSourceSummary(day), 'RingConn + entries');
+  assert.equal(completeA55Count(day), null);
+  assert.equal(stepsDaySource(parseStepsDay({...reported,count:5600})), 'Your entries');
+  assert.equal(stepsDaySource(parseStepsDay({...reported,sources:[]})), 'Device + entries');
+  assert.equal(stepsDaySource(parseStepsDay({...reported,count:400,deviceSteps:null,sources:[]})), 'Your entries');
+  for (const change of [
+    {stepRevision:0}, {source:'ringconn'}, {deviceSteps:undefined}, {count:5499},
+    ...[0, -1, 401, 1.5, '100', true, null].map(untrackedSteps => ({untrackedSteps})),
+  ]) assert.equal(parseStepsDay({...reported,...change}), null);
+  assert.equal(stepsDaySource(parseStepsDay(ring)), 'RingConn');
 });

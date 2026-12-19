@@ -23,6 +23,7 @@ export type StepsDay = {
   sources?: StepsSourceSample[];
   stepRevision?: number;
   deviceSteps?: number | null;
+  untrackedSteps?: number;
 };
 
 export class StepsUnavailableError extends Error {
@@ -60,10 +61,15 @@ export function parseStepsDay(value: unknown): StepsDay | null {
   const capturedAt = nonEmptyString(value.capturedAt);
   const updatedAt = nonEmptyString(value.updatedAt) ?? capturedAt ?? nonEmptyString(value.receivedAt);
   const sources = parseSources(value.sources);
-  const { stepRevision, deviceSteps } = value;
+  const { stepRevision, deviceSteps, untrackedSteps } = value;
   const hasReport = typeof stepRevision === 'number' && Number.isSafeInteger(stepRevision) && stepRevision > 0;
   const validDevice = deviceSteps === null || (typeof deviceSteps === 'number' && Number.isInteger(deviceSteps)
     && deviceSteps >= 0 && deviceSteps <= 100000);
+  // The service has already included these steps in count. Never stack them
+  // again, or describe an invalid breakdown as a legacy manual total.
+  if (untrackedSteps !== undefined && (!hasReport || !validDevice || source !== 'owner-reported'
+    || typeof untrackedSteps !== 'number' || !Number.isInteger(untrackedSteps) || untrackedSteps < 1
+    || untrackedSteps + (deviceSteps ?? 0) > count)) return null;
   const windowStart = nonEmptyString(value.windowStart);
   const windowEnd = nonEmptyString(value.windowEnd);
   return {
@@ -80,6 +86,7 @@ export function parseStepsDay(value: unknown): StepsDay | null {
     ...(sources ? { sources } : {}),
     ...(hasReport ? { stepRevision } : {}),
     ...(hasReport && validDevice ? { deviceSteps } : {}),
+    ...(untrackedSteps !== undefined ? { untrackedSteps } : {}),
   };
 }
 
@@ -182,9 +189,16 @@ export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt' | 'wi
   return 'Updated ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }).format(ms);
 }
 
+export function stepsDaySource(day: StepsDay): string {
+  if (!day.untrackedSteps) return stepsSourceLabel(day.winningSource || day.source);
+  if (day.deviceSteps == null || day.deviceSteps + day.untrackedSteps !== day.count) return 'Your entries';
+  const device = day.sources?.find(s => s.source !== 'owner-reported' && s.count === day.deviceSteps);
+  return (device ? stepsSourceLabel(device.source) : 'Device') + ' + entries';
+}
+
 /** Concise provenance summary for a multi-device steps record (e.g. "Samsung Health · higher of 2 devices"). */
 export function stepsSourceSummary(day: StepsDay): string {
-  if (day.source === 'owner-reported') return stepsSourceLabel(day.source);
+  if (day.source === 'owner-reported') return stepsDaySource(day);
   const winner = stepsSourceLabel(day.winningSource || day.source);
   if (day.sourcesCount && day.sourcesCount > 1) return `${winner} · max of ${day.sourcesCount} devices`;
   return winner;
@@ -192,6 +206,7 @@ export function stepsSourceSummary(day: StepsDay): string {
 
 /** Explain what the selected daily reading actually covers, including older rolling reports. */
 export function stepsWindowLabel(day: StepsDay): string | null {
+  if (day.untrackedSteps) return day.untrackedSteps.toLocaleString('en-US') + ' untracked steps included';
   if (day.source === 'owner-reported') return 'Daily total · Reset in Clock to use device readings';
   if (day.windowBasis === 'calendar_day') return 'Calendar day · Chicago time';
   if (day.windowBasis === 'reported_past_day_snapshot') return 'Reported past-day snapshot';

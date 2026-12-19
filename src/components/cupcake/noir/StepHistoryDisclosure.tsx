@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { libraryRequest } from '../library';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { addDays } from '../nutritionModel';
-import { completeA55Count, listStepsDays, stepsDayLabel, stepsSourceLabel, type StepsDay } from '../stepsApi';
+import { completeA55Count, listStepsDays, stepsDayLabel, stepsDaySource, type StepsDay } from '../stepsApi';
 
 const number = (value: number) => value.toLocaleString('en-US');
 const DAY_MS = 86400000;
@@ -23,7 +23,7 @@ function historyRows(start: string, end: string, days: StepsDay[], phoneAverage:
 // Mirrors the average below: the phone average keeps only completeA55Count days; otherwise every reading counts.
 function rowNote(day: StepsDay | null, phoneAverage: boolean, inAverage: boolean): string {
   if (!day) return inAverage ? 'No reading · not counted' : 'No reading';
-  const source = stepsSourceLabel(day.winningSource ?? day.source);
+  const source = stepsDaySource(day);
   const phone = phoneAverage ? completeA55Count(day) : null;
   if (phone !== null && day.source === 'ringconn' && inAverage) return `${source} · ${number(phone)} from A55 in average`;
   if (phoneAverage && day.source !== 'galaxy_a55') return inAverage ? `${source} · not in A55 average` : source;
@@ -153,7 +153,7 @@ export function StepHistoryDisclosure({ today, days, phoneAverage, selectedDate,
             onClick={() => { setArchive(null); setAttempt(n => n + 1); }}>Retry</button></p> :
           pageDays.length === 0 && !todayDay ? <p className="cc-muted">No step readings in this period.</p> : (
             <ul className="nx-step-history-list" aria-label="Daily step readings" ref={listRef}>
-              {todayDay && row({ date: today, day: todayDay, note: `${stepsSourceLabel(todayDay.winningSource ?? todayDay.source)} · so far, not counted` }, 'Today')}
+              {todayDay && row({ date: today, day: todayDay, note: `${stepsDaySource(todayDay)} · so far, not counted` }, 'Today')}
               {visibleRows.map(item => row(item))}
             </ul>
         )}
