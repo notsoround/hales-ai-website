@@ -236,10 +236,11 @@ try {
   await days.getByText('Today', { exact:true }).click();
   const details = card.getByRole('group', {name:'Step source details'});
   const date='2026-03-18';
-  const report = async (history, deviceSteps, { device=false, hold=false, revision=history[0].revision }={}) => {
+  const report = async (history, deviceSteps, { device=false, hold=false, revision=history[0].revision, untrackedSteps=history[0].untrackedSteps }={}) => {
     const source=device?'galaxy_a55':'owner-reported';
-    const count=device?deviceSteps:history[0].steps;
-    const row={date, count, source, stepRevision:revision, deviceSteps,
+    const count=device?deviceSteps:untrackedSteps===undefined?history[0].steps
+      :Math.max(deviceSteps??0,history[0].deviceFloor??0)+untrackedSteps;
+    const row={date, count, source, stepRevision:revision, deviceSteps, untrackedSteps,
       sources:[{source,count}, ...(!device && deviceSteps!==null ? [{source:'galaxy_a55',count:deviceSteps}] : [])]};
     const state={day:date, steps:count, deviceSteps, revision:history[0].revision, requestId:'synthetic-private-id',
       source:device?'device':'owner-reported', history};
@@ -274,6 +275,34 @@ try {
   await details.getByText(/Device reading restored/).waitFor();
   assert.match(await details.innerText(), /Galaxy A55 · 0 steps.*Only the device total counts/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  // Keep a confirmed untracked manual entry and the preceding phone receipt
+  // visible through both increasing and decreasing sensor corrections.
+  const byPhone={...phone,revision:5,untrackedSteps:150,deviceFloor:0};
+  const added={...byPhone,revision:6,channel:'quick-log',previous:8150,delta:110,steps:8260,untrackedSteps:260};
+  await report([added,byPhone],8000);
+  await details.getByText(/Manual entry · \+110 steps/).waitFor();
+  assert.match(await details.innerText(), /Earlier · Phone call · \+150 steps/);
+  assert.match(await details.innerText(), /Galaxy A55 · 8,000 \+ 260 untracked = 8,260 steps/);
+  assert.doesNotMatch(await details.innerText(), /until the device|PRIVATE|synthetic-private-id/);
+  await report([added,byPhone],9200);
+  await details.getByText(/9,200 \+ 260 untracked = 9,460/).waitFor();
+  await report([added,byPhone],7900);
+  await details.getByText(/7,900 \+ 260 untracked = 8,160/).waitFor();
+  await report([added,byPhone],null);
+  await details.getByText(/No device reading yet.*260 steps/).waitFor();
+  await report([added,byPhone],0);
+  await details.getByText(/Galaxy A55 · 0 \+ 260 untracked = 260/).waitFor();
+  await report([added,byPhone],0,{untrackedSteps:200});
+  await card.getByText(/Couldn’t verify this report/).waitFor();
+  const mixed={...added,revision:7,deviceFloor:8000};
+  await report([mixed,byPhone],7800);
+  await details.getByText(/Using 8,000 until the device catches up/).waitFor();
+  await details.getByText(/8,000 \+ 260 untracked = 8,260/).waitFor();
+  await report([mixed,byPhone],9000);
+  await details.getByText(/9,000 \+ 260 untracked = 9,260/).waitFor();
+  assert.doesNotMatch(await details.innerText(), /until the device/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  console.log('Passed: manual additions plus phone receipt, device growth and corrections, no device, zero, stale offsets and mixed floors.');
   await report([{...phone,revision:5}],0,{revision:6});
   await card.getByText(/Couldn’t verify this report/).waitFor();
   assert.equal(await details.count(), 0, 'wrong revision must not supply the previous receipt');

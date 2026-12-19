@@ -7,7 +7,7 @@ import { libraryRequest } from '../library';
 import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
-import { DAILY_STEP_GOAL, stepsSourceLabel, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
+import { DAILY_STEP_GOAL, stepsDaySource, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
 import { useSubmittedMealPhotos } from './useSubmittedMealPhotos';
@@ -465,7 +465,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
     : stepsShown
       ? stepsStale
         ? `${stepsSourceSummary(stepsShown)} · Last synced ${shortDay(stepsShown.date)} · Open Fitness`
-        : `${stepsSourceLabel(stepsShown.winningSource || stepsShown.source)} · ${stepsUpdatedLabel(stepsShown, Date.now())}`
+        : `${stepsDaySource(stepsShown)} · ${stepsUpdatedLabel(stepsShown, Date.now())}`
       : signals.stepsStatus === 'loading' ? 'Checking steps…'
         : signals.stepsStatus === 'unavailable' ? 'Check connections'
         : 'Check account & sync';

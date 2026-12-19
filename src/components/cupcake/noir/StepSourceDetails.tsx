@@ -21,7 +21,10 @@ function eventLine(value: unknown, date: string, revision: number) {
   const channel = e.channel === 'phone' ? 'Phone call' : e.channel === 'talk' ? 'In-app Talk'
     : e.channel === 'quick-log' ? 'Manual entry' : null;
   if (!channel) return;
-  return { line: channel + ' · +' + count(e.delta) + ' steps · ' + time, voice:e.channel !== 'quick-log',
+  const { untrackedSteps, deviceFloor } = e;
+  if (untrackedSteps !== undefined && (!total(untrackedSteps) || !untrackedSteps || !total(deviceFloor)
+    || e.trackDevice !== true || untrackedSteps + deviceFloor > e.steps)) return;
+  return { untrackedSteps, deviceFloor, line: channel + ' · +' + count(e.delta) + ' steps · ' + time, voice:e.channel !== 'quick-log',
     steps:e.steps, tracks:e.trackDevice === true };
 }
 
@@ -34,8 +37,13 @@ export function StepSourceDetails({day}: {day: StepsDay}) {
     ? entry.history.slice(0, 25).map((event, index) => eventLine(event, day.date, entry.revision - index)) : [];
   const head = events[0];
   const reported = day.source === 'owner-reported';
-  const matching = reported ? head?.steps === day.count
-    : head?.restored || (head?.tracks && head.steps !== undefined && day.count >= head.steps);
+  // A device correction can move the live count in either direction while
+  // the manual receipt still shows the total at the time of entry.
+  const matching = day.untrackedSteps !== undefined || head?.untrackedSteps !== undefined
+    ? reported && day.untrackedSteps !== undefined && head?.untrackedSteps === day.untrackedSteps && total(head.deviceFloor)
+      && day.deviceSteps !== undefined && Math.max(day.deviceSteps ?? 0, head.deviceFloor) + head.untrackedSteps === day.count
+    : reported ? head?.steps === day.count
+      : head?.restored || (head?.tracks && head.steps !== undefined && day.count >= head.steps);
   if (!entry || !head || !matching) return <div className="nx-step-report" role="status">
     Couldn’t verify this report. Refresh steps to check the total.
     <button type="button" className="cc-text-button" onClick={refresh}>Retry report</button>
@@ -44,13 +52,21 @@ export function StepSourceDetails({day}: {day: StepsDay}) {
   const device = reported ? (day.deviceSteps === undefined ? entry.deviceSteps : day.deviceSteps) : day.count;
   const source = reported ? day.sources?.find(sample => sample.source !== 'owner-reported' && sample.count === device)?.source
     : day.winningSource || day.source;
-  const reading = device === null ? 'No device reading yet.' : (source ? stepsSourceLabel(source) : 'Device') + ' · ' + count(device) + ' steps.';
+  const deviceName = source ? stepsSourceLabel(source) : 'Device';
+  const reading = device === null ? 'No device reading yet.' : deviceName + ' · ' + count(device) + ' steps.';
   const rule = head.restored ? 'Only the device total counts.'
     : !reported ? 'Device caught up. Only its total counts.'
     : head.tracks ? 'Using your report until the device catches up.' : 'Your report sets the total. Reset in Clock to use device steps.';
   return <div className="nx-step-report" role="group" aria-label="Step source details" aria-live="polite">
     <strong>{head.line}</strong>
     {voice && voice !== head && <span>Earlier · {voice.line}</span>}
-    <span>{reading} {rule}</span>
+    {day.untrackedSteps && total(head.deviceFloor) ? <>
+      {head.deviceFloor > (device ?? 0) ? <>
+        <span>{reading} Using {count(head.deviceFloor)} until the device catches up.</span>
+        <span>{count(head.deviceFloor)} + {count(day.untrackedSteps)} untracked = {count(day.count)} steps.</span>
+      </> : device === null ? <span>{reading} All {count(day.untrackedSteps)} steps came from your entries.</span>
+        : <span>{deviceName} · {count(device)} + {count(day.untrackedSteps)} untracked = {count(day.count)} steps.</span>}
+      <span>Untracked steps stay in your total as devices sync.</span>
+    </> : <span>{reading} {rule}</span>}
   </div>;
 }
