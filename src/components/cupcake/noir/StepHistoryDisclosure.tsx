@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { libraryRequest } from '../library';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { addDays } from '../nutritionModel';
-import { isCompleteA55Day, listStepsDays, stepsDayLabel, stepsSourceLabel, type StepsDay } from '../stepsApi';
+import { completeA55Count, listStepsDays, stepsDayLabel, stepsSourceLabel, type StepsDay } from '../stepsApi';
 
 const number = (value: number) => value.toLocaleString('en-US');
 const DAY_MS = 86400000;
@@ -20,12 +20,14 @@ function historyRows(start: string, end: string, days: StepsDay[], phoneAverage:
   return rows;
 }
 
-// Mirrors the average below: the phone average keeps only isCompleteA55Day days; otherwise every reading counts.
+// Mirrors the average below: the phone average keeps only completeA55Count days; otherwise every reading counts.
 function rowNote(day: StepsDay | null, phoneAverage: boolean, inAverage: boolean): string {
   if (!day) return inAverage ? 'No reading · not counted' : 'No reading';
   const source = stepsSourceLabel(day.winningSource ?? day.source);
+  const phone = phoneAverage ? completeA55Count(day) : null;
+  if (phone !== null && day.source === 'ringconn' && inAverage) return `${source} · ${number(phone)} from A55 in average`;
   if (phoneAverage && day.source !== 'galaxy_a55') return inAverage ? `${source} · not in A55 average` : source;
-  if (phoneAverage && !isCompleteA55Day(day)) return inAverage ? `${source} · partial day, not counted` : `${source} · partial day`;
+  if (phoneAverage && phone === null) return inAverage ? `${source} · partial day, not counted` : `${source} · partial day`;
   if (day.count === 0) return inAverage ? `${source} · reported zero, counted` : `${source} · reported zero`;
   return source;
 }
@@ -57,7 +59,8 @@ export function StepHistoryDisclosure({ today, days, phoneAverage, selectedDate,
   // steps_list supplies one winning total per date (sources are never added together).
   // Excluding today keeps a partial day out of the average.
   const inWindow = days.filter(day => day.date >= first && day.date < today);
-  const contributors = phoneAverage ? inWindow.filter(isCompleteA55Day) : inWindow;
+  const contributors = inWindow.map(day => phoneAverage ? completeA55Count(day) : day.count)
+    .filter((count): count is number => count !== null);
   const logged = contributors.length;
   const loading = page > 0 && archive?.start !== olderStart;
   const failed = !loading && page > 0 && archive?.days === null;
@@ -66,7 +69,7 @@ export function StepHistoryDisclosure({ today, days, phoneAverage, selectedDate,
     ? historyRows(olderStart, olderEnd, pageDays, phoneAverage, false)
     : historyRows(first, yesterday, pageDays, phoneAverage, true);
   const todayDay = page ? null : days.find(day => day.date === today) ?? null;
-  const average = logged ? Math.round(contributors.reduce((total, day) => total + day.count, 0) / logged) : null;
+  const average = logged ? Math.round(contributors.reduce((total, count) => total + count, 0) / logged) : null;
   const hasRolling = inWindow.some(day => day.windowBasis === 'trailing_24h_previous_day');
   const hasPastDay = inWindow.some(day => day.windowBasis === 'reported_past_day_snapshot');
   const multipleSources = new Set(inWindow.map(day => day.winningSource ?? day.source)).size > 1;

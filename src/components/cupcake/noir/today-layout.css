@@ -203,6 +203,10 @@
 .cc-app[data-entry=account] .nx-day-signals :is(.nx-steps-mini-copy,.nx-spend-main) > span {
   line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
 }
+.cc-app[data-entry=account] .nx-day-signals .nx-steps-mini-copy > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .cc-app .nx-day-signals .nx-spend-chevron, .cc-app .nx-day-signals > button > svg:last-child:not(:first-child) { display: none; }
 .cc-app .nx-day-signals .nx-spend-refresh span { display: none; }
 .cc-app[data-entry=account] .nx-day-signals .nx-spend-main .cc-spend-pending-preview {

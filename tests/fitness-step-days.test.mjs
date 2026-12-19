@@ -40,6 +40,25 @@ try {
     let empty = false;
     window.clearSyntheticStepReadings = () => { empty = true; };
     window.stepReads = [];
+    window.refreshReads = [];
+    // Drive the real one-minute intervals without waiting a minute per check.
+    const minuteTimers = new Map();
+    const start = window.setInterval.bind(window), stop = window.clearInterval.bind(window);
+    window.setInterval = (fn, ms, ...args) => {
+      const id = start(fn, ms, ...args);
+      if (ms === 60000) minuteTimers.set(id, () => fn(...args));
+      return id;
+    };
+    window.clearInterval = id => { minuteTimers.delete(id); stop(id); };
+    window.minute = () => [...minuteTimers.values()].forEach(tick => tick());
+    window.syncRing = () => {
+      window.stepReport = {row:{date:'2026-03-18', count:8218, source:'ringconn', winningSource:'ringconn', sourcesCount:2,
+        windowBasis:'calendar_day', windowEnd:'2026-03-18T15:36:00Z', capturedAt:'2026-03-18T15:58:00Z', updatedAt:'2026-03-18T15:59:00Z',
+        sources:[{source:'ringconn',count:8218},{source:'galaxy_a55',count:8000}]}};
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted:true }));
+    };
     const identity = { account_id:'acc_synthetic_a', email:'a@example.invalid', name:'Synthetic A' };
     window.fetch = (input, init) => {
       const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
@@ -50,6 +69,8 @@ try {
         return Promise.resolve(result);
       }
       if (body.action !== 'steps_list') return fallback(input, init);
+      if (!body.includeA55Intervals) window.refreshReads.push([body.start,body.end]);
+      if (window.failSteps) return Promise.resolve(Response.json({ ok:true, identity, entries:null }));
       return Promise.resolve(Response.json({ ok:true, identity, averageSource: 'galaxy_a55', entries: empty ? [] : [
         window.stepReport?.row ?? { date: '2026-03-18', count: 8000, source: 'galaxy_a55', windowBasis: 'calendar_day' },
         { date: '2026-03-17', count: 7999, source: 'health_connect', windowBasis: 'trailing_24h_previous_day',
@@ -57,7 +78,7 @@ try {
         { date: '2026-03-15', count: 0, source: 'galaxy_a55', windowBasis: 'calendar_day', windowStart: '2026-03-15T05:00:00Z', windowEnd: '2026-03-16T05:00:00Z' },
         { date: '2026-03-14', count: 1900, source: 'galaxy_a55', windowBasis: 'calendar_day', windowStart: '2026-03-14T05:00:00Z', windowEnd: '2026-03-15T04:45:00Z' },
         { date: '2026-03-12', count: 8000, source: 'native_health:com.ringconn' },
-        { date: '2026-03-08', count: 3200, source: 'galaxy_a55', windowBasis: 'calendar_day', windowStart: '2026-03-08T06:00:00Z', windowEnd: '2026-03-09T05:00:00Z' },
+        { date: '2026-03-08', count: 4700, source: 'ringconn', sources:[{source:'ringconn',count:4700},{source:'galaxy_a55',count:3200}], windowBasis: 'calendar_day', windowStart: '2026-03-08T06:00:00Z', windowEnd: '2026-03-09T05:00:00Z' },
         { date: '2026-02-16', count: 2201, source: 'apple_health', windowBasis: 'calendar_day' },
         { date: '2026-02-15', count: 4800, source: 'health_connect', windowBasis: 'calendar_day' },
       ].filter(day => day.date >= body.start && day.date <= body.end) }));
@@ -65,7 +86,44 @@ try {
   });
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   const tile = page.getByRole('button', { name: /Steps today 8,000, Goal reached/ });
-  await tile.click();
+  await tile.waitFor();
+  await page.clock.setFixedTime(new Date('2026-03-18T16:00:03Z'));
+  await page.evaluate(() => { window.refreshReads = []; window.syncRing(); });
+  const homeSteps = page.locator('.nx-steps-mini');
+  await homeSteps.getByText('8,218', {exact:true}).waitFor();
+  assert.match(await homeSteps.innerText(), /RingConn · 24m ago/);
+  assert.deepEqual(await page.evaluate(() => window.refreshReads), [['2026-03-18','2026-03-18']]);
+  await page.clock.setFixedTime(new Date('2026-03-18T16:00:06Z'));
+  await page.evaluate(() => { window.failSteps = true; window.dispatchEvent(new Event('focus')); });
+  await homeSteps.getByText(/Refresh failed/).waitFor();
+  assert.match(await homeSteps.innerText(), /8,218/);
+  await page.clock.setFixedTime(new Date('2026-03-18T16:01:06Z'));
+  await page.evaluate(() => {
+    window.failSteps = false;
+    window.stepReport = null;
+    window.refreshReads = [];
+    window.minute();
+  });
+  await tile.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.refreshReads), [['2026-03-18','2026-03-18']]);
+  assert.doesNotMatch(await homeSteps.innerText(), /Refresh failed|RingConn/);
+  await page.clock.setFixedTime(new Date('2026-03-18T16:02:06Z'));
+  await page.evaluate(() => {
+    window.refreshReads = [];
+    Object.defineProperty(document, 'visibilityState', {value:'hidden', configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.minute();
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForTimeout(350);
+  assert.deepEqual(await page.evaluate(() => window.refreshReads), []);
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForFunction(() => window.refreshReads.length === 1);
+  await homeSteps.click();
   const card = page.getByRole('article', { name: 'Steps', exact: true });
   await card.getByText('8,000 goal reached', { exact: true }).waitFor();
   assert.match(await card.getByRole('group', { name: /last seven days/ }).getByRole('button', { pressed: true }).textContent(), /^Today18$/);
@@ -89,6 +147,24 @@ try {
   assert.match(await card.textContent(), /8,000 goal \(99%\)/);
   assert.match(await card.textContent(), /Rolling 24 hours.*7:00 AM.*7:00 AM CT/);
   assert.equal(await card.getAttribute('data-goal-met'), 'false');
+  // Updating today's data in the background preserves an active historical selection.
+  await page.clock.setFixedTime(new Date('2026-03-18T16:02:10Z'));
+  await page.evaluate(() => { window.refreshReads = []; window.syncRing(); });
+  await card.getByRole('button', { name: /Today, 8,218 steps/ }).waitFor();
+  assert.equal(await card.locator('.nx-steps-big').innerText(), '7,999');
+  assert.deepEqual(await page.evaluate(() => window.refreshReads), [['2026-03-18','2026-03-18']]);
+  await card.getByRole('button', { name: /Today, 8,218 steps/ }).click();
+  assert.equal(await card.locator('.nx-steps-big').innerText(), '8,218');
+  const devices = card.getByRole('group',{name:'Synced devices'});
+  assert.match(await devices.innerText(), /Galaxy A55 · 8,000/);
+  assert.match(await devices.locator('.is-winner').innerText(), /RingConn · 8,218/);
+  assert.match(await card.innerText(), /Through 10:36 AM CT · 26m ago/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => { window.stepReport = null; });
+  await card.getByRole('button',{ name:'Refresh steps' }).click();
+  await card.getByRole('button', { name: /Today, 8,000 steps/ }).waitFor();
+  assert.equal(await devices.count(), 0);
+  console.log('Passed: one foreground day read, source age, failed refresh, preserved history, one winner and both sensors.');
   await card.getByRole('button', { name: /Mon, Mar 16, no reading/ }).click();
   await card.getByText('No step reading for Mon, Mar 16.').waitFor();
   assert.equal(await card.getByRole('progressbar').count(), 0);
@@ -119,6 +195,7 @@ try {
   await history.getByRole('button', { name: '30 days', exact: true }).click();
   await history.getByText('2 of 30 complete phone days · Mon, Feb 16 – Tue, Mar 17').waitFor();
   assert.equal(await history.locator('.nx-step-history-stat strong').innerText(), '1,600 steps');
+  assert.match(await rowText('2026-03-08'), /RingConn · 3,200 from A55 in average\s+4,700/);
   assert.equal(await history.getByRole('listitem').count(), 31);
   await history.getByRole('button', { name: /View Mon, Feb 16/ }).click();
   const heading = card.getByRole('heading', { name: 'Steps · Mon, Feb 16' });

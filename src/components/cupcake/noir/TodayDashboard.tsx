@@ -7,7 +7,7 @@ import { libraryRequest } from '../library';
 import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
-import { DAILY_STEP_GOAL, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
+import { DAILY_STEP_GOAL, stepsSourceLabel, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
 import { useSubmittedMealPhotos } from './useSubmittedMealPhotos';
@@ -461,10 +461,11 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
   const stepRingC = 2 * Math.PI * stepRingR;
   const stepProvenance = stepsError
     ? "Couldn't load · Retry"
+    : signals.errors.steps ? 'Last reading · Refresh failed'
     : stepsShown
       ? stepsStale
         ? `${stepsSourceSummary(stepsShown)} · Last synced ${shortDay(stepsShown.date)} · Open Fitness`
-        : `${stepsSourceSummary(stepsShown)} · ${stepsUpdatedLabel(stepsShown, nowMs)}`
+        : `${stepsSourceLabel(stepsShown.winningSource || stepsShown.source)} · ${stepsUpdatedLabel(stepsShown, Date.now())}`
       : signals.stepsStatus === 'loading' ? 'Checking steps…'
         : signals.stepsStatus === 'unavailable' ? 'Check connections'
         : 'Check account & sync';
