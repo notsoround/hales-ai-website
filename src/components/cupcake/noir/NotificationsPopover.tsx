@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, ChevronRight, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
+import { Bell, ChevronRight, Mic, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
 import { cue } from '../feedback';
 import { AccountRequestError, sessionSnapshot } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
@@ -24,11 +24,11 @@ import { openMissedCalls } from '../phoneCallHistory';
 import { personalStorage } from '../personalStorage';
 import { TodayHeaderRecap, type HeaderRecap } from './WelcomeBack';
 
-export type NotificationTarget = 'talk' | 'snap' | 'fitness' | 'library' | 'week' | 'settings' | 'receipts';
+export type NotificationTarget = 'talk' | 'voice-history' | 'snap' | 'fitness' | 'library' | 'week' | 'settings' | 'receipts';
 
 export type NotificationActionItem = {
   id: string;
-  kind: 'missed_calls' | 'unmatched_receipts' | 'low_allowance' | 'stale_sync' | 'no_meal' | 'general';
+  kind: 'talk_result' | 'missed_calls' | 'unmatched_receipts' | 'low_allowance' | 'stale_sync' | 'no_meal' | 'general';
   count: number;
   title: string;
   detail: string;
@@ -177,6 +177,7 @@ function mapTarget(rawTarget: string, kind: string): NotificationTarget {
 
 function mapKind(rawKind: string): NotificationActionItem['kind'] {
   const k = rawKind.toLowerCase();
+  if (k === 'talk_result') return 'talk_result';
   if (k.includes('call') || k.includes('missed')) return 'missed_calls';
   if (k.includes('receipt')) return 'unmatched_receipts';
   if (k.includes('allowance') || k.includes('budget')) return 'low_allowance';
@@ -202,6 +203,14 @@ function parseServerSummary(data: ServerSummaryResponse, reviewEnabled: boolean)
       if (!raw || typeof raw !== 'object') continue;
       const rawKind = asString(raw.kind);
       const kind = mapKind(rawKind);
+      if (kind === 'talk_result') {
+        const id = asString(raw.id);
+        if (/^talk-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
+          items.push({ id, kind, count: 1, title: 'Your Talk recap is ready',
+            detail: 'See what saved and what needs your confirmation.', target: 'voice-history' });
+        }
+        continue;
+      }
       if (hasReviewCount && kind === 'missed_calls' && !missedCalls7d) continue;
       const count = hasReviewCount && kind === 'missed_calls' ? missedCalls7d : asNonNegInt(raw.count);
       const title = asString(raw.title);
@@ -358,6 +367,7 @@ async function deriveClientFallback(): Promise<NotificationsSummarySnapshot> {
 }
 
 function ItemIcon({ kind }: { kind: NotificationActionItem['kind'] }) {
+  if (kind === 'talk_result') return <Mic size={16} aria-hidden="true" />;
   if (kind === 'missed_calls') return <PhoneMissed size={16} aria-hidden="true" />;
   if (kind === 'unmatched_receipts') return <Receipt size={16} aria-hidden="true" />;
   if (kind === 'low_allowance') return <Sparkles size={16} aria-hidden="true" />;
@@ -383,7 +393,7 @@ export function NotificationsPopover({
   onSummary,
   recap, ownerName = 'there', previewSurface,
 }: {
-  onNavigate: (target: NotificationTarget) => void;
+  onNavigate: (target: NotificationTarget, talkSessionId?: string) => void;
   onSummary?: (summary: NotificationsSummarySnapshot) => void;
   recap?: HeaderRecap;
   ownerName?: string;
@@ -601,7 +611,8 @@ export function NotificationsPopover({
 
   const handlePick = (item: NotificationActionItem) => {
     setOpen(false);
-    if (item.kind === 'missed_calls') openMissedCalls();
+    if (item.kind === 'talk_result') onNavigate('voice-history', item.id.slice(5));
+    else if (item.kind === 'missed_calls') openMissedCalls();
     else if (item.target === 'receipts') {
       // Library → Receipts opens on its Unmatched filter whenever a receipt still needs a match.
       if (item.count === 1) void singleUnmatchedReceiptId().then(id => openLibraryReceipts(id ? { receipt: id } : {}));

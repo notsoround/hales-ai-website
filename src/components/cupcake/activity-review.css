@@ -1,0 +1,54 @@
+.cc-activity-review,
+.cc-activity-review > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cc-activity-review { padding-block: 12px; }
+.cc-activity-review > section {
+  padding: 12px;
+  border: 1px solid var(--cc-border);
+  border-radius: 16px;
+  background: var(--cc-surface-2);
+}
+.cc-activity-review :is(p, h5) { margin: 0; }
+.cc-activity-review label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-activity-review input {
+  box-sizing: border-box;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  color: var(--cc-text);
+  width: 9ch;
+  text-align: center;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  padding: 8px;
+  min-height: 44px;
+}
+.cc-activity-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); gap: 8px; }
+.cc-app .cc-activity-review :is(.cc-activity-choices button, .cc-activity-confirm) {
+  min-width: 0;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-accent-wash);
+  font: inherit;
+  font-weight: 700;
+  white-space: normal;
+  color: var(--cc-text);
+  padding: 9px 6px;
+  cursor: pointer;
+}
+.cc-activity-choices small { display: block; font-weight: 500; margin-top: 4px; }
+.cc-activity-review button:disabled { opacity: .55; cursor: default; }
+.cc-activity-review :is(button, input):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

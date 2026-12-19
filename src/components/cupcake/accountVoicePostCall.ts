@@ -1,3 +1,5 @@
+import { nutritionDay, validDay } from './nutritionModel';
+
 const ID = /^[a-f0-9]{64}$/;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -37,6 +39,35 @@ export function callStepMessage(s?: CallSteps) {
 }
 
 type SavedSet = {id:string; activity:string; reps:number};
+const repActivities = ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'];
+export type ActivityReview = {
+  day: string;
+  steps?: { count: number; requestId: string };
+  exercise?: { activity: string; reps: number; requestId: string; performedAt: string };
+  handledExercise?: true;
+};
+
+// Only the server may propose a review. Never synthesize a new id from text or
+// turn a previously settled call back into a workout draft.
+function readActivityReview(post: Record<string, unknown>): ActivityReview | undefined {
+  const raw = post.activityReview;
+  if (!record(raw) || typeof raw.day !== 'string' || !validDay(raw.day)) return;
+  const review: ActivityReview = {day: raw.day};
+  const { steps, exercise } = raw;
+  if (post.steps == null && record(steps) && count(steps.count) && steps.count > 0 && steps.count <= 100000
+      && typeof steps.requestId === 'string' && /^voice_steps_[a-f0-9]{32}$/.test(steps.requestId))
+    review.steps = {count: steps.count, requestId: steps.requestId};
+  if (raw.handledExercise === true || exercise != null) review.handledExercise = true;
+  if (post.exercise == null && record(exercise) && typeof exercise.activity === 'string' && repActivities.includes(exercise.activity)
+      && count(exercise.reps) && exercise.reps > 0 && exercise.reps <= 1000
+      && typeof exercise.requestId === 'string' && /^ex_[a-f0-9]{32}$/.test(exercise.requestId)
+      && typeof exercise.performedAt === 'string'
+      && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(exercise.performedAt)
+      && validDay(exercise.performedAt.slice(0, 10)) && nutritionDay(exercise.performedAt) === review.day)
+    review.exercise = {activity: exercise.activity, reps: exercise.reps, requestId: exercise.requestId, performedAt: exercise.performedAt};
+  if (review.steps || review.handledExercise) return review;
+}
+
 type CallExercise =
   | (SavedSet & {state:'saved'; additional?:SavedSet[]; reviewNeeded?:true})
   | {state:'failed'|'review'};
@@ -44,7 +75,7 @@ type CallExercise =
 function readSet(value:unknown): SavedSet | undefined {
   if (!record(value)) return;
   if (typeof value.id==='string' && /^exe_[0-9a-f]{24}$/.test(value.id) &&
-      typeof value.activity==='string' && ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'].includes(value.activity)
+      typeof value.activity==='string' && repActivities.includes(value.activity)
       && count(value.reps) && value.reps>0 && value.reps<=1000)
     return {id:value.id, activity:value.activity, reps:value.reps};
 }
@@ -86,6 +117,7 @@ export function callActivityMessage(post?:VoicePostCall) {
 }
 
 export type VoicePostCall = {
+  activityReview?: ActivityReview;
   steps?: CallSteps;
   exercise?: CallExercise;
   version: 1;
@@ -133,6 +165,7 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
     ? value.note.summary.trim().slice(0, 700)
     : '';
   const review = readReviewActivity(value.review);
+  const activityReview = readActivityReview(value);
   const updates = record(value.suggestedUpdates) ? value.suggestedUpdates : {};
   const suggestions: string[] = [];
   if (typeof updates.weightLb === 'number' && Number.isFinite(updates.weightLb) && updates.weightLb > 0) {
@@ -143,6 +176,8 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
     if (!Array.isArray(rows)) continue;
     for (const row of rows.slice(0, 6)) {
       const text = record(row) && typeof row[field] === 'string' ? row[field].trim().slice(0, 180) : '';
+      if (label === 'Exercise' && activityReview?.handledExercise &&
+        /\b(?:push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/i.test(text)) continue;
       if (text) suggestions.push(`${label}: ${text}`);
     }
   }
@@ -158,6 +193,6 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
   }
   const steps = readCallSteps(value.steps);
   const exercise = readCallExercise(value.exercise);
-  if (!exercise && !steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
-  return { version: 1, ...(exercise ? {exercise} : {}), ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
+  if (!activityReview && !exercise && !steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
+  return { version: 1, ...(activityReview ? {activityReview} : {}), ...(exercise ? {exercise} : {}), ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
 }

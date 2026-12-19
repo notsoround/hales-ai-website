@@ -35,7 +35,28 @@ export const AI_FEATURES = {
 export type AiScope = keyof typeof AI_FEATURES;
 export const scopes = Object.keys(AI_FEATURES) as AiScope[];
 export const AI_BLOCKED = 'Sharing is off. Review AI sharing in Settings, then try again.';
-type Grant = { token: string; expires: number; timer: number };
+type Grant = { token: string; expires: number; timer: number; remembered?: boolean };
+const TAB_MS = 4 * 3600000;
+
+// This is only a local choice for the existing tab-mode disclosure. No
+// server grant, session credential, audio or account content goes to disk.
+// The lock changes on fresh sign-in, sign-out and password recovery.
+const talkKey = (owner:string) => 'cupcake-account-v1:' + encodeURIComponent(owner) + ':talk-sharing-v1';
+function savedTalk(owner:string): number | undefined {
+  try {
+    const raw = localStorage.getItem(talkKey(owner));
+    if (!raw) return;
+    const choice = JSON.parse(raw);
+    const now = Date.now();
+    if (choice?.notice === AI_NOTICE_VERSION && choice?.lock === localStorage.getItem('cupcake-account-lock-v1') &&
+        Number.isSafeInteger(choice.started) && choice.started <= now && choice.expires === choice.started + TAB_MS &&
+        choice.expires > now) return choice.expires;
+  } catch { /* Disabled or corrupt storage never grants access. */ }
+}
+function forgetTalk(owner:string) {
+  try { localStorage.removeItem(talkKey(owner)); } catch { /* Local access is revoked independently. */ }
+}
+
 type Listener = () => void;
 
 function scopeOf(route: string, body?: Record<string,unknown>): AiScope | null {
@@ -77,11 +98,38 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
     window.clearTimeout(grants.get(scope)?.timer);
     grants.delete(scope);
   }
-  function allowed(scope:AiScope) {
+  function allowed(scope:AiScope): boolean {
     const grant = grants.get(scope);
-    return !!owner && !!grant && grant.expires > Date.now() && (scope !== 'camera' || allowedVoice());
+    return !!owner && !!grant && grant.expires > Date.now()
+      && (!grant.remembered || savedTalk(owner) === grant.expires)
+      && (scope !== 'camera' || allowedVoice());
   }
-  function allowedVoice() { return (grants.get('voice')?.expires ?? 0) > Date.now(); }
+  function allowedVoice(): boolean { return allowed('voice'); }
+  function allowLocal(scope: AiScope, token: string, expires: number, remembered = false) {
+    remove(scope);
+    const timer = window.setTimeout(() => {
+      if (grants.get(scope)?.token !== token) return;
+      remove(scope);
+      if (scope === 'voice') remove('camera');
+      publish();
+    }, Math.max(0, expires - Date.now()));
+    grants.set(scope,{token,expires,timer,remembered});
+  }
+  function recheck() {
+    let expired = false;
+    for (const scope of grants.keys()) if (!allowed(scope)) { remove(scope); expired = true; }
+    if (expired) publish();
+  }
+  // Only restore for a verified signed-in account. Restoring reuses the
+  // original expiry and never starts a call or grants access to the camera.
+  function resumeTalk() {
+    if (mode !== 'tab' || !owner || grants.has('voice') || prompt) return;
+    const expires = savedTalk(owner);
+    if (expires) {
+      allowLocal('voice', crypto.randomUUID(), expires, true);
+      publish();
+    }
+  }
   function review(scope:AiScope) {
     const requested = scope === 'camera' && !allowedVoice() ? 'voice' : scope;
     if (owner && !prompt && !withdrawals.has(scope) && !withdrawals.has(requested) && document.visibilityState === 'visible') {
@@ -93,6 +141,17 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
     subscribe(listener:Listener) { listeners.add(listener); return () => {listeners.delete(listener);}; },
     snapshot: () => revision,
     hours: mode==='tab'?4:8,
+    canRememberTalk: mode === 'tab',
+    rememberedUntil() {
+      const grant = grants.get('voice');
+      return grant?.remembered && allowedVoice() ? grant.expires : undefined;
+    },
+    resumeTalk, recheck,
+    onStorage(event: StorageEvent) {
+      if (mode !== 'tab' || !owner || (event.key !== null && event.key !== talkKey(owner))) return;
+      recheck();
+      resumeTalk();
+    },
     prompt: () => prompt,
     pending: (scope:AiScope) => pending.has(scope),
     withdrawalFailed: (scope:AiScope) => withdrawals.has(scope) && !pending.has(scope),
@@ -103,12 +162,8 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
       if (prompt) pending.delete(prompt);
       prompt = null; publish();
     },
-    recheck() {
-      let expired = false;
-      for (const scope of grants.keys()) if (!allowed(scope)) { remove(scope); expired = true; }
-      if (expired) publish();
-    },
     reset(account?:string) {
+      if (mode==='tab' && owner && owner!==account && grants.get('voice')?.remembered) forgetTalk(owner);
       for (const scope of scopes) remove(scope);
       owner = account; prompt = null; pending.clear(); withdrawals.clear();
       publish();
@@ -119,7 +174,7 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
       return false;
     },
     // Called directly before capture and transport, including any retry. A tab
-    // decision is local to the current account and document. It never creates
+    // decision is local to the current account. It never creates
     // a server credential or revokes an action already submitted.
     authorize(route:string, body:Record<string,unknown>|undefined, account?:string) {
       const scope = scopeOf(route,body);
@@ -132,26 +187,29 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
         return mode === 'tab' ? {} : {'X-Cupcake-AI-Grant':token};
       };
     },
-    async decide(scope:AiScope, grant:boolean, submit:(body:Record<string,unknown>)=>Promise<{sharing?:unknown}>) {
+    async decide(scope:AiScope, grant:boolean, submit:(body:Record<string,unknown>)=>Promise<{sharing?:unknown}>, rememberTalk=false) {
       if (!owner || pending.has(scope) || (grant && (prompt !== scope || withdrawals.has(scope)))) throw Error(AI_BLOCKED);
       const id = crypto.randomUUID();
       const account = owner;
       if (mode==='tab') {
         if (grant && (document.visibilityState!=='visible' || (scope==='camera' && !allowedVoice()))) throw Error(AI_BLOCKED);
-        remove(scope);
         if (grant) {
-          const duration = 4 * 3600000;
-          const timer = window.setTimeout(() => {
-            if (grants.get(scope)?.token !== id) return;
-            remove(scope);
-            if (scope==='voice') remove('camera');
-            publish();
-          }, duration);
-          grants.set(scope,{token:id,expires:Date.now()+duration,timer});
+          const started = Date.now(), expires = started + TAB_MS;
+          const remember = scope === 'voice' && rememberTalk;
+          if (remember) {
+            localStorage.setItem(talkKey(account), JSON.stringify({notice: AI_NOTICE_VERSION,
+              lock: localStorage.getItem('cupcake-account-lock-v1'), started, expires}));
+            if (savedTalk(account) !== expires) { forgetTalk(account); throw Error(AI_BLOCKED); }
+          }
+          allowLocal(scope, id, expires, remember);
           prompt=null;
-        } else if (scope==='voice') {
-          remove('camera');
-          if (prompt==='camera') prompt=null;
+        } else {
+          remove(scope);
+          if (scope === 'voice') {
+            forgetTalk(account);
+            remove('camera');
+            if (prompt==='camera') prompt=null;
+          }
         }
         publish();
         return;

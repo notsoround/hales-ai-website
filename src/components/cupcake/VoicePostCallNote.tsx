@@ -1,6 +1,7 @@
 import { callStepMessage, callExerciseMessage } from './accountVoicePostCall';
 import type { CallReviewActivity, VoicePostCall } from './accountVoicePostCall';
 import { missedCallReviewUrl as callsUrl } from './missedCallVoiceReview';
+import ActivityReviewCard from './ActivityReviewCard';
 
 const timing = (source: CallReviewActivity['source']) => source === 'live' ? 'during the conversation' : 'after the conversation';
 const countCalls = (count: number) => count === 1 ? '1 missed call' : `${count} missed calls`;
@@ -13,6 +14,8 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
 }) {
   const { note, review, followUpNotes, suggestedUpdatePreviews } = postCall;
   const receipt = review?.receipt;
+  if (postCall.activityReview && !postCall.activityReview.steps && !postCall.activityReview.exercise &&
+      !postCall.state && !postCall.steps && !postCall.exercise && !note && !review && !followUpNotes.length && !suggestedUpdatePreviews.length) return null;
   return <section className="cc-card cc-voice-post-call" aria-label="Post-call note">
     <h4>Post-call note</h4>
     {postCall.state === 'awaiting_evidence' && <>
@@ -22,6 +25,7 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
     {postCall.state === 'unavailable' && <p>A post-call note needs verified speech. The app could not verify this call’s speech.</p>}
     {postCall.steps && <p role="status"><strong>{callStepMessage(postCall.steps)}</strong></p>}
     {postCall.exercise && <p role="status"><strong>{callExerciseMessage(postCall.exercise)}</strong></p>}
+    {postCall.activityReview && <ActivityReviewCard review={postCall.activityReview} />}
     {note && <p>{note.summary}</p>}
     {followUpNotes.length > 0 && <>
       <h5>Follow-up notes</h5>
