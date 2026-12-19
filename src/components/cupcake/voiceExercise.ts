@@ -20,10 +20,15 @@ export function voiceUserSpeech(text: string) {
 
 const compact = (text: string) => text.replace(/\s+/g,' ').replace(/^[ .,:;-]+|[ .,:;-]+$/g,'');
 const activityKey = (name: string) => name.toLowerCase().replace(/^(push|pull|sit)[ -]up/,'$1up');
-export type SavedExercise = {activity:string; reps:number};
+type SavedSet = {activity:string; reps:number};
+export type SavedExercise = SavedSet & {additional?:SavedSet[]};
 export function matchesSavedExercise(draft: VoiceExercise,saved?: SavedExercise) {
-  return !!saved && draft.items.length===1 && draft.items[0].reps===saved.reps &&
-    activityKey(draft.items[0].activity)===activityKey(saved.activity);
+  if (!saved) return false;
+  // A compound draft is saved as one unit. Replaying even part of it would
+  // count a confirmed set twice.
+  const confirmed=[saved,...(saved.additional ?? [])];
+  return draft.items.some(item=>confirmed.some(set=>item.reps===set.reps &&
+    activityKey(item.activity)===activityKey(set.activity)));
 }
 
 const repActivity = /\b(?:push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/ig;

@@ -37,6 +37,19 @@ try {
   assert.equal(matchesSavedExercise(draft,{activity:'squats',reps:13}),false);
   assert.equal(matchesSavedExercise(draft,{activity:'pushups',reps:14}),false);
   assert.equal(matchesSavedExercise(draft),false);
+  const second={id:'exe_'+'b'.repeat(24),activity:'situps',reps:8};
+  const multi=read({exercise:{...exercise,additional:[second]}});
+  assert.equal(callActivityMessage(multi),'Saved 13 pushups and 8 situps in Fitness.');
+  const secondDraft={...draft,items:[{activity:'sit ups',reps:8}]};
+  assert.ok(matchesSavedExercise(draft,multi.exercise));
+  assert.ok(matchesSavedExercise(secondDraft,multi.exercise));
+  assert.ok(matchesSavedExercise({...draft,items:[...draft.items,...secondDraft.items]},multi.exercise));
+  assert.ok(!matchesSavedExercise({...draft,items:[{activity:'situps',reps:7}]},multi.exercise));
+  assert.match(callActivityMessage(read({exercise:{...exercise,reviewNeeded:true}})),/Check before adding/);
+  for (const invalid of [false, [null], [{...second,reps:0}], [{...second,state:'failed'}],
+        [{...second,id:exercise.id}], [{...second,activity:exercise.activity}], [second,second]]) {
+    assert.equal(read({exercise:{...exercise,additional:invalid}}).exercise.state,'review');
+  }
   assert.equal(draft.minutes,0);
   assert.equal(draft.kcal,0);
   assert.deepEqual(await scan(transcript),drafts);

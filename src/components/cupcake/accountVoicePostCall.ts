@@ -36,24 +36,46 @@ export function callStepMessage(s?: CallSteps) {
   return message + ' Recorded total ' + s.total.toLocaleString('en-US') + ' · ' + s.day;
 }
 
+type SavedSet = {id:string; activity:string; reps:number};
 type CallExercise =
-  | { state:'saved'; id:string; activity:string; reps:number }
-  | { state:'failed'|'review' };
+  | (SavedSet & {state:'saved'; additional?:SavedSet[]; reviewNeeded?:true})
+  | {state:'failed'|'review'};
+
+function readSet(value:unknown): SavedSet | undefined {
+  if (!record(value)) return;
+  if (typeof value.id==='string' && /^exe_[0-9a-f]{24}$/.test(value.id) &&
+      typeof value.activity==='string' && ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'].includes(value.activity)
+      && count(value.reps) && value.reps>0 && value.reps<=1000)
+    return {id:value.id, activity:value.activity, reps:value.reps};
+}
 
 function readCallExercise(value:unknown): CallExercise | undefined {
   if (!record(value)) return;
   if (value.state==='failed' || value.state==='review') return {state:value.state};
-  if (value.state==='saved' && typeof value.id==='string' && /^exe_[0-9a-f]{24}$/.test(value.id) &&
-      typeof value.activity==='string' && ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'].includes(value.activity)
-      && count(value.reps) && value.reps>0 && value.reps<=1000)
-    return {state:'saved', id:value.id, activity:value.activity, reps:value.reps};
+  const first=readSet(value);
+  if (value.state!=='saved' || !first) return;
+  const additional:SavedSet[]=[];
+  if (value.additional!==undefined) {
+    if (!Array.isArray(value.additional) || value.additional.length>6) return {state:'review'};
+    for (const row of value.additional) {
+      const next=readSet(row);
+      if (!next || !record(row) || 'state' in row ||
+          [first,...additional].some(x=>x.id===next.id || x.activity===next.activity)) return {state:'review'};
+      additional.push(next);
+    }
+  }
+  return {state:'saved',...first,...(additional.length ? {additional} : {}),
+    ...(value.reviewNeeded===true ? {reviewNeeded:true} : {})};
 }
 
 export function callExerciseMessage(value?:CallExercise) {
   if (!value) return '';
   if (value.state==='saved') {
-    const label = value.reps===1 ? value.activity.slice(0,-1) : value.activity;
-    return `Saved ${value.reps} ${label} in Fitness.`;
+    const labels=[value,...(value.additional ?? [])].map(({reps,activity}) =>
+      String(reps)+' '+(reps===1 ? activity.slice(0,-1) : activity));
+    const list=labels.length < 3 ? labels.join(' and ') : labels.slice(0,-1).join(', ')+', and '+labels[labels.length-1];
+    return 'Saved '+list+' in Fitness.'+
+      (value.reviewNeeded ? ' Another set may already be there. Check before adding it.' : '');
   }
   return value.state==='review' ? 'Check Fitness before adding this set. It may already be there.'
     : 'Workout save unconfirmed. Check Fitness before retrying.';
