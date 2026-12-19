@@ -352,8 +352,8 @@ async function sharedSignup(){
     await choice(form,'Activity').click();
     const save=choice(form,'Save and continue');
     if(id==='b'){
-      await tone(form,'Partner').click();
-      assert.equal(await tone(form,'Partner').getAttribute('aria-pressed'),'true');
+      await tone(form,'Challenge').click();
+      assert.equal(await tone(form,'Challenge').getAttribute('aria-pressed'),'true');
       await page.evaluate(()=>{window.badRead='tone';});
       await save.click();
       await form.getByText(/Couldn’t verify/).waitFor();
@@ -393,7 +393,7 @@ async function sharedSignup(){
   await safe(stale);
   await remaining.context.close();
   assert.equal(grantCount,0);
-  console.log('PASS: private two-member link uses self-entered identities, independent coach settings, explicit Partner opt-in, no account linking, explicit disclosure, safe conflicts and exhaustion');
+  console.log('PASS: private two-member link uses self-entered identities, independent coach settings, explicit Challenge opt-in, no account linking, explicit disclosure, safe conflicts and exhaustion');
 }
 try{
   await publicPrivacy(browser, base);
@@ -480,8 +480,8 @@ try{
   const signupRequests=await fresh.evaluate(()=>window.accountFixture.requests);assert.equal(signupRequests.filter(item=>item.route==='invitations/redeem').length,1);assert.equal(signupRequests.filter(item=>item.route==='sign-in').length,2);await safe(fresh);
   console.log('PASS: confirmed signup with failed sign-in clears password, offers sign-in/recovery and retries sign-in without redeeming again');
   const save = choice(interview,'Save and continue');
-  await tone(interview,'Flirty').click();
-  assert.equal(await tone(interview,'Flirty').getAttribute('aria-pressed'),'true');
+  await tone(interview,'Playful').click();
+  assert.equal(await tone(interview,'Playful').getAttribute('aria-pressed'),'true');
   await choice(interview,'Jade').click();
   assert.equal(await choice(interview,'Jade').getAttribute('aria-pressed'),'true');
   assert.equal(await tone(interview,'Coach').getAttribute('aria-pressed'),'true');

@@ -164,20 +164,16 @@ async function check(browser, origin, width, height) {
     assert.ok((await portrait(page)).head > initial.head);
     await rail.press('End');
     await saved('height', 108);
-    // Check the alpha bounds on each outfit at maximum stature. Non-featured
-    // guides keep their own artwork even if an unsupported mode is supplied.
-    for (const [name,mode,filename] of [
-      ['sam','coach','sam'], ['sunny','coach','sunny'],
-      ['knox','coach','matthieu-coach'], ['knox','spark','matthieu-spark'], ['knox','partner','matthieu'],
-      ['roxy','coach','cupcake-tennis-v2'], ['roxy','spark','cupcake-lilac-v2'], ['roxy','partner','cupcake-morning-v2'],
-      ['jade','partner','jade-partner'], ['jade','spark','jade-spark'],
-      ['miles','coach','miles-coach'], ['miles','spark','miles-spark'], ['miles','partner','miles-partner'],
-      ['belle','coach','cupcake-coach'], ['belle','spark','cupcake'], ['belle','partner','cupcake-partner'],
-    ]) {
+    // Tone keys from every app version must keep each coach in sportswear.
+    const portraits={sam:'sam', sunny:'sunny', knox:'matthieu-coach', roxy:'cupcake-tennis-v2',
+      jade:'jade', miles:'miles-coach', belle:'cupcake-coach'};
+    for (const [name,filename] of Object.entries(portraits)) {
       await page.getByLabel('Guide').selectOption(name);
-      await page.getByLabel('Mode').selectOption(mode);
-      assert.equal(await page.locator('.cmp-portrait img').getAttribute('src'), '/cupcake-setup/' + filename + '.webp');
-      assert.ok((await portrait(page)).head < taller.head);
+      for (const mode of ['coach','spark','partner']) {
+        await page.getByLabel('Mode').selectOption(mode);
+        assert.equal(await page.locator('.cmp-portrait img').getAttribute('src'), '/cupcake-setup/' + filename + '.webp');
+        assert.ok((await portrait(page)).head < taller.head);
+      }
     }
     await click('Type instead');
     await page.getByRole('textbox', { name:'ft' }).fill('6');

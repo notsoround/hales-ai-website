@@ -36,19 +36,20 @@ export const blank: Intake = {
   status: 'not_started', revision: 0, schemaVersion: 1,
   answers: { coachingStyle: null, goal: null, foodsToAvoid: [], dietaryPreferences: [] },
 };
+// Saved engagement keys are stable across app versions. They change the
+// coaching tone only. Every mode uses the same athletic portrait.
+const sportswear = (portrait:string) => ({coach:portrait, spark:portrait, partner:portrait});
 const outfits = {
-  roxy:{coach:'cupcake-tennis-v2', spark:'cupcake-lilac-v2', partner:'cupcake-morning-v2'},
-  miles:{coach:'miles-coach', spark:'miles-spark', partner:'miles-partner'},
-  jade:{coach:'jade', spark:'jade-spark', partner:'jade-partner'},
-  belle:{coach:'cupcake-coach', spark:'cupcake', partner:'cupcake-partner'},
-  knox:{coach:'matthieu-coach', spark:'matthieu-spark', partner:'matthieu'},
+  roxy:sportswear('cupcake-tennis-v2'),
+  miles:sportswear('miles-coach'),
+  jade:sportswear('jade'),
+  belle:sportswear('cupcake-coach'),
+  knox:sportswear('matthieu-coach'),
 };
 export const picture = (name:string, mode:Engagement='coach') =>
   '/cupcake-setup/' + (Object.prototype.hasOwnProperty.call(outfits,name) ? outfits[name as Featured][mode] : name) + '.webp';
 export const featured = (id?: Guided['avatar']): id is Featured => !!id && Object.prototype.hasOwnProperty.call(outfits,id);
-export const modeLabels = (id:Featured) => ({
-  coach:'Coach', spark:'Flirt a little', partner:id!=='knox' && id!=='miles'?'Girlfriend experience':'Boyfriend experience',
-});
+export const modeLabels = {coach:'Coach', spark:'Playful', partner:'Challenge'} as const;
 export function engagementMode(g?: Guided): Engagement {
   return featured(g?.avatar) && g.engagementFor===g.avatar && (g.engagement==='spark'||g.engagement==='partner')
     ? g.engagement : 'coach';
@@ -79,15 +80,21 @@ export function selectedCoach(profile?: Intake | null): Guide | undefined {
 export function coachOpening(guide: Guide, g?: Guided) {
   const mode = engagementMode(g);
   if (guide[0]!==g?.avatar || mode==='coach') return guide[4];
-  if (guide[0]==='jade') return mode==='partner' ? 'Hey, love. Want a minute to vent or a little cheering on?' : 'You just made me smile. How’s your day going?';
-  if (guide[0]==='belle') return mode==='partner' ? 'Hey, sweetheart. I want the good news and the messy bits.' : 'Charming me won’t get you out of telling me how your day went.';
-  if (guide[0]==='miles') return mode==='partner' ? 'Hey, love. Take a breath with me. How are you, really?' : 'You’ve got my attention. What’s on your mind?';
+  if (guide[0]==='jade') return mode==='partner'
+    ? 'Let’s put a time on one small promise to yourself. What feels doable today?'
+    : 'Let’s count tiny wins today. Even the ones you need a magnifying glass to see. Got one?';
+  if (guide[0]==='belle') return mode==='partner'
+    ? 'I’ve got the stopwatch and the applause. What can you start in two minutes?'
+    : 'I’m warming up the confetti cannon. Give me one thing worth celebrating today.';
+  if (guide[0]==='miles') return mode==='partner'
+    ? 'Pick one thing you can finish today. What’s the first move, and when will you make it?'
+    : 'If today had a highlight reel, what would make the cut?';
   if (guide[0]==='roxy') return mode==='partner'
-    ? 'Love you. Now give me the unedited version of your day. I’m particularly interested in the plot twist.'
-    : 'Hey, trouble. I’ve got a soft spot for an honest answer. How’s today really going?';
+    ? 'I’m rooting for you. I’m also calling your bluff on “later.” What can you start right now?'
+    : 'Give me the unedited version of your day. I’m particularly interested in the plot twist.';
   return mode==='partner'
-    ? 'Mon amour, come as you are. What’s the one thing you wish someone would take off your plate today?'
-    : 'Look who’s here. I like a little mystery, but I want the truth about your day.';
+    ? 'Pick the thing you’ve been putting off. What’s the smallest part you can do right now?'
+    : 'Let’s give your to-do list a little less to brag about. Where should we start?';
 }
 
 export const actions = {
@@ -141,7 +148,7 @@ export function review(a: Answers): [Step, string, string | undefined | null][] 
   return [
     ['name','First name',g.firstName || 'Add a name'], ['name','Pronouns',g.pronouns ? pronouns[g.pronouns] : 'Optional'],
     ['guide','Guide',guides.find(t=>t[0]===g.avatar)?.[1] || 'Usual assistant'],
-    ['engagement','Conversation',featured(g.avatar) ? modeLabels(g.avatar)[engagementMode(g)] : undefined],
+    ['engagement','Conversation',featured(g.avatar) ? modeLabels[engagementMode(g)] : undefined],
     ['goal','Focus',a.goal], ['goal','Also here for',g.reasons?.map(id=>reasons[id]).filter(v=>v!==a.goal).join(', ')],
     ['guide','Tone',guides.find(t=>t[0]===g.avatar)?.[2] || a.coachingStyle], ['age','Age',g.age?.toString()],
     ['height','Height',g.heightIn && stature(g.heightIn,metric) || undefined],

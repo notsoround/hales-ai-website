@@ -16,13 +16,33 @@ const goals = [
   { label:'Activity', goal:reasons.movement, icon:Footprints, prompt:'How did you move today? Yes, dancing in the kitchen counts.', hint:'Walked the dog after lunch…' },
   { label:'Sleep', goal:reasons.sleep, icon:Moon, prompt:'How did you sleep last night? Give me the honest version.', hint:'Slept well until the alarm…' },
 ];
-const modes = [['coach','Coach'],['spark','Flirty'],['partner','Partner']] as const;
-const applause = {
-  roxy: ['Look at you, already making “I’ll start Monday” look ridiculous.', 'One note and you’ve already got me smiling. Show-off.', 'That’s my favorite kind of trouble. You actually showed up. Damn, I love that.'],
-  knox: ['You kept your word. That’s the part that matters.', 'You follow through. I find that unfairly attractive.', 'Mon amour, I knew you had it in you. One promise kept.'],
-  jade: ['You made a little room for yourself today. That counts.', 'That tiny step just made me smile.', 'I’m proud of you, love. We can take this one day at a time.'],
-  miles: ['One honest check-in. That’s how we build a rhythm.', 'You showed up. You have my attention.', 'I see you, love. You took a moment for yourself and I’m glad you did.'],
-  belle: ['That deserves a tiny victory dance. I’ll go first.', 'Okay, look at you making consistency cute.', 'Hell yes, sweetheart. That’s the first one in the books.'],
+const modes: Engagement[] = ['coach','spark','partner'];
+const applause: Record<Featured, Record<Engagement,string>> = {
+  roxy: {
+    coach:'Look at you, already making “I’ll start Monday” look ridiculous.',
+    spark:'Plot twist. “I’ll get around to it” just became “done.”',
+    partner:'You showed up. Now pick a time for the next check-in and make it two.',
+  },
+  knox: {
+    coach:'You kept your word. That’s the part that matters.',
+    spark:'The first check-in is history. Your to-do list is getting nervous.',
+    partner:'One promise kept. Take a moment to choose tomorrow’s.',
+  },
+  jade: {
+    coach:'You made a little room for yourself today. That counts.',
+    spark:'One tiny win spotted. No magnifying glass needed.',
+    partner:'You took a moment for yourself. When can you make room for another?',
+  },
+  miles: {
+    coach:'One honest check-in. That’s how we build a rhythm.',
+    spark:'That one goes on the highlight reel.',
+    partner:'That’s the first one done. Keep the next one just as simple.',
+  },
+  belle: {
+    coach:'That deserves a tiny victory dance. I’ll go first.',
+    spark:'Cue the confetti. I’ll handle cleanup.',
+    partner:'First one in the books. What’s the next win we’re chasing?',
+  },
 };
 
 // Only rendered after a successful new account redemption and matching sign-in.
@@ -49,14 +69,14 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
   const {play, toggleButton, touchButton} = useSetupSound(true);
   const guide = guides.find(([id]) => id === avatar)!;
   const displayGuide = guides.find(([id]) => id === profile?.answers.guided?.avatar) || guide;
-  const currentTone = featured(displayGuide[0]) ? modeLabels(displayGuide[0])[mode] : 'Coach';
+  const currentTone = featured(displayGuide[0]) ? modeLabels[mode] : 'Coach';
   const active = goals.find(item => goal === item.goal);
   const guided = mode === 'coach' ? {avatar, engagement:mode} : {avatar, engagement:mode, engagementFor:avatar};
   const first = name.trim().split(/\s+/)[0];
   const greeting = first && first.length <= 26 && !first.includes('@') ? 'Hey, '+first+'.' : 'Hey, you.';
   const step = confirmed ? 'done' : profile ? 'note' : 'pick';
   const headline = confirmed ? 'First note saved.' : profile ? 'One quick note.' : greeting;
-  const line = confirmed ? (featured(displayGuide[0]) ? applause[displayGuide[0]][modes.findIndex(([id]) => id === mode)] :
+  const line = confirmed ? (featured(displayGuide[0]) ? applause[displayGuide[0]][mode] :
     'There it is. One real note we can build on.') :
     profile ? (active?.prompt || 'What’s one thing worth remembering about today?') :
     avatar==='roxy' && mode==='coach' ? 'I’m in your corner. Your excuses can find their own. Pick one thing we can do today.' :
@@ -154,8 +174,8 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
           <fieldset disabled={saving || error==='conflict'}>
             <legend>Coaching tone</legend>
             <div className="fv-trio fv-tone">
-              {modes.map(([id,label])=><button type="button" key={id} aria-pressed={mode===id}
-                onClick={()=>{setMode(id);play('select');}}>{label}</button>)}
+              {modes.map(id=><button type="button" key={id} aria-pressed={mode===id}
+                onClick={()=>{setMode(id);play('select');}}>{modeLabels[id]}</button>)}
             </div>
           </fieldset>
           <fieldset disabled={saving || error==='conflict'}>

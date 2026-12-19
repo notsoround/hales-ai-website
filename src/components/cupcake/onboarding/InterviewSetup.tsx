@@ -323,7 +323,7 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
             <details className="iv-note iv-coach">
               <summary><img src={picture(coach[0])} alt=""/><span><small>Your coach · {coach[2]}</small><strong>{coach[1]}</strong></span>
                 <span>Change</span><ChevronRight size={16} aria-hidden/></summary>
-              <p>Choosing a coach also sets the coaching style. Flirty and Partner stay off until you choose one. After saving, use Choose coach &amp; tone on the welcome screen or Coach in Chat or Talk.</p>
+              <p>Each coach starts in Coach mode. After saving, tap Choose coach &amp; tone on the welcome screen or Coach in Chat or Talk to try other tones.</p>
               {guides.filter(([id])=>id!=='sam').map(([id,name,label,style])=>
                 <button key={id} type="button" className="cc-secondary" aria-pressed={id===coach[0]} onClick={e=>{
                   const group=e.currentTarget.closest('details');

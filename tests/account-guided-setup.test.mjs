@@ -163,7 +163,7 @@ try {
   await page.goto(base+'cupcake/account?setup=preview');
   await step('welcome');
   assert.equal(await button('Cupcake').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-lead img','cupcake-lilac-v2');
+  await outfit('.gs-lead img','cupcake-tennis-v2');
   assert.deepEqual(await page.evaluate(()=>[window.setupNotes.length,window.setupPulses.length]), [0,0]);
   await click('Turn sound off');
   await click('Meal scan');
@@ -176,7 +176,7 @@ try {
   assert.equal(await button('Avocado').getAttribute('aria-pressed'),'true');
   await click('Matthieu');
   assert.equal(await button('Matthieu').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-lead img','matthieu');
+  await outfit('.gs-lead img','matthieu-coach');
   await click('Get started');
   await dialog.getByLabel('First name').fill('Preview only');
   await click('They/them');
@@ -185,8 +185,8 @@ try {
   await click(/^Cupcake/);
   await next('engagement');
   assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
-  await click('Girlfriend experience');
-  assert.equal(await button('Girlfriend experience').getAttribute('aria-pressed'),'true');
+  await click('Challenge');
+  assert.equal(await button('Challenge').getAttribute('aria-pressed'),'true');
   await next('goal');
   await click(/Log my meals/);
   await next('age');
@@ -197,7 +197,7 @@ try {
   await click('Turn vibration off');
   const stopped = await page.evaluate(()=>window.setupPulses.length);
   await next('height');
-  await outfit('.cmp-portrait img','cupcake-morning-v2');
+  await outfit('.cmp-portrait img','cupcake-tennis-v2');
   assert.equal(await page.evaluate(()=>window.setupPulses.length),stopped);
   await page.reload();
   await click('Get started');
@@ -234,7 +234,7 @@ try {
   await dialog.locator('.gs-quote').filter({hasText:/Hey, you/}).waitFor();
   await next('engagement');
   assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
-  await click('Girlfriend experience');
+  await click('Challenge');
   await click('Back');
   await click(/Sunny/);
   await next('goal');
@@ -342,18 +342,18 @@ try {
   await click(/^Matthieu/);
   await next('engagement');
   assert.equal(await button('Coach').getAttribute('aria-pressed'),'true');
-  await click('Boyfriend experience');
+  await click('Challenge');
   await next('review');
-  await click(/Boyfriend experience/);
+  await click(/Challenge/);
   await step('engagement');
-  assert.equal(await button('Boyfriend experience').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-outfit img[data-active=true]','matthieu');
-  await click('Flirt a little');
+  assert.equal(await button('Challenge').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-outfit img[data-active=true]','matthieu-coach');
+  await click('Playful');
   await next('review');
-  await button(/Flirt a little/).waitFor();
+  await button(/Playful/).waitFor();
   await click(/^Height/);
   await step('height');
-  await outfit('.cmp-portrait img','matthieu-spark');
+  await outfit('.cmp-portrait img','matthieu-coach');
   await next('review');
   assert.equal((await writes()).length, 0);
 
@@ -384,7 +384,7 @@ try {
       meals:['lunch','dinner'], mealIdea:'salad', reminder:'evening', notes:'Use leftovers.', firstAction:'today'}});
   await next('finish');
   await dialog.getByRole('heading', {name:/all set, Case/}).waitFor();
-  await outfit('.gs-hero','matthieu-spark');
+  await outfit('.gs-hero','matthieu-coach');
   await dialog.locator('.gs-burst svg').waitFor();
   const tick = dialog.locator('.gs-burst path');
   const confetti = dialog.locator('.gs-burst i').first();
@@ -405,8 +405,8 @@ try {
   assert.equal(await dialog.getByLabel('First name').inputValue(), 'Case');
   await next('guide');
   await next('engagement');
-  assert.equal(await button('Flirt a little').getAttribute('aria-pressed'),'true');
-  await outfit('.gs-outfit img[data-active=true]','matthieu-spark');
+  assert.equal(await button('Playful').getAttribute('aria-pressed'),'true');
+  await outfit('.gs-outfit img[data-active=true]','matthieu-coach');
   assert.equal((await writes()).length, 0);
 
   // A return marker opens the status view. It cannot grant access or initiate checkout.

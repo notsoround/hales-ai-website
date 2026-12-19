@@ -14,7 +14,7 @@ const headings: Record<Step,[string,string?]> = {
   welcome:['Big heart. Sharp tongue.'],
   name:['What should we call you?', 'Your first name is enough.'],
   guide:['Who’s in your corner?', 'Swipe to meet your AI coaches. Tap again to clear.'],
-  engagement:['How close should we get?', 'Pick a starting style. Ask me to be gentler or firmer anytime.'],
+  engagement:['What coaching tone works for you?', 'Pick a starting style. Ask me to be gentler or firmer anytime.'],
   goal:['What brings you here?', 'Pick all that fit. Your first pick sets your main focus.'],
   age:['How old are you?', 'Scroll to your age or leave this blank.'],
   height:['How tall are you?', 'Slide the ruler or enter your height.'],
@@ -57,7 +57,7 @@ function MeetCoaches() {
     <div className="gs-peek" aria-live="polite">
       {peek==='meal' ? <MealScan/> :
         <div key={peek} className="gs-duet">
-          <div className="gs-lead"><img alt="" src={picture(peek,peek==='roxy'?'spark':'partner')}/></div>
+          <div className="gs-lead"><img alt="" src={picture(peek)}/></div>
           <div className="gs-reply">
             <b>{peek==='roxy'?'Cupcake':'Matthieu'}</b>
             {peek==='roxy' ? '“I’m your biggest fan. But putting ‘take a break’ on tomorrow’s to-do list? Seriously?”' :
