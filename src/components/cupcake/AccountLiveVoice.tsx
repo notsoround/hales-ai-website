@@ -587,7 +587,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     }
     if (aiSharing && !aiSharing.check('voice')) {
       if (compact) setExplicitStart(true);
-      setNotice(embedded ? 'Microphone off. Allow Talk, then tap Start interview.' : 'Microphone off. To continue, allow Talk and tap Start conversation.'); return;
+      setNotice(embedded ? 'Microphone off. Tap Start interview when you’re ready.' : 'Microphone off. Tap Start conversation when you’re ready.');
+      return;
     }
     setCompactEndedId(null);
     connecting.current = true; stopRequested.current = false; stopCause.current = null; setError(''); setNotice('Waiting for microphone permission and startup…'); setPolls(0); changeState('connecting');

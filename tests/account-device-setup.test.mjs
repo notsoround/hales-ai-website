@@ -148,7 +148,117 @@ async function allowSharing(page, feature, countRequests) {
   assert.equal(await page.evaluate(countRequests), 0, 'permission must not replay the action');
 }
 
+// A new Android shortcut can open a new document in the same browser.
+// Only the explicit Talk opt-in may follow this signed-in account.
+async function checkTalkRemember() {
+  const {context,page,errors} = await open('android');
+  await page.setViewportSize({width:320,height:568});
+  await signIn(page,'a');
+  const consent=page.getByRole('dialog',{name:'Talk and voice setup'});
+  const remember=consent.getByRole('checkbox',{name:/Remember Talk/});
+  const voice=navigation(page).getByRole('button',{name:'Talk to Cupcake',exact:true});
+  const ready=()=>page.waitForFunction(()=>document.querySelector('#cupcake-voice-terms')?.textContent?.includes('$0.20 max hold'));
+  const checked=()=>page.evaluate(async()=>{
+    const {aiSharing}=await import('/src/components/cupcake/accountMode.ts');
+    return {until:aiSharing.rememberedUntil(),voice:aiSharing.allowed('voice'),camera:aiSharing.allowed('camera')};
+  });
+  const capture=()=>page.evaluate(()=>window.accountFixture.micRequests+window.accountFixture.requests.filter(r=>r.route==='voice/start').length);
+  await ready();
+  await voice.click();
+  await consent.waitFor();
+  assert.equal(await remember.isChecked(),false);
+  const fit=()=>consent.evaluate(d=>{
+    const v=window.visualViewport, body=d.querySelector('.cc-ai-content');
+    return d.scrollWidth<=d.clientWidth+1 && body.scrollWidth<=body.clientWidth+1 &&
+      [d,...d.querySelectorAll('.cc-ai-actions button')].every(el=>{
+        const r=el.getBoundingClientRect();
+        return r.width>=44 && r.height>=44 && r.top>=v.offsetTop && r.bottom<=v.height+v.offsetTop &&
+          r.left>=v.offsetLeft && r.right<=v.width+v.offsetLeft;
+      });
+  });
+  assert.ok(await fit(),'compact consent fits before scrolling');
+  if(process.env.TALK_SETUP_SCREENSHOTS)await page.screenshot({path:join(process.env.TALK_SETUP_SCREENSHOTS, engine.name()+'-compact.png')});
+  await page.evaluate(()=>{
+    document.documentElement.style.fontSize='24px';
+    Object.defineProperties(window.visualViewport,{height:{value:260,configurable:true},offsetTop:{value:83,configurable:true}});
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  assert.ok(await fit(),'controls above a simulated keyboard with larger text');
+  await remember.check();
+  assert.ok(await fit(),'controls stay visible while reading the disclosure');
+  if(process.env.TALK_SETUP_SCREENSHOTS)await page.screenshot({path:join(process.env.TALK_SETUP_SCREENSHOTS, engine.name()+'-keyboard.png')});
+  await consent.getByRole('button',{name:'Allow for 4 hours'}).click();
+  await consent.waitFor({state:'hidden'});
+  await page.getByText('Microphone off. Tap Start conversation when you’re ready.', {exact:true}).first().waitFor();
+  const initial=await checked();
+  assert.ok(initial.voice && initial.until && !initial.camera);
+  assert.equal(await capture(),0,'allowing never starts recording');
+  await page.reload();await ready();
+  assert.deepEqual(await checked(),initial,'no silent renewal');
+  assert.equal(await capture(),0,'reload keeps the mic off');
+  await voice.click();
+  const stop=page.getByRole('button',{name:'End conversation',exact:true});
+  await stop.waitFor();
+  assert.equal(await consent.count(),0,'next Talk starts with one tap');
+  assert.equal(await page.evaluate(()=>window.accountFixture.micRequests),1);
+  await stop.click();
+  await stop.waitFor({state:'hidden'});
+  const other=await context.newPage();
+  await other.goto(base);
+  await navigation(other).getByRole('button',{name:'Today',exact:true}).waitFor();
+  assert.equal(await other.evaluate(async()=>{
+    const {aiSharing}=await import('/src/components/cupcake/accountMode.ts');
+    return aiSharing.rememberedUntil();
+  }),initial.until,'a new signed-in tab uses the original end time');
+  await page.bringToFront();
+  await openSettings(page);
+  await settings(page).getByText('AI sharing',{exact:true}).click();
+  await settings(page).getByText(/On in this browser until/).waitFor();
+  await settings(page).getByRole('button',{name:'Turn off Talk and voice setup'}).click();
+  await other.waitForFunction(async()=>!(await import('/src/components/cupcake/accountMode.ts')).aiSharing.allowed('voice'));
+  await other.close();
+  await page.reload();await ready();
+  assert.equal((await checked()).voice,false,'withdrawal survives reload');
+  await voice.click();await remember.check();
+  await consent.getByRole('button',{name:'Allow for 4 hours'}).click();
+  const switched=await page.evaluate(async()=>{
+    const s=await import('/src/components/cupcake/accountSession.ts');
+    const {aiSharing}=await import('/src/components/cupcake/accountMode.ts');
+    const queued=aiSharing.authorize('voice/start',{},'acc_synthetic_a');
+    await s.signIn('b@example.invalid','Synthetic password 123!',false);
+    let denied=false;
+    try{queued();}catch{denied=true;}
+    return {denied,voice:aiSharing.allowed('voice')};
+  });
+  assert.deepEqual(switched,{denied:true,voice:false});
+  await page.reload();await ready();
+  assert.equal((await checked()).voice,false);
+  await voice.click();await consent.waitFor();
+  assert.equal(await capture(),0);
+  await consent.getByRole('button',{name:'Allow for this tab'}).click();
+  assert.ok((await checked()).voice);
+  await page.reload();await ready();
+  assert.equal((await checked()).voice,false,'ordinary per-tab grant expires on reload');
+  await voice.click();await remember.check();
+  await consent.getByRole('button',{name:'Allow for 4 hours'}).click();
+  const expired=await page.evaluate(async()=>{
+    const {aiSharing}=await import('/src/components/cupcake/accountMode.ts');
+    const realNow=Date.now, until=aiSharing.rememberedUntil();
+    try {
+      Date.now=()=>until;
+      aiSharing.recheck();
+      aiSharing.resumeTalk();
+      return !aiSharing.allowed('voice') && !aiSharing.allowed('camera');
+    } finally { Date.now=realNow; }
+  });
+  assert.equal(expired,true,'the original four-hour deadline blocks future Talk requests');
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS: remembered Talk, one-tap start, small-screen layout, revocation, reload and isolated accounts.');
+}
+
 try {
+  if (memberPrivacy) await checkTalkRemember();
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
   await signIn(page, 'a');
   const setup = setupCard(page);

@@ -517,6 +517,7 @@ export async function restoreSession() {
   try {
     const result = await send<{ identity: unknown }>('session', undefined, generation, expectedAccount);
     transition(identity(result.identity));
+    aiSharing?.resumeTalk();
   } catch (error) {
     if (state.generation === generation) {
       const transient = !(error instanceof AccountRequestError && error.code === 'not_signed_in');
