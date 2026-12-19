@@ -8,7 +8,7 @@ type PortraitProps = { persona: Persona; name: string; small?: boolean; busy?: b
 const ART_KEY = 'cupcake-portrait-v1';
 const ART_EVENT = 'cupcake-portrait-changed';
 const icon = '/cupcake-mark-v1.svg';
-const portrait = '/cupcake-setup/cupcake-tennis-v2.webp';
+const portrait = '/cupcake-setup/cupcake-warmup-v1.webp';
 
 // Artwork stays local to this account on this browser. Name, persona and palette sync separately.
 function readPortrait() {

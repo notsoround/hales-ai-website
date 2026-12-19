@@ -5,7 +5,7 @@ import { validStepReading, type StepReading } from './quickLogActions';
 export function useStepReading(day: string) {
   const [reload, reset] = useState(0);
   const request = useMemo(() => ({day, reload}), [day, reload]);
-  const [state, set] = useState<{ request: typeof request; result: StepReading | null }>();
+  const [state, set] = useState<{ request: typeof request; result: (StepReading & {history?: unknown}) | null }>();
   useEffect(() => {
     if (!day) return;
     const controller = new AbortController();

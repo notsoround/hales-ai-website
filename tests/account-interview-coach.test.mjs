@@ -112,7 +112,7 @@ try {
         assert.deepEqual(saved[1].answers,{...original.answers,guided:{...original.answers.guided,engagement:'partner',engagementFor:'roxy'}});
         assert.match(await opener.innerText(),/Challenge/);
         assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth+1 && !window.done));
-        assert.match(await page.locator('.fv-portrait img').getAttribute('src'),/cupcake-tennis-v2/);
+        assert.match(await page.locator('.fv-portrait img').getAttribute('src'),/cupcake-warmup-v1/);
         await opener.click();
         assert.equal(await challenge.getAttribute('aria-pressed'),'true');
         await button(chooser,'Back').click();

@@ -178,7 +178,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   if(preview&&selfSignup&&!complete&&!createdEmail){
     const {coach_name:coach,persona:preset,expires_at:expires}=preview.invitation;
     const guide=preset==='cupcake'?'Cupcake':'Matthieu';
-    const portrait=preset==='cupcake'?'cupcake-tennis-v2':'matthieu-coach';
+    const portrait=preset==='cupcake'?'cupcake-warmup-v1':'matthieu-coach';
     const remaining=Math.max(0,12-password.length);
     const missing=!name.trim()?'Enter your name.':!email?'Enter your email.':
       remaining?'Use a password with at least 12 characters.':!consent?'Review the pilot disclosure and check the 18+ box to continue.':'';

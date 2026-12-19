@@ -32,6 +32,7 @@ import {
   type BodyWeightSummary,
   type WeightPage,
 } from '../weightApi';
+import { StepSourceDetails } from './StepSourceDetails';
 import { StepHistoryDisclosure } from './StepHistoryDisclosure';
 import { useStepsHistory } from './useStepsHistory';
 import { Sparkline } from '../design/Visuals';
@@ -196,7 +197,9 @@ export function FitnessWorkspace({
   const latestSteps = stepsState.days[0];
   const activeDate = selectedStepDate ?? latestSteps?.date ?? today;
   const activeSteps = stepsState.days.find(day => day.date === activeDate) ?? (archivedStep?.date === activeDate ? archivedStep : null);
-  const windowLabel = activeSteps && stepsWindowLabel(activeSteps);
+  const showReport = ACCOUNT_SESSIONS && !!activeSteps?.stepRevision && !!sessionSnapshot().identity;
+  const windowLabel = activeSteps && !(showReport && activeSteps.source === 'owner-reported') && stepsWindowLabel(activeSteps);
+  const deviceSamples = activeSteps?.sources?.filter(sample => !showReport || sample.source !== 'owner-reported');
   const recent7 = useMemo(() => {
     const byDate = new Map(stepsState.days.map(d => [d.date, d]));
     return Array.from({ length: 7 }, (_, i) => {
@@ -353,9 +356,11 @@ export function FitnessWorkspace({
               </p>
             )}
 
-            {activeSteps.sources && activeSteps.sources.length > 1 && (
+            {showReport && <StepSourceDetails day={activeSteps}
+              key={[sessionSnapshot().generation, activeDate, activeSteps.stepRevision].join('/')}/>}
+            {deviceSamples && deviceSamples.length > 1 && (
               <div className="nx-steps-sources" aria-label="Synced devices">
-                {activeSteps.sources.map(src => (
+                {deviceSamples.map(src => (
                   <span key={src.source} className={src.source === (activeSteps.winningSource || activeSteps.source) ? 'is-winner' : undefined}>
                     {stepsSourceLabel(src.source)} · {fmtInt(src.count)}
                   </span>
