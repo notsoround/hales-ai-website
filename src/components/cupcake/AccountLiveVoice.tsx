@@ -876,7 +876,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const pendingTalk = session?.state === 'ended' && session.postCall?.state === 'awaiting_evidence'
     && !session.purpose && !session.includedSetup ? session : null;
   const awaitingEvidence = pendingTalk ?? (opened?.postCall?.state === 'awaiting_evidence' ? opened : null);
-  const readyTalk = session?.state === 'ended' && session.postCall && !session.postCall.state
+  // Transcript-only results omit the empty post-call object during validation.
+  const readyTalk = session?.state === 'ended' && !session.postCall?.state && (session.postCall || hasSpeech(session))
     && !session.purpose && !session.includedSetup ? session.sessionId : undefined;
   const announcedTalk = useRef<string>();
   const expiredPending = useRef<string>();
