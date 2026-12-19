@@ -4,7 +4,18 @@ import { personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
-export type VoiceConfig = { audioFits?:boolean; intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+type VoiceQuote = { audioFits?:boolean; intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+export type VoiceConfig = VoiceQuote & { intakeQuote?: Readonly<VoiceQuote> };
+export type InterviewTurn = { role:'user'|'assistant'; text:string; id:string; sessionId:string };
+// Keep all free-form answers, previous preferences and session IDs out of controls.
+const interviewSteps = new Set(['goal','diet','avoid','style','age','height','activity','weight','direction','target','days','meals','reminder','notes']);
+export function interviewControl(field: string, repeat: boolean) {
+  if (!interviewSteps.has(field)) return;
+  return JSON.stringify({
+    type:'add-message', triggerResponseEnabled:repeat,
+    message:{role:'system', content:`The current setup question is ${field}. ${repeat ? 'Repeat only this question now.' : 'Use only this question for the next prompt.'} Wait for an answer.`},
+  });
+}
 export type LiveVoiceQuoteState =
   | { state: 'checking' }
   | { state: 'unavailable'; message: string }
@@ -22,6 +33,7 @@ export type VoiceSession = {
   cameraFramesRemaining?: number;
   cameraFrameReserveMicros?: number;
   purpose?: 'intake';
+  intakeStep?: string;
   includedSetup?: true;
   sessionId: string; state: 'prepared'|'dispatching'|'live'|'ending'|'uncertain'|'ended'|'failed';
   expiresAt: number; maxSeconds: number; reason?: string; result?: VoiceResult;
@@ -106,6 +118,10 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
   const reviewSnapshot = readVoiceReviewSnapshot(value.reviewSnapshot);
   if (reviewSnapshot) out.reviewSnapshot = reviewSnapshot;
   if (value.purpose === 'intake') out.purpose = 'intake';
+  if (value.intakeStep !== undefined) {
+    if (!out.purpose || typeof value.intakeStep !== 'string' || !interviewSteps.has(value.intakeStep)) throw invalid();
+    out.intakeStep=value.intakeStep;
+  }
   if (value.includedSetup === true) out.includedSetup = true;
   if (value.reason !== undefined) out.reason = value.reason as string;
   if (value.createdAt !== undefined) {if (!positive(value.createdAt)) throw invalid();out.createdAt=value.createdAt;}
@@ -209,8 +225,7 @@ export class AccountVoiceClient {
         !result.observation.trim() || bytes(result.observation) > 2400) throw invalid();
     return result.observation.trim();
   }
-  async config(signal?: AbortSignal): Promise<VoiceConfig> {
-    const value=await this.request('config',{},signal);
+  private parseQuote(value: unknown): VoiceConfig {
     if (!object(value) || typeof value.available !== 'boolean'
       || (value.allowanceLimited !== undefined && value.allowanceLimited !== true)) throw invalid();
     const hasFit = value.audioFits !== undefined;
@@ -231,6 +246,19 @@ export class AccountVoiceClient {
     quoteGenerations.set(quote, this.snapshot.generation);
     return quote;
   }
+  async config(signal?: AbortSignal): Promise<VoiceConfig> {
+    const value=await this.request('config',{},signal);
+    const base = this.parseQuote(value);
+    if (!object(value) || value.intakeQuote === undefined || !base.available || !base.intakeAvailable) return base;
+    let intakeQuote: VoiceQuote | undefined;
+    try {
+      const candidate = this.parseQuote(value.intakeQuote);
+      if (candidate.available && candidate.intakeAvailable && candidate.allowanceLimited && candidate.maxSeconds <= 300) intakeQuote = candidate;
+    } catch { /* Bad interview terms block intake without blocking ordinary Talk. */ }
+    const config = Object.freeze(intakeQuote ? {...base, intakeQuote} : {...base, intakeAvailable:false});
+    quoteGenerations.set(config, this.snapshot.generation);
+    return config;
+  }
   async list(): Promise<VoiceSession[]> {
     const value=await this.request('list',{});
     if (!object(value) || !Array.isArray(value.sessions) || value.sessions.length>25) throw invalid();
@@ -238,9 +266,11 @@ export class AccountVoiceClient {
     if (sessions.some(s=>s.state!=='ended') || new Set(sessions.map(s=>s.sessionId)).size!==sessions.length) throw invalid();
     return sessions;
   }
-  async start(requestId: string, maxHoldMicros?: number, clockPeriod?: VoiceClockPeriod) {
+  async start(requestId: string, maxHoldMicros?: number, clockPeriod?: VoiceClockPeriod, intakeStep?: string) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
+    if (intakeStep !== undefined && (held.purpose !== 'intake' || !interviewSteps.has(intakeStep) || !validHold(maxHoldMicros))) throw invalid();
     return this.accept(await this.request('start',{request_id:requestId,
+      ...(intakeStep ? {intakeStep} : {}),
       ...(clockPeriod && !held.purpose && !held.includeSetup ? {clockPeriod:{start:clockPeriod.start,end:clockPeriod.end}} : {}),
       ...(held.purpose ? {purpose:held.purpose} : {}),
       ...(held.includeSetup ? {includeSetup:true} : {}),

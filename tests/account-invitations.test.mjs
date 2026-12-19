@@ -6,10 +6,12 @@ import {homedir,tmpdir} from 'node:os';
 import {mkdtempSync,realpathSync,rmSync,mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {createServer} from 'vite';
+import { interviewJourney } from './interview-journey.mjs';
+const guidedInterview=process.argv.includes('--interview');
 const require=createRequire(import.meta.url);
 const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir=mkdtempSync(path.join(tmpdir(),'cupcake-invite-'));
-const server=await createServer({cacheDir,plugins:[{name:'synthetic-invite-root',configureServer(server){server.middlewares.use((req,_res,next)=>{if(['/cupcake/account','/cupcake/account/'].includes(req.url?.split('?')[0]))req.url='/tests/account-browser-preview.html';next();});}}],define:{'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS':'"true"'},server:{host:'127.0.0.1',port:0,hmr:false,fs:{allow:[process.cwd(),realpathSync('node_modules')]}}});
+const server=await createServer({cacheDir,plugins:[{name:'synthetic-invite-root',configureServer(server){server.middlewares.use((req,_res,next)=>{if(['/cupcake/account','/cupcake/account/'].includes(req.url?.split('?')[0]))req.url='/tests/account-browser-preview.html';next();});}}],define:{'import.meta.env.VITE_CUPCAKE_MEMBER_PRIVACY':JSON.stringify(guidedInterview?'true':'false'),'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS':'"true"'},server:{host:'127.0.0.1',port:0,hmr:false,fs:{allow:[process.cwd(),realpathSync('node_modules')]}}});
 await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;
 const engine=process.env.PLAYWRIGHT_BROWSER==='webkit'?webkit:chromium;
 const browser=await engine.launch({headless:true});
@@ -211,6 +213,13 @@ async function sharedSignup(){
     const {context:ctx,page}=await context();
     const owner=id==='a'?A:B;
     await mockIntake(page,owner);
+    if(guidedInterview)await page.exposeFunction('syntheticVoiceServer',(account,route)=>{
+      assert.equal(account,owner);
+      if(route==='voice/list')return ok({sessions:[]});
+      assert.equal(route,'voice/config');
+      return ok({available:true,intakeAvailable:true,audioFits:true,maxSeconds:60,reservedMicros:200000,
+        intakeQuote:{available:true,intakeAvailable:true,maxSeconds:75,reservedMicros:250000,allowanceLimited:true}});
+    });
     await page.exposeFunction('syntheticPhoneServer',(account,body)=>{
       assert.equal(account,owner);
       assert.equal(body.action,'phone_contact_get');
@@ -262,6 +271,12 @@ async function sharedSignup(){
     }
     await create.click();
     const form=await assertFirstVisit(page,'Cupcake');
+    if(guidedInterview){
+      await interviewJourney(page,id,engine,writes,skipNote);
+      await safe(page); await ctx.close();
+      console.log('PASS interview signup and '+(id==='a'?'confirmed retry':'draft resume'),engine.name());
+      continue;
+    }
     await choice(form,'Activity').click();
     const save=choice(form,'Save and continue');
     if(id==='b'){
