@@ -39,13 +39,19 @@ try {
     const fallback = window.fetch;
     let empty = false;
     window.clearSyntheticStepReadings = () => { empty = true; };
+    window.stepReads = [];
+    const identity = { account_id:'acc_synthetic_a', email:'a@example.invalid', name:'Synthetic A' };
     window.fetch = (input, init) => {
       const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      if (body.action === 'clock_steps_get') {
+        window.stepReads.push({body, owner:new Headers(init.headers).get('x-cupcake-account-context')});
+        const result = Response.json({ok:true, identity, ...window.stepReport?.state});
+        if (window.stepReport?.hold) return new Promise(resolve => { window.finishReport = () => resolve(result); });
+        return Promise.resolve(result);
+      }
       if (body.action !== 'steps_list') return fallback(input, init);
-      return Promise.resolve(Response.json({ ok: true, identity: {
-        account_id: 'acc_synthetic_a', email: 'a@example.invalid', name: 'Synthetic A',
-      }, averageSource: 'galaxy_a55', entries: empty ? [] : [
-        { date: '2026-03-18', count: 8000, source: 'galaxy_a55', windowBasis: 'calendar_day' },
+      return Promise.resolve(Response.json({ ok:true, identity, averageSource: 'galaxy_a55', entries: empty ? [] : [
+        window.stepReport?.row ?? { date: '2026-03-18', count: 8000, source: 'galaxy_a55', windowBasis: 'calendar_day' },
         { date: '2026-03-17', count: 7999, source: 'health_connect', windowBasis: 'trailing_24h_previous_day',
           windowStart: '2026-03-17T12:00:00Z', windowEnd: '2026-03-18T12:00:00Z' },
         { date: '2026-03-15', count: 0, source: 'galaxy_a55', windowBasis: 'calendar_day', windowStart: '2026-03-15T05:00:00Z', windowEnd: '2026-03-16T05:00:00Z' },
@@ -148,6 +154,59 @@ try {
   await history.getByText('Today, then the days in this average').waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('data-date') === '2026-03-15');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  // Only the selected day with a report can trigger an authenticated receipt read.
+  assert.deepEqual(await page.evaluate(() => window.stepReads), []);
+  await days.getByText('Today', { exact:true }).click();
+  const details = card.getByRole('group', {name:'Step source details'});
+  const date='2026-03-18';
+  const report = async (history, deviceSteps, { device=false, hold=false, revision=history[0].revision }={}) => {
+    const source=device?'galaxy_a55':'owner-reported';
+    const count=device?deviceSteps:history[0].steps;
+    const row={date, count, source, stepRevision:revision, deviceSteps,
+      sources:[{source,count}, ...(!device && deviceSteps!==null ? [{source:'galaxy_a55',count:deviceSteps}] : [])]};
+    const state={day:date, steps:count, deviceSteps, revision:history[0].revision, requestId:'synthetic-private-id',
+      source:device?'device':'owner-reported', history};
+    await page.evaluate(value => { window.stepReport=value; }, { row, state, hold });
+    await card.getByRole('button',{name:'Refresh steps'}).click();
+    await card.locator('.nx-steps-big').getByText(count.toLocaleString('en-US'),{exact:true}).waitFor();
+  };
+  const phone={day:date, revision:1, source:'quick-log', channel:'phone', delta:150, previous:8000, steps:8150,
+    at:'2026-03-18T14:12:00+00:00', trackDevice:true, reason:'PRIVATE synthetic reason'};
+  await report([phone],8000);
+  await details.getByText('Phone call · +150 steps · 9:12 AM CT').waitFor();
+  assert.match(await details.innerText(),/Galaxy A55 · 8,000 steps.*until the device catches up/);
+  assert.doesNotMatch(await card.innerText(), /PRIVATE|synthetic-private-id/);
+  const reads=()=>page.evaluate(() => window.stepReads);
+  assert.deepEqual(await reads(), [{owner:'acc_synthetic_a',body:{action:'clock_steps_get',day:date}}]);
+  await report([phone],8220,{device:true});
+  await details.getByText(/Galaxy A55 · 8,220 steps.*caught up/).waitFor();
+  assert.match(await details.innerText(), /Phone call · \+150 steps/);
+  assert.equal((await reads()).length, 1, 'device catch-up reuses the same immutable receipt');
+  const talk={...phone, revision:2, previous:8220, steps:8400, channel:'talk', delta:180};
+  await report([talk,phone],8220);
+  await details.getByText(/In-app Talk · \+180 steps/).waitFor();
+  assert.doesNotMatch(await details.innerText(), /Phone call/);
+  const manual={day:date,revision:3,steps:6000,source:'quick-log',reason:'Added 9,999 steps by phone.',at:phone.at};
+  await report([manual,talk,phone],null);
+  await details.getByText(/Manual total/).waitFor();
+  assert.match(await details.innerText(), /Earlier · In-app Talk · \+180 steps/);
+  assert.match(await details.innerText(), /No device reading yet/);
+  assert.doesNotMatch(await details.innerText(), /9,999|Phone call/);
+  const restore={day:date,revision:4,steps:0,source:'restore',at:phone.at};
+  await report([restore,manual,talk,phone],0,{device:true});
+  await details.getByText(/Device reading restored/).waitFor();
+  assert.match(await details.innerText(), /Galaxy A55 · 0 steps.*Only the device total counts/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await report([{...phone,revision:5}],0,{revision:6});
+  await card.getByText(/Couldn’t verify this report/).waitFor();
+  assert.equal(await details.count(), 0, 'wrong revision must not supply the previous receipt');
+  await report([{...phone,revision:7,steps:9250,previous:9100}],9100,{hold:true});
+  await page.waitForFunction(() => !!window.finishReport);
+  await card.getByRole('button', { name: /Mon, Mar 16, no reading/ }).click();
+  await page.evaluate(()=>window.finishReport());
+  await card.getByText('No step reading for Mon, Mar 16.').waitFor();
+  assert.equal(await details.count(), 0, 'late reports cannot follow a day change');
+  console.log('Passed: authenticated phone and Talk receipts, device catch-up, manual and restored totals, missing device, zero, stale day and revision.');
   await page.evaluate(() => window.clearSyntheticStepReadings());
   await card.getByRole('button', { name: 'Refresh steps' }).click();
   await history.getByText('0 of 30 complete phone days · Mon, Feb 16 – Tue, Mar 17').waitFor();

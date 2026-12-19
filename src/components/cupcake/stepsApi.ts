@@ -20,6 +20,8 @@ export type StepsDay = {
   sourcesCount?: number;
   updatedAt?: string;
   sources?: StepsSourceSample[];
+  stepRevision?: number;
+  deviceSteps?: number | null;
 };
 
 export class StepsUnavailableError extends Error {
@@ -56,6 +58,10 @@ export function parseStepsDay(value: unknown): StepsDay | null {
     : undefined;
   const updatedAt = nonEmptyString(value.updatedAt) ?? nonEmptyString(value.capturedAt) ?? nonEmptyString(value.receivedAt);
   const sources = parseSources(value.sources);
+  const { stepRevision, deviceSteps } = value;
+  const hasReport = typeof stepRevision === 'number' && Number.isSafeInteger(stepRevision) && stepRevision > 0;
+  const validDevice = deviceSteps === null || (typeof deviceSteps === 'number' && Number.isInteger(deviceSteps)
+    && deviceSteps >= 0 && deviceSteps <= 100000);
   const windowStart = nonEmptyString(value.windowStart);
   const windowEnd = nonEmptyString(value.windowEnd);
   return {
@@ -69,6 +75,8 @@ export function parseStepsDay(value: unknown): StepsDay | null {
     ...(sourcesCount !== undefined ? { sourcesCount } : {}),
     ...(updatedAt ? { updatedAt } : {}),
     ...(sources ? { sources } : {}),
+    ...(hasReport ? { stepRevision } : {}),
+    ...(hasReport && validDevice ? { deviceSteps } : {}),
   };
 }
 

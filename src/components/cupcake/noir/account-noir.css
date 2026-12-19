@@ -180,6 +180,12 @@
 .cc-app[data-entry=account] .nx-steps-meta small { font: 400 11.5px/1.2 var(--nx-text); color: var(--nx-ink-3); }
 .cc-app[data-entry=account] .nx-steps-bar { height: 6px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
 .cc-app[data-entry=account] .nx-steps-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--nx-a2), var(--nx-a)); }
+.cc-app[data-entry=account] .nx-step-report {
+  display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in oklab, var(--nx-a) 9%, transparent);
+  color: var(--nx-ink); font: 400 13px/1.45 var(--nx-text); overflow-wrap: anywhere;
+}
+.cc-app[data-entry=account] .nx-step-report strong { font-weight: 650; }
 .cc-app[data-entry=account] .nx-steps-sources { display: flex; flex-wrap: wrap; gap: 6px; }
 .cc-app[data-entry=account] .nx-steps-sources span { font: 500 11.5px/1.2 var(--nx-text); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--nx-hair); color: var(--nx-ink-3); background: rgba(255,255,255,.03); }
 .cc-app[data-entry=account] .nx-steps-sources span.is-winner { color: var(--nx-ink); border-color: color-mix(in oklab, var(--nx-a) 38%, transparent); }
