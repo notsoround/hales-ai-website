@@ -67,6 +67,17 @@ const duration = (seconds: number) => {
   const minutes = Math.floor(seconds / 60), rest = seconds % 60;
   return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}${rest ? ` ${rest} seconds` : ''}`;
 };
+function InterviewHold({terms, resume=false}: {terms: Pick<VoiceSession, 'maxSeconds'|'reservedMicros'|'signupCreditMicros'>; resume?:boolean}) {
+  const {maxSeconds,reservedMicros,signupCreditMicros} = terms;
+  if (!reservedMicros) return null;
+  if (!signupCreditMicros) return <p>Up to <strong>{duration(maxSeconds)}</strong> · Holds up to {money(reservedMicros)} of your shared AI allowance until usage is confirmed.</p>;
+  const regular = reservedMicros - signupCreditMicros;
+  return <>
+    <p>Up to <strong>{duration(maxSeconds)}</strong> · {money(reservedMicros)} total hold</p>
+    <p><strong>75¢ signup credit</strong>{regular ? ' + up to '+money(regular)+' from your regular AI allowance.' : ' covers the full hold. Your regular AI allowance is untouched.'} No card charge.</p>
+    <p>{resume ? 'This is the same interview. Resuming keeps the original hold.' : 'This one-time credit applies to your first voice interview on signup day, including Quick.'}</p>
+  </>;
+}
 const dateLabel = (value: unknown) => { const time = deadline(value); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Saved conversation'; };
 
 // Use only the caller's saved words, never a generated success claim or
@@ -638,6 +649,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (terminal(value)) return;
       if (value.state !== 'live' || !value.webCallUrl) { stopLocal(); changeState(value.state === 'ending' ? 'ending' : 'idle'); setNotice('Microphone off. The saved request has not confirmed a joinable conversation. Check its status.'); return; }
       if (embedded && (value.purpose !== 'intake' || value.includedSetup || !value.callId ||
+        value.signupCreditMicros !== (intent === 'start' ? quote.signupCreditMicros : session?.signupCreditMicros) ||
         (intent === 'start' && (value.intakeStep !== intakeStep || !value.allowanceLimited ||
           !value.reservedMicros || value.reservedMicros > quote.reservedMicros || value.maxSeconds > quote.maxSeconds)))) {
         throw Error('Interview details changed. Microphone off. Please check the new terms.');
@@ -738,7 +750,16 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       } catch { /* The orb stays in its listening state if audio levels are unavailable. */ }
     } catch (cause) {
       if (!alive.current || client.current !== owner || token !== generation.current) return;
-      stopLocal(); setError(dispatched ? voiceError(cause) : microphoneMessage(cause as Error));
+      stopLocal();
+      if (embedded && dispatched && intent === 'start' && cause instanceof AccountRequestError && cause.code === 'voice_allowance_refresh_required') {
+        // The server rejected the hold before dispatch. Keep the durable request
+        // ID, show the new terms and require a fresh tap. Never fall back to paid.
+        setMissing(true); changeState('idle');
+        setNotice('Microphone off. Check the updated interview time and allowance before starting.');
+        void reloadAllowance(owner);
+        return;
+      }
+      setError(dispatched ? voiceError(cause) : microphoneMessage(cause as Error));
       if (dispatched && currentSession.current && !terminal(currentSession.current)) { stopRequested.current = true; changeState('ending'); void finish(owner, currentSession.current); }
       else { changeState('idle'); if (!dispatched && intent === 'start') setMissing(true); setNotice(dispatched ? 'Microphone off. This request may have started. Check its saved status; it will not be sent again automatically.' : 'Microphone off. No paid voice request was sent.'); }
     } finally {
@@ -977,8 +998,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
         {checkingAllowance ? <p role="status">Checking interview time and allowance…</p>
           : unavailable ? <p role="status">Voice setup is unavailable. You can still tap through.</p>
           : config.startError ? <p role="status">{voiceBlock(config)}</p>
-          : <p>Up to <strong>{duration(config.maxSeconds)}</strong> · Holds up to {money(config.reservedMicros)} of your shared AI allowance until usage is confirmed.</p>}
+          : <InterviewHold terms={config}/>}
       </div>}
+      {canResume && !previousCall && session?.intakeStep && <InterviewHold terms={session} resume/>}
       {idle && !previousCall && <p className="cc-small">Vapi receives microphone audio. Verified speech stays in voice history. Review your answers before saving to your profile.</p>}
       {live && remaining !== null && <div className="nx-voice-timer" data-wrap-up={wrappingUp}>
         <span role="timer" aria-label="Interview time remaining">{clock(remaining)} left</span>

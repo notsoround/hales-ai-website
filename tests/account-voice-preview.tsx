@@ -49,6 +49,7 @@ const fixture = {
   allowRemotePlayback: false,
   detachRemoteTrack: () => {},
   behavior: params.get('behavior') || 'normal', available: !params.has('off'), micMode: 'normal', holdJoin: false, holdLeave: false,
+  signupCredit: params.has('signupCredit') ? Number(params.get('signupCredit')) : undefined,
   holdQuote: false, failQuote: false, releaseQuote: () => {}, quoteCap: Number(params.get('voiceCap') || 5000000),
   held: false, release: () => {}, releaseMic: () => {}, releaseJoin: () => {},
   recovery() { return JSON.parse(personalStorage('localStorage').getItem('live-voice-v1') || 'null'); },
@@ -189,6 +190,8 @@ window.fetch = async (input, init) => {
     if (params.has('embedded')) return response(200, {
       available: fixture.available, intakeAvailable:true, audioFits:true, maxSeconds:60, reservedMicros:200000,
       intakeQuote: { available:true, intakeAvailable:true, ...allowanceQuote(identity.account_id, Math.min(1000000,fixture.quoteCap)),
+        ...(fixture.signupCredit===undefined ? {} : {signupCreditMicros:fixture.signupCredit}),
+        ...(fixture.behavior==='badCreditHold' ? {reservedMicros:999999} : {}),
         ...(fixture.behavior==='malformedQuote' ? {maxSeconds:301} : {}) },
     });
     return response(200, { available: fixture.available, intakeAvailable: params.has('intake') || params.has('setup'), ...(allowance
@@ -198,6 +201,10 @@ window.fetch = async (input, init) => {
   const rows = fixture.records();
   if (route === 'voice/start') {
     if (fixture.recovery()?.requestId !== body.request_id) throw Error('Paid POST preceded durable UUID.');
+    if (fixture.behavior === 'creditExpired') {
+      fixture.behavior='normal';fixture.signupCredit=undefined;fixture.quoteCap=250000;
+      return response(409,{error:'voice_allowance_refresh_required'});
+    }
     if (fixture.behavior === 'notDispatched') {
       fixture.behavior = 'normal';
       return response(200, { sessionId: crypto.randomUUID(), state: 'failed', reason: 'voice_not_dispatched', expiresAt: Date.now() / 1000 + 30, maxSeconds });
@@ -208,6 +215,8 @@ window.fetch = async (input, init) => {
       const quote = allowance ? allowanceQuote(identity.account_id, Number(body.max_hold_micros)) : { maxSeconds };
       if ('startError' in quote) return response(429, { error: quote.startError });
       row = { owner: identity.account_id, requestId: String(body.request_id), session: { sessionId: rows.length ? crypto.randomUUID() : LIVE,
+        ...(fixture.signupCredit===undefined || fixture.behavior==='lostCredit' ? {} :
+          {signupCreditMicros:fixture.behavior==='lowerCredit' ? 500000 : fixture.signupCredit}),
         state: 'live', ...quote, ...(body.purpose === 'intake' ? {purpose: 'intake' as const} : {}),
         ...(typeof body.intakeStep==='string' ? {intakeStep:body.intakeStep} : {}),
         ...(body.includeSetup === true ? {includedSetup: true as const} : {}), createdAt: Date.now() / 1000,

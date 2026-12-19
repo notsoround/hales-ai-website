@@ -4,7 +4,7 @@ import { personalStorage } from './personalStorage';
 import { readVoicePostCall, readVoiceReviewSnapshot, type VoicePostCall, type VoiceReviewSnapshot } from './accountVoicePostCall';
 export { AccountRequestError } from './accountSession';
 
-type VoiceQuote = { audioFits?:boolean; intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
+type VoiceQuote = { signupCreditMicros?:number; audioFits?:boolean; intakeAvailable?: boolean; available: boolean; maxSeconds: number; reservedMicros: number; allowanceLimited?: true; startError?: string };
 export type VoiceConfig = VoiceQuote & { intakeQuote?: Readonly<VoiceQuote> };
 export type InterviewTurn = { role:'user'|'assistant'; text:string; id:string; sessionId:string };
 // Keep all free-form answers, previous preferences and session IDs out of controls.
@@ -37,7 +37,7 @@ export type VoiceSession = {
   includedSetup?: true;
   sessionId: string; state: 'prepared'|'dispatching'|'live'|'ending'|'uncertain'|'ended'|'failed';
   expiresAt: number; maxSeconds: number; reason?: string; result?: VoiceResult;
-  allowanceLimited?: true; reservedMicros?: number;
+  allowanceLimited?: true; reservedMicros?: number; signupCreditMicros?: number;
   callId?: string; webCallUrl?: string; createdAt?: number; documentId?: string;
   reviewSnapshot?: VoiceReviewSnapshot; postCall?: VoicePostCall;
 };
@@ -48,6 +48,15 @@ const validSeconds = (v: unknown, allowanceLimited = false): v is number =>
   Number.isInteger(v) && Number(v) >= 10 && Number(v) <= (allowanceLimited ? 43200 : 180);
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const validHold = (v: unknown): v is number => positive(v) && Number.isSafeInteger(v);
+// Only the server can offer the one-time hold. Validate the exact member
+// reservation schedule so a corrupt quote cannot suggest a smaller daily share.
+const SIGNUP_CREDIT = 750000;
+function validSignupCredit(value: Record<string, unknown>) {
+  const seconds = value.maxSeconds;
+  return value.signupCreditMicros === SIGNUP_CREDIT && value.allowanceLimited === true
+    && validSeconds(seconds, true) && seconds >= 225 && seconds <= 300
+    && value.reservedMicros === Math.ceil(seconds * 200000 / 60);
+}
 const startErrors = new Set(['account_budget_exceeded','account_budget_unavailable','account_budget_reconciliation_required']);
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => new AccountRequestError('The voice service returned an incomplete response. Check this conversation before starting another.', 'voice_invalid_response');
@@ -61,6 +70,7 @@ export function voiceQuoteCanStart(quote: Readonly<VoiceConfig>): boolean {
 
 export function voiceQuoteFitsDisplayed(quote: VoiceConfig, displayed: Readonly<VoiceConfig>): boolean {
   return voiceQuoteCanStart(quote) && (displayed.audioFits !== true || quote.audioFits === true) && displayed.allowanceLimited === quote.allowanceLimited
+    && quote.signupCreditMicros === displayed.signupCreditMicros
     && quote.maxSeconds <= displayed.maxSeconds && quote.reservedMicros <= displayed.reservedMicros;
 }
 
@@ -121,6 +131,9 @@ export function validateVoiceSession(value: unknown, roomAllowed = false): Voice
   if (value.intakeStep !== undefined) {
     if (!out.purpose || typeof value.intakeStep !== 'string' || !interviewSteps.has(value.intakeStep)) throw invalid();
     out.intakeStep=value.intakeStep;
+    // Preserve the session ID for hangup even if the credit echo is invalid.
+    // An absent or invalid echo cannot satisfy an approved credited start.
+    if (validSignupCredit(value)) out.signupCreditMicros = SIGNUP_CREDIT;
   }
   if (value.includedSetup === true) out.includedSetup = true;
   if (value.reason !== undefined) out.reason = value.reason as string;
@@ -225,9 +238,11 @@ export class AccountVoiceClient {
         !result.observation.trim() || bytes(result.observation) > 2400) throw invalid();
     return result.observation.trim();
   }
-  private parseQuote(value: unknown): VoiceConfig {
+  private parseQuote(value: unknown, guided = false): VoiceConfig {
     if (!object(value) || typeof value.available !== 'boolean'
       || (value.allowanceLimited !== undefined && value.allowanceLimited !== true)) throw invalid();
+    const credited = guided && value.signupCreditMicros !== undefined;
+    if (credited && (!validSignupCredit(value) || value.startError !== undefined)) throw invalid();
     const hasFit = value.audioFits !== undefined;
     if (hasFit && (typeof value.audioFits !== 'boolean' || value.allowanceLimited || value.startError !== undefined)) throw invalid();
     if (value.audioFits === false
@@ -240,6 +255,7 @@ export class AccountVoiceClient {
     }
     if (!validSeconds(value.maxSeconds, value.allowanceLimited === true) || !validHold(value.reservedMicros)) throw invalid();
     const quote = Object.freeze({available:value.available,intakeAvailable:value.intakeAvailable === true,maxSeconds:value.maxSeconds,reservedMicros:value.reservedMicros,
+      ...(credited ? {signupCreditMicros:SIGNUP_CREDIT} : {}),
       ...(value.audioFits === false ? {audioFits:false, startError:value.audioError as string}
         : value.audioFits === true ? {audioFits:true} : {}),
       ...(value.allowanceLimited === true ? {allowanceLimited:true as const} : {})});
@@ -252,7 +268,7 @@ export class AccountVoiceClient {
     if (!object(value) || value.intakeQuote === undefined || !base.available || !base.intakeAvailable) return base;
     let intakeQuote: VoiceQuote | undefined;
     try {
-      const candidate = this.parseQuote(value.intakeQuote);
+      const candidate = this.parseQuote(value.intakeQuote, true);
       if (candidate.available && candidate.intakeAvailable && candidate.allowanceLimited && candidate.maxSeconds <= 300) intakeQuote = candidate;
     } catch { /* Bad interview terms block intake without blocking ordinary Talk. */ }
     const config = Object.freeze(intakeQuote ? {...base, intakeQuote} : {...base, intakeAvailable:false});
