@@ -45,3 +45,7 @@
 .cc-photo-choice-actions button { white-space: normal; overflow-wrap: anywhere; }
 .cc-photo-choice-footer { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
 .cc-photo-choice-footer .cc-text-button { font-size: .875rem; padding-inline: 4px; }
+
+.cc-account-photo-progress[data-allowance-blocked] img { width: 72px; height: 72px; object-fit: contain; }
+.cc-photo-allowance { padding: 14px 16px; border-radius: 16px; background: var(--cc-accent-wash); }
+.cc-photo-allowance p { margin: 4px 0 0; font-size: .9rem; line-height: 1.45; color: var(--cc-text-2); }

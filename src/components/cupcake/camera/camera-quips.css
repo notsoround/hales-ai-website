@@ -4,6 +4,10 @@
   transform: translateY(-100%); margin: 0; pointer-events: none; text-align: center;
 }
 .cc-cam-quip[data-empty=true] { visibility: hidden; }
+.cc-cam-quip small {
+  display: block; width: fit-content; max-width: 100%; margin: 0 auto 5px; padding: 5px 10px;
+  font-size: 12px; line-height: 1.25; color: #fff; background: rgba(12,12,14,.72); border-radius: 20px;
+}
 .cc-cam-quip span {
   display: inline-block; max-width: 360px; padding: 9px 15px; border-radius: 18px 18px 18px 6px;
   background: rgba(12, 12, 14, .58); border: 1px solid color-mix(in srgb, var(--cc-cam-accent, #39e6d2) 45%, transparent);
@@ -20,4 +24,14 @@
 @media (prefers-reduced-motion: reduce) {
   .cc-cam-quip span { animation-name: cc-cam-quip-fade; }
   @keyframes cc-cam-quip-fade { 0%, 100% { opacity: 0; } 6%, 88% { opacity: 1; } }
+}
+
+/* Keep the preview clear of camera controls on short phones. */
+@container (height < 680px) {
+  .cc-cam-quip { top: calc(var(--cc-cam-cy) - var(--cc-cam-size) / 2 - 4px); }
+  .cc-cam-quip:has(span) small { display: none; }
+  .cc-cam-quip span { font-size: 13px; padding: 6px 10px; }
+}
+@container (height < 500px) {
+  .cc-cam-quip { display: none; }
 }

@@ -132,7 +132,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
           }}/>}
       <label htmlFor="cc-meal-explanation-note">Tell Cupcake what changed</label>
       <textarea id="cc-meal-explanation-note" ref={textarea} rows={3} maxLength={1000} value={note} disabled={!!job||busy}
-        placeholder={onBack ? "Tell Cupcake what was inside…" : "I ate all the chicken and vegetables, but none of the rice. I also had another piece of chicken."}
+        placeholder={onBack ? "What was in it? How much did you eat?" : "I ate all the chicken and vegetables, but none of the rice. I also had another piece of chicken."}
         aria-describedby="cc-meal-explanation-hint" onChange={event=>{setNote(event.target.value);setSaved(false);try{store(event.target.value,null);}catch{setError('This browser could not keep your draft.');}}}/>
       <p id="cc-meal-explanation-hint" className="cc-muted cc-small">You’ll preview the new estimate before saving.</p>
       {!job&&<div className="cc-meal-explanation-actions"><button type="button" className="cc-primary" disabled={busy||!note.trim()} onClick={()=>void preview()}><Sparkles size={16} aria-hidden="true"/>Recalculate meal</button><button type="button" className="cc-text-button" onClick={cancel}>Cancel</button></div>}

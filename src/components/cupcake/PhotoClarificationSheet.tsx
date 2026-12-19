@@ -4,7 +4,7 @@ import { accountData, AccountRequestError, sessionSnapshot } from './accountSess
 import type { FoodMeal } from './DashboardView';
 import { MealExplanationEditor } from './MealExplanationEditor';
 import { shortMealTitle } from './presentationText';
-import { readPhotoClarification, samePhotoMeal, type PhotoClarification, type PhotoDeclineReason, type PhotoQuestion } from './photoClarification';
+import { readPhotoClarification, samePhotoMeal, type PhotoClarification, type PhotoDeclineReason, type PhotoPrompt } from './photoClarification';
 import './photo-clarification.css';
 
 type Attempt = { revision: number } & ({ optionId: string; declineReason?: never } | { optionId: null; declineReason: PhotoDeclineReason });
@@ -19,7 +19,7 @@ function matchesAnswer(result: PhotoClarification | null, attempt: Attempt) {
 
 export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, returnFocus }: {
   meal: FoodMeal;
-  prompt: PhotoQuestion;
+  prompt: PhotoPrompt;
   onClose: () => void;
   onReadback: (meal: FoodMeal, notice?: string) => void;
   returnFocus: () => HTMLElement | null;
@@ -115,8 +115,8 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
   }
 
   const dismiss = () => { if (!busy && !pending.current) callbacks.current.onClose(); };
-  const select = (id: string) => void run({ revision: question.revision, optionId: id });
-  const decline = (reason: PhotoDeclineReason) => void run({ revision: question.revision, optionId: null, declineReason: reason });
+  const select = (id: string) => { if (question.status === 'pending') void run({ revision: question.revision, optionId: id }); };
+  const decline = (reason: PhotoDeclineReason) => { if (question.status === 'pending') void run({ revision: question.revision, optionId: null, declineReason: reason }); };
   return <dialog className="cc-photo-clarification" ref={dialog} aria-labelledby={label} aria-describedby={description}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
     onClick={event => {
@@ -129,7 +129,8 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
       <button type="button" className="cc-photo-clarification__close" aria-label="Close photo question" onClick={dismiss} disabled={busy}><X size={20} aria-hidden="true"/></button>
     </div>
     <h2 id={label} ref={heading} tabIndex={-1}>{question.question}</h2>
-    <p id={description} className="cc-photo-clarification__meal">{shortMealTitle(meal.description || 'Your food photo')}</p>
+    <p id={description} className="cc-photo-clarification__meal">{shortMealTitle(meal.description || 'Your food photo')} · {meal.total?.calories == null
+      ? 'Meal saved. Calories still unknown.' : 'Saved estimate · ' + meal.total.calories + ' kcal'}</p>
     {notice && <p className="cc-photo-clarification__notice" role="status">{notice}</p>}
     {!editing && busy && <p className="cc-photo-clarification__notice" role="status">Checking your saved meal…</p>}
     {editing && <MealExplanationEditor meal={meal} locked={false} onBusy={setBusy}
@@ -138,7 +139,11 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
         callbacks.current.onReadback(updated, 'Estimate updated.');
         callbacks.current.onClose();
       }}/>}
-    {!editing && !unavailable && !recovery && <>
+    {!editing && question.status === 'detail' && <div className="cc-photo-clarification__choices">
+      <button type="button" className="cc-primary" onClick={() => setEditing(true)}>Add details</button>
+      <button type="button" className="cc-photo-clarification__chip" onClick={dismiss}>Not now</button>
+    </div>}
+    {!editing && question.status === 'pending' && !unavailable && !recovery && <>
       <div className="cc-photo-clarification__choices">
         {question.options.map(option => <button type="button" className="cc-photo-clarification__chip" key={option.id}
           disabled={busy} onClick={() => select(option.id)}>{option.label}</button>)}

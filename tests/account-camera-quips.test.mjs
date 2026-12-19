@@ -51,6 +51,13 @@ try {
   assert.equal(JSON.parse(readFileSync('node_modules/@mediapipe/tasks-vision/package.json', 'utf8')).version, '0.10.17', 'move public/cupcake-vision with the library version');
   console.log('PASS: scene rules (food wins, breeds add up, unsure stays quiet, faces only say cheese) and line rules');
 
+  const { previewCrop } = await server.ssrLoadModule('/src/components/cupcake/camera/useCameraQuips.ts');
+  const screen = { left:10, top:20, width:400, height:800 };
+  const reticle = { left:60, top:240, width:300, height:300 };
+  assert.deepEqual(previewCrop(1920,1080,screen,reticle), {x:757.5,y:297,size:405});
+  assert.deepEqual(previewCrop(1080,1920,screen,reticle), {x:180,y:528,size:720});
+  assert.deepEqual(previewCrop(1440,1080,screen), {x:180,y:0,size:1080});
+  console.log('PASS: local preview tracks the actual reticle and excludes off-screen objects');
   browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   for (const on of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['camera'] });
@@ -63,8 +70,11 @@ try {
     if (on) await page.evaluate(() => import('/src/components/cupcake/labsFlags.ts').then(m => m.writeLab('camera-quips', true)));
     await page.getByRole('button', { name: 'Take meal photo', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.cc-cam-feed')?.videoWidth > 0);
+    await page.getByText('Camera ready. Take a photo for an estimate.').waitFor();
     if (on) {
       assert.ok(await page.locator('.cc-cam-quip[role=status]').count(), 'comment line present with the switch on');
+      await page.getByText('On-device preview · Snap to analyze').waitFor();
+      assert.equal(await page.evaluate(() => window.photoFixture.requests.some(row => row.route.endsWith('/food/photo/analyze'))), false);
       for (let i = 0; i < 100 && new Set(vision).size < 4; i++) await page.waitForTimeout(200);
       await page.waitForFunction(() => document.querySelector('.cc-cam-quip')?.dataset.lookMs !== undefined || !!document.querySelector('.cc-cam-quip span'), null, { timeout: 15000 }).catch(() => undefined);
       assert.deepEqual([...new Set(vision)].sort(), ['/cupcake-vision/0.10.17/blaze_face_short_range.tflite', '/cupcake-vision/0.10.17/efficientnet_lite0_int8.tflite', '/cupcake-vision/0.10.17/vision_wasm_internal.js', '/cupcake-vision/0.10.17/vision_wasm_internal.wasm']);
