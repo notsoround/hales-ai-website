@@ -15,15 +15,24 @@ const child=spawn('python3',['-B','tests/assistant-save-local.py','--backend-sou
 let diagnostics='';child.stderr.on('data',data=>{diagnostics+=data;});
 const ready=new Promise((resolve,reject)=>{readline.createInterface({input:child.stdout}).once('line',line=>resolve(JSON.parse(line)));child.once('exit',code=>{if(code)reject(Error('Local fixture failed: '+diagnostics.slice(-500)));});});
 const {fixtureFile}=await ready,fixture=JSON.parse(readFileSync(fixtureFile,'utf8'));
-const server=await createServer({cacheDir:path.join(out,'vite-cache'),define:{'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS':'"true"'},server:{host:'127.0.0.1',port:0,hmr:false,fs:{allow:[process.cwd(),realpathSync('node_modules')]}}});
+const server=await createServer({cacheDir:path.join(out,'vite-cache'),define:{'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS':'"true"'},server:{host:'127.0.0.1',port:0,hmr:false,watch:null,fs:{allow:[process.cwd(),realpathSync('node_modules')]}}});
 await server.listen();const local=`http://127.0.0.1:${server.httpServer.address().port}`;
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const browser=await chromium.launch({headless:true}),context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
 const requests=[],blocked=[],errors=[];let loseBegin=true,closing=false;
+// Vite's client can open a socket on the simulated public origin even with
+// HMR disabled. Keep the fixture local through both page loads.
+await context.routeWebSocket('**/*',()=>{});
 await context.route('**/*',async route=>{
  const request=route.request(),url=new URL(request.url());try{
- if(url.origin==='https://hales.ai'){const response=await route.fetch({url:local+url.pathname+url.search});return route.fulfill({response});}
+ if(url.origin==='https://hales.ai'&&request.method()==='GET'){
+  // Retry ECONNRESET only for static modules on the loopback Vite server.
+  // Never retry the intentionally interrupted account request.
+  const response=await route.fetch({url:local+url.pathname+url.search,maxRetries:2,maxRedirects:0});
+  if(response.status()>=400)errors.push('Static response '+response.status()+': '+url.pathname);
+  return route.fulfill({response});
+ }
  if(url.origin==='https://automate.hales.ai'&&url.pathname.startsWith('/api/account/')){
   const body=request.postData()?JSON.parse(request.postData()):null;
   requests.push({route:url.pathname,body});
@@ -113,7 +122,7 @@ try{
   beginRequests:count('quick_chat_begin'),manualLogRequests:1,visibleInFood:true,recoveryChecks,externalRequests:blocked,errors},null,2));
 }catch(error){
  await page.screenshot({path:path.join(out,'failure.png'),fullPage:true}).catch(()=>{});
- writeFileSync(path.join(out,'failure.txt'),String(error)+'\n'+await page.locator('body').innerText());
+ writeFileSync(path.join(out,'failure.txt'),[String(error),...errors,await page.locator('body').innerText()].join('\n'));
  console.error('Synthetic test evidence:',out,diagnostics.slice(-2000));throw error;
 }finally{
  closing=true;

@@ -410,7 +410,8 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
       <details className="nx-library-updates-dock">
         <summary>Extract &amp; log updates from transcript</summary>
         <div className="nx-library-updates-dock-body">
-          <VoiceUpdatesCard key={selected.id} transcriptText={selectedTranscript} onApplied={() => void refresh(true)} />
+          <VoiceUpdatesCard key={selected.id} sourceId={selected.provenance?.sessionId || selected.id} recordedAt={selected.provenance?.occurredAt || selected.createdAt}
+            transcriptText={selectedTranscript} onApplied={() => void refresh(true)} />
         </div>
       </details>
     )}
