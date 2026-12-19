@@ -109,12 +109,16 @@
 .cc-app[data-appearance] .cc-assistant-portrait.is-photo{height:68px}
 .cc-app[data-appearance] .cc-assistant-portrait.is-photo.is-small{width:43px;height:43px}
 .cc-app[data-appearance] .cc-assistant-photo{display:block;width:100%;height:100%;overflow:hidden;border-radius:50%;border:1px solid color-mix(in srgb,var(--cc-pink) 55%,var(--cc-border));background:var(--cc-surface);box-shadow:0 0 14px color-mix(in srgb,var(--cc-pink) 12%,transparent)}
-.cc-app[data-appearance] .cc-assistant-photo img{display:block;width:100%;height:100%;object-fit:cover;transform:scale(1.7);transform-origin:50% 31%;pointer-events:none;user-select:none}
+.cc-app[data-appearance] .cc-assistant-photo img{display:block;width:100%;height:100%;pointer-events:none;user-select:none}
 .cc-app[data-appearance] .cc-assistant-photo.is-mark{overflow:visible;background:radial-gradient(circle at 50% 70%,#183437,#101821 76%)}
 .cc-app[data-appearance] .cc-assistant-photo.is-mark img{transform:none;object-fit:contain}
 .cc-app[data-appearance] .cc-cupcake-art{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .cc-app[data-appearance] .cc-cupcake-art button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:6px 4px;border-radius:14px;font-size:14px;border:1px solid var(--cc-border);background:var(--cc-surface);color:var(--cc-text-2)}
 .cc-app[data-appearance] .cc-cupcake-art button[aria-pressed=true]{border-color:var(--cc-pink);background:var(--cc-accent-wash);color:var(--cc-pink-bright)}
 .cc-app[data-appearance] .cc-cupcake-art img{width:28px;height:28px;object-fit:contain;border-radius:50%;background:#101821}
+.cc-app[data-appearance] .cc-portrait-preview{display:block;width:28px;height:28px;border-radius:50%;overflow:hidden;background:var(--cc-surface)}
+/* Frame the same tennis portrait as setup, with the face centered in a small circle. */
+.cc-app[data-appearance] .cc-assistant-photo:not(.is-mark) img,
+.cc-app[data-appearance] .cc-cupcake-art .cc-portrait-preview img{display:block;object-fit:cover;object-position:center top;transform:scale(2);transform-origin:60% top;border-radius:0;background:transparent}
 .cc-app[data-appearance] .cc-assistant-persona-options .cc-assistant-portrait.is-photo{width:56px;height:56px}
 .cc-app[data-appearance] .cc-assistant-bubble .cc-assistant-portrait.is-photo{width:58px;height:58px}

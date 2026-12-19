@@ -8,7 +8,7 @@ type PortraitProps = { persona: Persona; name: string; small?: boolean; busy?: b
 const ART_KEY = 'cupcake-portrait-v1';
 const ART_EVENT = 'cupcake-portrait-changed';
 const icon = '/cupcake-mark-v1.svg';
-const portrait = '/cupcake-avatar.jpg';
+const portrait = '/cupcake-setup/cupcake-tennis-v2.webp';
 
 // Artwork stays local to this account on this browser. Name, persona and palette sync separately.
 function readPortrait() {
@@ -56,7 +56,7 @@ function CupcakeImageSetting() {
         <img src={icon} alt="" width="28" height="28" />Icon
       </button>
       <button type="button" aria-pressed={photo} onClick={() => select(true)}>
-        <img src={portrait} alt="" width="28" height="28" loading="lazy" />Portrait
+        <span className="cc-portrait-preview"><img src={portrait} alt="" width="28" height="28" loading="lazy" /></span>Portrait
       </button>
     </div>
     {error && <p role="status">Couldn’t save your image choice on this device.</p>}

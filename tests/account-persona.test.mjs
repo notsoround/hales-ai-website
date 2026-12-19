@@ -109,8 +109,9 @@ try{
   console.log('PASS: delayed old-account saves/hydration cannot update the next account or redirect its writes');
 
   const art=page.getByRole('group',{name:'Cupcake image · This device'});
+  assert.equal(await art.getByRole('button',{name:'Portrait'}).locator('img').getAttribute('src'), '/cupcake-setup/cupcake-tennis-v2.webp');
   const checkArt=async photo=>{
-    const src=photo?'/cupcake-avatar.jpg':'/cupcake-mark-v1.svg';
+    const src=photo?'/cupcake-setup/cupcake-tennis-v2.webp':'/cupcake-mark-v1.svg';
     await page.waitForFunction(src=>{
       const copies=[...document.querySelectorAll('.cc-assistant-photo img')];
       return !!document.querySelector('.cc-header-home .cc-assistant-photo img') && copies.length>=2 &&
