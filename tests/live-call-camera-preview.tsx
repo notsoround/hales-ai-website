@@ -30,7 +30,7 @@ const context = canvas.getContext('2d')!;
 let speakerRoom: AudioContext | undefined;
 let microphone: MediaStreamTrack | undefined;
 let lastColor = '#357787';
-const frames: { size: number; type: string; at: number; width?: number; height?: number; signal: AbortSignal; applied?: boolean }[] = [];
+const frames: { size: number; type: string; at: number; width?: number; height?: number; signal: AbortSignal; manual:boolean; last:boolean; applied?: boolean }[] = [];
 const fixture = {
   frames,
   constraints: [] as MediaStreamConstraints[],
@@ -74,8 +74,8 @@ Object.defineProperty(devices, 'getUserMedia', { value: async (constraints: Medi
   return stream;
 } });
 
-async function analyze(jpeg: Blob, signal: AbortSignal) {
-  const captured: typeof frames[number] = { size: jpeg.size, type: jpeg.type, at: performance.now(), signal };
+async function analyze(jpeg: Blob, signal: AbortSignal, manual:boolean, last:boolean) {
+  const captured: typeof frames[number] = { size: jpeg.size, type: jpeg.type, at: performance.now(), signal, manual, last };
   frames.push(captured);
   const image = await createImageBitmap(jpeg);
   captured.width = image.width; captured.height = image.height; image.close();

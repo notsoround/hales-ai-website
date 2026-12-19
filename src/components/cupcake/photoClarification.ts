@@ -1,6 +1,9 @@
 import type { FoodMeal } from './DashboardView';
 
 export type PhotoQuestion = { status: 'pending'; revision: number; question: string; options: Array<{ id: string; label: string }> };
+// Text-only follow-ups use the normal meal adjustment preview. They never
+// become an option ID or a decline on the structured-choice endpoint.
+export type PhotoPrompt = PhotoQuestion | { status: 'detail'; question: string };
 export type PhotoDeclineReason = 'other' | 'skip';
 export type PhotoResolution =
   | { status: 'applied'; revision: number; selectedOptionId: string }
@@ -40,15 +43,22 @@ export function pendingPhotoQuestion(meal: FoodMeal | null | undefined) {
   return clarification?.status === 'pending' ? clarification : null;
 }
 
-/** A free-text request, e.g. missing serving size, has no structured answer
- * options. Display a short question as plain text only. No new submission. */
+/** Only display a short, plain question. Never offer another question on
+ * a previously answered, skipped, adjusted or malformed choice. */
 export function photoDetailQuestion(meal: FoodMeal | null | undefined) {
   if (meal?.source !== 'account-photo-estimate' || meal.logState !== 'logged' || meal.countedInTotals !== true
-    || meal.needsClarification !== true || meal.photoClarification || meal.adjustment?.adjusted) return null;
+    || (meal.needsClarification !== true && meal.total?.calories !== null) || meal.photoClarification || meal.adjustment?.adjusted) return null;
   const text = meal.clarification;
   if (visibleText(text, 140) && /^(?:how|what|which|did|was|were|is|are)\b[^?<>@/:]*\?$/i.test(text)
     && !/\p{Cf}|\w\.\w/u.test(text)) return text;
-  return 'Check the serving size and ingredients before relying on this estimate.';
+  return 'What was in it, and how much did you eat?';
+}
+
+export function photoPrompt(meal: FoodMeal | null | undefined): PhotoPrompt | null {
+  const choice = pendingPhotoQuestion(meal);
+  if (choice) return choice;
+  const detail = photoDetailQuestion(meal);
+  return detail && meal?.adjustment?.editable === true ? { status: 'detail', question: detail } : null;
 }
 
 export function samePhotoMeal(original: FoodMeal, returned: FoodMeal | undefined): returned is FoodMeal {

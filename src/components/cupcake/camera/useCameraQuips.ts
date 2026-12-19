@@ -53,6 +53,21 @@ export type QuipStats = { loadMs: number | null; lookMs: number | null };
 
 const voiceNow = (): 'cupcake' | 'calm' => typeof document !== 'undefined' && document.querySelector('.cc-app')?.getAttribute('data-appearance') === 'caribbean' ? 'cupcake' : 'calm';
 
+// The video fills the preview via object-fit: cover. A centered square of
+// the raw sensor can include objects outside the phone screen. Aim local
+// comments at the actual reticle. Photo analysis still gets the full still.
+export function previewCrop(width: number, height: number, video: DOMRect, target?: DOMRect) {
+  const scale = Math.max(video.width / width, video.height / height);
+  if (!scale || !target?.width || !target.height) {
+    const size = Math.min(width, height);
+    return { x:(width-size)/2, y:(height-size)/2, size };
+  }
+  const size = Math.min(width, height, target.width / scale, target.height / scale);
+  const x = (width - size) / 2 + (target.left + target.width / 2 - video.left - video.width / 2) / scale;
+  const y = (height - size) / 2 + (target.top + target.height / 2 - video.top - video.height / 2) / scale;
+  return { x:Math.max(0, Math.min(x, width - size)), y:Math.max(0, Math.min(y, height - size)), size };
+}
+
 export function useCameraQuips(active: boolean, video: RefObject<HTMLVideoElement | null>, context?: QuipContext) {
   const [quip, setQuip] = useState<Quip | null>(null);
   const today = useRef(context); today.current = context;
@@ -69,11 +84,11 @@ export function useCameraQuips(active: boolean, video: RefObject<HTMLVideoElemen
     const tick = (looker: Looker) => {
       if (stopped) return;
       const el = video.current;
-      if (el && el.videoWidth && !el.paused && document.visibilityState === 'visible') {
+      if (el && el.videoWidth && el.videoHeight && !el.paused && document.visibilityState === 'visible') {
         const t0 = performance.now();
-        // Centre square: what sits in the reticle is what she comments on.
-        const side = Math.min(el.videoWidth, el.videoHeight);
-        frame.getContext('2d')?.drawImage(el, (el.videoWidth - side) / 2, (el.videoHeight - side) / 2, side, side, 0, 0, 224, 224);
+        const target = el.closest('.cc-cam-panel')?.querySelector('.cc-cam-reticle');
+        const { x, y, size } = previewCrop(el.videoWidth, el.videoHeight, el.getBoundingClientRect(), target?.getBoundingClientRect());
+        frame.getContext('2d')?.drawImage(el, x, y, size, size, 0, 0, 224, 224);
         wide.width = 320; wide.height = Math.round(320 * el.videoHeight / el.videoWidth);
         wide.getContext('2d')?.drawImage(el, 0, 0, wide.width, wide.height);
         let guess: SceneGuess | null = null;

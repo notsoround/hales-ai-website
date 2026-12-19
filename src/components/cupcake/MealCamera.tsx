@@ -49,8 +49,8 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
 const SWIPE_CLOSE = 90;
 // Cupcake talks with attitude; Matthieu stays composed. The persona is the app's appearance.
 const STATUS = {
-  cupcake: { search: 'Whoa, slow down, cowboy', steady: 'Hold it…', locked: 'Got it. Shoot.' },
-  calm: { search: 'Center your plate', steady: 'Hold steady', locked: 'Ready' },
+  cupcake: { search: 'Whoa, slow down, cowboy', steady: 'Hold it…', locked: 'Steady! Snap for an estimate.' },
+  calm: { search: 'Center your plate', steady: 'Hold steady', locked: 'Steady · Snap for an estimate' },
 } as const;
 const statusVoice = () => typeof document !== 'undefined' && document.querySelector('.cc-app')?.getAttribute('data-appearance') === 'caribbean' ? STATUS.cupcake : STATUS.calm;
 
@@ -210,8 +210,8 @@ export function MealCamera({ open, onClose, onPhoto, context, onOpenFoodLog, int
     && eligibleMealCourse(recentMeal.candidate, now.toISOString(), now.getTime());
   const live = state === 'live';
   const status = state === 'blocked' ? 'Camera off · tap the shutter' : state === 'starting' ? '' : taking ? 'Hold still…' :
-    intent === 'meal' ? statusVoice()[track] : track === 'locked' ? 'Ready' : 'Hold steady';
-  const announce = state === 'blocked' ? 'Camera access is off. The shutter opens your phone camera.' : live ? 'Camera ready.' : '';
+    intent === 'meal' ? statusVoice()[track] : track === 'locked' ? 'Steady · Tap to capture' : 'Hold steady';
+  const announce = state === 'blocked' ? 'Camera access is off. The shutter opens your phone camera.' : live ? (intent === 'meal' ? 'Camera ready. Take a photo for an estimate.' : 'Camera ready. Tap the shutter to capture.') : '';
 
   return <dialog ref={dialog} className="cc-cam" aria-label={reviewing ? 'Review capture' : intent === 'meal' ? 'Meal camera' : intent === 'receipt' ? 'Receipt camera' : 'Camera'} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); cancelShot(); } }} onClick={event => { if (event.target === event.currentTarget) cancelShot(); }}>
     {reviewing && preview ? <CapturePreview file={preview} intent={intent} replaceReceipt={replaceReceipt} initialKind={previousKind} initialSnack={previousSnack} paused={reviewMode === 'paused'} onRetake={(kind, snack) => {

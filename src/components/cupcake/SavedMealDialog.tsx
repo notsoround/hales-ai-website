@@ -20,7 +20,7 @@ import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } f
 import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
 import { mealIllustration } from './noir/mealIllustration';
 import { useLab } from './labsFlags';
-import { pendingPhotoQuestion, photoDetailQuestion } from './photoClarification';
+import { photoPrompt, photoDetailQuestion } from './photoClarification';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 
 function SavedMealArtwork({ mealId, description }: { mealId: string; description: string }) {
@@ -108,7 +108,7 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
   const evidenceItems = analysis?.items ?? currentMeal?.items;
   const noPhoto = currentMeal?.imageStored === false || (manual && currentMeal?.imageStored !== true);
   const logged = !!currentMeal && mealIsCounted(currentMeal);
-  const question = ACCOUNT_SESSIONS ? pendingPhotoQuestion(currentMeal) : null;
+  const question = ACCOUNT_SESSIONS ? photoPrompt(currentMeal) : null;
   const detailQuestion = ACCOUNT_SESSIONS ? photoDetailQuestion(currentMeal) : null;
   useEffect(() => {
     let current = true;

@@ -139,6 +139,40 @@ try {
     assert.equal(await page.evaluate(() => window.cameraFixture.frames.length), 1);
     await finish(view, lifecycle + ' releases camera tracks without stopping the microphone');
   }
+  {
+    const view = await open('limit=2'), { page } = view;
+    await page.evaluate(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function(cb, format, quality) {
+        if (format === 'image/jpeg' && this.width > 720) {
+          cb(new Blob([new Uint8Array(180 * 1024 + 1)], { type: format }));
+        } else encode.call(this, cb, format, quality);
+      };
+    });
+    await camera(page).click();
+    await page.getByText('View sent to Cupcake').waitFor();
+    const first = await page.evaluate(() => {
+      const f = window.cameraFixture.frames[0];
+      return [f.width, f.height, f.manual, f.last];
+    });
+    assert.deepEqual(first, [720, 540, false, false]);
+    await page.getByText(/1 view left/).waitFor();
+    const refresh = page.getByRole('button', { name: 'Look again', exact: true });
+    await refresh.waitFor({ timeout: 13000 });
+    await refresh.evaluate(button => button.click());
+    assert.equal(await page.evaluate(() => window.cameraFixture.frames.length), 1);
+    await refresh.click();
+    await assertReleased(page);
+    const result = await page.evaluate(async () => {
+      const { sceneMessage } = await import('/src/components/cupcake/voiceCameraFrame.ts');
+      const rows = window.cameraFixture.frames, last = rows[1];
+      const message = JSON.parse(sceneMessage('A covered plate', true, true));
+      return [rows.length, last.manual, last.last, last.at - rows[0].at >= 8000, message.triggerResponseEnabled,
+        message.message.content.includes('camera has now closed'), message.message.content.includes('A covered plate')];
+    });
+    assert.deepEqual(result, [2, true, true, true, true, true, true]);
+    await finish(view, 'oversized JPEG fallback preserves aspect, explicit recheck needs a trusted tap, honors cadence and ends at the cap');
+  }
   for (const permanent of [false, true]) {
     const view = await open(permanent ? '' : 'limit=1'), { page } = view;
     await page.evaluate(value => { window.cameraFixture.permanent = value; }, permanent);

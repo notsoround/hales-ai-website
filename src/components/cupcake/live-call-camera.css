@@ -41,9 +41,8 @@
 
 .cc-live-camera__preview {
   display: block;
-  width: min(100%, 208px);
-  aspect-ratio: 16 / 9;
-  height: auto;
+  width: 100%;
+  height: clamp(104px, 26dvh, 212px);
   object-fit: contain;
   border: 1px solid var(--cc-border);
   border-radius: 14px;
@@ -65,3 +64,22 @@
   opacity: .58;
   cursor: default;
 }
+
+.cc-voice-orb:has(.cc-live-camera__preview:not([hidden])) .cc-voice-orb__stage { min-height: 78px; }
+.cc-voice-orb:has(.cc-live-camera__preview:not([hidden])) .cc-voice-orb__sphere { width: 60px; }
+.cc-live-camera__refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 24px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  font: 600 14px/1.2 var(--nx-text, system-ui, sans-serif);
+  cursor: pointer;
+}
+.cc-live-camera__refresh:disabled { color: var(--cc-text-2); cursor: default; }
+.cc-live-camera__refresh:focus-visible { outline: 2px solid var(--cc-pink); outline-offset: 2px; }

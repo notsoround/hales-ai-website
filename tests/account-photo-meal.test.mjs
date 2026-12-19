@@ -39,6 +39,70 @@ const answers = page => page.evaluate(() => window.photoFixture.requests.filter(
 const answerMode = (page, value) => page.evaluate(value => { window.photoFixture.answerMode = value; }, value);
 async function followupCases() {
   {
+    const { page, context, errors } = await open('?layout&detail&count=0&theme=caribbean');
+    await page.setViewportSize({ width:320, height:640 });
+    await mode(page,'failed');
+    await choose(page);
+    const notice = page.getByRole('status').filter({hasText:'Photo saved. No calories added.'});
+    await notice.getByText(/allowance resets/).waitFor();
+    assert.equal(await page.getByRole('dialog').count(),0);
+    const original=(await uploads(page))[0].body;
+    if (screenshots) await page.screenshot({path:path.join(screenshots,engine.name()+'-retained-meal.png')});
+    await page.getByRole('button',{name:'Keep for later',exact:true}).click();
+    await page.reload({waitUntil:'domcontentloaded'});
+    await resume(page);
+    await notice.waitFor();
+    assert.equal(await page.evaluate(()=>window.photoFixture.requests.some(x=>x.body.action==='food_photo_retry')),false);
+    await page.getByRole('button',{name:'Retry unsent estimate'}).click();
+    const sheet=page.getByRole('dialog',{name:'What filling was in the calzone?',exact:true});
+    await sheet.waitFor();
+    await sheet.getByText(/Meal saved. Calories still unknown/).waitFor();
+    if (screenshots) await page.screenshot({path:path.join(screenshots,engine.name()+'-open-question.png')});
+    await sheet.getByRole('button',{name:'Not now'}).click();
+    await sheet.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.photoFixture.requests.some(x=>x.body.action?.startsWith('food_adjustment'))),false);
+    await page.getByRole('button',{name:'Quick question',exact:true}).click();
+    await sheet.getByRole('button',{name:'Add details'}).click();
+    await sheet.getByRole('textbox').fill('Mushrooms and cheese. I ate half of it.');
+    await sheet.getByRole('button',{name:'Recalculate meal'}).click();
+    await sheet.getByText('Mushroom filling',{exact:true}).waitFor();
+    assert.ok(await sheet.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    const [before]=await page.evaluate(()=>window.photoFixture.meals());
+    assert.equal(before.total.calories,null);
+    await sheet.getByRole('button',{name:'Save revised meal'}).click();
+    await sheet.waitFor({state:'hidden'});
+    await page.getByText('415 kcal (estimate)',{exact:true}).waitFor();
+    const meals=await page.evaluate(()=>window.photoFixture.meals());
+    assert.equal(meals.length,1);
+    assert.equal(meals[0].id,before.id);
+    assert.equal(meals[0].consumedAt,original.consumed_at);
+    assert.equal((await uploads(page)).length,0,'retry never uploads the photo again after reload');
+    const retries=await page.evaluate(()=>window.photoFixture.requests.filter(x=>x.body.action==='food_photo_retry'));
+    assert.deepEqual(retries.map(x=>x.body.request_id),[original.request_id]);
+    assert.equal((await answers(page)).length,0);
+    assert.equal(await page.getByRole('button',{name:'Quick question',exact:true}).count(),0);
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS: allowance stop, explicit retry after reload, verified text follow-up and same-meal revision');
+  }
+  {
+    const {page,context,errors}=await open('?layout&count=0&detail=unsafe');
+    await choose(page);
+    const sheet=page.getByRole('dialog',{name:'What was in it, and how much did you eat?'});
+    await sheet.waitFor();
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'View saved meal',exact:true}).click();
+    const details=page.getByRole('dialog',{name:'Meal details'});
+    await details.getByRole('button',{name:'Quick question',exact:true}).click();
+    await sheet.waitFor();
+    assert.equal(await page.getByText(/example\.invalid/).count(),0);
+    await sheet.getByRole('button',{name:'Not now'}).click();
+    assert.equal((await answers(page)).length,0);
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS: invalid free-text question falls back safely, deferral preserves the saved-meal action');
+  }
+
+  {
     const test = await open('?followup&theme=caribbean'), page = test.page;
     await page.evaluate(() => {
       const devices = navigator.mediaDevices;

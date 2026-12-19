@@ -956,7 +956,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       ? joinedCameraCall(sessionId) : null;
   }
 
-  async function shareCameraFrame(jpeg: Blob, signal: AbortSignal) {
+  async function shareCameraFrame(jpeg: Blob, signal: AbortSignal, manual: boolean, last: boolean) {
     const owner = client.current;
     const id = session?.sessionId;
     const call = id && liveCameraTransport(id);
@@ -981,8 +981,11 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     owner.assert();
     if (client.current !== owner || liveCameraTransport(id) !== call) throw new DOMException('Call changed.', 'AbortError');
     if (aiSharing && !aiSharing.allowed('camera')) throw new DOMException('Sharing stopped.', 'AbortError');
-    call.sendAppMessage(sceneMessage(observation, lastSharedCameraSession.current !== id));
-    lastSharedCameraSession.current = id;
+    const acknowledge = (manual || lastSharedCameraSession.current !== id) && !speaking.current;
+    call.sendAppMessage(sceneMessage(observation, acknowledge, last));
+    // The final view already reports that sharing has ended. A second message
+    // here used to invalidate it before the assistant could answer.
+    lastSharedCameraSession.current = last ? null : id;
   }
 
   function cameraSharingChanged(sharing: boolean) {

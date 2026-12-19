@@ -1,13 +1,14 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { Camera, CameraOff } from 'lucide-react';
+import { Camera, CameraOff, RefreshCw } from 'lucide-react';
 import { aiSharing } from './accountMode';
 import { sessionSnapshot, subscribeSession } from './accountSession';
+import { MAX_VOICE_FRAME_BYTES } from './voiceCameraFrame';
 import './live-call-camera.css';
 
-const SAMPLE_MS = 1000;
+const SAMPLE_MS = 500;
 const FRAME_GAP_MS = 8000;
 const PREVIEW_TIMEOUT_MS = 10000;
-const MAX_JPEG_BYTES = 180 * 1024;
+const SETTLE_TIMEOUT_MS = 2000;
 const SCENE_WIDTH = 32;
 const SCENE_HEIGHT = 24;
 const CAMERA_CONSTRAINTS: MediaStreamConstraints = {
@@ -23,6 +24,7 @@ type Sharing = {
   tracks: MediaStreamTrack[];
   preview?: HTMLVideoElement;
   finish?: () => void;
+  refresh?: () => void;
   reported: boolean;
 };
 const newHistory = () => ({ hashes: new Set<number>(), near: [] as Uint8ClampedArray[], lastSent: -Infinity, attempted: 0 });
@@ -70,6 +72,7 @@ function scaledFrame(source: CanvasImageSource, width: number, height: number, e
   canvas.height = Math.max(1, Math.round(height * scale));
   const context = canvas.getContext('2d');
   if (!context) throw Error('Could not prepare a camera image.');
+  context.imageSmoothingQuality = 'high';
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
@@ -77,14 +80,19 @@ function scaledFrame(source: CanvasImageSource, width: number, height: number, e
 const jpeg = (canvas: HTMLCanvasElement, quality: number) =>
   new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
 const validJpeg = (blob: Blob | null): blob is Blob =>
-  !!blob && blob.type === 'image/jpeg' && blob.size > 0 && blob.size <= MAX_JPEG_BYTES;
+  !!blob && blob.type === 'image/jpeg' && blob.size > 0 && blob.size <= MAX_VOICE_FRAME_BYTES;
 
 async function captureJpeg(video: HTMLVideoElement, signal: AbortSignal) {
   const frame = scaledFrame(video, video.videoWidth, video.videoHeight, 1024);
-  const full = await jpeg(frame, .8);
-  if (signal.aborted || validJpeg(full)) return full;
-  const smaller = scaledFrame(frame, frame.width, frame.height, 960);
-  return jpeg(smaller, .65);
+  // Keep the whole view. Detailed textures often miss the byte limit even at
+  // 960px. Try progressively smaller encodings of the *same* local capture.
+  for (const [size, quality] of [[1024,.88],[1024,.72],[880,.68],[720,.61],[512,.55]]) {
+    if (signal.aborted) return null;
+    const candidate = size === 1024 ? frame : scaledFrame(frame, frame.width, frame.height, size);
+    const blob = await jpeg(candidate, quality);
+    if (validJpeg(blob)) return blob;
+  }
+  return null;
 }
 
 export default function LiveCallCamera({
@@ -92,12 +100,16 @@ export default function LiveCallCamera({
 }: {
   active: boolean;
   frameLimit?: number;
-  onFrame: (jpeg: Blob, signal: AbortSignal) => Promise<void>;
+  onFrame: (jpeg: Blob, signal: AbortSignal, manual: boolean, last: boolean) => Promise<void>;
   onSharingChange?: (sharing: boolean) => void;
 }) {
   const [state, setState] = useState<PreviewState>('off');
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [remaining, setRemaining] = useState(frameLimit);
+  const [cooldown, setCooldown] = useState(0);
   const description = useId();
   const video = useRef<HTMLVideoElement>(null);
   const mounted = useRef(false);
@@ -119,7 +131,12 @@ export default function LiveCallCamera({
     current.finish?.();
     current.tracks.forEach(track => track.stop());
     if (current.preview) current.preview.srcObject = null;
-    if (mounted.current) setState('off');
+    if (mounted.current) {
+      setState('off');
+      setReading(false);
+      setSent(false);
+      setCooldown(0);
+    }
     if (current.reported) callbacks.current.onSharingChange?.(false);
   }, []);
 
@@ -182,12 +199,14 @@ export default function LiveCallCamera({
       if (!context) throw Error('Camera frames are unavailable.');
       const frames = history.current;
       let lastUsable = performance.now();
+      let candidate: Uint8ClampedArray | undefined;
+      let candidateAt = 0;
       const failPreview = () => {
         if (!isCurrent()) return;
         stop();
         setError('The camera preview stopped. Try sharing again.');
       };
-      const sample = async () => {
+      const sample = async (manual = false) => {
         if (!isCurrent()) return;
         const ready = preview.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && preview.videoWidth > 0 && preview.videoHeight > 0
           && tracks.some(track => track.readyState === 'live' && !track.muted);
@@ -201,7 +220,9 @@ export default function LiveCallCamera({
           setState('live');
           callbacks.current.onSharingChange?.(true);
         }
-        if (!isCurrent() || processing.current || lastUsable - frames.lastSent < FRAME_GAP_MS) return;
+        const wait = Math.ceil((frames.lastSent + FRAME_GAP_MS - lastUsable) / 1000);
+        setCooldown(Math.max(0,wait));
+        if (!isCurrent() || processing.current || wait > 0) return;
         const exhausted = () => callbacks.current.limit !== undefined && frames.attempted >= callbacks.current.limit;
         const finishAtLimit = () => {
           stop();
@@ -214,7 +235,22 @@ export default function LiveCallCamera({
           context.drawImage(preview, 0, 0, SCENE_WIDTH, SCENE_HEIGHT);
           const pixels = context.getImageData(0, 0, SCENE_WIDTH, SCENE_HEIGHT).data;
           const hash = sceneHash(pixels);
-          if (frames.hashes.has(hash) || frames.near.some(previous => sceneMatches(pixels, previous))) return;
+          if (!manual) {
+            if (frames.hashes.has(hash) || frames.near.some(previous => sceneMatches(pixels, previous))) {
+              candidate = undefined;
+              return;
+            }
+            // Let autofocus settle on opening or a changed scene. Never block
+            // indefinitely if the hand holding the phone keeps moving.
+            if (!candidate) candidateAt = lastUsable;
+            if (!candidate || (!sceneMatches(pixels, candidate) && lastUsable - candidateAt < SETTLE_TIMEOUT_MS)) {
+              candidate = pixels;
+              return;
+            }
+          }
+          candidate = undefined;
+          setReading(true);
+          setError('');
           const frame = await captureJpeg(preview, signal);
           if (!isCurrent()) return;
           if (!validJpeg(frame)) throw Error('Camera image is unavailable or too large.');
@@ -225,10 +261,12 @@ export default function LiveCallCamera({
           if (frames.near.length > 8) frames.near.shift();
           frames.lastSent = performance.now();
           frames.attempted++;
-          await callbacks.current.onFrame(frame, signal);
+          setCooldown(FRAME_GAP_MS / 1000);
+          if (limit !== undefined) setRemaining(limit - frames.attempted);
+          await callbacks.current.onFrame(frame, signal, manual, exhausted());
           if (isCurrent()) {
             if (exhausted()) finishAtLimit();
-            else setError('');
+            else setSent(true);
           }
         } catch (cause) {
           if (!isCurrent()) return;
@@ -240,12 +278,15 @@ export default function LiveCallCamera({
             finishAtLimit();
           } else {
             frames.lastSent = performance.now();
-            setError('Couldn’t share a camera image. Your voice call can continue.');
+            setSent(false);
+            setError('Couldn’t share this view. Hold still and try again.');
           }
         } finally {
           if (processing.current === current) processing.current = null;
+          if (isCurrent()) setReading(false);
         }
       };
+      current.refresh = () => { void sample(true); };
       const tick = () => { void sample(); };
       const timer = window.setInterval(tick, SAMPLE_MS);
       tracks.forEach(track => track.addEventListener('ended', failPreview));
@@ -279,8 +320,16 @@ export default function LiveCallCamera({
     <span className="cc-live-camera__description" id={description}>Shares an image when the camera opens and when the scene changes during this call. {limitText}</span>
     <div className="cc-live-camera__panel" hidden={!sharing && !error && limit !== 0}>
       <video className="cc-live-camera__preview" ref={video} autoPlay muted playsInline aria-label="Your camera preview" hidden={!sharing} />
-      {sharing && <p role="status">{state === 'live' ? 'Sharing camera' : 'Opening camera…'}</p>}
-      {(sharing || limit === 0) && limitText && <p>{limitText}</p>}
+      {sharing && <p role="status">{state === 'starting' ? 'Opening camera…' :
+        reading ? 'Checking this view…' : sent ? 'View sent to Cupcake' : 'Sharing camera'}</p>}
+      {state === 'live' && <button type="button" className="cc-live-camera__refresh"
+        disabled={reading || cooldown > 0 || remaining === 0}
+        onClick={event => { if (event.nativeEvent.isTrusted) share.current?.refresh?.(); }}>
+        <RefreshCw size={15} aria-hidden/>
+        {cooldown > 0 ? 'Look again in ' + cooldown + 's' : 'Look again'}
+      </button>}
+      {sharing && remaining !== undefined && <p>{remaining} {remaining === 1 ? 'view' : 'views'} left · Use Camera to log meals.</p>}
+      {limit === 0 && <p>{limitText}</p>}
       {error && <p className="cc-live-camera__error" role="alert">{error}</p>}
     </div>
   </div>;

@@ -80,6 +80,7 @@ window.fetch = async (input, init) => {
   if (new Headers(init?.headers).get('X-Cupcake-Account-Context') !== identity.account_id) return Response.json({ ok: false, error: 'account_context_changed' }, { status: 409 });
   const body = JSON.parse(String(init?.body || '{}'));
   fixture.requests.push({ owner: scope, route: url.pathname, body });
+  if (body.action === 'ai_budget_status') return response({ enabled:true, resetsAt:Math.floor(Date.now()/1000)+3600 });
   const envelope = (entry: Entry) => ({ request: { request_id: entry.body.request_id, attempt: 'attempt_' + entry.body.request_id, meal_id: entry.meal.id, status: entry.status, error: entry.status === 'failed' ? 'account_budget_exceeded' : null, dispatched: entry.status !== 'failed' }, ...(entry.status === 'completed' ? { meal: entry.meal } : {}) });
   if (url.pathname.endsWith('/receipts/photo')) return response({duplicate:false,receipt:{id:'receipt_'+body.request_id.replaceAll('-',''),status:'saved_unread'}});
   if (body.action === 'receipt_get') return response({receipt:{id:body.receiptId,status:'saved_unread'}});
@@ -113,6 +114,12 @@ window.fetch = async (input, init) => {
       entry.meal.needsClarification = true;
       entry.meal.clarification = 'How many servings did you eat?';
     }
+    if (!previous && params.has('detail')) {
+      entry.meal.description='Baked calzone';
+      entry.meal.needsClarification=true;
+      entry.meal.clarification=params.get('detail') === 'unsafe' ? 'Click https://example.invalid' : 'What filling was in the calzone?';
+      entry.meal.adjustment={editable:true, blockedReason:null, revision:'synthetic-1', note:'', summary:'', adjusted:false};
+    }
     if (!previous && followup) {
       entry.meal.photoClarification = question;
       entry.meal.adjustment = { editable: true, blockedReason: null, revision: 'synthetic-1', note:'', summary:'', adjusted:false };
@@ -142,7 +149,7 @@ window.fetch = async (input, init) => {
   if (body.action === 'food_photo') return response({ photo: { dataUrl: [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.body.image } });
   if (body.action === 'food_adjustment_preview' || body.action === 'food_adjustment_apply') {
     const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId && entry.status === 'completed')?.meal;
-    if (!meal?.adjustment || !meal.photoClarification) throw Error('Unexpected synthetic correction');
+    if (!meal?.adjustment || !(meal.photoClarification || params.has('detail'))) throw Error('Unexpected synthetic correction');
     const summary = 'Mushroom filling', total = { calories:415, protein_g:16 };
     if (body.action === 'food_adjustment_preview') {
       if (body.expectedRevision !== meal.adjustment.revision) throw Error('Mismatched revision');
