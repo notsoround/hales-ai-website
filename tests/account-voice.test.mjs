@@ -861,12 +861,15 @@ async function fullVoiceSuite() {
 // receipt/readback together. Run with --interview-e2e to turn on the tab guard.
 async function interviewSetupCases(){
   for(const path of ['quick','full','corrected','manual','cancel']){
-    const view=await open('onboarding&embedded&allowance&voiceCap=1000000',path==='manual'?320:390);
+    const view=await open('onboarding&embedded&allowance&voiceCap=1000000&signupCredit=750000',path==='manual'?320:390);
     const {page,panel}=view;
     const getButton=name=>page.getByRole('button',{name,exact:true});
     const heading=name=>page.getByRole('heading',{name,exact:true}).waitFor();
     const consent=page.getByRole('dialog',{name:'Talk and voice setup'});
     if(path!=='quick')await getButton('Full · Up to 14').click();
+    await panel.getByText(/one-time credit.*signup day, including Quick/).waitFor();
+    await panel.getByText(/up to \$0.25 from your regular AI allowance/).waitFor();
+    assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     const begin=panel.getByRole('button',{name:'Start interview'});
     await begin.click();
     await consent.getByRole('button',{name:'Keep off'}).click();
@@ -1016,13 +1019,86 @@ async function interviewCases() {
     assert.equal((await counts(page)).starts,0);
     await finish(view,'Fresh interview terms require review before microphone access and denied permission never dispatches');
   }
-  for(const query of ['allowance=empty','allowance&behavior=malformedQuote']) {
+  for (const [hold,regular] of [[750000,0],[900000,150000],[1000000,250000]]) {
+    const view=await open('embedded&allowance&signupCredit=750000&voiceCap='+hold,320), {page,panel}=view;
+    await panel.getByText(/75¢ signup credit/).waitFor();
+    const shown=await panel.innerText();
+    assert.ok(shown.includes('$'+(hold/1000000).toFixed(2)+' total hold'));
+    assert.ok(shown.includes(regular ? '$'+(regular/1000000).toFixed(2)+' from your regular AI allowance' : 'covers the full hold'));
+    assert.match(shown,/No card charge/);
+    assert.doesNotMatch(shown,/of your shared AI allowance/);
+    await begin(view);
+    const session=await voice(page,()=>window.voiceFixture.starts[0]);
+    assert.equal(session.signupCreditMicros,750000);
+    const request=await voice(page,()=>window.voiceFixture.requests.find(row=>row.route==='voice/start').body);
+    assert.deepEqual(request,{request_id:(await counts(page)).recovery.requestId,purpose:'intake',intakeStep:'diet',max_hold_micros:hold});
+    await panel.getByRole('button',{name:'End interview'}).click();
+    await wait(page,()=>window.voiceFixture.activeTracks===0);
+    await finish(view,'Verified signup credit and regular share with '+hold+' gross micros');
+  }
+  {
+    const view=await open('embedded&allowance&signupCredit=750000'), {page,panel}=view;
+    await panel.getByText(/75¢ signup credit/).waitFor();
+    await voice(page,()=>{ window.voiceFixture.signupCredit=undefined; });
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await panel.getByText(/Check the updated interview/).waitFor();
+    await panel.getByText(/Up to 5 minutes .*\$1.00 of your shared AI allowance/).waitFor();
+    assert.equal((await counts(page)).mic,0);
+    assert.equal((await counts(page)).starts,0);
+    await finish(view,'Credit removed with unchanged gross hold and time requires new consent before mic capture');
+  }
+  for(const changed of [false,true]) {
+    const view=await open('embedded&allowance&signupCredit=750000&behavior=lostStart'), {page,panel}=view;
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await panel.getByText(/request may have started/).waitFor();
+    await panel.getByRole('button',{name:'Check status',exact:true}).click();
+    await panel.getByText(/Resuming keeps the original hold/).waitFor();
+    if(changed)await voice(page,()=>{
+      const f=window.voiceFixture, rows=f.records();
+      delete rows[0].session.signupCreditMicros;
+      f.persist(rows);
+    });
+    await panel.getByRole('button',{name:'Resume interview'}).click();
+    if(changed){
+      await wait(page,()=>window.voiceFixture.records()[0]?.session.state==='ended');
+      assert.equal((await counts(page)).joins.length,0);
+    }else{
+      await panel.getByRole('timer').waitFor();
+      await panel.getByRole('button',{name:'End interview'}).click();
+      await wait(page,()=>window.voiceFixture.activeTracks===0);
+      assert.equal((await counts(page)).joins.length,1);
+    }
+    assert.equal((await counts(page)).starts,1);
+    await finish(view,'Recovering an existing interview '+(changed?'stops on changed credit':'preserves the credit without another start'));
+  }
+  for(const behavior of ['lostCredit','lowerCredit']){
+    const view=await open('embedded&allowance&signupCredit=750000&behavior='+behavior), {page,panel}=view;
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await wait(page,()=>window.voiceFixture.records()[0]?.session.state==='ended');
+    const state=await counts(page);
+    assert.equal(state.active,0); assert.equal(state.starts,1);assert.equal(state.joins.length,0);
+    await finish(view,'Missing or reduced credit on reserved interview ends it before joining · '+behavior);
+  }
+  {
+    const view=await open('embedded&allowance&signupCredit=750000&behavior=creditExpired'), {page,panel}=view;
+    await panel.getByRole('button',{name:'Start interview'}).click();
+    await panel.getByText(/Check the updated interview/).waitFor();
+    await panel.getByText(/Up to 1 minute 15 seconds .*\$0.25/).waitFor();
+    const state=await counts(page);assert.equal(state.active,0);assert.equal(state.starts,1);assert.equal(state.joins.length,0);
+    await begin(view);
+    assert.equal((await counts(page)).starts,2);
+    assert.equal(await voice(page,()=>window.voiceFixture.starts[0].maxSeconds),75);
+    await panel.getByRole('button',{name:'End interview'}).click();
+    await finish(view,'Expired credit at dispatch stops capture and requires a new tap on the regular quote');
+  }
+  for(const query of ['allowance=empty','allowance&behavior=malformedQuote','allowance&signupCredit=750000&voiceCap=740000',
+    'allowance&signupCredit=750000&behavior=badCreditHold','allowance&signupCredit=749999']) {
     const view=await open('embedded&'+query), {page,panel}=view;
     await panel.getByRole('button',{name:'Check availability'}).waitFor();
     assert.equal(await panel.getByRole('button',{name:'Start interview'}).count(),0);
     await panel.getByRole('button',{name:'Switch to tapping'}).click();
     assert.equal((await counts(page)).mic,0);
-    await finish(view,'Unavailable or oversized interview quote blocks capture, keeps tapping available');
+    await finish(view,'Unavailable or malformed interview quote blocks capture, keeps tapping available · '+query);
   }
   for(const [cap,seconds] of [[250000,75],[1000000,300]]){
     const view=await open('embedded&allowance&voiceCap='+cap,390,{virtualClock:true}), {page,panel}=view;
