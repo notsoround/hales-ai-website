@@ -366,6 +366,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [settingsOpenReq, setSettingsOpenReq] = useState(0);
   const [settingsCloseReq, setSettingsCloseReq] = useState(0);
   const [connectionsOpenReq, setConnectionsOpenReq] = useState(0);
+  const [accountOpenReq, setAccountOpenReq] = useState(0);
   const [deviceChoice, setDeviceChoice] = useState(() => ACCOUNT_SESSIONS && accountIdentity ? readDeviceChoice() : null);
   const [sharingOpenReq, setSharingOpenReq] = useState(0);
   const [sharingCloseReq, setSharingCloseReq] = useState(0);
@@ -424,8 +425,9 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [install, setInstall] = useState<InstallPrompt | null>(null);
   useBackClose(!!quickAction, () => setQuickAction(null));
   useScreenAwake(mediaBusy);
-  const openSettings = useCallback((section?: 'sharing' | 'connections') => {
+  const openSettings = useCallback((section?: 'sharing' | 'connections' | 'account') => {
     setSettingsOpenReq(n => n + 1);
+    if (section === 'account') setAccountOpenReq(n => n + 1);
     if (section === 'connections') setConnectionsOpenReq(n => n + 1);
     if (section === 'sharing') {
       setSharingMounted(true);
@@ -643,7 +645,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       {ACCOUNT_SESSIONS&&accountIdentity&&<PhoneContactSettings generation={sessionSnapshot().generation} closeRequest={sharingCloseReq}/>}
       <SettingsGroup title="Appearance"><AssistantAppearanceSettings {...appearance}/>{ACCOUNT_SESSIONS&&<AccountSchemeSettings choice={schemeChoice} onChange={setSchemeChoice}/>}{!ACCOUNT_SESSIONS&&<AccentHeatToggle heat={accentHeat} onChange={setAccentHeat}/>}</SettingsGroup>
       {ACCOUNT_SESSIONS&&accountIdentity&&<SettingsGroup id="settings-sharing" title="Sharing & Reports" openRequest={sharingOpenReq} closeRequest={sharingCloseReq} onToggle={open=>setSharingMounted(open)}>{sharingMounted&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>{setTab('feed');setSharingMounted(false);setSharingCloseReq(n=>n+1);setSettingsCloseReq(n=>n+1);}}/></SectionBoundary>}</SettingsGroup>}
-      {accountIdentity&&<><SettingsGroup title="Account & security">{ACCOUNT_SESSIONS&&<AiAllowanceBar/>}<AccountControls identity={accountIdentity} assistantName={assistantName} includePrivacy={false}/></SettingsGroup><SettingsGroup title="Download my data"><AccountSelfExport/></SettingsGroup><SettingsGroup title="Close account access" danger><AccountClosureControls identity={accountIdentity}/></SettingsGroup></>}
+      {accountIdentity&&<><SettingsGroup title="Account & security" openRequest={accountOpenReq}>{ACCOUNT_SESSIONS&&<AiAllowanceBar/>}<AccountControls identity={accountIdentity} assistantName={assistantName} includePrivacy={false}/></SettingsGroup><SettingsGroup title="Download my data"><AccountSelfExport/></SettingsGroup><SettingsGroup title="Close account access" danger><AccountClosureControls identity={accountIdentity}/></SettingsGroup></>}
       <SettingsGroup title="App & updates">{ACCOUNT_SESSIONS&&<p className="cc-muted cc-small cc-app-version">Version v{CUPCAKE_VERSION}</p>}<AppUpdateNotice busy={mediaBusy} part="check"/>{install&&<button type="button" className="cc-text-button" onClick={promptInstall}>Install Cupcake on this device ↗</button>}{!ACCOUNT_SESSIONS&&<p className="cc-muted cc-small">To keep Cupcake handy: browser menu → Install app / Add to Home screen.</p>}</SettingsGroup>
       {ACCOUNT_SESSIONS&&<SettingsGroup title="Connections" openRequest={connectionsOpenReq}><ConnectionsHub choice={deviceChoice||'auto'} onChoice={chooseDevice} openRequest={connectionsOpenReq} appleHealth={<AccountAppleHealth/>} iphoneInstall={<AccountInstallInstructions/>} canInstall={!!install} onInstall={promptInstall}/></SettingsGroup>}
       {ACCOUNT_SESSIONS&&accountIdentity&&<SettingsGroup title="Labs"><AccountLabsSettings/></SettingsGroup>}
@@ -675,7 +677,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
         onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}} coachingStyle={intake.profile?.status === 'complete' ? todayTone(intake.profile.answers) : null} onRecapSnapshot={setRecap} weighRequest={weighRequest} onWeighRequestHandled={clearWeighRequest}
         accountName={accountIdentity?.name||accountIdentity?.email} assistantName={assistantName} persona={appearance.persona} missedCallsCount={missedCallsCount} setTab={setTab} onTalk={openTalkFromTap} talkDisabled={talkDisabled} onOpenWeight={ACCOUNT_SESSIONS?openWeightHistory:undefined} setQuickAction={setQuickAction} openTalkAbout={openTalkAbout}/></SectionBoundary>}
       {access==='ready' && ACCOUNT_SESSIONS && screen==='clock' && <SectionBoundary label="Clock"><AccountTimeWorkspace onOpenFood={()=>setTab('snap')} onOpenSleep={day=>{setTab('fitness');setSleepDrill(day);}}/></SectionBoundary>}
-      {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace sleepDate={sleepDrill} onOpenWeight={openWeightHistory}/></SectionBoundary>}
+      {access==='ready'&&screen==='fitness'&&<SectionBoundary label="Fitness"><FitnessWorkspace sleepDate={sleepDrill} onOpenWeight={openWeightHistory} onOpenSettings={openSettings}/></SectionBoundary>}
       {access==='ready'&&!ACCOUNT_SESSIONS&&screen==='reports'&&accountIdentity&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>setTab('feed')}/></SectionBoundary>}
       {access==='ready'&&<AssistantShell onReceiptHost={setPanelReceiptHost} compactCallOpen={compactCall} turnBusy={turnBusy} onHome={ACCOUNT_SESSIONS ? goHome : undefined} historyView={historyView} open={assistantOpen} library={tab==='library'||historyView} mode={displayMode} onMode={openAssistantMode} talkDisabled={talkDisabled} onOpen={()=>{if(callBusy)setCompactCall(true);else openAssistantMode(activity.kind==='voice'?'voice':activity.kind==='record'?'record':assistantMode);}} onMinimize={()=>setTab(returnTab.current)} onLibrary={()=>setTab('library')} busy={mediaBusy} activity={activity} persona={appearance.persona} name={assistantName}
         coach={displayMode==='record' || interviewMode ? undefined : coach}
