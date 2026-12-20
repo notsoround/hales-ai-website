@@ -58,7 +58,7 @@ try {
       'Cupcake (AI assistant):\nAre you free for a moment?',
       'Matt (owner):\nYeah. I have a minute. What’s up?',
       'Cupcake (AI assistant):\nWhat did you do today?',
-      'Matt (owner):\nI did 17 jumping jacks. Let me think.',
+      'Matt (owner):\nI did 17 jumping jacks. I did 350 and 25 4 what did I do? Let me think.',
       'Cupcake (AI assistant):\nI heard 100 push ups and 17 jumping jacks. Is that correct?',
       'Matt (owner):\nActually, I took 1875 steps. On push ups, I did 18.',
       'Cupcake (AI assistant):\nI heard 1875 steps, 18 push ups, 0 sit ups and 17 jumping jacks. Right?',

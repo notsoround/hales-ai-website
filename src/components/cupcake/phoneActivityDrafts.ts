@@ -238,7 +238,7 @@ function correctedOwnerSets(groups: Speech[]) {
       if (/^(?:(?:oh,? )?(?:yes|yeah|yep|okay|ok|i did)|hi|hello|hold on(?: a (?:second|moment))?|let me think)$/.test(line)) continue;
       if (!claims.length && /^(?:i(?:'ve)? (?:got|have) a (?:minute|moment)|what(?:'s| is) (?:up|going on)\?)$/.test(line)) continue;
       // A self-interruption with no unit is not evidence for any set.
-      if (/^(?:i did (?:\d{1,4}(?: and \d{1,4})? )?)?what did (?:i do|you ask me(?: again)?)\?$/.test(line)) continue;
+      if (/^(?:i did (?:\d{1,4}(?: (?:and )?\d{1,4}){0,2} )?)?what did (?:i do|you ask me(?: again)?)\?$/.test(line)) continue;
       const clause = line.replace(/^(?:(?:well|actually|and then|and|also|then|so),? ){1,3}/, '')
         .replace(/^(?:on|for) (push[ -]?ups?|sit[ -]?ups?|jumping jacks?),? i (?:also )?did ([1-9]\d{0,3})$/, 'i did $2 $1')
         .replace(/^the rest is (?:right|correct),? but /, 'i did ')

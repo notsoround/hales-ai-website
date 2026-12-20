@@ -239,7 +239,8 @@ assert.equal(asSpoken.length,3);
 const correctedExpected = [{...asSpoken[0],steps:{...aligned[0].steps,count:null}},...asSpoken.slice(1)];
 assert.deepEqual(await drafts(call(corrected)),correctedExpected);
 assert.deepEqual(await drafts(call([[bot,'Hi, are you free?'],'Yeah. I got a minute. What’s up?',
-  ...corrected.slice(0,-1),[bot,'I’ll check after the call. Look in Fitness. What else is on your mind, friend?']])),correctedExpected);
+  corrected[0], corrected[1].replace('34 and 25', '350 and 25 4'), ...corrected.slice(2,-1),
+  [bot,'I’ll check after the call. Look in Fitness. What else is on your mind, friend?']])),correctedExpected);
 assert.deepEqual(await drafts(call(corrected,{handledSteps:true})),asSpoken);
 assert.deepEqual(await drafts(call(corrected,saved)),asSpoken.slice(1));
 assert.deepEqual(await drafts(call(corrected,pair)),[asSpoken[2]]);
@@ -260,6 +261,7 @@ for (const lines of [
   corrected.slice(0,7), change(7,'Yes, except the push ups.'), change(7,'Maybe.'), change(7,'No.'),
   [...corrected,'Wait.'], [...corrected,'Actually, 12.'], [...corrected,"Don't log them."],
   change(1,'I did 19 jumping jacks. I did 17 jumping jacks.'), change(1,'I did 17 jumping jacks yesterday.'),
+  change(1,'I did 17 jumping jacks. I did 350 and 25 4 situps what did I do?'),
   change(1,'I did 17 jumping jacks?'), change(1,'I did 17 jumping jacks. I did 11 push-ups.'),
   change(1,'He did 17 jumping jacks.'), change(1,'I did 17 jumping jacks. 22.'),
   change(1,"I didn't do 17 jumping jacks."), change(1,'I did 17 or 18 jumping jacks.'),
