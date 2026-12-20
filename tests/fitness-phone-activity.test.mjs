@@ -44,12 +44,22 @@ try {
       provenance:{occurredAt,sourceVersion,sourceObjectId,sourceSystem:'vapi-call-memory',
         channel:'vapi-phone',eventType:'phone.call_memory.finalized.v3',attribution:{participantIdentity:'owner'}}};
     const text = "Synthetic.\n\nOrdered provider speech turns:\n\nMatt (owner):\nI've done 14 more push ups. I've done about 25 more sit ups. And I've walked about 2100 more steps.\n\nCupcake (AI assistant):\nI heard 2100 extra steps, 14 more push ups, and 25 more sit ups. Is that right?\n\nMatt (owner):\nYes. That's correct.\n\nAI/provider summary (interpretation, separate from original):\nSynthetic.";
+    const mixed = [
+      'Synthetic.\n\nOrdered provider speech turns:',
+      'Matt (owner):\nI did 12 push ups and I did 19 sit ups. How many steps? 4500. 450 and',
+      'Cupcake (AI assistant):\nLet me check.',
+      'Matt (owner):\nsteps. I did 8 jumping jacks.',
+      'Cupcake (AI assistant):\nAs of 10:46 AM, I see 323 steps. Should I log 450 extra steps on top of that? Plus 12 push ups, 19 sit ups, and 8 jumping jacks?',
+      'Matt (owner):\nYes, please.',
+      'AI/provider summary (interpretation, separate from original):\nSynthetic.',
+    ].join('\n\n');
     window.fixture = 'empty';
     window.writes = [];
     window.syntheticReceiptNavigation = (owner,body) => {
       if (owner !== 'acc_synthetic_a') return;
       const partial = window.fixture === 'partial';
-      const phoneActivity = {version:1,status:partial?'review':window.fixture};
+      const conflict = window.fixture === 'conflict';
+      const phoneActivity = {version:1,status:partial || conflict?'review':window.fixture};
       if (body.action==='steps_list') return {entries:[{date:'2026-03-18',count:323,source:'galaxy_a55'}]};
       if (body.action==='exercise_list') return {entries:[{id:'exe_'+'d'.repeat(24),performedAt:'2026-03-18T14:51:00Z',
         description:window.fixture==='empty'?'Workout':'Workout refreshed',items:[{activity:'squats',sets:3,reps:8}],kcal:0,minutes:0,basis:'quick-log-unestimated'},
@@ -57,7 +67,7 @@ try {
           kcal:0,minutes:0,basis:'quick-log-unestimated'}]:[])]};
       if (body.action==='list' && body.sourceFilter==='phone-calls') return {browseTotal:1,
         documents:window.fixture==='failed'?null:window.fixture==='empty'?[]:[{...call,phoneActivity}]};
-      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text,isCurrentSourceVersion:true,sourceState:'current'}};
+      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text:conflict ? mixed : text,isCurrentSourceVersion:true,sourceState:'current'}};
       if (body.action==='clock_steps_get') return partial
         ? {day:body.day,steps:2423,deviceSteps:323,revision:1,requestId:stepId,source:'owner-reported'} : {day:body.day,steps:323,deviceSteps:323,revision:0,requestId:null,source:'device'};
       if (/^(?:exercise_log|clock_steps_add|clock_steps_save|quick_chat_begin|voice_session_start)$/.test(body.action)) window.writes.push(body);
@@ -94,9 +104,26 @@ try {
   await set('review'); await refresh.click();
   await review.getByText(/2,100 steps/).waitFor();
   await review.click();
-  const recap=page.getByRole('region',{name:'From this call'});
+  const recap=page.getByRole('region',{name:'From this call',exact:true});
   await recap.getByRole('button',{name:'Save 25 situps'}).waitFor();
   assert.deepEqual(await recap.locator('input').evaluateAll(inputs=>inputs.map(i=>i.value)),['2100','14','25']);
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.goBack();
+  await review.waitFor();
+  await set('conflict'); await refresh.click();
+  await review.getByText(/Check step count · 12 push-ups · 19 sit-ups · 8 jumping jacks/).waitFor();
+  assert.doesNotMatch(await review.innerText(),/450|4,500|323/);
+  await review.click();
+  await recap.getByRole('button',{name:'Save 8 jumping jacks'}).waitFor();
+  assert.deepEqual(await recap.locator('input').evaluateAll(inputs=>inputs.map(i=>i.value)),['','12','19','8']);
+  const extra = recap.getByRole('button',{name:/Add extra steps/});
+  const replace = recap.getByRole('button',{name:/Set daily total/});
+  await extra.waitFor();
+  assert.ok(await extra.isDisabled() && await replace.isDisabled());
+  assert.ok(await recap.evaluate(e=>e.clientWidth+1>=e.scrollWidth));
+  await recap.getByRole('textbox',{name:'Steps',exact:true}).fill('451');
+  assert.ok(await extra.isEnabled() && await replace.isEnabled());
+  assert.match(await extra.innerText(),/New total 774/);
   assert.deepEqual(await page.evaluate(()=>window.writes),[]);
   await page.goBack();
   await review.waitFor();

@@ -42,7 +42,8 @@ type SavedSet = {id:string; activity:string; reps:number};
 const repActivities = ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'];
 export type ActivityReview = {
   day: string;
-  steps?: { count: number; requestId: string };
+  // A phone transcript can support the workout but leave its step count unresolved.
+  steps?: { count: number | null; requestId: string };
   exercise?: { activity: string; reps: number; requestId: string; performedAt: string };
   handledExercise?: true;
 };

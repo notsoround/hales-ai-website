@@ -52,7 +52,7 @@ async function recentCalls(day: string, start: number, end: number, generation: 
         reading ??= accountData<StepReading>({action:'clock_steps_get',day},signal);
         const row = await reading;
         if (!validStepReading(row,day)) throw Error('Missing step reading');
-        if (row.requestId !== steps.requestId) pending.push(count(steps.count,'steps'));
+        if (row.requestId !== steps.requestId) pending.push(steps.count === null ? 'Check step count' : count(steps.count,'steps'));
       }
       if (exercise) {
         const rows = await workouts;

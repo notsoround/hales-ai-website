@@ -51,7 +51,7 @@ type Check = (requestId: string) => Promise<void>;
 function ReviewSteps({ proposal, day, beforeSave }: { beforeSave?: Check; proposal: NonNullable<ActivityReview['steps']>; day: string }) {
   const {entry, refresh} = useStepReading(day);
   const {busy, failed, receipt, save, clearFailure} = useActivitySave();
-  const [value, setValue] = useState(String(proposal.count));
+  const [value, setValue] = useState(proposal.count === null ? '' : String(proposal.count));
   const steps = whole(value, 100000);
   const projected = (entry?.steps ?? 0) + steps;
   if (receipt) return <p role="status">{receipt}</p>;
@@ -77,11 +77,12 @@ function ReviewSteps({ proposal, day, beforeSave }: { beforeSave?: Check; propos
     });
   }
   return <section aria-label="Review steps">
+    {proposal.count === null && <p>We heard different step counts. Enter a count to update your steps. You can skip this field.</p>}
     <label>{beforeSave ? 'Steps' : 'Steps from your call'}
       <input type="text" inputMode="numeric" autoComplete="off" disabled={busy} value={value}
-        aria-invalid={!steps} onChange={event => setValue(event.target.value)} />
+        aria-invalid={!!value && !steps} onChange={event => setValue(event.target.value)} />
     </label>
-    {!steps && <p role="alert">Enter 1 to 100,000 whole steps.</p>}
+    {value && !steps && <p role="alert">Enter 1 to 100,000 whole steps.</p>}
     {entry === undefined && <p role="status">Checking your step count…</p>}
     {entry && <>
       <p>{entry.steps == null ? 'No recorded total yet.' : 'Recorded so far · ' + format(entry.steps) + ' steps'}</p>

@@ -155,3 +155,41 @@ for (const lines of [
   ['I did 13 push ups.',[bot,'Okay.'], ...confirmed],
 ]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
 console.log('phone-activity-drafts: confirmed estimates, matching readback, corrections and handled sets passed');
+
+// A step restart can straddle a tool filler. Leave the field empty, even
+// after assent. All three sets must come directly from the owner as well.
+const mixed = [
+  [bot,'How many steps and exercises did you complete?'],
+  'I did 12 push ups I did 19 sit ups. How many steps? 4? 4500.',
+  '450 and', [bot,'Give me a moment.'], 'steps. I also did 8 jumping jacks.',
+];
+const offer = 'As of a few minutes ago I see 321 steps. Should I log 450 extra steps on top of that? Plus 12 push ups, 19 sit ups, and 8 jumping jacks?';
+const complete = [...mixed,[bot,offer],'Yes. Yes, please.',[bot,'I will check that after the call.'],
+  'I said yes, please.',[bot,'Thanks.'],'Alright. Thanks.'];
+const conflict = await drafts(call(complete));
+const aligned = await drafts(call(['I did 450 extra steps, 12 push ups, 19 sit ups and 8 jumping jacks.']));
+assert.equal(aligned.length,3);
+assert.deepEqual(conflict,[{...aligned[0],steps:{...aligned[0].steps,count:null}},...aligned.slice(1)]);
+assert.deepEqual(await drafts(call(complete)),conflict);
+assert.deepEqual(await drafts(call(complete,pair)),[aligned[2]]);
+assert.deepEqual(await drafts(call(complete,{handledSteps:true,handledExercise:true})),[]);
+assert.deepEqual(await drafts(call(complete,{handledSteps:true,handledExercise:true,exerciseDeleted:true})),[]);
+assert.deepEqual(await drafts(call(complete,{status:'checking'})),[]);
+for (const lines of [
+  mixed, [...mixed,[bot,offer]], [...mixed,[bot,offer],'No.'], [...mixed,[bot,offer],'Yes, wait.'],
+  [...mixed,[bot,offer],[bot,'What did you say?'],'Yes.'], [...mixed,[bot,offer],'Sure, except for the steps.'],
+  [...mixed,[bot,offer],'Yes.',[bot,'Thanks.'],'No, wrong number.'],
+  [...complete,'I meant a different amount.'], [...complete,'Never mind.'], [...complete,'Do not save.'],
+  [...mixed,[bot,offer.replace('450 extra','321 extra')],'Yes.'],
+  [...mixed,[bot,offer.replace('12 push','17 push')],'Yes.'],
+  [...mixed,[bot,offer.replace('8 jumping jacks','8 lunges')],'Yes.'],
+  [...mixed,[bot,offer.replace(', and 8 jumping jacks','')],'Yes.'],
+  [...mixed.slice(0,-1),'steps.',[bot,offer],'Yes.'],
+  [...mixed.slice(0,-1),'steps. I did not do 8 jumping jacks.',[bot,offer],'Yes.'],
+  [...mixed.slice(0,-1),'steps. I did 8 jumping jacks yesterday.',[bot,offer],'Yes.'],
+  [...mixed.slice(0,-1),'steps. I did 8 jumping jacks. I did 5 jumping jacks.',[bot,offer],'Yes.'],
+  [...mixed.slice(0,-1),'steps. Maybe I did 8 jumping jacks.',[bot,offer],'Yes.'],
+  [...mixed.slice(0,-1),'steps. She said I did 8 jumping jacks.',[bot,offer],'Yes.'],
+  [...mixed.slice(0,-1),'steps. I did 8 jumping jacks last week.',[bot,offer],'Yes.'],
+]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
+console.log('phone-activity-drafts: conflicting step fragments, explicit assent, independent sets and suppression passed');
