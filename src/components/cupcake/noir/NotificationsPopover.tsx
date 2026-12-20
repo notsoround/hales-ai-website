@@ -1,3 +1,4 @@
+import { usePopupViewport } from '../usePopupViewport';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, ChevronRight, Mic, PhoneCall, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
@@ -433,6 +434,7 @@ export function NotificationsPopover({
   const [seenFingerprint, setSeenFingerprint] = useState<string>(() => readSeenFingerprint());
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  usePopupViewport(panelRef, open);
   const mountedRef = useRef(true);
   const ownerGeneration = useRef(sessionSnapshot().generation);
   const openRef = useRef(false);

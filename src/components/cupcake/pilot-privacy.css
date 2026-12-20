@@ -19,3 +19,13 @@
 .cc-privacy-sheet p { margin: 0; padding: .65rem; text-align: center; font-size: .85rem; overflow-wrap: anywhere; }
 .cc-privacy-actions button:focus-visible, .cc-app button.cc-privacy-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 @media (prefers-color-scheme: dark) { .cc-privacy-sheet { background: #101715; color: #f4faf8; } }
+.cc-privacy-sheet[open] {
+  position: fixed;
+  inset: calc(var(--popup-top, 0px) + var(--popup-height, 100dvh) / 2) auto auto calc(var(--popup-left, 0px) + var(--popup-width, 100vw) / 2);
+  transform: translate(-50%, -50%);
+  margin: 0;
+  width: min(44rem, calc(var(--popup-width, 100vw) - 1rem));
+  height: min(54rem, calc(var(--popup-height, 100dvh) * .9));
+  overflow: auto;
+  overscroll-behavior: contain;
+}

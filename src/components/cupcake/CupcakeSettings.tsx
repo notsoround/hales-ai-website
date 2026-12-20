@@ -1,3 +1,4 @@
+import { usePopupViewport } from './usePopupViewport';
 import { aiSharing } from './accountMode';
 import { AccountAiControls } from './AccountAiControls';
 import { sessionSnapshot } from './accountSession';
@@ -83,6 +84,7 @@ export default function CupcakeSettings({
   const owner = DELETION_ENABLED && menuTriggerId ? sessionSnapshot().identity?.account_id : undefined;
   const root = useRef<HTMLDetailsElement>(null), panel = useRef<HTMLDivElement>(null), trigger = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
+  usePopupViewport(panel, open);
   const [openDeletion, setOpenDeletion] = useState(false);
   const [deletionRequest, setDeletionRequest] = useState(0);
   useEffect(() => {
