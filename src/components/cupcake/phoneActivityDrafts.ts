@@ -48,7 +48,8 @@ function ownerSpeech(text: string): string[] {
 // Validate the ENTIRE count before using the existing spoken-number parser.
 // The provider sometimes splits "one thousand four hundred" as "thousand 400".
 function quantity(words: string): number {
-  const value = words.replace(/^(?:another|extra|an additional) /, '').replace(/ (?:extra|more|additional)$/, '');
+  const value = words.replace(/^(?:another|extra|an additional) /, '')
+    .replace(/ (?:extra|more|additional)$/, '').replace(/^a hundred$/, 'one hundred');
   if (/^(?:[1-9]\d{0,5}|[1-9]\d{0,2},\d{3})$/.test(value)) return Number(value.replace(',', ''));
   const mixed = /^(?:(a|one|[1-9]\d?) )?thousand (?:and )?([1-9]\d{0,2})$/.exec(value);
   if (mixed) return (Number(mixed[1]) || 1) * 1000 + Number(mixed[2]);
@@ -59,20 +60,33 @@ function quantity(words: string): number {
 
 // Hold the recap on a correction, even when it follows a separate readback.
 // General feedback ("why are you not tracking ...?") is not a retraction.
-const retract = /\b(?:i (?:did not|didn't|didnt|haven't|never did|meant)|do not (?:add|record|log|count|track)|don't (?:add|record|log|count|track)|i mean|correction|mistake|wrong|instead|make (?:that|it)|cancel|forget that|ignore that|scratch|delete|undo|remove|take (?:that|it) back|never mind)\b|^no\b/;
+const retract = /\b(?:i (?:did not|didn't|didnt|haven't|never did|meant)|(?:do not|don't) (?:add|record|log|count|track|save)|i mean|correction|mistake|wrong|instead|make (?:that|it)|cancel|forget that|ignore that|scratch|delete|undo|remove|take (?:that|it) back|never mind)\b|^no\b/;
 const reject = /\b(?:no|never|not|if|maybe|about|roughly|almost|actually|yesterday|tomorrow|last night|pretend|example|suppose|hypothetical|goal|plan|would|could|should|might)\b|["“”`]/;
 const lead = /^(?:i(?:'ve| have)? (?:just |also |already )?(?:did|done|completed|finished|walked|took|taken|got) ){1,3}/;
 const tail = /^(?:too|today|just now|this morning|as well)?$/;
+// A speaker may restart mid-number before saying the unit. Keep only an
+// explicit, longer completion of that exact prefix in the same owner group.
+// A second labelled amount, another speaker or a conflict still blocks review.
+function completedStepPrefix(text: string) {
+  const restart = /\b(i(?:'ve| have)? (?:done|did|walked|taken|took) )(extra steps\. i(?:'ve| have)? (?:done|did|walked|taken|took) )?([1-9]\d{0,4}),? sorry[.,]? ([1-9]\d{0,5}|[1-9]\d{0,2},\d{3}) (extra |more |additional )?steps\b/g;
+  return text.replace(restart, (original, verb, intro, prefix, digits, kind) => {
+    const final = digits.replace(',', '');
+    if (final.length <= prefix.length || !final.startsWith(prefix)) return original;
+    return verb + final + (kind || intro ? ' extra steps' : ' steps');
+  });
+}
+
 function reports(groups: string[]) {
   const counts = new Map<string, number>();
   for (const group of groups) {
-    const text = group.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
+    const text = completedStepPrefix(group.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' '));
     for (const part of text.match(/[^.!?]+[.!?]?/g) || []) {
       const sentence = part.trim();
       if (retract.test(sentence)) return;
       const units = [...sentence.matchAll(movement)];
       if (!units.length) {
-        if (counts.size && /^(?:actually[, ]+|sorry[, ]+|it was |that was |just )?(?:\d[\d,]*)(?:[.!]|$)/.test(sentence)) return;
+        if (counts.size && /^(?:sorry\b|(?:it|that)(?: was|'s) (?:yesterday|last night)\b)/.test(sentence)) return;
+        if (counts.size && /^(?:actually[, ]+|it was |that was |just )?(?:\d[\d,]*)(?:[.!]|$)/.test(sentence)) return;
         continue;
       }
       if (sentence.endsWith('?') && !/\d/.test(sentence) && /^(?:why|what|how|where|when)\b/.test(sentence)) continue;
