@@ -39,14 +39,14 @@ export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
 // Use the structured speaker order from the V3 projection, never the free-form
 // transcript, model recap, quoted prompt or commitments. Join ASR fragments
 // only across consecutive owner turns. Unrecognized speaker boundaries fail closed.
-function ownerSpeech(text: string): string[] {
-  const groups: string[] = [];
-  let adjacent = false;
+type Speech = { owner: boolean; text: string };
+function speechGroups(text: string): Speech[] {
+  const groups: Speech[] = [];
   for (const turn of phoneProviderTurns(text) || []) {
-    if (!turn.owner) { adjacent = false; continue; }
-    if (adjacent) groups[groups.length - 1] += ' ' + turn.text;
-    else groups.push(turn.text);
-    adjacent = true;
+    const last = groups[groups.length - 1];
+    const line = turn.text.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
+    if (last?.owner === turn.owner) last.text += ' ' + line;
+    else groups.push({owner:turn.owner, text:line});
   }
   return groups;
 }
@@ -85,7 +85,7 @@ function completedStepPrefix(text: string) {
 function reports(groups: string[]) {
   const counts = new Map<string, number>();
   for (const group of groups) {
-    const text = completedStepPrefix(group.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' '));
+    const text = completedStepPrefix(group);
     for (const part of text.match(/[^.!?]+[.!?]?/g) || []) {
       const sentence = part.trim();
       if (retract.test(sentence)) return;
@@ -116,6 +116,47 @@ function reports(groups: string[]) {
   return counts;
 }
 
+// Estimates require an uninterrupted caller report, exact question and assent.
+// Consume each clause in full. The assistant may reorder the three quantities
+// but cannot supply a missing count, turn a total into an increment or add a set.
+function estimateCounts(line: string, owner: boolean) {
+  const counts = new Map<string, number>();
+  let start = 0;
+  for (const unit of line.matchAll(movement)) {
+    const activity = activityName(unit[0]);
+    if (!['steps','pushups','situps'].includes(activity) || counts.has(activity)) return;
+    let clause = line.slice(start,unit.index).trim();
+    if (start) clause = clause.replace(/^[.,!]?\s*(?:and )?/, '');
+    if (owner) {
+      if (!start && !lead.test(clause)) return;
+      clause = clause.replace(lead, '');
+    }
+    if (activity === 'steps' && !/ (?:extra|more|additional)$/.test(clause)) return;
+    const count = quantity(owner ? clause.replace(/^(?:about|roughly|around|approximately) /, '') : clause);
+    if (!positive(count,activity === 'steps' ? 100000 : 1000)) return;
+    counts.set(activity,count);
+    start = unit.index! + unit[0].length;
+  }
+  if (counts.size === 3 && /^[.!]?$/.test(line.slice(start))) return counts;
+}
+
+function confirmedEstimates(groups: Speech[]) {
+  const index = groups.findIndex(g => g.owner && /\b(?:about|roughly|around|approximately)\b/.test(g.text));
+  if (index < 0 || groups.slice(0,index).some(g => retract.test(g.text) ||
+      /\d|\b(?:total|goal|pretend|example|if|not|never|yesterday|tomorrow|tracked|already|device)\b/.test(g.text)
+      || (g.owner && g.text.match(movement)))) return;
+  const question = groups[index+1]?.text.match(/^(?:i heard |so |you did )?(.+?)[.,]? (?:is that (?:right|correct)|did i get that right|correct|right)\?$/);
+  const answer = groups[index+2]?.text;
+  if (!question || !answer || !/^(?:(?:yes|yeah|yep|correct|that's (?:right|correct))(?:[.,! ]+|$)){1,3}$/.test(answer)) return;
+  for (const turn of groups.slice(index+3)) {
+    if (/^(?:hi|hello|thanks|thank you|bye|goodbye|talk soon)[.!?]*$/.test(turn.text)) continue;
+    if (turn.owner || !/^(?:got it[,.! ]+(?:babe[.! ]+)?)?(?:i will|i'll) check (?:both|that|those|them|all three) after the call[.! ]+(?:(?:you )?can check fitness then[.! ]+)?(?:talk soon[.!]*)?$/.test(turn.text)) return;
+  }
+  const spoken = estimateCounts(groups[index].text,true);
+  const heard = estimateCounts(question[1],false);
+  if (spoken && heard && [...spoken].every(([name,n]) => heard.get(name) === n)) return spoken;
+}
+
 /** Editable previews only. No fetch, storage, provider call or write. The signed-in
  * review card checks ledger revision and replay on the owner's individual tap. */
 export async function phoneActivityDrafts(call: Conversation): Promise<ActivityReview[]> {
@@ -125,7 +166,8 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
   const at = Date.parse(p.occurredAt);
   if (!Number.isFinite(at) || at > Date.now()) return [];
   const day = nutritionDay(p.occurredAt), performedAt = new Date(at).toISOString();
-  const counts = reports(ownerSpeech(call.text || call.transcript || ''));
+  const groups = speechGroups(call.text || call.transcript || '');
+  const counts = reports(groups.filter(g => g.owner).map(g => g.text)) ?? confirmedEstimates(groups);
   if (!counts?.size) return [];
   const reviews: ActivityReview[] = [];
   // A corrected quantity, a repeated line and a reopened recap must all keep
