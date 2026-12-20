@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Check, Clock3, ShieldCheck } from 'lucide-react';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { SettingsGroup } from './CupcakeSettings';
+import { PhoneProof } from './PhoneProof';
 import './phone-contact.css';
 
 const VERSION = 'cupcake-phone-v1';
@@ -134,6 +135,9 @@ export function PhoneContact({generation}:{generation:number}) {
           </div>
         </div>
         {contact.approved ? <>
+          {!writing && !contact.verifiedAt && session.generation===generation && session.identity &&
+            <PhoneProof key={generation+':'+contact.revision} generation={generation} revision={contact.revision}
+              maskedPhone={contact.maskedPhone!} reload={()=>{setContact(null);setRefresh(n=>n+1);}}/>}
           {!contact.verifiedAt && session.generation===generation && session.identity && <details>
             <summary>Private verification details</summary>
             <p>Share these only with your pilot coordinator during a direct ownership check.</p>
