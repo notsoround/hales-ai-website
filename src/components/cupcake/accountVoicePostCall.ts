@@ -39,7 +39,8 @@ export function callStepMessage(s?: CallSteps) {
 }
 
 type SavedSet = {id:string; activity:string; reps:number};
-const repActivities = ['pushups','pullups','situps','squats','lunges','burpees','jumping jacks'];
+// Keep the same display order as the verified phone workout receipt.
+export const repActivities: readonly string[] = ['pushups','situps','jumping jacks','pullups','squats','lunges','burpees'];
 export type ActivityReview = {
   day: string;
   // A phone transcript can support the workout but leave its step count unresolved.
@@ -88,7 +89,7 @@ function readCallExercise(value:unknown): CallExercise | undefined {
   if (value.state!=='saved' || !first) return;
   const additional:SavedSet[]=[];
   if (value.additional!==undefined) {
-    if (!Array.isArray(value.additional) || value.additional.length>6) return {state:'review'};
+    if (!Array.isArray(value.additional) || value.additional.length >= repActivities.length) return {state:'review'};
     for (const row of value.additional) {
       const next=readSet(row);
       if (!next || !record(row) || 'state' in row ||

@@ -26,7 +26,8 @@ try {
   await server.listen();
   const base = 'http://127.0.0.1:' + server.httpServer.address().port;
   browser = await (process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium).launch();
-  const page = await browser.newPage({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
+  const width = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? 375 : 360;
+  const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -68,6 +69,18 @@ try {
       'Cupcake (AI assistant):\nYou can check that in Fitness. What else is on your mind, friend?',
       'AI/provider summary (interpretation, separate from original):\nSynthetic.',
     ].join('\n\n');
+    const exchange = (report, question, answer) => [
+      'Synthetic.\n\nOrdered provider speech turns:',
+      'Matt (owner):\n'+report,
+      'Cupcake (AI assistant):\n'+question,
+      'Matt (owner):\n'+answer,
+      'AI/provider summary (interpretation, separate from original):\n500 extra steps and 5 pull-ups.',
+    ].join('\n\n');
+    const unclear = exchange('I did 8 jumping jacks and some steps. And I did a pull-up.',
+      'Should I log 900 steps and 8 jumping jacks?', 'No, I meant 450 steps. You forgot the pull-ups.');
+    const unrelated = exchange('I had some toast.', 'How many steps and pull-ups today?', 'Call later.');
+    const many = exchange('I did 450 extra steps, 12 push ups, 19 sit ups, 8 jumping jacks, 1 pull-up, 27 squats, 34 lunges and 1000 burpees.',
+      '450 extra steps, 12 push-ups, 19 sit-ups, 8 jumping jacks, 1 pull-up, 27 squats, 34 lunges and 1000 burpees?', 'Yes.');
     window.fixture = 'empty';
     window.writes = [];
     window.syntheticReceiptNavigation = (owner,body) => {
@@ -77,15 +90,17 @@ try {
       const repair = window.fixture === 'corrected';
       const four = window.fixture === 'four' || window.fixture === 'removed';
       const removed = window.fixture === 'removed';
+      const flexible = window.fixture === 'flexible';
       const sets = [{activity:'pushups',reps:12},{activity:'situps',reps:19},{activity:'jumping jacks',reps:8}];
+      if (flexible) sets.push({activity:'pullups',reps:1},{activity:'squats',reps:27},{activity:'lunges',reps:34},{activity:'burpees',reps:1000});
       const active = removed ? sets.filter(item=>item.activity!=='situps') : sets;
-      const phoneActivity = four
+      const phoneActivity = four || flexible
         ? {version:1,status:'saved',handledSteps:true,stepsAdded:450,handledExercise:true,
-           exercises:active,...(removed ? {exerciseDeleted:true} : {})}
-        : {version:1,status:partial || conflict || repair?'review':window.fixture};
+           exercises:flexible ? [...active].reverse() : active,...(removed ? {exerciseDeleted:true} : {})}
+        : {version:1,status:partial || conflict || repair || ['unclear','unrelated','many'].includes(window.fixture)?'review':window.fixture};
       if (body.action==='steps_list') return {entries:[{date:'2026-03-18',count:323,source:'galaxy_a55'}]};
-      if (body.action==='exercise_list' && four) return {entries:active.map(item=>({
-        id:'exe_'+['a','b','c'][sets.indexOf(item)].repeat(24),performedAt:occurredAt,
+      if (body.action==='exercise_list' && (four || flexible)) return {entries:active.map(item=>({
+        id:'exe_'+'abcdef0'[sets.indexOf(item)].repeat(24),performedAt:occurredAt,
         description:'Call workout',items:[item],kcal:0,minutes:0,basis:'quick-log-unestimated',
       }))};
       if (body.action==='exercise_list') return {entries:[{id:'exe_'+'d'.repeat(24),performedAt:'2026-03-18T14:51:00Z',
@@ -94,7 +109,10 @@ try {
           kcal:0,minutes:0,basis:'quick-log-unestimated'}]:[])]};
       if (body.action==='list' && body.sourceFilter==='phone-calls') return {browseTotal:1,
         documents:window.fixture==='failed'?null:window.fixture==='empty'?[]:[{...call,phoneActivity}]};
-      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text:repair ? corrected : conflict || four ? mixed : text,isCurrentSourceVersion:true,sourceState:'current'}};
+      if (body.action==='fetch' && body.id===call.id) {
+        const transcript = {unclear,unrelated,many,flexible:many,corrected,conflict:mixed,four:mixed,removed:mixed}[window.fixture] ?? text;
+        return {document:{...call,phoneActivity,text:transcript,isCurrentSourceVersion:true,sourceState:'current'}};
+      }
       if (body.action==='clock_steps_get') return partial
         ? {day:body.day,steps:2423,deviceSteps:323,revision:1,requestId:stepId,source:'owner-reported'} : {day:body.day,steps:323,deviceSteps:323,revision:0,requestId:null,source:'device'};
       if (/^(?:exercise_log|clock_steps_add|clock_steps_save|quick_chat_begin|voice_session_start)$/.test(body.action)) window.writes.push(body);
@@ -167,6 +185,21 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.writes),[]);
   await page.goBack();
   await review.waitFor();
+  await set('unclear'); await refresh.click();
+  const unresolved = panel.getByRole('button',{name:/Review workout call/});
+  await unresolved.waitFor();
+  assert.doesNotMatch(await unresolved.innerText(),/900|450|pull-up|jumping jack|saved/i);
+  await unresolved.click();
+  await recap.getByText(/Workout counts are unverified/).waitFor();
+  assert.equal(await recap.locator('input').count(),0);
+  assert.equal(await recap.getByText('Saved in Fitness').count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.goBack();
+  await unresolved.waitFor();
+  await set('unrelated'); await refresh.click();
+  await unresolved.waitFor({state:'detached'});
+  assert.equal(await panel.locator('.nx-workout-call').count(),0);
+  assert.equal(await panel.getByRole('alert').count(),0);
   // A verified bundle replaces the pending prompt even if the transcript
   // would have produced drafts. Reopening after deletion stays read-only.
   for (const state of ['four','removed']) {
@@ -194,6 +227,32 @@ try {
     await page.goBack();
     await link.waitFor();
   }
+  await set('many'); await refresh.click();
+  await review.getByText(/1 pull-up · 27 squats · 34 lunges · 1,000 burpees/).waitFor();
+  assert.ok(await panel.evaluate(e=>e.clientWidth+1>=e.scrollWidth));
+  await review.click();
+  await recap.getByRole('button',{name:'Save 1 pullup'}).waitFor();
+  assert.deepEqual(await recap.locator('input').evaluateAll(inputs=>inputs.map(i=>i.value)),['450','12','19','8','1','27','34','1000']);
+  assert.ok(await recap.evaluate(e=>e.clientWidth+1>=e.scrollWidth));
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.goBack();
+  await review.waitFor();
+  await set('flexible'); await refresh.click();
+  await panel.getByText('Show 4 more').click();
+  await panel.getByText('Pull-ups ×1').waitFor();
+  await panel.getByText('Burpees ×1000').waitFor();
+  await panel.getByRole('button',{name:/Phone recap/}).click();
+  const receipt = recap.getByRole('status').filter({hasText:'Saved in Fitness'});
+  await receipt.waitFor();
+  await recap.getByText('Handled separately here · Rep counts · Steps').waitFor();
+  await recap.getByRole('button',{name:'Review with AI'}).waitFor();
+  assert.ok((await receipt.innerText()).endsWith('+450 steps · 12 push-ups · 19 sit-ups · 8 jumping jacks · 1 pull-up · 27 squats · 34 lunges · 1,000 burpees'));
+  assert.equal(await recap.locator('input').count(),0);
+  assert.equal(await recap.getByRole('button',{name:/^(Add extra steps|Set daily total|Save )/}).count(),0);
+  assert.ok(await recap.evaluate(e=>e.clientWidth+1>=e.scrollWidth));
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.goBack();
+  await panel.getByText('Show 4 more').waitFor();
   await page.evaluate(()=>{
     window.accountFixture.serverOwner('acc_synthetic_b');
     void window.accountFixture.request({action:'projects'}).catch(()=>{});
@@ -201,7 +260,7 @@ try {
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
   assert.equal(await panel.count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Passed Fitness four-way receipts, deletions, private review, failure recovery, resume and day changes at 360px.');
+  console.log(`Passed Fitness flexible receipts, deletions, private review, unresolved calls, failure recovery, resume and day changes at ${width}px.`);
 } finally {
   await browser?.close();
   await server.close();
