@@ -152,14 +152,17 @@ function estimateCounts(line: string, owner: boolean) {
   if (counts.size === 3 && /^[.!]?$/.test(line.slice(start))) return counts;
 }
 
+const recapQuestion = /^(?:i heard |so |you did )?(.+?)[.,]? (?:is that (?:right|correct)|did i get that right|correct|right)\?$/;
+const assent = /^(?:(?:yes|yeah|yep|correct|that's (?:right|correct))(?:[.,! ]+|$)){1,3}$/;
+
 function confirmedEstimates(groups: Speech[]) {
   const index = groups.findIndex(g => g.owner && /\b(?:about|roughly|around|approximately)\b/.test(g.text));
   if (index < 0 || groups.slice(0,index).some(g => retract.test(g.text) ||
       /\d|\b(?:total|goal|pretend|example|if|not|never|yesterday|tomorrow|tracked|already|device)\b/.test(g.text)
       || (g.owner && g.text.match(movement)))) return;
-  const question = groups[index+1]?.text.match(/^(?:i heard |so |you did )?(.+?)[.,]? (?:is that (?:right|correct)|did i get that right|correct|right)\?$/);
+  const question = groups[index+1]?.text.match(recapQuestion);
   const answer = groups[index+2]?.text;
-  if (!question || !answer || !/^(?:(?:yes|yeah|yep|correct|that's (?:right|correct))(?:[.,! ]+|$)){1,3}$/.test(answer)) return;
+  if (!question || !answer || !assent.test(answer)) return;
   for (const turn of groups.slice(index+3)) {
     if (/^(?:hi|hello|thanks|thank you|bye|goodbye|talk soon)[.!?]*$/.test(turn.text)) continue;
     if (turn.owner || !/^(?:got it[,.! ]+(?:babe[.! ]+)?)?(?:i will|i'll) check (?:both|that|those|them|all three) after the call[.! ]+(?:(?:you )?can check fitness then[.! ]+)?(?:talk soon[.!]*)?$/.test(turn.text)) return;
@@ -220,6 +223,73 @@ function conflictingStepReview(groups: Speech[]) {
   if (conflict && sets.size === confirmed.size) return sets;
 }
 
+// A later owner turn can fill an omitted exercise or correct the assistant's
+// guess. Never infer a movement from an unlabelled number, including an ASR
+// "setup". Only the owner can supply counts. A second labelled amount vetoes
+// the draft even when the last assistant readback used one of the two.
+function correctedOwnerSets(groups: Speech[]) {
+  const claims: string[] = [];
+  const aliases = new Set<number>();
+  for (const turn of groups) {
+    if (!turn.owner) continue;
+    for (const part of turn.text.match(/[^.!?]+[.!?]?/g) || []) {
+      const line = part.trim().replace(/[.!]$/, '');
+      if (retract.test(line)) return;
+      if (/^(?:(?:oh,? )?(?:yes|yeah|yep|okay|ok|i did)|hi|hello|hold on(?: a (?:second|moment))?|let me think)$/.test(line)) continue;
+      if (!claims.length && /^(?:i(?:'ve)? (?:got|have) a (?:minute|moment)|what(?:'s| is) (?:up|going on)\?)$/.test(line)) continue;
+      // A self-interruption with no unit is not evidence for any set.
+      if (/^(?:i did (?:\d{1,4}(?: (?:and )?\d{1,4}){0,2} )?)?what did (?:i do|you ask me(?: again)?)\?$/.test(line)) continue;
+      const clause = line.replace(/^(?:(?:well|actually|and then|and|also|then|so),? ){1,3}/, '')
+        .replace(/^(?:on|for) (push[ -]?ups?|sit[ -]?ups?|jumping jacks?),? i (?:also )?did ([1-9]\d{0,3})$/, 'i did $2 $1')
+        .replace(/^the rest is (?:right|correct),? but /, 'i did ')
+        .replace(/^i (?:did(?: do)?|walked|took)(?:,? like,?)? ([\d,]+) steps?$/, 'i did $1 steps');
+      const alias = /^i (?:also )?did ([1-9]\d{0,3}) setups?$/.exec(clause);
+      if (alias) aliases.add(Number(alias[1]));
+      else if (clause.match(movement) && !clause.endsWith('?')) claims.push(clause);
+      else return;
+    }
+  }
+  const counts = reports(claims);
+  if (counts?.size !== 4 || !counts.has('steps') || [...aliases].some(n => n !== counts.get('situps'))) return;
+  return counts;
+}
+
+// A fragmented readback is never a step amount or permission to add steps.
+// Compare the complete last recap, not an earlier guess. Require direct
+// assent with no follow-up correction. This path only yields editable reps.
+function correctedSetReview(groups: Speech[], index: number) {
+  if (groups.length > 40 || groups.some(g => g.text.length > 500)) return;
+  const question = recapQuestion.exec(groups[index].text);
+  const answer = groups[index+1];
+  if (!question || !answer?.owner || !assent.test(answer.text)) return;
+  for (const turn of groups.slice(index+2)) {
+    if (turn.owner) {
+      if (!/^(?:(?:thanks|thank you|bye|goodbye|okay|ok)[,.! ]*){1,3}$/.test(turn.text)) return;
+    } else {
+      const closing = turn.text.replace(/\b(?:anything else|what else is on your mind)(?:,? [a-z]+)?\?$/, '');
+      if (closing.match(movement) || retract.test(closing)
+          || /[\d?]|\b(?:not|wait|uncertain|unsure|unclear|except|but|or|no)\b/.test(closing)) return;
+    }
+  }
+  const spoken = correctedOwnerSets(groups.slice(0,index));
+  if (!spoken) return;
+  const confirmed = new Map<string,number>();
+  let steps = false;
+  for (const part of question[1].split(/[.,] (?:and )?| and /)) {
+    if (/^\d{1,5}(?: \d{1,5}){1,4} steps?$/.test(part)) {
+      if (steps) return;
+      steps = true;
+      continue;
+    }
+    const item = /^([1-9]\d{0,3}) (push[ -]?ups?|sit[ -]?ups?|jumping jacks?)$/.exec(part);
+    if (!item) return;
+    const name = activityName(item[2]);
+    if (confirmed.has(name) || spoken.get(name) !== Number(item[1])) return;
+    confirmed.set(name, Number(item[1]));
+  }
+  if (steps && confirmed.size === 3) return confirmed;
+}
+
 /** Editable previews only. No fetch, storage, provider call or write. The signed-in
  * review card checks ledger revision and replay on the owner's individual tap. */
 export async function phoneActivityDrafts(call: Conversation): Promise<ActivityReview[]> {
@@ -230,8 +300,13 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
   if (!Number.isFinite(at) || at > Date.now()) return [];
   const day = nutritionDay(p.occurredAt), performedAt = new Date(at).toISOString();
   const groups = speechGroups(call.text || call.transcript || '');
-  const direct = reports(groups.filter(g => g.owner).map(g => g.text)) ?? confirmedEstimates(groups);
-  const counts = direct ?? conflictingStepReview(groups);
+  // Even a clean first owner turn must not prefill a fragmented final recap.
+  let split = -1;
+  groups.forEach((g,i) => {
+    if (!g.owner && /\b\d+ \d+ steps?\b/.test(g.text)) split = i;
+  });
+  const direct = split >= 0 ? undefined : reports(groups.filter(g => g.owner).map(g => g.text)) ?? confirmedEstimates(groups);
+  const counts = split >= 0 ? correctedSetReview(groups,split) : direct ?? conflictingStepReview(groups);
   if (!counts?.size) return [];
   const reviews: ActivityReview[] = [];
   // A corrected quantity, a repeated line and a reopened recap must all keep

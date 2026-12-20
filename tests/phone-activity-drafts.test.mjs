@@ -220,3 +220,61 @@ for (const lines of [
   [...mixed.slice(0,-1),'steps. I did 8 jumping jacks last week.',[bot,offer],'Yes.'],
 ]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
 console.log('phone-activity-drafts: conflicting step fragments, explicit assent, independent sets and suppression passed');
+
+// Synthetic multi-turn correction. The assistant's first guess and the
+// owner's abandoned, unlabelled numbers must not become reps or steps.
+const corrected = [
+  [bot,'How many steps, push-ups, sit-ups and jumping jacks?'],
+  'Well, I did 17 jumping jacks. I did 34 and 25 what did I do? Hold on a moment. Let me think. I did what did you ask me again?',
+  [bot,'I heard 17 jumping jacks 3425 push ups, and nothing yet on steps or sit ups. Is that right?'],
+  'Actually, I did do, like, 1875 steps. And then on push ups, I did 18.',
+  [bot,'I heard 1875 steps. 18 push ups, 0 sit ups, and 17 jumping jacks. Is that right?'],
+  'Oh, yeah. I did. I also did 29 setups. Yeah. So the rest is correct, but 29 sit ups as well.',
+  [bot,'I heard 1 87 75 steps. 18 push ups, 29 sit ups, and 17 jumping jacks. Is that right?'],
+  'Yeah. That’s right.',
+  [bot,"Got it. I'll check all four after the call. You can check Fitness then. Talk soon."],
+];
+const asSpoken = await drafts(call(['I did 18 push ups, 29 sit ups and 17 jumping jacks.']));
+assert.equal(asSpoken.length,3);
+const correctedExpected = [{...asSpoken[0],steps:{...aligned[0].steps,count:null}},...asSpoken.slice(1)];
+assert.deepEqual(await drafts(call(corrected)),correctedExpected);
+assert.deepEqual(await drafts(call([[bot,'Hi, are you free?'],'Yeah. I got a minute. What’s up?',
+  corrected[0], corrected[1].replace('34 and 25', '350 and 25 4'), ...corrected.slice(2,-1),
+  [bot,'I’ll check after the call. Look in Fitness. What else is on your mind, friend?']])),correctedExpected);
+assert.deepEqual(await drafts(call(corrected,{handledSteps:true})),asSpoken);
+assert.deepEqual(await drafts(call(corrected,saved)),asSpoken.slice(1));
+assert.deepEqual(await drafts(call(corrected,pair)),[asSpoken[2]]);
+for(const receipt of [four,{...four,exerciseDeleted:true,exercises:threeSets.slice(1)},
+  {handledSteps:true,handledExercise:true},{status:'checking'}])
+  assert.deepEqual(await drafts(call(corrected,receipt)),[]);
+const variant = [
+  'I completed 29 situps. I took 1875 steps.',[bot,'I heard only the steps. Is that correct?'],
+  'For jumping jacks, I did 17. I also did 18 push-ups.',
+  [bot,'You did 187 5 steps, 17 jumping jacks and 29 sit-ups, 18 pushups. Did I get that right?'],
+  'Yep!',[bot,'Thanks.'],'Goodbye.',
+];
+const reordered = await drafts(call(variant));
+assert.deepEqual(reordered.map(d=>d.exercise),[asSpoken[2].exercise,asSpoken[1].exercise,asSpoken[0].exercise]);
+assert.deepEqual(reordered[0].steps,correctedExpected[0].steps);
+const change = (i, line)=>corrected.map((value,index)=>index===i?(i%2?line:[bot,line]):value);
+for (const lines of [
+  corrected.slice(0,7), change(7,'Yes, except the push ups.'), change(7,'Maybe.'), change(7,'No.'),
+  [...corrected,'Wait.'], [...corrected,'Actually, 12.'], [...corrected,"Don't log them."],
+  change(1,'I did 19 jumping jacks. I did 17 jumping jacks.'), change(1,'I did 17 jumping jacks yesterday.'),
+  change(1,'I did 17 jumping jacks. I did 350 and 25 4 situps what did I do?'),
+  change(1,'I did 17 jumping jacks?'), change(1,'I did 17 jumping jacks. I did 11 push-ups.'),
+  change(1,'He did 17 jumping jacks.'), change(1,'I did 17 jumping jacks. 22.'),
+  change(1,"I didn't do 17 jumping jacks."), change(1,'I did 17 or 18 jumping jacks.'),
+  change(3,'Actually, I did 1875 steps. On push ups, I did 17.'),
+  change(3,'Actually, I did 1875 steps. I did 18.'), change(3,'I did 1875 steps.'),
+  change(3,'I did 1875 steps. I did 1500 steps. I also did 18 push ups.'),
+  change(3,'For push ups, I did 18.'), change(5,'I did 29 setups.'),
+  change(5,'I did 28 setups. I did 29 sit ups.'), change(5,'I did 29 sit ups, I think.'),
+  change(6,corrected[6][1].replace('29 sit','28 sit')),
+  change(6,corrected[6][1].replace('29 sit ups','18 push ups')),
+  change(6,corrected[6][1].replace('18 push ups, ','')),
+  change(6,corrected[6][1].replace('18 push ups','18 push ups and 3 lunges')),
+  change(6,corrected[6][1].replace('Is that right?', 'Can we talk again?')),
+  change(8,'Sorry, I heard 27 push ups.'),
+]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
+console.log('phone-activity-drafts: corrected owner reports, split recap, matching assent, exclusions and replay passed');

@@ -53,12 +53,28 @@ try {
       'Matt (owner):\nYes, please.',
       'AI/provider summary (interpretation, separate from original):\nSynthetic.',
     ].join('\n\n');
+    const corrected = [
+      'Synthetic.\n\nOrdered provider speech turns:',
+      'Cupcake (AI assistant):\nAre you free for a moment?',
+      'Matt (owner):\nYeah. I have a minute. What’s up?',
+      'Cupcake (AI assistant):\nWhat did you do today?',
+      'Matt (owner):\nI did 17 jumping jacks. I did 350 and 25 4 what did I do? Let me think.',
+      'Cupcake (AI assistant):\nI heard 100 push ups and 17 jumping jacks. Is that correct?',
+      'Matt (owner):\nActually, I took 1875 steps. On push ups, I did 18.',
+      'Cupcake (AI assistant):\nI heard 1875 steps, 18 push ups, 0 sit ups and 17 jumping jacks. Right?',
+      'Matt (owner):\nI also did 29 setups. The rest is correct, but 29 sit ups as well.',
+      'Cupcake (AI assistant):\nI heard 1 87 75 steps. 18 push ups, 29 sit ups and 17 jumping jacks. Correct?',
+      'Matt (owner):\nYeah. That’s right.',
+      'Cupcake (AI assistant):\nYou can check that in Fitness. What else is on your mind, friend?',
+      'AI/provider summary (interpretation, separate from original):\nSynthetic.',
+    ].join('\n\n');
     window.fixture = 'empty';
     window.writes = [];
     window.syntheticReceiptNavigation = (owner,body) => {
       if (owner !== 'acc_synthetic_a') return;
       const partial = window.fixture === 'partial';
       const conflict = window.fixture === 'conflict';
+      const repair = window.fixture === 'corrected';
       const four = window.fixture === 'four' || window.fixture === 'removed';
       const removed = window.fixture === 'removed';
       const sets = [{activity:'pushups',reps:12},{activity:'situps',reps:19},{activity:'jumping jacks',reps:8}];
@@ -66,7 +82,7 @@ try {
       const phoneActivity = four
         ? {version:1,status:'saved',handledSteps:true,stepsAdded:450,handledExercise:true,
            exercises:active,...(removed ? {exerciseDeleted:true} : {})}
-        : {version:1,status:partial || conflict?'review':window.fixture};
+        : {version:1,status:partial || conflict || repair?'review':window.fixture};
       if (body.action==='steps_list') return {entries:[{date:'2026-03-18',count:323,source:'galaxy_a55'}]};
       if (body.action==='exercise_list' && four) return {entries:active.map(item=>({
         id:'exe_'+['a','b','c'][sets.indexOf(item)].repeat(24),performedAt:occurredAt,
@@ -78,7 +94,7 @@ try {
           kcal:0,minutes:0,basis:'quick-log-unestimated'}]:[])]};
       if (body.action==='list' && body.sourceFilter==='phone-calls') return {browseTotal:1,
         documents:window.fixture==='failed'?null:window.fixture==='empty'?[]:[{...call,phoneActivity}]};
-      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text:conflict || four ? mixed : text,isCurrentSourceVersion:true,sourceState:'current'}};
+      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text:repair ? corrected : conflict || four ? mixed : text,isCurrentSourceVersion:true,sourceState:'current'}};
       if (body.action==='clock_steps_get') return partial
         ? {day:body.day,steps:2423,deviceSteps:323,revision:1,requestId:stepId,source:'owner-reported'} : {day:body.day,steps:323,deviceSteps:323,revision:0,requestId:null,source:'device'};
       if (/^(?:exercise_log|clock_steps_add|clock_steps_save|quick_chat_begin|voice_session_start)$/.test(body.action)) window.writes.push(body);
@@ -135,6 +151,19 @@ try {
   await recap.getByRole('textbox',{name:'Steps',exact:true}).fill('451');
   assert.ok(await extra.isEnabled() && await replace.isEnabled());
   assert.match(await extra.innerText(),/New total 774/);
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.goBack();
+  await review.waitFor();
+  await set('corrected'); await refresh.click();
+  await review.getByText(/Check step count · 18 push-ups · 29 sit-ups · 17 jumping jacks/).waitFor();
+  assert.doesNotMatch(await review.innerText(),/1,875|100 push/);
+  await review.click();
+  await recap.getByRole('button',{name:'Save 17 jumping jacks'}).waitFor();
+  assert.deepEqual(await recap.locator('input').evaluateAll(inputs=>inputs.map(i=>i.value)),['','18','29','17']);
+  await extra.waitFor();
+  assert.ok(await extra.isDisabled() && await replace.isDisabled());
+  await recap.getByRole('textbox',{name:'Check the reps for situps'}).fill('30');
+  await recap.getByRole('button',{name:'Save 30 situps'}).waitFor();
   assert.deepEqual(await page.evaluate(()=>window.writes),[]);
   await page.goBack();
   await review.waitFor();
