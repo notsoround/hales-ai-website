@@ -63,7 +63,7 @@ try{
  await panel.getByRole('button',{name:'Open saved conversation',exact:true}).click();
  await panel.getByText(/I ate synthetic oats/).waitFor();
  assert.equal(count('food_manual_log'),0,'speech and opening a saved talk do not log anything');
- await panel.getByRole('button',{name:'Get Save cards',exact:true}).click();
+ await panel.getByRole('button',{name:'Review with AI',exact:true}).click();
  await panel.getByText(/saved cards request could not be confirmed/).waitFor();
  assert.equal(count('quick_chat_begin'),1);
  await page.reload();

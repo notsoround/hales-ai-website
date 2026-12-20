@@ -20,6 +20,7 @@ import CompactVoiceReceipt, { type CompactVoiceReceiptHost } from './CompactVoic
 import VoiceInputCheck from './VoiceInputCheck';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
 import VoiceSaveCards from './VoiceSaveCards';
+import { personalStorage } from './personalStorage';
 import VoiceMissedCallReview, { type VoiceCallReviewIntent } from './VoiceMissedCallReview';
 import VoicePostCallNote from './VoicePostCallNote';
 import { missedCallVoiceIntent, savedMissedCallVoiceIntent } from './missedCallVoiceIntent';
@@ -68,6 +69,23 @@ const duration = (seconds: number) => {
   const minutes = Math.floor(seconds / 60), rest = seconds % 60;
   return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}${rest ? ` ${rest} seconds` : ''}`;
 };
+function TalkUpdates({session, text, useCards}: {session: VoiceSession; text: string; useCards: boolean}) {
+  const {sessionId, postCall} = session;
+  const [ai, setAI] = useState(() => {
+    try { return !!personalStorage('localStorage').getItem('cupcake-voice-cards-' + sessionId); }
+    catch { return false; }
+  });
+  const recordedAt = session.result?.startedAt || (session.createdAt ? new Date(session.createdAt * 1000).toISOString() : null);
+  if (postCall?.state === 'awaiting_evidence') return null;
+  if (ai || useCards) return <VoiceSaveCards sessionId={sessionId} transcriptText={text} recordedAt={recordedAt}
+    suppressExercise={!!postCall?.exercise || !!postCall?.activityReview?.handledExercise || !!postCall?.activityReview?.exercise}
+    suppressSteps={!!postCall?.steps || !!postCall?.activityReview?.steps} />;
+  return <VoiceUpdatesCard sourceId={sessionId} recordedAt={recordedAt} transcriptText={text}
+    onReviewWithAI={() => setAI(true)}
+    suppressExercise={postCall?.activityReview?.handledExercise}
+    savedExercise={postCall?.exercise?.state === 'saved' ? postCall.exercise : undefined} />;
+}
+
 function InterviewHold({terms, resume=false}: {terms: Pick<VoiceSession, 'maxSeconds'|'reservedMicros'|'signupCreditMicros'>; resume?:boolean}) {
   const {maxSeconds,reservedMicros,signupCreditMicros} = terms;
   if (!reservedMicros) return null;
@@ -1231,13 +1249,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {active && openedSource && savedFocus?.sessionId === opened.sessionId &&
         <VoiceLibraryNotes key={opened.sessionId + openedSource} sessionId={opened.sessionId} transcriptId={openedSource}/>}
       {opened.purpose === 'intake' && opened.result?.messages.some(line => line.role === 'user' && line.message.trim()) && onReviewIntake && <button className="cc-primary" onClick={() => onReviewIntake(opened)}>Review interview answers</button>}
-      {opened.purpose !== 'intake' && !opened.includedSetup && liveTranscriptText && <div id="voice-suggested-updates">{voiceCards && !opened.postCall?.exercise && !opened.postCall?.activityReview
-        ? <VoiceSaveCards key={opened.sessionId} sessionId={opened.sessionId} transcriptText={liveTranscriptText} recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)} />
-        : <VoiceUpdatesCard key={opened.sessionId} sourceId={opened.sessionId}
-            suppressExercise={opened.postCall?.activityReview?.handledExercise}
-            savedExercise={opened.postCall?.exercise?.state === 'saved' ? opened.postCall.exercise : undefined}
-            recordedAt={result?.startedAt || (opened.createdAt ? new Date(opened.createdAt * 1000).toISOString() : null)}
-            transcriptText={liveTranscriptText} />}</div>}
+      {opened.purpose !== 'intake' && !opened.includedSetup && liveTranscriptText && <div id="voice-suggested-updates">
+        <TalkUpdates key={opened.sessionId} session={opened} text={liveTranscriptText} useCards={voiceCards} />
+      </div>}
       {openedSource && <a className="cc-text-button" href={cupcakeHref(`/cupcake?tab=library&document=${encodeURIComponent(openedSource)}`)}>View source transcript</a>}
       {result && hasSpeech(opened) ? <><p className="cc-muted cc-small">Provider-fetched speech-to-text estimate · may contain errors. This is the saved transcript, separate from temporary live captions.</p>{resultMessages.length ? resultMessages.map((message, index) => {
         const key = opened.sessionId + ':' + index;

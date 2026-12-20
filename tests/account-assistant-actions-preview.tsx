@@ -112,6 +112,7 @@ window.fetch = async (input, init) => {
 };
 await restoreSession();
 const fixtureCallTime = new Date(Date.now() - 60000).toISOString();
+const separateActivity = new URLSearchParams(location.search).has('separateActivity');
 const reviewFixture=new URLSearchParams(location.search).has('descriptionReview');
 function Preview() {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
@@ -120,7 +121,9 @@ function Preview() {
   if(reviewFixture && session.identity) return <div className="cc-app"><main>
     <button onClick={()=>setMount(n=>n+1)}>Reopen Assistant</button>
     <QuickChat key={mount} speak={false} mediaBusy={false}/><AccountLabsSettings/>
-    <output hidden data-fixture-call-time={fixtureCallTime}/><VoiceSaveCards recordedAt={fixtureCallTime} sessionId="synthetic-phone-recap" transcriptText="User: I had a synthetic snack."/>
+    <output hidden data-fixture-call-time={fixtureCallTime}/><VoiceSaveCards recordedAt={fixtureCallTime} sessionId="synthetic-phone-recap"
+      suppressExercise={separateActivity} suppressSteps={separateActivity}
+      transcriptText={separateActivity ? "User: I moved boxes for 15 minutes and ate a synthetic pear and some stew." : "User: I had a synthetic snack."}/>
     <button onClick={()=>setSelected(String(describedMeal.id))}>Open old snack</button>
     <SavedMealDialog mealId={selected} meals={[]} onSelect={setSelected} onClose={()=>setSelected(null)}/>
   </main></div>;

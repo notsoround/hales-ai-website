@@ -13,7 +13,13 @@ export type SourceProvenance = {
   sourceVersion?: string; channel?: string; evidenceType?: string; occurredAt?: string; recordedAt?: string;
   citation?: string; sessionId?: string; attribution?: { speakerRole?: string; [key: string]: string | undefined };
 };
+export type PhoneActivity = {
+  version: 1; status: 'saved' | 'review' | 'checking';
+  stepsAdded?: number; exercise?: { activity: string; reps: number };
+  handledSteps?: true; handledExercise?: true; exerciseDeleted?: true;
+};
 export type Conversation = {
+  phoneActivity?: PhoneActivity; phoneMealCorrection?: unknown;
   id: string; title: string; createdAt: string; updatedAt?: string; status: string; kind?: string; sourceApp?: string;
   sourceIds?: string[]; providerEndedReason?: string; excerpt?: string; speakerRole?: string; provenance?: SourceProvenance;
   evidenceType?: string; sourceKey?: string; sourceVersion?: string; sourceState?: string; isCurrentSourceVersion?: boolean;

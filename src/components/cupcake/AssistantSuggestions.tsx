@@ -6,7 +6,7 @@ import { DescriptionNutrition, type MealReview } from './DescriptionNutrition';
 import { personalStorage } from './personalStorage';
 import { parseMealPlan, samePlan } from './foodPlanModel';
 import { notifyMealLogged, notifyDataChanged } from './dataChanges';
-import { PORTION_LABEL, PURCHASE_LABEL, EDITS, changedArea, describe, groceriesWith, mealPlanWith, requestFor, stableHex, suggestionsFrom, type VoiceClock, type Proposal, type PurchaseStatus, type Suggestion } from './assistantActionsModel';
+import { PORTION_LABEL, PURCHASE_LABEL, EDITS, changedArea, describe, groceriesWith, mealPlanWith, requestFor, stableHex, suggestionsFrom, voiceReviewSuggestions, type VoiceReviewPolicy, type VoiceClock, type Proposal, type PurchaseStatus, type Suggestion } from './assistantActionsModel';
 import './account-labs.css';
 
 type State = 'new' | 'saving' | 'saved' | 'dismissed' | 'existing';
@@ -92,7 +92,7 @@ async function save(p: Exclude<Proposal,{type:'log_meal'}>, hex: string): Promis
   }
   const result = await libraryRequest<{ matchesRequest?: boolean; replayed?: boolean; deleted?: boolean; unchanged?: boolean; meal?: Row & { total?: Row } }>(requestFor(p, hex));
   switch (p.type) {
-    case 'log_workout': return result.replayed ? 'Already saved to today’s workouts.' : 'Saved to today’s workouts.';
+    case 'log_workout': return result.replayed ? 'Already in your workout log.' : 'Saved to your workout log.';
     case 'log_glucose': return result.replayed ? 'Already saved as a manual glucose reading.' : 'Saved as a manual glucose reading.';
     case 'log_weight': return result.replayed ? 'Already saved to your weight history.' : 'Saved to your weight history.';
     case 'record_outcome': return 'Saved to your wins and setbacks.';
@@ -200,12 +200,18 @@ function Card({ suggestion, seed, reply, legacySeed, autoEstimate }: { suggestio
 }
 
 /** Suggestion cards under one assistant reply. `seed` is the turn (and answer) they belong to. */
-export function AssistantSuggestions({ reply, seed, enabled, legacySeed, autoEstimate=false, voiceClock }: { voiceClock?:VoiceClock; reply: string; seed: string; enabled: boolean; legacySeed?:string; autoEstimate?:boolean }) {
-  const [found] = useState(() => suggestionsFrom(reply, Date.now(), voiceClock));
+export function AssistantSuggestions({ reply, seed, enabled, legacySeed, autoEstimate=false, voiceClock, voiceReview }: { voiceReview?:VoiceReviewPolicy; voiceClock?:VoiceClock; reply: string; seed: string; enabled: boolean; legacySeed?:string; autoEstimate?:boolean }) {
+  const [all] = useState(() => suggestionsFrom(reply, Date.now(), voiceClock));
+  const found = voiceReview ? voiceReviewSuggestions(all, voiceReview) : all;
+  const skipped = all.length > found.length;
+  if (skipped && !found.length) return <p className="cc-muted cc-small">No new cards. Repeats and items handled separately are left out.</p>;
   if (!found.length) return null;
   if (!enabled) return <p className="cc-muted cc-small">This reply included {found.length === 1 ? 'a suggested change' : `${found.length} suggested changes`}. Turn on Settings → Labs → “Let the assistant suggest changes” to review {found.length === 1 ? 'it' : 'them'}.</p>;
   return <section className="cc-suggestions" aria-label="Suggested changes">
     <p className="cc-small"><span className="cc-labs-badge">Labs</span> Check each change. Nothing changes until you tap.</p>
-    <ul>{found.map(suggestion => <Card key={suggestion.index} suggestion={suggestion} seed={seed} reply={reply} legacySeed={legacySeed} autoEstimate={autoEstimate}/>)}</ul>
+    {skipped && <p className="cc-muted cc-small">Repeats and items handled separately are left out.</p>}
+    {voiceReview && found.some(s => { const p = s.proposal || s.callTimeProposal; return p?.type === 'log_meal' && p.total.calories == null; }) &&
+      <p className="cc-muted cc-small">Estimating nutrition uses your AI allowance. You can also save without an estimate under More options.</p>}
+    <ul>{found.map(suggestion => <Card key={suggestion.index} suggestion={suggestion} seed={seed} reply={reply} legacySeed={legacySeed} autoEstimate={!voiceReview && autoEstimate}/>)}</ul>
   </section>;
 }

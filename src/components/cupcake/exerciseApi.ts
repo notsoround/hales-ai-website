@@ -9,6 +9,11 @@ import type { ExerciseEstimateItem } from './exerciseEstimate';
 export type ExerciseItem = { activity: string; sets?: number; reps?: number; loadKg?: number; minutes?: number; holdSeconds?: number; side?: 'each'; scheme?: string };
 export type ExerciseEntry = { id: string; description: string; performedAt: string; at: number; minutes: number; kcal: number; basis: string; items: ExerciseItem[] };
 export type ExerciseInput = { requestId: string; description: string; performedAt: string; minutes: number; kcal: number; basis: string; items?: ExerciseItem[] };
+export async function exerciseReceiptId(requestId: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cupcake-exercise-v1:' + requestId));
+  return 'exe_' + Array.from(new Uint8Array(digest, 0, 12), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export const MAX_EXERCISE_ITEMS = 20;
 export class ExerciseUnavailableError extends Error {
   constructor() { super('Exercise storage is not available yet. Nothing was saved.'); this.name = 'ExerciseUnavailableError'; }
