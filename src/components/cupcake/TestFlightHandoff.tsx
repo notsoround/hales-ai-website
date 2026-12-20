@@ -6,7 +6,7 @@ import './testflight-handoff.css';
 
 // Set only after verifying the public link for Cupcake's approved external group.
 // The address is fixed at build time. Invitation data cannot select it.
-const TESTFLIGHT_JOIN_URL: string | null = null;
+const TESTFLIGHT_JOIN_URL: string | null = 'https://testflight.apple.com/join/9DBmxeus';
 
 function joinLink() {
   if (!TESTFLIGHT_JOIN_URL || !/^https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]+$/.test(TESTFLIGHT_JOIN_URL)) return null;
