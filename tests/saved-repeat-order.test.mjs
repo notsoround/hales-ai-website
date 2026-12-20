@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE ||
+const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE ||
   join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-repeat-'));
 const preview = '/tests/meal-explanation-preview.html';
@@ -26,7 +26,7 @@ let browser;
 try {
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-  browser = await chromium.launch();
+  browser = await (process.env.PLAYWRIGHT_BROWSER==='webkit'?webkit:chromium).launch();
   const page = await browser.newPage({viewport:{width:360,height:780}, hasTouch:true, serviceWorkers:'block'});
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -71,6 +71,50 @@ try {
   await page.getByText('480 kcal', {exact:true}).waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS simulated receipt selection, private draft, explicit preview, same-meal save and reload.');
+
+  // A correction preview can fail before the server creates a job. Only an
+  // explicit missing result allows the same request to be sent again.
+  const openDraft = async () => {
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await button('Add a meal note').tap();
+    await page.getByLabel('Tell Cupcake what changed').fill('Two corn tacos.');
+    await page.evaluate(() => {
+      const original = window.fetch;
+      let rejectFirst = true;
+      window.fetch = async (input, init) => {
+        if (typeof init?.body === 'string') {
+          const body=JSON.parse(init.body);
+          if (body.action==='food_adjustment_preview' && rejectFirst) {
+            rejectFirst = false;
+            window.repeatRequests.push(body);
+            return Response.json({ok:false,error:'account_budget_unavailable'}, {status:503});
+          }
+        }
+        return original(input, init);
+      };
+    });
+    await button('Recalculate meal').tap();
+    await page.getByText(/outside your current AI allowance/).waitFor();
+    await button('Check estimate').tap();
+    await button('Send same explanation').waitFor({timeout:3500});
+    assert.deepEqual((await writes()).map(r=>r.action),['food_adjustment_preview','food_adjustment_status']);
+  };
+  await openDraft();
+  await button('Send same explanation').tap();
+  await button('Save revised meal').waitFor();
+  const [firstTry, check, retry] = await writes();
+  assert.deepEqual(firstTry,retry);
+  assert.equal(check.request_id,firstTry.request_id);
+  await openDraft();
+  await button('Edit explanation').tap();
+  assert.equal(await page.getByLabel('Tell Cupcake what changed').inputValue(),'Two corn tacos.');
+  await button('Cancel').tap();
+  await button('Add a meal note').waitFor();
+  assert.equal((await writes()).length,2);
+  assert.deepEqual(errors,[]);
+  console.log('PASS confirmed missing adjustment lets the owner resend once under the original ID or return to editing.');
+
 } finally {
   await browser?.close();
   await server.close();
