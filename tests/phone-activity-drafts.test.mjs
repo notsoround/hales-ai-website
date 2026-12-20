@@ -122,3 +122,36 @@ for (const lines of [
   ["I did extra steps. I did 42 sorry. 420,000 steps."],
 ]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
 console.log('phone-activity-drafts: spoken hundreds, corrected step prefix, replay and conflict checks passed');
+
+// A confirmed estimate can be offered for editing. Keep the original request
+// identities, even on reordered readbacks and provider split turns.
+const estimates = "I've done 14 more push ups. I've done about 25 more sit ups. And I've walked about 2100 more steps";
+const heard = 'I heard 2100 extra steps, 14 more push ups, and 25 more sit ups. Is that right?';
+const confirmed = [estimates,[bot,heard],"Yes. That's correct."];
+const full = ["Sure do. What's going on? Hello?",[bot,'How many of each did you do?'], ...confirmed,
+  [bot,'Got it, babe. I will check both after the call. Can check fitness then. Talk soon.'],'Hi.'];
+const exact = await drafts(call(['I did 14 pushups, 25 situps and 2100 extra steps.']));
+assert.equal(exact.length,2);
+assert.deepEqual(await drafts(call(full)),exact);
+assert.deepEqual(await drafts(call([...confirmed,[bot,"I'll check that after the call. You can check Fitness then."]])),exact);
+assert.deepEqual(await drafts(call([estimates,[bot,heard.replace('14 more','about 14 more')],'Yes.'])),[]);
+assert.deepEqual(await drafts(call([...estimates.split('. '),[bot,heard.replace('2100','2,100')],'Yes.',"That's correct."])),exact);
+assert.deepEqual(await drafts(call(full,saved)),[exact[1]]);
+assert.deepEqual(await drafts(call(full,pair)),[]);
+assert.deepEqual(await drafts(call(full,{handledSteps:true,handledExercise:true})),[]);
+for (const lines of [
+  [estimates],confirmed.slice(0,2),[estimates,[bot,heard],'Both.'],[estimates,[bot,heard],'No.'],
+  [estimates,[bot,heard],'Yes, wait.'],[estimates,[bot,heard],[bot,'Anything else?'],'Yes.'],
+  [estimates,[bot,'Is that right?'],'Yes.'],[estimates,[bot,heard.replace('14','15')],'Yes.'],
+  [estimates,[bot,heard.replace('25','14')],'Yes.'],[estimates,[bot,heard.replace('2100','2110')],'Yes.'],
+  [estimates,[bot,heard.replace('14 more push ups, ','')],'Yes.'],
+  [estimates.replace('2100 more','2100'),[bot,heard],'Yes.'],
+  [estimates.replace('25 more','21 more'),[bot,heard],'Yes.'],
+  [estimates.replace("I've done 14 more push ups. ",''),[bot,heard],'Yes.'],
+  [estimates.replace('about 25','about 21 or 25'),[bot,heard],'Yes.'],
+  [estimates.replace("I've walked","I haven't walked"),[bot,heard],'Yes.'],
+  [...confirmed,'No, cancel that.'],[...confirmed,[bot,'Great.'],"Don't save it."],
+  [...confirmed,[bot,'Got it.'],'I meant 32 sit ups.'],
+  ['I did 13 push ups.',[bot,'Okay.'], ...confirmed],
+]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
+console.log('phone-activity-drafts: confirmed estimates, matching readback, corrections and handled sets passed');
