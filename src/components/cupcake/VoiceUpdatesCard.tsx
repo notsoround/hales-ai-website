@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Loader2, Sparkles } from 'lucide-react';
 import { ACCOUNT_SESSIONS, aiSharing } from './accountMode';
-import { accountData } from './accountSession';
+import { accountData, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, type DataArea } from './dataChanges';
 import { burnedLabel, chicagoDate, formatExerciseItem } from './exerciseApi';
 import { matchesSavedExercise, saveVoiceExercise, voiceExerciseDrafts, voiceUserSpeech, type VoiceExercise, type SavedExercise } from './voiceExercise';
@@ -14,7 +14,7 @@ type MealTotal = Partial<Record<NutrientKey, number>>;
 
 export type ExtractedUpdateItem =
   | { kind: 'meal'; autoApplyEstimate?: boolean; generateIllustration?: boolean; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
-  | { kind: 'weight'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; weightLb: number }
+  | { kind: 'weight'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; observedAt: string; weightLb: number }
   | (VoiceExercise & { kind: 'exercise'; id: string; checked: boolean; applied: boolean; error?: string })
   | { kind: 'outcome'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; title: string; outcome: 'win' | 'loss'; note: string; date: string };
 
@@ -78,7 +78,7 @@ function extractUpdatesLocally(transcriptText: string, now = Date.now()): Extrac
         const val = Number(w[1]);
         if (Number.isFinite(val) && val >= 60 && val <= 700) {
           weightFound = Math.round(val * 10) / 10;
-          items.push({ kind: 'weight', id: `w-${items.length}`, requestId: crypto.randomUUID(), checked: true, applied: false, weightLb: weightFound });
+          items.push({ kind: 'weight', id: `w-${items.length}`, requestId: '', checked: true, applied: false, observedAt: nowIso, weightLb: weightFound });
           continue;
         }
       }
@@ -93,7 +93,7 @@ function extractUpdatesLocally(transcriptText: string, now = Date.now()): Extrac
       const key = `${outcome}:${title.toLowerCase()}`;
       if (!seenOutcomes.has(key)) {
         seenOutcomes.add(key);
-        items.push({ kind: 'outcome', id: `out-${items.length}`, requestId: crypto.randomUUID(), checked: true, applied: false, title, outcome, note: line.slice(0, 400), date: today });
+        items.push({ kind: 'outcome', id: `out-${items.length}`, requestId: '', checked: true, applied: false, title, outcome, note: line.slice(0, 400), date: today });
       }
       continue;
     }
@@ -106,7 +106,7 @@ function extractUpdatesLocally(transcriptText: string, now = Date.now()): Extrac
       const key = cleanDesc.toLowerCase();
       if (cleanDesc.length >= 2 && !seenMeals.has(key)) {
         seenMeals.add(key);
-        items.push({ kind: 'meal', id: `meal-${items.length}`, requestId: crypto.randomUUID(), checked: true, applied: false, description: cleanDesc, consumedAt: nowIso, total: parseNutrients(line) });
+        items.push({ kind: 'meal', id: `meal-${items.length}`, requestId: '', checked: true, applied: false, description: cleanDesc, consumedAt: nowIso, total: parseNutrients(line) });
       }
     }
   }
@@ -140,7 +140,7 @@ function normalizeServerExtract(raw: RawExtractResponse, now = Date.now()): Extr
       pick('fiber_g', 2000, 'fiber');
       pick('sugar_g', 2000, 'sugar');
       items.push({
-        kind: 'meal', id: `meal-${items.length}`, requestId: crypto.randomUUID(), checked: true, applied: false,
+        kind: 'meal', id: `meal-${items.length}`, requestId: '', checked: true, applied: false,
         description: description.slice(0, 300),
         consumedAt: validIso(rec?.consumedAt) || validIso(rec?.at) || nowIso,
         total,
@@ -150,7 +150,7 @@ function normalizeServerExtract(raw: RawExtractResponse, now = Date.now()): Extr
 
   const weight = finiteIn(raw.weightLb, 60, 700);
   if (weight !== undefined) {
-    items.push({ kind: 'weight', id: `w-${items.length}`, requestId: crypto.randomUUID(), checked: true, applied: false, weightLb: Math.round(weight * 10) / 10 });
+    items.push({ kind: 'weight', id: `w-${items.length}`, requestId: '', checked: true, applied: false, observedAt: nowIso, weightLb: Math.round(weight * 10) / 10 });
   }
 
   if (Array.isArray(raw.outcomes)) {
@@ -163,11 +163,39 @@ function normalizeServerExtract(raw: RawExtractResponse, now = Date.now()): Extr
       const outcome: 'win' | 'loss' = rawKind === 'loss' || rawKind === 'setback' ? 'loss' : 'win';
       const note = typeof rec.note === 'string' ? rec.note.trim() : '';
       const date = typeof rec.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rec.date) ? rec.date : today;
-      items.push({ kind: 'outcome', id: `out-${items.length}`, requestId: crypto.randomUUID(), checked: true, applied: false, title: title.slice(0, 120), outcome, note: note.slice(0, 400), date });
+      items.push({ kind: 'outcome', id: `out-${items.length}`, requestId: '', checked: true, applied: false, title: title.slice(0, 120), outcome, note: note.slice(0, 400), date });
     }
   }
 
   return items;
+}
+
+// One write identity per account, conversation and suggestion. The backend
+// checks the original payload on retries. Reopening a saved conversation must
+// not generate a new identity or use the time of the review as the entry time.
+async function identifyUpdates(rows: ExtractedUpdateItem[], previous: ExtractedUpdateItem[] | null,
+  account: string, sourceId: string) {
+  const result = new Map<string, ExtractedUpdateItem>();
+  for (const row of rows) {
+    if (row.kind === 'exercise') continue;
+    const label = row.kind === 'meal' ? row.description.replace(/,?\s*(?:about|around)?\s*\d+\s*(?:k?cal(?:ories)?|g\s*(?:protein|carbs?|fat|fiber|sugar)).*$/i,'')
+      : row.kind === 'weight' ? 'measurement' : row.outcome + ':' + row.title;
+    const key = label.toLowerCase().replace(/\s+/g, ' ').replace(/[ .,:;!-]+$/, '').trim();
+    const input = JSON.stringify(['cupcake-voice-update-v1', account, sourceId, row.kind, key || label]);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+    const bytes = new Uint8Array(digest, 0, 16);
+    bytes[6] = (bytes[6] & 15) | 128;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    const requestId = [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+    if (result.has(requestId)) continue;
+    const prior = previous?.find(item => item.requestId === requestId);
+    // Preserve the original intent after a lost response. A completed item
+    // stays disabled even when another item failed in the same batch.
+    result.set(requestId, prior && (prior.applied || prior.error) ? prior :
+      {...row, id: requestId, requestId, checked: prior?.checked ?? row.checked});
+  }
+  return Array.from(result.values());
 }
 
 function itemSummary(item: ExtractedUpdateItem): { badge: string; title: string; detail: string } {
@@ -194,10 +222,9 @@ function itemSummary(item: ExtractedUpdateItem): { badge: string; title: string;
 }
 
 async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
-  const nowIso = new Date().toISOString();
   switch (item.kind) {
-    case 'meal':
-      await libraryRequest({
+    case 'meal': {
+      const result = await libraryRequest<{matchesRequest?:boolean}>({
         action: 'food_manual_log',
         ...(item.autoApplyEstimate ? {autoApplyEstimate:true,descriptionEstimateId:item.requestId} : {}),
         ...(item.generateIllustration ? {generateIllustration:true} : {}),
@@ -208,14 +235,16 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
         source: 'manual-entry',
         total: item.total,
       }, { foodGesture: true });
+      if (result.matchesRequest === false) throw Error('This meal was saved differently. Check the food log before editing.');
       return 'food';
+    }
     case 'weight':
       await libraryRequest({
         action: 'weight_add',
         requestId: item.requestId,
         value: item.weightLb,
         unit: 'lb',
-        observedAt: nowIso,
+        observedAt: item.observedAt,
         source: { type: 'owner-request', reference: `cupcake-web:${item.requestId}`, description: 'Extracted from voice transcript and confirmed by owner.' },
       });
       return 'weight';
@@ -242,6 +271,9 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
   transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; suppressExercise?: boolean; onReviewWithAI?: () => void; onApplied?: () => void;
 }) {
   const trimmed = voiceUserSpeech(transcriptText);
+  const [origin] = useState(sessionSnapshot);
+  const current = () => !ACCOUNT_SESSIONS || (!!origin.identity && sessionSnapshot().generation === origin.generation
+    && sessionSnapshot().identity?.account_id === origin.identity.account_id);
   const [extracting, setExtracting] = useState(false);
   const [applying, setApplying] = useState(false);
   const [items, setItems] = useState<ExtractedUpdateItem[] | null>(null);
@@ -251,7 +283,13 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
   if (!trimmed) return null;
 
   const extract = async () => {
-    if (extracting || applying) return;
+    if (extracting || applying || !current()) return;
+    const stamp = validIso(recordedAt);
+    if (!sourceId || !stamp) {
+      setStatus('This conversation has no verified time. Use the log to choose when it happened.');
+      return;
+    }
+    const at = Date.parse(stamp);
     setExtracting(true);
     setStatus('');
     let parsed: ExtractedUpdateItem[] = [];
@@ -260,17 +298,18 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
     if (ACCOUNT_SESSIONS) {
       try {
         const res = await accountData<RawExtractResponse>({ action: 'voice_extract_updates', text: trimmed.slice(0, 16000) });
-        parsed = normalizeServerExtract(res);
+        parsed = normalizeServerExtract(res, at);
         exercises = Array.isArray(res.exercises) ? res.exercises : [];
         mode = 'ai';
       } catch {
-        parsed = extractUpdatesLocally(trimmed);
+        parsed = extractUpdatesLocally(trimmed, at);
         mode = 'local';
       }
     } else {
-      parsed = extractUpdatesLocally(trimmed);
+      parsed = extractUpdatesLocally(trimmed, at);
     }
     try {
+      parsed = await identifyUpdates(parsed, items, origin.identity?.account_id ?? 'legacy', sourceId);
       const drafts = await voiceExerciseDrafts(trimmed,sourceId,recordedAt,exercises);
       for (const draft of drafts) {
         // The call parser owns all rep candidates, including ones it has
@@ -280,10 +319,11 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
         parsed.push({kind:'exercise',id:draft.requestId,...draft,checked:!applied,applied});
       }
     } catch {
-      setStatus('Workout review is unavailable. Nothing was saved.');
+      setStatus('Update review is unavailable. Nothing was saved.');
       setExtracting(false);
       return;
     }
+    if (!current()) { setExtracting(false); return; }
     setItems(parsed);
     setSourceMode(mode);
     if (!parsed.length) setStatus('No meal, weight, exercise, or win/setback updates detected in this transcript.');
@@ -310,6 +350,12 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
     const next: ExtractedUpdateItem[] = [];
 
     for (const item of items) {
+      if (!current()) {
+        setItems(null);
+        setStatus('Your account changed. Reopen the saved conversation to check its status.');
+        setApplying(false);
+        return;
+      }
       if (!item.checked || item.applied || alreadySaved(item)) {
         next.push(item);
         continue;
@@ -331,6 +377,7 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
       }
     }
 
+    if (!current()) { setApplying(false); return; }
     setItems(next);
     changedAreas.forEach(area => notifyDataChanged(area));
     if (okCount > 0) {
