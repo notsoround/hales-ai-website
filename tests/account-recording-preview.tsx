@@ -2,7 +2,7 @@
 import { useSyncExternalStore, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import CupcakeStudio from '../src/components/cupcake/CupcakeStudio';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { drafts, putDraft } from '../src/components/cupcake/storage';
 import { uploadAccountRecording, AccountRecordingClient } from '../src/components/cupcake/accountRecording';
 import '../src/index.css';
@@ -14,7 +14,7 @@ let owner: 'A'|'B' = 'A';
 const fixture = {
   requests: [] as {owner:string;route:string;body:Record<string,unknown>;bytes:number;headers:Record<string,string>}[], blocked: [] as string[],
   behavior:'normal', held:false, release:() => {}, audioStops:0, clearedSources:0, digestReads:0,
-  async switchOwner(next: 'A'|'B') { owner=next; await restoreSession(); },
+  async switchOwner(next: 'A'|'B') { invalidateSession('', false); owner=next; await restoreSession(); },
   async locals() { return (await drafts()).map(d => ({id:d.id,title:d.title,recordingId:d.recordingId,bytes:d.blob?.size})); },
   async seed(bytes=5) { const id=crypto.randomUUID(); await putDraft({id,title:'Synthetic original',startedAt:1,mime:'audio/webm',complete:true,blob:new Blob([new Uint8Array(bytes).fill(97)],{type:'audio/webm'})}); return id; },
   async run(bytes=5) { const d={id:crypto.randomUUID(),title:'Synthetic transport',startedAt:1,mime:'audio/webm',complete:true};try {return await uploadAccountRecording({draft:d,blob:new Blob([new Uint8Array(bytes).fill(97)]),onProgress:()=>{}});}catch(error){return {error:(error as Error).message};} },

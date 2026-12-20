@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Check, Dumbbell, Footprints, Moon, NotebookPen, Utensils } from 'lucide-react';
 import { aiSharing } from './accountMode';
-import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
+import { accountData, assertGeneration, invalidateNutritionReads, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { cue } from './feedback';
 import { dayLabel, nutritionDay, validDay } from './nutritionModel';
@@ -107,6 +107,7 @@ export function QuickLogReview({ startedAt, text, context, requestId, onTextChan
     try {
       const result = await saveQuickLog(request, body => {
         assertGeneration(stamp.generation);
+        if (body.action === 'food_get') invalidateNutritionReads();
         return accountData(body);
       });
       assertGeneration(stamp.generation);

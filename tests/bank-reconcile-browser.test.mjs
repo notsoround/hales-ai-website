@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 
@@ -12,7 +12,9 @@ const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-bank-layout-'));
 const server = await createServer({
   cacheDir, envDir: false,
   define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
-  server: { host: '127.0.0.1', port: 0, hmr: false },
+  // A linked node_modules directory must still render the actual account fonts.
+  server: { host: '127.0.0.1', port: 0, hmr: false,
+    fs: { allow: [process.cwd(), realpathSync('node_modules/@fontsource')] } },
   plugins: [{ name: 'bank-layout-fixture', configureServer(vite) {
     vite.middlewares.use((request, _response, next) => {
       if (request.url?.split('?')[0] === '/cupcake/account') request.url = '/tests/account-receipt-navigation-preview.html';
@@ -49,6 +51,10 @@ try {
       page.setDefaultTimeout(8500);
       const errors = [], external = [];
       page.on('pageerror', e => errors.push(e.message));
+      page.on('response', response => {
+        if (response.request().resourceType() === 'font' && response.status() >= 400)
+          errors.push('Fixture font failed to load (' + response.status() + ')');
+      });
       await page.route('**/*', route => {
         const u = new URL(route.request().url());
         if (u.origin === base || ['data:', 'blob:'].includes(u.protocol)) return route.continue();

@@ -19,7 +19,11 @@ function spokenCount(text: string): number {
 export function missedCallVoiceIntent(text: string): MissedCallVoiceIntent | null {
   if (text.length > 120) return null;
   const value = text.trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').replace(/[.!]$/, '');
-  if (/^(?:never mind|cancel (?:that(?: request)?|the missed call review)|(?:no[, ]+)?(?:do not|don't) (?:(?:do|archive|mark|review) that|(?:archive|mark|review) (?:all )?(?:my|the|those) (?:[a-z\d-]+ ){0,2}missed calls(?: reviewed)?))$/.test(value)) {
+  // Stop an outstanding preview on a retraction. Only the separate app
+  // confirmation or verified server receipt can change the stored queue.
+  if (/^(?:(?:actually|please|no)[, ]+)*(?:no|wait|stop|hold (?:on|off)|never ?mind|forget (?:it|that)|cancel(?: (?:it|that(?: request)?|the (?:missed call )?review))?)(?:,? please)?[.!?]*$/.test(value)
+    || /\b(?:do not|don't|dont|stop) (?:please )?(?:mark|archive|review|do (?:it|that))\b/.test(value)
+    || /^(?:actually[, ]+)?(?:leave (?:them|those) (?:alone|unread|unreviewed)|(?:just|only) the (?:last|first|latest|most recent)\b.*)$/.test(value)) {
     return { kind: 'cancel' };
   }
   const prefix = /^(?:can|could|would) you /.exec(value)?.[0];

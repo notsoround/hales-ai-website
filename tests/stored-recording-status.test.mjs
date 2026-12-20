@@ -9,7 +9,7 @@ const node=(type,props)=>({type,props:props||{}});
 const text=value=>value==null||typeof value==='boolean'?'':Array.isArray(value)?value.map(text).join(' '):typeof value==='object'?text(value.props?.children):String(value);
 function module(name,append='',accountSessions=false){
   const context={exports:{},URLSearchParams,location:{search:''},require(imported){
-    if(imported==='react')return {useState:initial=>[initial,()=>{}]};
+    if(imported==='react')return {useEffect:()=>{},useRef:current=>({current}),useState:initial=>[initial,()=>{}]};
     if(imported==='react/jsx-runtime')return {jsx:node,jsxs:node,Fragment:'fragment'};
     if(imported==='./accountMode')return {ACCOUNT_SESSIONS:accountSessions};
     return new Proxy({}, {get:()=>()=>null});

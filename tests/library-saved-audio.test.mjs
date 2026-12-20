@@ -49,22 +49,31 @@ try {
   await page.locator('section[aria-label="Account audio archive"]:visible').getByRole('heading', { name: 'Saved audio', exact: true }).waitFor();
   assert.equal(await tab('Saved audio').getAttribute('aria-selected'), 'true', 'view=audio opens the Saved audio view directly');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  // Card 17: the view strip scrolls at 390 px, so the clipped edge fades instead of cutting "Phone calls" off at the border.
+  // Narrow screens now show the views in a three-column grid with no hidden tabs.
   const strip = page.getByRole('tablist', { name: 'Library views' });
-  await tab('All Content').click();
-  await page.waitForFunction(() => document.querySelector('[role=tablist][aria-label="Library views"]')?.scrollLeft === 0);
-  assert.equal(await strip.getAttribute('data-more-after'), 'true');
-  assert.equal(await strip.getAttribute('data-more-before'), null);
-  await tab('Saved audio').click();
-  await page.waitForFunction(() => document.querySelector('[role=tablist][aria-label="Library views"]')?.hasAttribute('data-more-before'));
-  assert.match(await strip.evaluate(el => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage), /linear-gradient/);
+  for (const label of ['All Content', 'Saved audio']) {
+    await tab(label).click();
+    await page.locator('[role="tab"][aria-selected=true]').filter({hasText:label}).waitFor();
+    const grid = await strip.evaluate(el => {
+      const {left, right} = el.getBoundingClientRect();
+      const buttons = [...el.querySelectorAll('button')];
+      return getComputedStyle(el).display === 'grid' && el.scrollWidth <= el.clientWidth + 1 &&
+        buttons.length >= 5 && buttons.every(button => {
+          const box = button.getBoundingClientRect();
+          return box.height >= 44 && box.left >= left && box.right <= right && button.scrollWidth <= button.clientWidth + 1;
+        });
+    });
+    assert.equal(grid, true, 'All Library tabs fit the phone grid and have a 44px minimum tap target');
+    assert.equal(await strip.getAttribute('data-more-before'),null);
+    assert.equal(await strip.getAttribute('data-more-after'),null);
+  }
   // Card 17: Food's target inputs stay at 16 px so iOS does not zoom when they take focus.
   await page.goto(base + '/cupcake/account?tab=snap');
-  const settings = page.locator('details.cc-nutrition-settings');
-  await settings.locator('summary').click();
-  assert.deepEqual(await settings.locator('input').evaluateAll(inputs => inputs.map(input => getComputedStyle(input).fontSize)), ['16px', '16px', '16px']);
+  const settings = page.locator('details.cc-nutrition-settings').filter({has:page.locator('summary',{hasText:'Targets & estimates'})});
+  await settings.locator(':scope > summary').click();
+  assert.deepEqual(await settings.locator(':scope > form input').evaluateAll(inputs => inputs.map(input => getComputedStyle(input).fontSize)), ['16px', '16px', '16px']);
   assert.deepEqual(errors, []);
-  console.log('PASS: Saved audio is its own Library view (one tap, deep-linkable) and no longer trails All Content, Receipts, Calls or Messages; the view strip fades its scrolled edge; Food target inputs are 16 px.');
+  console.log('PASS: Saved audio is its own Library view (one tap, deep-linkable) and no longer trails All Content, Receipts, Calls or Messages; the phone grid fits every view; Food target inputs are 16 px.');
 } finally {
   await browser?.close();
   await server.close();

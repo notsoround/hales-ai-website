@@ -188,8 +188,11 @@ function mapKind(rawKind: string): NotificationActionItem['kind'] {
 
 function parseServerSummary(data: ServerSummaryResponse, reviewEnabled: boolean): NotificationsSummarySnapshot {
   const recorded = asNonNegInt(data.missedCalls7d);
-  const hasReviewCount = reviewEnabled && typeof data.unreviewedMissedCalls7d === 'number';
-  const missedCalls7d = hasReviewCount ? Math.min(recorded, asNonNegInt(data.unreviewedMissedCalls7d)) : recorded;
+  // Talk can mark calls reviewed even when the optional Review screen is off.
+  // Legacy servers only send the recorded count. Never treat an invalid count as zero.
+  const pending = data.unreviewedMissedCalls7d;
+  const hasReviewCount = typeof pending === 'number' && Number.isSafeInteger(pending) && pending >= 0 && pending <= recorded;
+  const missedCalls7d = hasReviewCount ? pending : recorded;
   const callTitle = reviewEnabled ? 'Missed calls to review' : 'Missed call recaps';
   const callDetail = reviewEnabled ? 'See why your assistant called' : 'Read or listen to saved recaps';
   const unmatchedReceipts = asNonNegInt(data.unmatchedReceipts);
@@ -649,7 +652,7 @@ export function NotificationsPopover({
           snack.dismiss();
         }}/>, appRoot)}
       {hasMessage && !snack.notice && (!snack.suppressed || message.mealId !== snack.suppressed) && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
-        anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
+        anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !nutrition.error && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
         centerOpen={open} onAction={actOnMessage} onPickGoal={offerGoal ? openGoalPicker : undefined} />}
       {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || fallback?.history?.meals || []} onSelect={setReviewMealId}
         returnFocus={triggerRef} onClose={() => setReviewMealId(null)} />, appRoot)}

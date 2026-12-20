@@ -22,7 +22,7 @@ try {
       await nutrients.getByText('Protein',{exact:true}).waitFor();
       assert.equal(await nutrients.getByText('40 g · partial',{exact:true}).count(),1);
       assert.equal(await nutrients.getByText('60 g · partial',{exact:true}).count(),1);
-      assert.equal(await nutrients.getByText('Known for 2 of 3 meals',{exact:true}).count(),2);
+      assert.equal(await nutrients.getByText('Known for 2 of 3 food entries',{exact:true}).count(),2);
       await page.getByRole('button',{name:'Toggle unknown fat',exact:true}).click();
       assert.equal(await nutrients.getByText('Unknown',{exact:true}).count(),1);
       assert.equal(await nutrients.getByText('0 g',{exact:true}).count(),0);

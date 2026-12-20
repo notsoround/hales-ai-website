@@ -52,6 +52,14 @@ const NUTRITION_READS = new Set(['food_history', 'food_settings_get', 'food_list
 let foodRevision = 0;
 export function nutritionRevision() { return foodRevision; }
 export function invalidateNutritionReads() { foodRevision++; }
+// Callers already awaiting an old response keep their own request. Refreshes
+// after a confirmed change must share only the new read, even for identical JSON.
+const readRevisions = new Map<string, number>();
+export function invalidateAccountReads(actions: readonly string[]) {
+  for (const action of actions) {
+    if (READ_ONLY_DATA_ACTIONS.has(action)) readRevisions.set(action, (readRevisions.get(action) ?? 0) + 1);
+  }
+}
 let verifying: Promise<void> | null = null;
 let channel: BroadcastChannel | undefined;
 export const SESSION_EVENT = 'cupcake-account-session-change';
@@ -67,15 +75,20 @@ function drainQueueForTransition() {
     entry.reject(new DOMException('The signed-in account changed. This response was discarded.', 'AbortError'));
   }
 }
-function transition(identity: AccountIdentity | null, message = '', checking = false, transient = false) {
+// Restoring hides the identity. Pin the previous owner through overlapping
+// restores and transient outages. An explicit lock or sign-in clears the pin.
+let restoringAccount: string | undefined;
+function transition(identity: AccountIdentity | null, message = '', checking = false, transient = false, restoreOwner?: string) {
   for (const request of requests) request.abort();
   requests.clear();
   inFlightReads.clear();
+  readRevisions.clear();
   readPause = null;
   clearTimeout(wakeQueue);
   wakeQueue = undefined;
   drainQueueForTransition();
   verifying = null;
+  restoringAccount = restoreOwner;
   state = { identity, message, checking, transient, generation: state.generation + 1 };
   aiSharing?.reset(identity?.account_id);
   try { window.speechSynthesis?.cancel(); } catch { /* Media components also stop on keyed unmount. */ }
@@ -107,6 +120,19 @@ function identity(value: unknown): AccountIdentity {
   if (!row || typeof row.account_id !== 'string' || !row.account_id.trim() || row.account_id.length > 128 || row.account_id.includes('\0')
       || typeof row.email !== 'string' || typeof row.name !== 'string') throw Error('Cupcake did not confirm your account identity.');
   return Object.freeze({ account_id: row.account_id, email: row.email, name: row.name });
+}
+// A shared browser's cookie can change before this tab receives a lock event.
+// Never take a successful response for another account as permission to switch.
+function checkedSession(value: unknown, expected: { account?: string; email?: string }): AccountIdentity {
+  try {
+    const user = identity(value);
+    if ((expected.account === undefined || user.account_id === expected.account)
+        && (expected.email === undefined || user.email.trim().toLowerCase() === expected.email.trim().toLowerCase())) return user;
+  } catch { /* Fail closed on an invalid identity, too. */ }
+  const message = 'Cupcake couldn’t confirm your account. Sign in again.';
+  // Leave the other tab alone. It may have completed its own intentional login.
+  invalidateSession(message, false);
+  throw Error(message);
 }
 /** Edge throttling (nginx limit_req) answers 429 with no Cupcake JSON and never reaches the server.
  *  Returns a wait in ms before resending, or null when the response must be handled normally.
@@ -228,7 +254,8 @@ async function send<T>(route: string, body: Record<string, unknown> | undefined,
   if (!isDedupableRead(route, body)) {
     return executeSend<T>(route, body, generation, expectedAccount, signal);
   }
-  const revision = route === 'data' && typeof body?.action === 'string' && NUTRITION_READS.has(body.action) ? nutritionRevision() : 0;
+  const action = route === 'data' && typeof body?.action === 'string' ? body.action : '';
+  const revision = NUTRITION_READS.has(action) ? nutritionRevision() : readRevisions.get(action) ?? 0;
   const key = `${generation}:${expectedAccount || ''}:${route}:${revision}:${canonicalJson(body)}`;
   let entry = inFlightReads.get(key);
   if (!entry) {
@@ -511,12 +538,13 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
   }
 }
 export async function restoreSession() {
-  const expectedAccount = state.identity?.account_id;
-  transition(null, '', true, false);
+  const expectedAccount = state.identity?.account_id ?? restoringAccount;
+  transition(null, '', true, false, expectedAccount);
   const generation = state.generation;
   try {
     const result = await send<{ identity: unknown }>('session', undefined, generation, expectedAccount);
-    transition(identity(result.identity));
+    assertGeneration(generation);
+    transition(checkedSession(result.identity, { account: expectedAccount }));
     aiSharing?.resumeTalk();
   } catch (error) {
     if (state.generation === generation) {
@@ -524,7 +552,7 @@ export async function restoreSession() {
       const message = transient
         ? 'Couldn’t reach Cupcake right now. Your saved sign-in may still be active — we’ll reconnect automatically when your connection returns.'
         : error instanceof Error ? error.message : 'Sign in to continue.';
-      transition(null, message, false, transient);
+      transition(null, message, false, transient, transient ? expectedAccount : undefined);
     }
   }
 }
@@ -557,7 +585,8 @@ export async function verifySession() {
   const run = (async () => {
     try {
       const result = await send<{ identity: unknown }>('session', undefined, snapshot.generation, snapshot.identity!.account_id);
-      const verified = identity(result.identity);
+      assertGeneration(snapshot.generation);
+      const verified = checkedSession(result.identity, { account: snapshot.identity!.account_id });
       if (JSON.stringify(verified) !== JSON.stringify(snapshot.identity)) transition(verified);
       void refreshAccountSession();
     } catch { /* A 401/409 already locks every view; transient 429/5xx/network errors never sign the user out. */ }
@@ -570,7 +599,7 @@ export async function signIn(email: string, password: string, remember: boolean)
   const generation = state.generation;
   const result = await send<{ identity: unknown }>('sign-in', { email, password, remember_me: remember }, generation);
   assertGeneration(generation);
-  transition(identity(result.identity)); broadcastLock();
+  transition(checkedSession(result.identity, { email })); broadcastLock();
 }
 export async function accountControl<T>(route: 'password' | 'recovery/issue' | 'recovery/redeem' | 'sign-out' | 'sign-out-all', body: Record<string, unknown>) {
   const generation = state.generation;

@@ -1,4 +1,4 @@
-import { type StepsDay, stepsSourceLabel } from '../stepsApi';
+import { type StepsDay, stepsDeviceSource, stepsSourceLabel } from '../stepsApi';
 import { useStepReading } from '../useQuickSteps';
 
 const count = (n: number) => n.toLocaleString('en-US');
@@ -50,8 +50,7 @@ export function StepSourceDetails({day}: {day: StepsDay}) {
   </div>;
   const voice = events.find(event => event?.voice);
   const device = reported ? (day.deviceSteps === undefined ? entry.deviceSteps : day.deviceSteps) : day.count;
-  const source = reported ? day.sources?.find(sample => sample.source !== 'owner-reported' && sample.count === device)?.source
-    : day.winningSource || day.source;
+  const source = stepsDeviceSource(day, device);
   const deviceName = source ? stepsSourceLabel(source) : 'Device';
   const reading = device === null ? 'No device reading yet.' : deviceName + ' · ' + count(device) + ' steps.';
   const rule = head.restored ? 'Only the device total counts.'

@@ -5,7 +5,7 @@ import AccountHealthSyncCard from '../src/components/cupcake/AccountHealthSyncCa
 import { AccountAppleHealth } from '../src/components/cupcake/AccountAppleHealth';
 import { AccountInstallInstructions } from '../src/components/cupcake/AccountInstallInstructions';
 import { ConnectionsHub } from '../src/components/cupcake/noir/ConnectionsHub';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import '../src/index.css';
 import '../src/components/cupcake/studio.css';
 import '../src/components/cupcake/design/tokens.css';
@@ -29,7 +29,12 @@ const fixture = {
   requests: [] as { owner: Owner; route: string; body: Record<string, unknown>; headers: Record<string, string> }[],
   blocked: [] as string[],
   behavior: 'normal',
-  async switchOwner(next: Owner) { owner = next; await restoreSession(); },
+  async switchOwner(next: Owner) {
+    // Model explicit sign-out before a different synthetic owner signs in.
+    invalidateSession('', false);
+    owner = next;
+    await restoreSession();
+  },
   theme(next: Appearance) { preview = { ...preview, appearance: next }; notifyPreview(); },
   show(visible: boolean) { preview = { ...preview, visible }; notifyPreview(); },
 };

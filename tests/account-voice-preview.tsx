@@ -3,7 +3,7 @@ import { StrictMode, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import AccountLiveVoice from '../src/components/cupcake/AccountLiveVoice';
 import CupcakeStudio from '../src/components/cupcake/CupcakeStudio';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { createVoiceStartIntent, type VoiceStartIntent } from '../src/components/cupcake/accountVoiceStartIntent';
 import { personalStorage, personalNamespace } from '../src/components/cupcake/personalStorage';
 import { ACCOUNT_SESSIONS, aiSharing } from '../src/components/cupcake/accountMode';
@@ -56,7 +56,7 @@ const fixture = {
   records(): RecordRow[] { return JSON.parse(localStorage.getItem(SERVER) || '[]'); },
   persist(rows: RecordRow[]) { localStorage.setItem(SERVER, JSON.stringify(rows)); },
   namespace: personalNamespace,
-  async switchOwner(next: 'A' | 'B') { localStorage.setItem(OWNER, next); await restoreSession(); },
+  async switchOwner(next: 'A' | 'B') { invalidateSession('', false); localStorage.setItem(OWNER, next); await restoreSession(); },
   statusCalls: 0,
   confirmEnd() { const rows = this.records(); for (const row of rows) if (row.session.state !== 'ended') row.session = ended(row.session); this.persist(rows); },
   remote(name: string, value: unknown) { this.calls.at(-1)?.emit(name, value); },

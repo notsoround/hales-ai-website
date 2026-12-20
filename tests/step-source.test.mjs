@@ -49,6 +49,10 @@ test('untracked steps are included once in the server total and stay separate fr
   assert.equal(completeA55Count(day), null);
   assert.equal(stepsDaySource(parseStepsDay({...reported,count:5600})), 'Your entries');
   assert.equal(stepsDaySource(parseStepsDay({...reported,sources:[]})), 'Device + entries');
+  for (const count of [5100,5400]) {
+    const conflict={...reported,sources:[...reported.sources,{source:'apple_health',count}]};
+    assert.equal(stepsDaySource(parseStepsDay(conflict)), 'Device + entries','do not invent a winner for tied or inconsistent sensors');
+  }
   assert.equal(stepsDaySource(parseStepsDay({...reported,count:400,deviceSteps:null,sources:[]})), 'Your entries');
   for (const change of [
     {stepRevision:0}, {source:'ringconn'}, {deviceSteps:undefined}, {count:5499},

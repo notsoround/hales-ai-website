@@ -30,3 +30,49 @@
 .cc-app[data-entry=account] .cc-photo-clarification .cc-meal-explanation-actions button {
   min-height: 44px; white-space: normal;
 }
+.cc-photo-clarification .cc-meal-photo-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cc-meal-photo-options span {
+  width: 100%;
+  font-size: .85rem;
+  color: var(--cc-text-2);
+}
+.cc-photo-clarification .cc-meal-photo-options button {
+  flex: 1 0 auto;
+  padding-inline: 10px;
+}
+.cc-photo-clarification .cc-meal-photo-options button[aria-pressed=true] {
+  border-color: var(--cc-pink);
+  color: var(--cc-text);
+  background: var(--cc-accent-wash);
+  box-shadow: inset 0 0 0 1px var(--cc-pink);
+}
+/* Retain the 44px close and tap targets on shorter phones. */
+@media (max-height: 700px) {
+  .cc-photo-clarification:has(.cc-meal-photo-options) .cc-photo-clarification__top {
+    float: right;
+    margin: 0 0 4px 6px;
+  }
+  .cc-photo-clarification:has(.cc-meal-photo-options) .cc-photo-clarification__icon { display: none; }
+  .cc-app[data-entry=account] .cc-photo-clarification .cc-meal-explanation:has(.cc-meal-photo-options) {
+    gap: 9px;
+    margin-bottom: 0;
+  }
+  .cc-app[data-entry=account] .cc-photo-clarification .cc-meal-explanation:has(.cc-meal-photo-options) textarea {
+    min-height: 7.75rem;
+    padding: 10px;
+    line-height: 1.25;
+  }
+  .cc-photo-clarification .cc-meal-photo-options ~ .cc-meal-explanation-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .cc-app[data-entry=account] .cc-photo-clarification .cc-meal-photo-options ~ .cc-meal-explanation-actions button {
+    padding-inline: 7px;
+    font-size: .875rem;
+  }
+}

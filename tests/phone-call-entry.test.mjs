@@ -35,6 +35,7 @@ try {
       window.fixtureCallReads.push([body.action, body.sourceFilter]);
       if (body.action === 'notifications_summary') return {
         missedCalls7d:9, unreadCount:9,
+        ...(localStorage.getItem('fixture-cleared') ? {unreviewedMissedCalls7d:0} : {}),
         items:[{id:'old-missed',kind:'missed_calls',title:'Missed 9 calls',detail:'Catch up by voice',targetTab:'talk',count:9}],
       };
       if (body.action === 'list' && body.sourceFilter?.endsWith('phone-calls')) return {
@@ -63,6 +64,15 @@ try {
   const reads = await page.evaluate(()=>window.fixtureCallReads);
   assert.ok(reads.some(([a, f])=>a==='list' && f==='missed-phone-calls'));
   assert.ok(reads.every(([a])=>!['voice_start','voice_session_start','voice_extract_updates','ask','outcome_record'].includes(a)));
+  // A confirmed Talk batch is authoritative even with the optional review UI off.
+  await page.evaluate(() => localStorage.setItem('fixture-cleared', '1'));
+  await page.goto(base+'/cupcake/account?tab=feed');
+  await page.locator('.nx-notif-btn').click();
+  await page.getByText(/You’re all caught up/).waitFor();
+  assert.equal(await page.getByRole('button', {name:/Missed call recaps/}).count(),0);
+  await page.getByRole('button',{name:'Close notifications'}).click();
+  assert.equal(await entry.count(),0);
+  assert.ok((await page.evaluate(()=>window.fixtureCallReads)).every(([a])=>!a.startsWith('missed_call_review_')));
   // Same Today route with review enabled. The fallback record has no transcript.
   await page.addInitScript(()=>{
     const ns = 'cupcake-account-v1:acc_synthetic_a:';

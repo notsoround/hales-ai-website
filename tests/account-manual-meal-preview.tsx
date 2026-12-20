@@ -2,7 +2,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SnapView } from '../src/pages/cupcake/sandbox/cupcakegpt/page';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import type { FoodMeal } from '../src/components/cupcake/DashboardView';
 import '../src/index.css';
 
@@ -12,7 +12,7 @@ let owner: 'A' | 'B' = 'A';
 const saved = { A: new Map<string, { request: string; meal: FoodMeal }>(), B: new Map<string, { request: string; meal: FoodMeal }>() };
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; body: Record<string, unknown> }[], blocked: [] as string[],
-  release: () => {}, async switchOwner(next: 'A' | 'B') { owner = next; await restoreSession(); },
+  release: () => {}, async switchOwner(next: 'A' | 'B') { invalidateSession('', false); owner = next; await restoreSession(); },
 };
 (window as unknown as { manualFixture: typeof fixture }).manualFixture = fixture;
 const nativeFetch = window.fetch.bind(window);
@@ -47,7 +47,17 @@ window.fetch = async (input, init) => {
     if (fixture.mode === 'readbackFail') throw TypeError('Synthetic readback unavailable');
     if (fixture.mode === 'readbackTransient') { fixture.mode = 'normal'; throw TypeError('Synthetic first readback lost'); }
     if (fixture.mode === 'holdGet') { fixture.mode = 'normal'; await new Promise<void>(resolve => { fixture.release = resolve; }); }
-    return response({ meal: meals().find(meal => meal.id === body.mealId) });
+    const meal = meals().find(meal => meal.id === body.mealId);
+    if (meal && fixture.mode === 'legacyPrecision') {
+      // Fixed values from the Python manual logger for the pre-normalization retry.
+      return response({ meal: { ...meal, description: 'Synthetic legacy meal', total: { ...meal.total, protein_g: 8.12 } } });
+    }
+    if (meal && ['wrongCalories', 'missingZero', 'fillUnknown'].includes(fixture.mode)) {
+      const changes = fixture.mode === 'wrongCalories' ? { calories: 37 } :
+        fixture.mode === 'missingZero' ? { protein_g: null } : { fiber_g: 4 };
+      return response({ meal: { ...meal, total: { ...meal.total, ...changes } } });
+    }
+    return response({ meal });
   }
   throw Error('Unexpected synthetic manual meal action: ' + body.action);
 };

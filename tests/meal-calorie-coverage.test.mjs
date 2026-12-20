@@ -39,7 +39,7 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     await page.clock.setFixedTime(new Date('2026-12-05T21:30:00Z'));
-    const open = tab => page.goto(origin + '/cupcake/account?tab=' + tab + '&calorieCase=' + scenario);
+    const open = tab => page.goto(origin + '/cupcake/account?tab=' + tab + '&calorieCase=' + scenario, {timeout:60000});
     await open('feed');
     const dial = page.locator('.nx-md');
     const cal = dial.getByRole('tab', { name: /Calories/ });
@@ -65,7 +65,12 @@ try {
       assert.doesNotMatch(await dial.innerText(), /[\d,]+ left/);
       assert.match(await dial.locator('.nx-md-face').getAttribute('aria-label'), /partial total/i);
       await page.evaluate(() => { window.a55Fixture.failFood = false; });
-      await page.getByRole('button', {name: 'Retry food log'}).click();
+      const retry = page.getByRole('button', {name: 'Retry food log'});
+      assert.ok(await retry.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+      }), 'A saved-meal preview must not cover the food retry button');
+      await retry.click();
       await dial.locator('.nx-md-detail').filter({hasText:todayDetail}).waitFor();
     }
     await open('snap');

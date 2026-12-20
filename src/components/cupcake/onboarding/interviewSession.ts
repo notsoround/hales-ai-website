@@ -66,7 +66,7 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
     const next={...d,received,pendingFood:undefined,addFood:undefined,pendingWeight:undefined,questionPart:undefined};
     // The answer may come as "165" followed by a short units question.
     // A different question or unrelated speech always clears the number.
-    const unitsOnly=/^(?:in )?(?:pounds|kilos|kilograms)(?:,? or (?:pounds|kilos|kilograms))?[?.]?$/i.test(sample);
+    const unitsOnly=/^(?:(?:was that|is that|did you mean|do you mean) )?(?:in )?(?:pounds|kilos|kilograms)(?:,? or (?:pounds|kilos|kilograms))?[?.]?$/i.test(sample);
     if((field==='weight'||field==='target') && unitsOnly && (d.ready||d.pendingWeight!==undefined))
       return {...next,ready:true,pendingWeight:d.pendingWeight};
     if(!asked){
@@ -95,9 +95,9 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
     const state=appendInterviewFood(d.state,d.addFood,turn.text);
     if(state)return {...next,state,addFood:d.addFood};
   }
-  const unit=d.pendingWeight!==undefined && /^(?:kg|kgs|kilos?|kilograms?|lbs?|pounds?)[.!]?$/i.test(turn.text.trim());
+  const unit=d.pendingWeight!==undefined && /^(?:in )?(kgs?|kilos?|kilograms?|lbs?|pounds?)(?:,? please)?[.!]?$/i.exec(turn.text.trim());
   if(!d.ready && !stop && !unit)return {...next,missed:d.missed+1};
-  const text=unit ? d.pendingWeight+' '+turn.text.trim() :
+  const text=unit ? d.pendingWeight+' '+unit[1] :
     d.pendingFood && !stop && !/^(?:skip|pass|next|prefer not to|no\b|none\b)/i.test(turn.text.trim())
     ? d.pendingFood+' '+turn.text : turn.text;
   // Vapi sometimes sends one final caption before a list has ended.
@@ -109,7 +109,7 @@ export function hear(d:Dialogue,turn:Caption):Dialogue {
   }
   const state=answerInterview(d.state,{sessionId:d.sessionId,turnId:turn.id,field,text,final:true});
   if((field==='weight'||field==='target') && state.field===field && state.clarify)
-    return {...next,state,pendingWeight:pendingWeightNumber(text)};
+    return {...next,state,pendingWeight:pendingWeightNumber(text,field)};
   if((field==='avoid'||field==='diet') && state.last===field && state.field!==field &&
       !stop && !state.skipped.includes(field))return {...next,state,addFood:field};
   return {...next,state};

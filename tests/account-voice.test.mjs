@@ -420,11 +420,11 @@ async function fullVoiceSuite() {
     }
     assert.deepEqual(await reviewRequests(page), []);
     await promptReview(page, 'Can you archive those missed calls?');
-    await voice(page, () => window.voiceFixture.utterance("No, don't do that."));
+    await voice(page, () => window.voiceFixture.utterance("Wait, don't mark those yet."));
     await callReview(page).waitFor({state:'hidden'});
     await voice(page, () => { window.voiceFixture.endMessages = [
       {role:'user', message:'Can you archive those missed calls?'},
-      {role:'user', message:"No, don't do that."},
+      {role:'user', message:"Wait, don't mark those yet."},
     ]; });
     await panel.getByRole('button', { name: 'End conversation', exact: true }).click();
     await restart(panel).waitFor();

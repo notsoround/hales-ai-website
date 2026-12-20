@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, X } from 'lucide-react';
-import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
+import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, invalidateAccountReads, invalidateNutritionReads, sessionSnapshot } from './accountSession';
 import { aiSharing } from './accountMode';
 import { receiptWorkspaceUrl } from './receiptNavigation';
 import { receiptDraftStore } from './accountReceiptDraft';
@@ -190,6 +190,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       const correction=result.correction;
       if (correction.kind!=='receipt' || correction.mealId!==row.meal_id || !/^receipt_[a-f0-9]{32}$/.test(correction.receiptId))
         throw Error('The receipt correction could not be verified. Check the saved photo again.');
+      invalidateAccountReads(['receipt_get']);
       const verified=await accountData<{receipt:{id:string}}>({action:'receipt_get',receiptId:correction.receiptId}); active();
       if (verified.receipt?.id!==correction.receiptId) throw Error('The corrected receipt could not be opened.');
       if (foreground && current.current?.request_id!==original.request_id) return;
@@ -200,6 +201,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       await reloadDrafts(); notifyDataChanged('food'); return;
     }
     if (result.meal?.id !== row.meal_id) throw Error('The completed photo returned no matching meal. Check the saved request again.');
+    invalidateNutritionReads();
     const saved = await accountData<{ meal: FoodMeal }>({ action: 'food_get', mealId: row.meal_id }); active();
     if (foreground && current.current?.request_id !== original.request_id) return;
     if (saved.meal?.id !== row.meal_id || saved.meal.source !== 'account-photo-estimate' || saved.meal.logDestination !== 'account-local' || !saved.meal.accountLoggedAt || saved.meal.logState !== 'logged' || saved.meal.countedInTotals !== true || Date.parse(saved.meal.consumedAt || '') !== Date.parse(original.consumed_at)) throw Error('The meal is not yet confirmed in your food log. Check the same request again.');
@@ -313,6 +315,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
         const result = await accountFoodPhoto<{request_id:string; attachedMealId:string}>({...original}); active();
         if (result.request_id !== original.request_id || result.attachedMealId !== original.attach_to_meal_id)
           throw Error('The photo attachment could not be confirmed. Check it again.');
+        invalidateNutritionReads();
         const saved = await accountData<{meal:FoodMeal}>({action:'food_get',mealId:result.attachedMealId}); active();
         if (saved.meal?.id !== result.attachedMealId || !saved.meal.imageStored) throw Error('The original photo is not available yet. Check it again.');
         await store.remove(original.request_id); active();

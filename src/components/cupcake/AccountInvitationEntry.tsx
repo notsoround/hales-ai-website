@@ -55,6 +55,8 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   const [newSession,setNewSession]=useState<number|null>(null);
   const [reveal,setReveal]=useState(false);
   const [switching,setSwitching]=useState<'idle'|'pending'|'unconfirmed'>('idle');
+  const [previewAttempt,retryPreview]=useState(0);
+  const sessionUnknown=sessionSnapshot().transient;
   const signupError=useRef<HTMLParagraphElement>(null);
   const consentBox=useRef<HTMLInputElement>(null);
   const selfSignup=preview?.invitation.self_signup===true;
@@ -72,7 +74,7 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
   },[error,busy]);
   useEffect(()=>{
     // A reconnect must not revive a form that may have consumed the invite.
-    if(checking||switching!=='idle'||createdEmail||complete||recovery)return;
+    if(checking||sessionUnknown||switching!=='idle'||createdEmail||complete||recovery)return;
     let alive=true;setLoading(true);setError('');
     if(!validToken.test(token)){setLoading(false);setError('This invitation link is incomplete or invalid. Ask your coach for a new link.');return;}
     void accountInvitation<Preview>('preview',{invite_token:token}).then(value=>{
@@ -90,10 +92,10 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
       }else setError(message(reason));
     }).finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;};
-  },[token,checking,switching,createdEmail,complete,recovery]);
+  },[token,checking,sessionUnknown,switching,createdEmail,complete,recovery,previewAttempt]);
   const submit=async(event:React.FormEvent)=>{
     event.preventDefault();
-    if(busy||checking||loading||!preview||!consent)return;
+    if(busy||checking||sessionSnapshot().transient||loading||!preview||!consent)return;
     // Shared links only create new accounts. Never connect the current session.
     if(selfSignup&&(identity||existing||sessionSnapshot().identity))return;
     const preset=selfSignup?preview.invitation.persona:persona;
@@ -154,6 +156,15 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
         <button type="button" className="cc-primary" onClick={()=>void checkSession()}>Check session</button>
         <button type="button" className="cc-text-button" onClick={onClose}>Leave invitation</button>
       </>}
+    </section>
+  </main>;
+  // A failed session read cannot tell us whether this is a shared browser.
+  // Keep the invite in memory while checking again, without asking for a password.
+  if(sessionUnknown&&!recovery&&!complete&&!createdEmail)return <main className="cc-app cc-account-gate" data-appearance="caribbean">
+    <section className="cc-unlock cc-invitation-entry">
+      <p role="alert">Cupcake couldn’t check whether you’re already signed in. Your invitation is still here.</p>
+      <button type="button" className="cc-primary" onClick={()=>void restoreSession()}>Check session again</button>
+      <button type="button" className="cc-text-button" onClick={onClose}>Leave invitation</button>
     </section>
   </main>;
   if(recovery){
@@ -283,6 +294,9 @@ export function AccountInvitationEntry({token,identity,checking,onClose}:{token:
           <button className="cc-primary" disabled={busy||checking||loading||!consent||!persona}>{busy?'Please wait…':identity?'Accept invitation':existing?'Sign in to accept':'Create account and accept'}</button>
           {!identity&&existing&&<p className="cc-muted cc-small">After sign-in, confirm the invitation for the intended account.</p>}
         </form>}
-      </>}{error&&<p role="alert">{error}</p>}<button type="button" className="cc-text-button" disabled={busy} onClick={onClose}>Leave invitation</button></>}
+      </>}{error&&<p role="alert">{error}</p>}
+      {error&&!preview&&!loading&&!checking&&validToken.test(token)&&
+        <button type="button" className="cc-primary" onClick={()=>retryPreview(n=>n+1)}>Check invitation again</button>}
+      <button type="button" className="cc-text-button" disabled={busy} onClick={onClose}>Leave invitation</button></>}
   </section></main>;
 }

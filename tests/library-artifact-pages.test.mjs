@@ -25,6 +25,7 @@ const browser = await playwright.chromium.launch();
 try {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(6000);
+  page.setDefaultNavigationTimeout(60000); // Cold Vite startup only.
   const external = [];
   const base = new URL(server.resolvedUrls.local[0]);
   await page.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : (external.push(route.request().url()), route.abort()));
