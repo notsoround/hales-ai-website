@@ -67,3 +67,39 @@ const other = call();
 other.provenance.sessionId = other.provenance.sourceObjectId = crypto.randomUUID();
 assert.notEqual((await drafts(other))[0].steps.requestId,all[0].steps.requestId);
 console.log('phone-activity-drafts: synthetic speaker isolation, lane suppression, repeated and split reports, retractions and replay keys passed');
+
+// Only the owner's completed, unit-labelled restart is eligible for preview.
+// Two different finished counts still require clarification.
+const restart = [
+  "I did a hundred squats I did 21 lunges, and I've taken extra steps.",
+  "I took 432 Sorry. 4321 steps.", [bot,'Did I get those right?'], "That's correct. Yes.",
+];
+const repaired = await drafts(call(restart));
+assert.deepEqual(repaired.map(d=>[d.steps?.count,d.exercise?.activity,d.exercise?.reps]),
+  [[4321,'squats',100],[undefined,'lunges',21]]);
+const plain = await drafts(call(['I completed 100 squats, 21 lunges and 4321 extra steps.']));
+assert.deepEqual(repaired, plain);
+assert.deepEqual(await drafts(call(restart, {status:'saved',handledSteps:true,stepsAdded:4321,
+  handledExercise:true,exercise:{activity:'squats',reps:100}})), [plain[1]]);
+const savedLunges = {status:'saved',handledSteps:true,stepsAdded:4321,handledExercise:true,
+  exercise:{activity:'lunges',reps:21}};
+assert.deepEqual(await drafts(call(restart,savedLunges)), [{day:plain[0].day,exercise:plain[0].exercise}]);
+assert.deepEqual(await drafts(call(restart,{handledSteps:true,handledExercise:true})), []);
+assert.deepEqual(await drafts(call(restart,{handledSteps:true,handledExercise:true,exerciseDeleted:true})), []);
+for (const line of ["Don't save it.", 'Do not save that.', 'Sorry. Five thousand.', 'That was yesterday.']) {
+  assert.deepEqual(await drafts(call([...restart, line])), []);
+}
+assert.deepEqual(await drafts(call(["I did 43, sorry, 4,321 extra steps."])),
+  await drafts(call(["I did 4321 extra steps."])));
+for (const lines of [
+  ["I did extra steps. I did 432 sorry. 9876 steps."],
+  ["I did 432 steps. Sorry. 4321 steps."], ["I did 432 sorry. 4321 steps?", 'Yes.'],
+  ["I did 432 sorry.", [bot,'How many?'], '4321 steps.'],
+  ["I did 432 sorry.", [bot,'4321 steps?'], 'Yes.'],
+  ["I did 432 sorry. 4321 steps.", "No, cancel that."],
+  ["I did 432 sorry. 4321 steps. I did 432 steps."],
+  ["I did extra steps. I did 432 sorry. 4321 steps yesterday."],
+  ["I did a hundred or twenty squats."], ["I did 42 sorry. 423 push-ups."],
+  ["I did extra steps. I did 42 sorry. 420,000 steps."],
+]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
+console.log('phone-activity-drafts: spoken hundreds, corrected step prefix, replay and conflict checks passed');
