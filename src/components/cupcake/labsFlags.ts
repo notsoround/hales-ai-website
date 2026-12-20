@@ -1,9 +1,10 @@
+import { ACCOUNT_REPLY_REPORTS } from './accountMode';
 import { useSyncExternalStore } from 'react';
 import { personalStorage } from './personalStorage';
 
 /** Labs: unfinished account-app features. Every flag is OFF unless the signed-in person
  *  turns it on in Settings → Labs. Stored per account on this device only. */
-export const LABS = [
+const catalog = [
   { key: 'custom-meal-illustrations', label: 'Generate illustrations for described meals', detail: 'When you save a meal on this device by description, Cupcake sends its food description to the image provider and uses your AI allowance. The finished illustration appears on Today and Food across your signed-in devices.' },
   { key: 'meal-illustrations', label: 'Illustrate meals without photos', detail: 'Use a built-in food illustration when your latest meal has no photo or generated illustration.' },
   { key: 'fasting-schedule', label: 'Weekly fasting schedule', detail: 'Set your weekdays, evening cutoff and hours in Food. See the planned window alongside your last logged meal on Today.' },
@@ -21,13 +22,17 @@ export const LABS = [
   { key: 'camera-autofile', label: 'Camera files photos for you', detail: 'When you open the camera from the Food button, Cupcake checks on this device whether the photo is a meal or a receipt, says what it thinks, and files it in the Food log or Receipts after a three-second countdown. One tap files it somewhere else instead. When it cannot tell, it asks you, as it does now. Nothing is sent anywhere for the check.' },
   { key: 'reply-reports', label: 'Report AI replies', detail: 'Adds a report button to saved AI replies in chat and saved voice conversations. Reports stay in Cupcake; no report is sent to a third party.' },
 ] as const;
-export type LabKey = typeof LABS[number]['key'];
+// A stored switch from a different build cannot enable a missing route.
+export const LABS = catalog.filter(lab => lab.key !== 'reply-reports' || ACCOUNT_REPLY_REPORTS);
+export type LabKey = typeof catalog[number]['key'];
 const EVENT = 'cupcake-labs-change', storageKey = (key: LabKey) => `cupcake-labs-${key}`;
 
 export function readLab(key: LabKey): boolean {
+  if (key === 'reply-reports' && !ACCOUNT_REPLY_REPORTS) return false;
   try { return personalStorage('localStorage').getItem(storageKey(key)) === '1'; } catch { return false; }
 }
 export function writeLab(key: LabKey, on: boolean): boolean {
+  if (key === 'reply-reports' && on && !ACCOUNT_REPLY_REPORTS) return false;
   try { const store = personalStorage('localStorage'); if (on) store.setItem(storageKey(key), '1'); else store.removeItem(storageKey(key)); }
   catch { return false; }
   window.dispatchEvent(new Event(EVENT)); return true;

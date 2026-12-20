@@ -20,7 +20,7 @@ const server = await createServer({
       next();
     });
   } }],
-  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
+  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_REPLY_REPORTS': '"true"', 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
   server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [root, realpathSync(path.join(root, 'node_modules'))] } },
 });
 const owner = 'acc_synthetic_a';
@@ -159,8 +159,9 @@ try {
   assert.equal(sent.length, 2);
   withoutReason(sent[1], { kind: 'quick_chat', threadId, turnId, attemptId });
 
-  const modes = page.getByRole('group', { name: 'Assistant mode', exact: true });
-  await modes.getByRole('button', { name: 'Live voice', exact: true }).click();
+  await page.getByRole('button', { name: 'Minimize assistant', exact: true }).click();
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Voice history', exact: true }).click();
   await page.getByRole('button', { name: 'Open saved conversation', exact: true }).click();
   const voice = page.locator('.cc-voice-saved');
   await voice.getByText(userVoiceText, { exact: false }).waitFor();
@@ -182,7 +183,7 @@ try {
     const payload = JSON.stringify(body);
     for (const text of [primaryText, alternativeText, promptText, assistantVoiceText, userVoiceText]) assert.ok(!payload.includes(text));
   }
-  await modes.getByRole('button', { name: 'Text', exact: true }).click();
+  await openAccountChat(page);
   await main.waitFor();
   await setReports(false);
   assert.equal(await reportButton(page).count(), 0);
