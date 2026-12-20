@@ -48,6 +48,7 @@ function surface(file, props, { api = async () => { throw Error('Unexpected API 
     require(name) {
       if (name === 'react') return { ...hooks, useLayoutEffect: hooks.useEffect };
       if (name === './presentationText') return presentationText;
+      if (name === './phoneCallHistory') return {};
       if (name === './accountMode') return { ACCOUNT_SESSIONS: false };
       if (name === 'react/jsx-runtime') return { jsx: node, jsxs: node, Fragment: 'fragment' };
       if (name === 'lucide-react') return new Proxy({}, { get: () => emptyComponent });

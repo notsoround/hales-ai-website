@@ -3,6 +3,7 @@ import { cupcakeHref } from './accountMode';
 import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
 import type { ActivityReview } from './accountVoicePostCall';
 import { notifyDataChanged } from './dataChanges';
+import { exerciseReceiptId } from './exerciseApi';
 import { dayLabel } from './nutritionModel';
 import { saveQuickLog, validStepReading, type StepReading } from './quickLogActions';
 import { useStepReading } from './useQuickSteps';
@@ -46,7 +47,8 @@ function useActivitySave() {
   return {busy, failed, receipt, save, clearFailure: () => setFailed(false)};
 }
 
-function ReviewSteps({ proposal, day }: { proposal: NonNullable<ActivityReview['steps']>; day: string }) {
+type Check = (requestId: string) => Promise<void>;
+function ReviewSteps({ proposal, day, beforeSave }: { beforeSave?: Check; proposal: NonNullable<ActivityReview['steps']>; day: string }) {
   const {entry, refresh} = useStepReading(day);
   const {busy, failed, receipt, save, clearFailure} = useActivitySave();
   const [value, setValue] = useState(String(proposal.count));
@@ -59,6 +61,7 @@ function ReviewSteps({ proposal, day }: { proposal: NonNullable<ActivityReview['
   function confirm(extra: boolean) {
     if (!entry || !steps || (extra && projected > 100000)) return;
     void save(async send => {
+      await beforeSave?.(proposal.requestId);
       const common = {day, requestId: proposal.requestId, expectedRevision: entry.revision};
       // Device readings can change even when the manual revision stays the same.
       // The add endpoint also checks expectedSteps inside the write transaction.
@@ -74,7 +77,7 @@ function ReviewSteps({ proposal, day }: { proposal: NonNullable<ActivityReview['
     });
   }
   return <section aria-label="Review steps">
-    <label>Steps from your call
+    <label>{beforeSave ? 'Steps' : 'Steps from your call'}
       <input type="text" inputMode="numeric" autoComplete="off" disabled={busy} value={value}
         aria-invalid={!steps} onChange={event => setValue(event.target.value)} />
     </label>
@@ -102,7 +105,7 @@ function ReviewSteps({ proposal, day }: { proposal: NonNullable<ActivityReview['
   </section>;
 }
 
-function ReviewSet({ proposal }: { proposal: NonNullable<ActivityReview['exercise']> }) {
+function ReviewSet({ proposal, beforeSave }: { beforeSave?: Check; proposal: NonNullable<ActivityReview['exercise']> }) {
   const {busy, failed, receipt, save} = useActivitySave();
   const [value, setValue] = useState(String(proposal.reps));
   const {requestId, performedAt, activity} = proposal;
@@ -110,8 +113,8 @@ function ReviewSet({ proposal }: { proposal: NonNullable<ActivityReview['exercis
   if (receipt) return <p role="status">{receipt}</p>;
   const description = reps + ' ' + (reps === 1 ? activity.slice(0, -1) : activity);
   async function confirm(send: Send) {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cupcake-exercise-v1:' + requestId));
-    const id = 'exe_' + Array.from(new Uint8Array(digest, 0, 12), byte => byte.toString(16).padStart(2, '0')).join('');
+    const id = await exerciseReceiptId(requestId);
+    await beforeSave?.(requestId);
     const basis = 'quick-log-unestimated';
     const {entry, created} = await send<{created: boolean; entry: {
       id: string; description: string; performedAt: string; basis: string; minutes: number; kcal: number;
@@ -123,8 +126,8 @@ function ReviewSet({ proposal }: { proposal: NonNullable<ActivityReview['exercis
         entry.items[0]?.activity !== activity || entry.items[0].reps !== reps) throw Error('Unconfirmed workout');
     return created ? 'Saved ' + description + ' in Fitness.' : 'Already handled. No new workout added.';
   }
-  return <section aria-label="Review exercise">
-    <label>Check the reps for {activity}
+  return <section aria-label="Review exercise" className="cc-review-set">
+    <label><span className={beforeSave ? 'cc-set-name' : undefined}>Check the reps for {activity}</span>
       <input type="text" inputMode="numeric" autoComplete="off" disabled={busy} value={value}
         aria-invalid={!reps} onChange={event => setValue(event.target.value)} />
     </label>
@@ -136,13 +139,16 @@ function ReviewSet({ proposal }: { proposal: NonNullable<ActivityReview['exercis
   </section>;
 }
 
-export default function ActivityReviewCard({ review }: { review: ActivityReview }) {
+export default function ActivityReviewCard({ review, additional = [], beforeSave }: {
+  review: ActivityReview; additional?: ActivityReview[]; beforeSave?: Check;
+}) {
   const {day, steps, exercise} = review;
   if (!steps && !exercise) return null;
   return <section className="cc-activity-review" aria-label="Activity from this call">
-    <h5>Check your activity · <time dateTime={day}>{dayLabel(day)}</time></h5>
-    {steps && <ReviewSteps key={steps.requestId} proposal={steps} day={day} />}
-    {exercise && <ReviewSet key={exercise.requestId} proposal={exercise} />}
+    <h5>{beforeSave ? 'Ready to log' : 'Check your activity'} · <time dateTime={day}>{dayLabel(day)}</time></h5>
+    {steps && <ReviewSteps key={steps.requestId} proposal={steps} day={day} beforeSave={beforeSave} />}
+    {[review, ...additional].map(r => r.exercise && <ReviewSet key={r.exercise.requestId} proposal={r.exercise} beforeSave={beforeSave}/>)}
+    {beforeSave && <p className="cc-small cc-muted">Reps count toward your workout. A calorie estimate needs more detail.</p>}
     <a className="cc-text-button" href={cupcakeHref('/cupcake?tab=fitness')}>Open Fitness</a>
   </section>;
 }

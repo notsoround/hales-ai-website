@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { libraryRequest, type Conversation } from './library';
 import { HelpCircle, FileX, Hourglass, PhoneCall, PhoneMissed, Voicemail } from 'lucide-react';
-import { callDuration, callOutcome, callOutcomeDetail, callOutcomeLabels, callSummaryState, savedCallRecap, type CallOutcome } from './phoneCallHistory';
+import { pendingPhoneResultId, clearPendingPhoneResult, callDuration, callOutcome, callOutcomeDetail, callOutcomeLabels, callSummaryState, savedCallRecap, type CallOutcome } from './phoneCallHistory';
 import { ReadAloudButton } from './ReadAloudButton';
 import { useLab } from './labsFlags';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import MissedCallReview from './MissedCallReview';
+import PhoneActivityReview from './PhoneActivityReview';
 import VoiceSaveCards from './VoiceSaveCards';
 import { phoneTranscriptForCards } from './assistantActionsModel';
 
@@ -119,6 +120,13 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
   useEffect(() => {
     // A link, a reload or Forward that names a call opens its transcript again, with its recap underneath.
     const restoreCall = () => {
+      const target = pendingPhoneResultId();
+      if (target) {
+        linked.current = undefined;
+        // Filter changes re-run this effect after loading the new page.
+        if (!missed) void open(target);
+        return;
+      }
       const id = linkedCall();
       if (id && id !== linked.current) { void open(id); openDocument.current(id); }
       linked.current = id;
@@ -126,8 +134,19 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
     restoreCall();
     window.addEventListener('popstate', restoreCall);
     return () => { linked.current = undefined; window.removeEventListener('popstate', restoreCall); };
-  }, []);
+  }, [missed]);
 
+  const recapPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (detail && pendingPhoneResultId() === detail.id) {
+      recapPanel.current?.focus({preventScroll:true});
+      recapPanel.current?.scrollIntoView({block:'start'});
+    }
+  }, [detail]);
+  // The bell may point beyond the first page of history.
+  const pinned = selected && pendingPhoneResultId() === selected;
+  const rows = pinned && detail && detail.id === selected
+    ? [detail, ...calls.filter(c => c.id !== detail.id)] : calls;
   return <section className="cc-card cc-call-archive" aria-label="Saved phone calls">
     <div className="cc-heading-row"><h3>Phone calls</h3>
       <div role="group" className="cc-call-history-filter" aria-label="Call history filter">
@@ -137,8 +156,11 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
     </div>
     {reviewEnabled && <><MissedCallReview onOpen={openTranscript} openReviewed={callReview === 'reviewed'}/><button type="button" className="cc-text-button" aria-expanded={showArchive} onClick={()=>setShowArchive(value=>!value)}>All missed call records</button></>}
     <div hidden={reviewEnabled && !showArchive}>
-    {calls.length > 0 && <p className="cc-muted cc-small">{calls.length} of {total} {missed ? 'confirmed missed calls with records' : 'saved calls'} · Central time</p>}
-    {calls.map(call => {
+    {rows.length > 0 && <p className="cc-muted cc-small">{rows.length} of {Math.max(rows.length,total)} {missed ? 'confirmed missed calls with records' : 'saved calls'} · Central time</p>}
+    {pinned && !detail && !calls.some(c => c.id === selected) &&
+      (detailError ? <p role="alert">{detailError} <button type="button" onClick={() => void open(selected)}>Retry recap</button></p>
+        : <p role="status">Loading recap…</p>)}
+    {rows.map(call => {
       const expanded = selected === call.id;
       const known = detail && expanded ? { ...call, ...detail } : call;
       const outcome = callOutcome(call), OutcomeIcon = outcomeIcons[outcome], outcomeDetail = callOutcomeDetail(call);
@@ -146,7 +168,7 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
       const line = savedCallRecap(known), summaryState = callSummaryState(known);
       const recap = detail && expanded ? savedCallRecap(detail) : '';
       return <div key={call.id}>
-        <button type="button" className="cc-library-item cc-call-row" style={{ width: '100%', textAlign: 'left' }} aria-expanded={expanded} onClick={() => void open(expanded ? undefined : call.id)}>
+        <button type="button" className="cc-library-item cc-call-row" style={{ width: '100%', textAlign: 'left' }} aria-expanded={expanded} onClick={() => { clearPendingPhoneResult(); void open(expanded ? undefined : call.id); }}>
           <span>
             <strong>{call.title?.trim() || 'Phone call'}</strong>
             <small>{facts.join(' · ')}</small>
@@ -159,12 +181,13 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
           </span>
           <span className="cc-call-row-action">{expanded ? 'Close' : 'Recap'}</span>
         </button>
-        {expanded && <section aria-label="Call recap" className="cc-card">
+        {expanded && <section ref={recapPanel} tabIndex={-1} aria-label="Call recap" className="cc-card cc-recap-panel">
           {detail ? <>
-            <h4>Saved recap</h4>
+            {ACCOUNT_SESSIONS && detail.phoneActivity && <PhoneActivityReview key={'activity-' + detail.id} call={detail} />}
+            <h4>Call summary</h4>
             <p>{recap || (callSummaryState(detail) === 'pending' ? 'The summary for this call is not ready yet.' : 'This call has no saved summary.')}</p>
             {recap && <ReadAloudButton key={call.id} text={recap} label="Listen to recap" deviceOnly />}
-            {voiceCards && call.provenance?.attribution?.participantIdentity !== 'coach' && (() => {
+            {voiceCards && !detail.phoneActivity && detail.provenance?.eventType !== 'phone.call_memory.finalized.v3' && call.provenance?.attribution?.participantIdentity !== 'coach' && (() => {
               const spoken = phoneTranscriptForCards(detail.transcript || detail.text || '');
               return spoken ? <VoiceSaveCards key={call.id} sessionId={`phone-${call.id}`} transcriptText={spoken} recordedAt={detail.provenance?.occurredAt || null} /> : null;
             })()}
@@ -176,7 +199,7 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
         </section>}
       </div>;
     })}
-    {!loading && !error && !calls.length && <p>{missed ? 'No confirmed missed calls have a saved recap or transcript here.' : 'No saved phone calls in your account.'}</p>}
+    {!loading && !error && !rows.length && !pinned && <p>{missed ? 'No confirmed missed calls have a saved recap or transcript here.' : 'No saved phone calls in your account.'}</p>}
     {loading && <p role="status">Loading calls…</p>}
     {error && <p role="alert">{error}</p>}
     {!loading && (error || cursor) && <button type="button" className="cc-secondary" onClick={() => void loadPage(cursor)}>{error ? 'Retry calls' : 'Earlier calls'}</button>}

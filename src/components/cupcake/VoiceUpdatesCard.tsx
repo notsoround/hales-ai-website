@@ -238,8 +238,8 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
 }
 
 /** 1-tap talk-to-update card: extracts meals, weight, exercise, and wins/setbacks from a transcript for confirmation before logging. */
-export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt, savedExercise, suppressExercise = false, onApplied }: {
-  transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; suppressExercise?: boolean; onApplied?: () => void;
+export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt, savedExercise, suppressExercise = false, onReviewWithAI, onApplied }: {
+  transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; suppressExercise?: boolean; onReviewWithAI?: () => void; onApplied?: () => void;
 }) {
   const trimmed = voiceUserSpeech(transcriptText);
   const [extracting, setExtracting] = useState(false);
@@ -357,6 +357,8 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
       </button>
     </div>
 
+    {onReviewWithAI && !items && !extracting && <button type="button" className="cc-text-button"
+      onClick={onReviewWithAI}>More options for food and other activities</button>}
     {items?.some(alreadySaved) && <p role="status">{suppressExercise
       ? 'Workouts are reviewed separately for this call.'
       : 'The workout already logged from this call is excluded.'}</p>}

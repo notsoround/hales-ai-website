@@ -7,6 +7,7 @@ import ReceiptWorkspace from './ReceiptWorkspace';
 import PhoneCallArchive from './PhoneCallArchive';
 import ConversationPanel, { AnalysisCard } from './ConversationPanel';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
+import { openPhoneResult } from './phoneCallHistory';
 import LibraryFinder from './LibraryFinder';
 import type { SavedTalk } from './voiceHistory';
 import { isCallNote, libraryRequest, parseConversationImport, uploadLabel, type Analysis, type Conversation, type ImportCandidate, type Project, type Source } from './library';
@@ -406,7 +407,10 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
     {openedAnalysis&&<div className="cc-detail" role="dialog" aria-modal="false" aria-label="Saved analysis"><button className="cc-text-button" onClick={()=>setOpenedAnalysis(null)}>Close analysis</button><AnalysisCard analysis={openedAnalysis}/></div>}
     <datalist id="cc-project-names">{contextNames.map(name => <option key={name} value={name} />)}</datalist>
     {selected && <ConversationPanel key={selected.id} record={selected} onClose={() => setSelected(null)} onOpenDocument={openDocument} openingDocument={loading} onAsk={askDocument} asking={detailAsking} questionError={detailError} onOrganized={(project,tags)=>{setSelected(current=>current?{...current,project,tags}:current);void refresh(true);}} />}
-    {selected && selectedTranscript && (
+    {selected && selectedTranscript && ACCOUNT_SESSIONS && selected.provenance?.eventType === 'phone.call_memory.finalized.v3' && selected.phoneActivity &&
+      <div className="nx-library-updates-dock"><button type="button" className="cc-text-button"
+        onClick={() => { setSelected(null); openPhoneResult('phone-' + selected.id); }}>Review this call’s updates</button></div>}
+    {selected && selectedTranscript && !(ACCOUNT_SESSIONS && selected.provenance?.eventType === 'phone.call_memory.finalized.v3') && (
       <details className="nx-library-updates-dock">
         <summary>Extract &amp; log updates from transcript</summary>
         <div className="nx-library-updates-dock-body">

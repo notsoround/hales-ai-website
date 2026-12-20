@@ -44,9 +44,12 @@ export class VoiceCardRecovery {
     this.check();
     const thread = data?.thread;
     if (thread?.id !== intent.threadId || !Array.isArray(thread.turns)) throw Error('The saved cards response was not confirmed.');
-    const turn = thread.turns.find(turn => turn.id === intent.turnId);
+    // Follow-up answers in Assistant are separate turns. Never attach their
+    // proposals or save IDs to the original call.
+    const turn = intent.turnId ? thread.turns.find(turn => turn.id === intent.turnId) : thread.turns[0];
+    if (!turn && thread.turns.length) throw Error('The original review was not found. No new request was sent.');
     if (turn && intent.text !== null && turn.text !== intent.text) throw Error('The saved cards request has changed. No new request was sent.');
-    return thread;
+    return { ...thread, turns: turn ? [turn] : [] };
   }
 
   async load(): Promise<VoiceCardThread | null> {

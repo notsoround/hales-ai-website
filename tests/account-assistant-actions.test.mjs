@@ -131,7 +131,7 @@ try {
   await latest.getByRole('button', { name: 'Save workout' }).click();
   await latest.getByRole('alert').filter({ hasText: 'Not saved' }).waitFor();
   await latest.getByRole('button', { name: 'Save workout' }).click();
-  await latest.getByText('Saved to today’s workouts.').waitFor();
+  await latest.getByText('Saved to your workout log.').waitFor();
   const workouts = (await requests(page)).filter(r => r.action === 'exercise_log');
   assert.equal(workouts.length, 2); assert.equal(workouts[0].requestId, workouts[1].requestId, 'a retry reuses the same request id'); assert.equal(workouts[1].basis, 'assistant-estimate');
 
@@ -248,19 +248,65 @@ try {
   await context.close();
   console.log('PASS: a weight suggestion saves with its unit and an owner-confirmed source');
 
+  {
+    const review = await open(360, '?descriptionReview&separateActivity');
+    const recap = review.page.getByRole('region', { name: 'Save cards from this conversation' });
+    const conversation = review.page;
+    assert.equal(await conversation.getByRole('switch',{name:'Save cards from voice and phone calls', exact:true}).isChecked(),false);
+    assert.equal(await conversation.getByRole('switch',{name:'Let the assistant suggest changes', exact:true}).isChecked(),false);
+    const instant = await conversation.locator('[data-fixture-call-time]').getAttribute('data-fixture-call-time');
+    const effort = block({type:'log_workout',description:'Moving boxes',when:instant,minutes:15,calories:90});
+    const item = block({type:'log_meal',description:'Synthetic pear',when:instant});
+    const prompt = 'What portion of the stew did you eat?';
+    await conversation.evaluate(r=>window.suggestFixture.replies.push(r), [prompt, effort, item, item].join('\n'));
+    const sent = async action => (await requests(conversation)).filter(r => r.action === action);
+    assert.equal((await sent('quick_chat_begin')).length, 0);
+    await recap.getByRole('button',{name:'Review with AI'}).click();
+    await conversation.waitForFunction(()=>window.suggestFixture.requests.some(r=>r.action==='quick_chat_begin'));
+    await conversation.evaluate(()=>window.suggestFixture.answer());
+    await recap.getByText(prompt).waitFor();
+    const initial = (await sent('quick_chat_begin'))[0];
+    assert.ok(initial.text.includes('handled separately: workouts, steps'));
+    assert.ok((await recap.getByRole('link',{name:'Answer in this chat'}).getAttribute('href')).includes('thread='+initial.threadId));
+    assert.equal(await recap.getByRole('button',{name:'Save meal',exact:true}).count(),1);
+    assert.equal(await recap.getByRole('button',{name:'Save workout',exact:true}).count(),0);
+    await conversation.getByRole('button',{name:'Reopen Assistant'}).click();
+    await conversation.getByLabel('Saved conversations').selectOption(initial.threadId);
+    await conversation.getByRole('region',{name:'Suggested changes'}).first().getByText('Synthetic pear',{exact:true}).waitFor();
+    assert.equal(await conversation.getByRole('button',{name:'Save workout',exact:true}).count(),0);
+    assert.equal(await conversation.getByRole('button',{name:'Save meal',exact:true}).count(),2,'one copy in each view');
+    assert.equal((await sent('quick_chat_begin')).length,1);
+    assert.equal((await sent('food_description_estimate')).length,0);
+    assert.equal((await requests(conversation)).filter(r=>WRITES.has(r.action)).length,0);
+    const followUp = block({type:'log_meal',description:'One bowl of synthetic stew',when:instant});
+    await ask(conversation,'One bowl',[item,effort,followUp].join('\n'));
+    assert.ok((await sent('quick_chat_begin'))[1].text.startsWith(m.ACTIONS_MARK));
+    await conversation.getByRole('region',{name:'Suggested changes'}).nth(1).getByText('One bowl of synthetic stew',{exact:true}).waitFor();
+    assert.equal(await conversation.getByRole('button',{name:'Save meal',exact:true}).count(),3,'follow-up omits an already offered meal');
+    assert.equal(await conversation.getByRole('button',{name:'Save workout',exact:true}).count(),0,'follow-up omits handled sets');
+    assert.equal((await sent('food_description_estimate')).length,0,'follow-up preview does not start extra paid work');
+    assert.equal((await requests(conversation)).filter(r=>WRITES.has(r.action)).length,0);
+    assert.deepEqual(review.errors,[]);
+    await review.context.close();
+    console.log('PASS: voice review uses one opt-in reply, omits handled activity, deduplicates repeated proposals and links to the same chat without writes');
+
+  }
   const preview=await open(390,'?descriptionReview'), spoken=preview.page;
   await spoken.getByRole('switch',{name:'Let the assistant suggest changes'}).check();
   const byAction=async action=>(await requests(spoken)).filter(r=>r.action===action);
   const callTime=await spoken.locator('[data-fixture-call-time]').getAttribute('data-fixture-call-time');
   const spokenReply=block({type:'log_meal',description:'Something',when:callTime.slice(0,16),protein_g:0});
   await spoken.evaluate(r=>window.suggestFixture.replies.push(r),spokenReply);
-  await spoken.getByRole('button',{name:'Get Save cards'}).click();
+  await spoken.getByRole('button',{name:'Review with AI'}).click();
   await spoken.waitForFunction(()=>window.suggestFixture.requests.some(r=>r.action==='quick_chat_begin'));
   await spoken.evaluate(()=>window.suggestFixture.answer());
   const voiceCard=spoken.getByRole('region',{name:'Suggested changes'}).last();
   await voiceCard.getByRole('button',{name:'Use call time'}).waitFor();
   assert.equal((await byAction('food_manual_log')).length,0);
   await voiceCard.getByRole('button',{name:'Use call time'}).click();
+  await voiceCard.getByRole('button',{name:'Estimate nutrition',exact:true}).waitFor();
+  assert.equal((await byAction('food_description_estimate')).length,0,'review and confirming the timestamp do not start a second paid estimate');
+  await voiceCard.getByRole('button',{name:'Estimate nutrition',exact:true}).click();
   await voiceCard.getByText('What food and portion did you have?').waitFor();
   assert.equal(await voiceCard.getByRole('button',{name:'Save meal',exact:true}).count(),0);
   await voiceCard.getByRole('button',{name:'Edit description'}).click();

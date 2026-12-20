@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, ChevronRight, Mic, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
+import { Bell, ChevronRight, Mic, PhoneCall, PhoneMissed, Receipt, RefreshCw, Scale, Sparkles, Utensils, X } from 'lucide-react';
 import { cue } from '../feedback';
 import { AccountRequestError, sessionSnapshot } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
@@ -16,11 +16,11 @@ import { mealGoals } from './livingSky';
 import { useTodayCommitment } from './todayCommitment';
 import { todayGuidance } from './todayGuidance';
 import { BellMessage, BellMessagePreview } from './BellMessage';
-import { useBackClose } from '../nativeFeel';
+import { useBackClose, useResumed } from '../nativeFeel';
 import { loadWeightPage, normalizeWeightMeasurements } from '../weightApi';
 import { lastLoggedMeal, nutritionDay, type FoodHistoryMeal, type NutritionHistory } from '../nutritionModel';
 import { useLab } from '../labsFlags';
-import { openMissedCalls } from '../phoneCallHistory';
+import { openMissedCalls, openPhoneResult, phoneResultDocumentId } from '../phoneCallHistory';
 import { personalStorage } from '../personalStorage';
 import { TodayHeaderRecap, type HeaderRecap } from './WelcomeBack';
 
@@ -28,7 +28,7 @@ export type NotificationTarget = 'talk' | 'voice-history' | 'snap' | 'fitness' |
 
 export type NotificationActionItem = {
   id: string;
-  kind: 'talk_result' | 'missed_calls' | 'unmatched_receipts' | 'low_allowance' | 'stale_sync' | 'no_meal' | 'general';
+  kind: 'talk_result' | 'phone_result' | 'missed_calls' | 'unmatched_receipts' | 'low_allowance' | 'stale_sync' | 'no_meal' | 'general';
   count: number;
   title: string;
   detail: string;
@@ -177,7 +177,7 @@ function mapTarget(rawTarget: string, kind: string): NotificationTarget {
 
 function mapKind(rawKind: string): NotificationActionItem['kind'] {
   const k = rawKind.toLowerCase();
-  if (k === 'talk_result') return 'talk_result';
+  if (k === 'talk_result' || k === 'phone_result') return k;
   if (k.includes('call') || k.includes('missed')) return 'missed_calls';
   if (k.includes('receipt')) return 'unmatched_receipts';
   if (k.includes('allowance') || k.includes('budget')) return 'low_allowance';
@@ -206,8 +206,17 @@ function parseServerSummary(data: ServerSummaryResponse, reviewEnabled: boolean)
       if (!raw || typeof raw !== 'object') continue;
       const rawKind = asString(raw.kind);
       const kind = mapKind(rawKind);
+      // Keep transcript fragments and measurements out of the bell and its stored fingerprint.
+      const id = asString(raw.id);
+      if (kind === 'phone_result' || raw.action === 'open_phone_result' || id.startsWith('phone-doc_')) {
+        if (kind === 'phone_result' && raw.targetTab === 'calls' && raw.action === 'open_phone_result' && phoneResultDocumentId(id)
+            && !items.some(item => item.id === id)) {
+          items.push({ id, kind, count: 1, title: 'Your phone recap is ready',
+            detail: 'Review your conversation and any updates.', target: 'library' });
+        }
+        continue;
+      }
       if (kind === 'talk_result') {
-        const id = asString(raw.id);
         if (/^talk-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
           items.push({ id, kind, count: 1, title: 'Your Talk recap is ready',
             detail: 'See what saved and what needs your confirmation.', target: 'voice-history' });
@@ -220,7 +229,7 @@ function parseServerSummary(data: ServerSummaryResponse, reviewEnabled: boolean)
       const detail = asString(raw.detail);
       if (!title) continue;
       items.push({
-        id: asString(raw.id) || `srv-${kind}-${i}`,
+        id: id || `srv-${kind}-${i}`,
         kind,
         count: count || 1,
         title: kind === 'missed_calls' ? callTitle : title,
@@ -371,6 +380,7 @@ async function deriveClientFallback(): Promise<NotificationsSummarySnapshot> {
 
 function ItemIcon({ kind }: { kind: NotificationActionItem['kind'] }) {
   if (kind === 'talk_result') return <Mic size={16} aria-hidden="true" />;
+  if (kind === 'phone_result') return <PhoneCall size={16} aria-hidden="true" />;
   if (kind === 'missed_calls') return <PhoneMissed size={16} aria-hidden="true" />;
   if (kind === 'unmatched_receipts') return <Receipt size={16} aria-hidden="true" />;
   if (kind === 'low_allowance') return <Sparkles size={16} aria-hidden="true" />;
@@ -424,6 +434,7 @@ export function NotificationsPopover({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
+  const ownerGeneration = useRef(sessionSnapshot().generation);
   const openRef = useRef(false);
   openRef.current = open;
   const initialTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -501,6 +512,19 @@ export function NotificationsPopover({
       }
     };
   }, [refresh]);
+
+  // A regular phone call can finish outside the app without a local data event.
+  // The transcript may arrive after the owner comes back. Retry just once
+  // after the typical indexing delay, only while this session is visible.
+  const resumeTimer = useRef<number>();
+  useEffect(() => () => clearTimeout(resumeTimer.current), []);
+  useResumed(15_000, () => {
+    void refresh();
+    clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => {
+      if (document.visibilityState === 'visible' && ownerGeneration.current === sessionSnapshot().generation) void refresh();
+    }, 105_000);
+  });
 
   useDataChanged(['food', 'weight', 'exercise', 'outcome', 'purchase', 'call-review'], () => {
     void refresh();
@@ -613,8 +637,10 @@ export function NotificationsPopover({
   };
 
   const handlePick = (item: NotificationActionItem) => {
+    if (!mountedRef.current || ownerGeneration.current !== sessionSnapshot().generation) return;
     setOpen(false);
     if (item.kind === 'talk_result') onNavigate('voice-history', item.id.slice(5));
+    else if (item.kind === 'phone_result') openPhoneResult(item.id);
     else if (item.kind === 'missed_calls') openMissedCalls();
     else if (item.target === 'receipts') {
       // Library → Receipts opens on its Unmatched filter whenever a receipt still needs a match.

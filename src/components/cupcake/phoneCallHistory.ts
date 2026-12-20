@@ -1,15 +1,44 @@
 import type { Conversation } from './library';
+import { sessionSnapshot } from './accountSession';
 
-export const callHistoryUrl = '/cupcake/account?tab=library&view=calls&callFilter=missed';
-export function openMissedCalls() {
-  const state = { scroll: 0 };
-  if (location.pathname + location.search !== callHistoryUrl) {
+const allCallsUrl = '/cupcake/account?tab=library&view=calls';
+export const callHistoryUrl = allCallsUrl + '&callFilter=missed';
+function navigateToCalls(href: string, state: { scroll: number; fromCupcakeMenu?: true; phoneResult?: string }) {
+  if (location.pathname + location.search + location.hash !== href) {
     history.replaceState({ ...history.state, scroll: window.scrollY }, '');
-    history.pushState(state, '', callHistoryUrl);
-  }
+    history.pushState(state, '', href);
+  } else history.replaceState(state, '', href);
   window.dispatchEvent(new PopStateEvent('popstate', { state }));
 }
 
+export function openMissedCalls() {
+  navigateToCalls(callHistoryUrl, { scroll: 0 });
+}
+
+export function phoneResultDocumentId(id: string) {
+  return /^phone-(doc_[a-f0-9]{32})$/.exec(id)?.[1];
+}
+
+// A bell click selects a recap, never a transcript or a new call. Keep the target
+// in memory only so a shared URL, reload or account change cannot replay the click.
+let phoneResult: { documentId: string; key: string; generation: number } | undefined;
+export function openPhoneResult(id: string) {
+  const documentId = phoneResultDocumentId(id);
+  const session = sessionSnapshot();
+  if (!documentId || !session.identity) return;
+  phoneResult = { documentId, key: crypto.randomUUID(), generation: session.generation };
+  navigateToCalls(allCallsUrl, { scroll: 0, fromCupcakeMenu: true, phoneResult: phoneResult.key });
+}
+
+export function pendingPhoneResultId() {
+  if (phoneResult && phoneResult.generation === sessionSnapshot().generation && history.state?.phoneResult === phoneResult.key) {
+    return phoneResult.documentId;
+  }
+}
+
+export function clearPendingPhoneResult() {
+  if (pendingPhoneResultId()) phoneResult = undefined;
+}
 
 const labels: Record<string, string> = {
   voicemail: 'Voicemail', 'customer-voicemail': 'Voicemail', 'customer-did-not-answer': 'No answer', 'customer-busy': 'Busy line',

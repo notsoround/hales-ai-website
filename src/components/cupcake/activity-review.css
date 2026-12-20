@@ -52,3 +52,23 @@
 .cc-activity-choices small { display: block; font-weight: 500; margin-top: 4px; }
 .cc-activity-review button:disabled { opacity: .55; cursor: default; }
 .cc-activity-review :is(button, input):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* A call can cover several sets. Keep the totals and actions together on a
+   narrow phone while leaving the rest of the transcript below the fold. */
+.cc-call-archive .cc-recap-panel { scroll-margin-block-start: 100px; }
+.cc-phone-activity { min-width: 0; overflow-wrap: anywhere; }
+.cc-phone-activity .cc-activity-review { gap: 8px; padding-block: 4px; }
+.cc-phone-activity .cc-activity-review h5 { font-size: 16px; line-height: 1.4; }
+.cc-phone-activity .cc-activity-review > section { gap: 8px; padding: 9px; }
+.cc-phone-activity .cc-activity-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cc-app .cc-phone-activity .cc-activity-choices button:last-child { background: transparent; }
+.cc-phone-activity .cc-activity-review .cc-review-set { grid-template-columns: minmax(0, 72px) minmax(0, 1fr); align-items: center; }
+.cc-phone-activity .cc-review-set p { grid-column: 1 / -1; }
+.cc-phone-activity .cc-review-set input { width: 100%; padding-inline: 2px; }
+.cc-phone-activity .cc-review-set .cc-set-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.cc-app .cc-phone-activity .cc-activity-review :is(.cc-activity-confirm, .cc-activity-choices button) {
+  font-size: 14px; line-height: 1.25; padding: 7px 4px;
+}
+.cc-phone-activity .cc-activity-review :is(button, input) { scroll-margin-block: 100px 145px; }
