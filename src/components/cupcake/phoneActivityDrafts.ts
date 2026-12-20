@@ -31,10 +31,20 @@ export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
           || typeof r.exercise.activity !== 'string'
           || !/^(?:pushups|pullups|situps|squats|lunges|burpees|jumping jacks)$/.test(r.exercise.activity)))) return false;
   const sets = r.exercises;
-  if (sets !== undefined && (!r.handledSteps || !r.handledExercise || r.exercise !== undefined
-      || !Array.isArray(sets) || sets.length !== (r.exerciseDeleted ? 1 : 2)
-      || !sets.every(item => positive(item?.reps, 1000) && ['pushups','situps'].includes(item.activity))
-      || new Set(sets.map(item => item.activity)).size !== sets.length)) return false;
+  if (sets !== undefined) {
+    // A complete receipt is the original pair or that pair with jumping jacks.
+    // After a deletion any one or two of those three could remain. No deleted
+    // movement may be offered again from a transcript.
+    if (!r.handledSteps || !r.handledExercise || r.exercise !== undefined || !Array.isArray(sets)
+        || !(r.exerciseDeleted ? [1,2] : [2,3]).includes(sets.length)) return false;
+    const names = new Set<string>();
+    for (const item of sets) {
+      if (!positive(item?.reps, 1000) || !['pushups','situps','jumping jacks'].includes(item.activity)
+          || names.has(item.activity)) return false;
+      names.add(item.activity);
+    }
+    if (!r.exerciseDeleted && (!names.has('pushups') || !names.has('situps'))) return false;
+  }
   return (r.status === 'saved') === !!(r.stepsAdded || r.exercise || sets);
 }
 

@@ -59,15 +59,26 @@ try {
       if (owner !== 'acc_synthetic_a') return;
       const partial = window.fixture === 'partial';
       const conflict = window.fixture === 'conflict';
-      const phoneActivity = {version:1,status:partial || conflict?'review':window.fixture};
+      const four = window.fixture === 'four' || window.fixture === 'removed';
+      const removed = window.fixture === 'removed';
+      const sets = [{activity:'pushups',reps:12},{activity:'situps',reps:19},{activity:'jumping jacks',reps:8}];
+      const active = removed ? sets.filter(item=>item.activity!=='situps') : sets;
+      const phoneActivity = four
+        ? {version:1,status:'saved',handledSteps:true,stepsAdded:450,handledExercise:true,
+           exercises:active,...(removed ? {exerciseDeleted:true} : {})}
+        : {version:1,status:partial || conflict?'review':window.fixture};
       if (body.action==='steps_list') return {entries:[{date:'2026-03-18',count:323,source:'galaxy_a55'}]};
+      if (body.action==='exercise_list' && four) return {entries:active.map(item=>({
+        id:'exe_'+['a','b','c'][sets.indexOf(item)].repeat(24),performedAt:occurredAt,
+        description:'Call workout',items:[item],kcal:0,minutes:0,basis:'quick-log-unestimated',
+      }))};
       if (body.action==='exercise_list') return {entries:[{id:'exe_'+'d'.repeat(24),performedAt:'2026-03-18T14:51:00Z',
         description:window.fixture==='empty'?'Workout':'Workout refreshed',items:[{activity:'squats',sets:3,reps:8}],kcal:0,minutes:0,basis:'quick-log-unestimated'},
         ...(partial?[{id:pushupId,description:'17 pushups',performedAt:occurredAt,items:[{activity:'pushups',reps:17}],
           kcal:0,minutes:0,basis:'quick-log-unestimated'}]:[])]};
       if (body.action==='list' && body.sourceFilter==='phone-calls') return {browseTotal:1,
         documents:window.fixture==='failed'?null:window.fixture==='empty'?[]:[{...call,phoneActivity}]};
-      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text:conflict ? mixed : text,isCurrentSourceVersion:true,sourceState:'current'}};
+      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text:conflict || four ? mixed : text,isCurrentSourceVersion:true,sourceState:'current'}};
       if (body.action==='clock_steps_get') return partial
         ? {day:body.day,steps:2423,deviceSteps:323,revision:1,requestId:stepId,source:'owner-reported'} : {day:body.day,steps:323,deviceSteps:323,revision:0,requestId:null,source:'device'};
       if (/^(?:exercise_log|clock_steps_add|clock_steps_save|quick_chat_begin|voice_session_start)$/.test(body.action)) window.writes.push(body);
@@ -127,6 +138,33 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.writes),[]);
   await page.goBack();
   await review.waitFor();
+  // A verified bundle replaces the pending prompt even if the transcript
+  // would have produced drafts. Reopening after deletion stays read-only.
+  for (const state of ['four','removed']) {
+    await set(state); await refresh.click();
+    const link = panel.getByRole('button',{name:/Phone recap/});
+    await link.getByText('+450 steps recorded',{exact:true}).waitFor();
+    assert.equal(await review.count(),0);
+    const lines = panel.locator('.nx-workout-line');
+    await lines.filter({hasText:'Jumping jacks ×8'}).waitFor();
+    await lines.filter({hasText:'Sit-ups ×19'}).waitFor({state:state==='four'?'visible':'detached'});
+    const expected = state === 'four' ? ['Push-ups ×12','Sit-ups ×19','Jumping jacks ×8']
+                                     : ['Push-ups ×12','Jumping jacks ×8'];
+    assert.deepEqual(await lines.locator('strong').allTextContents(),expected);
+    await link.click();
+    await recap.getByText('Saved in Fitness',{exact:true}).waitFor();
+    const status = await recap.getByRole('status').filter({hasText:'Saved in Fitness'}).innerText();
+    assert.ok(status.endsWith(state==='four'
+      ? '+450 steps · 12 push-ups · 19 sit-ups · 8 jumping jacks'
+      : '+450 steps · 12 push-ups · 8 jumping jacks'));
+    if (state==='removed') await recap.getByText('A removed workout stays removed.').waitFor();
+    assert.equal(await recap.locator('input').count(),0);
+    assert.equal(await recap.getByRole('button',{name:/^(Add extra steps|Set daily total|Save )/}).count(),0);
+    assert.ok(await recap.evaluate(e=>e.clientWidth+1>=e.scrollWidth));
+    assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+    await page.goBack();
+    await link.waitFor();
+  }
   await page.evaluate(()=>{
     window.accountFixture.serverOwner('acc_synthetic_b');
     void window.accountFixture.request({action:'projects'}).catch(()=>{});
@@ -134,7 +172,7 @@ try {
   await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
   assert.equal(await panel.count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Passed Fitness saved sets, private estimate review, failure recovery, resume and selected day at 360px.');
+  console.log('Passed Fitness four-way receipts, deletions, private review, failure recovery, resume and day changes at 360px.');
 } finally {
   await browser?.close();
   await server.close();
