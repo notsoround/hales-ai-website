@@ -9,7 +9,7 @@ import { addDays, nutritionDay } from '../nutritionModel';
 import { TodayEnergy, useTodayExercise } from '../TodayEnergy';
 import { AccountWorkoutPlan } from '../AccountWorkoutPlan';
 import { SectionBoundary } from '../SectionBoundary';
-import { useDataChanged } from '../dataChanges';
+import { useDataChanged, notifyDataChanged } from '../dataChanges';
 import { isUnknownAction } from '../exerciseApi';
 import { accountData, sessionSnapshot } from '../accountSession';
 import { useNowMinute } from '../useNowMinute';
@@ -33,6 +33,7 @@ import {
   type BodyWeightSummary,
   type WeightPage,
 } from '../weightApi';
+import { FitnessActivity } from './FitnessActivity';
 import { StepSourceDetails } from './StepSourceDetails';
 import { StepHistoryDisclosure } from './StepHistoryDisclosure';
 import { useStepsHistory } from './useStepsHistory';
@@ -196,8 +197,8 @@ export function FitnessWorkspace({
   const exerciseWithRefresh = ACCOUNT_SESSIONS
     ? {
         ...exercise,
-        add: (entry: Parameters<typeof exercise.add>[0]) => { exercise.add(entry); loadFeed(); },
-        remove: (id: string) => { exercise.remove(id); loadFeed(); },
+        add: (entry: Parameters<typeof exercise.add>[0]) => { exercise.add(entry); notifyDataChanged('exercise'); },
+        remove: (id: string) => { exercise.remove(id); notifyDataChanged('exercise'); },
       }
     : exercise;
 
@@ -303,6 +304,7 @@ export function FitnessWorkspace({
         </button>
       </header>
 
+      {ACCOUNT_SESSIONS && <FitnessActivity day={selectedStepDate ?? today} today={today}/>}
       <div className="nx-fitness-top">
       <article className="cc-card nx-steps-card" aria-label="Steps" data-goal-met={stepGoalMet}>
         <div className="cc-heading-row">

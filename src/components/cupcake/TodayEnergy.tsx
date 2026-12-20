@@ -1,5 +1,7 @@
 import { useQuietDuringDictation } from './feedback';
 import { ACCOUNT_SESSIONS, aiSharing } from './accountMode';
+import { invalidateAccountReads, sessionSnapshot } from './accountSession';
+import { useVisibleStepsRefresh } from './noir/useVisibleStepsRefresh';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Mic, Square } from 'lucide-react';
 import { libraryRequest } from './library';
@@ -239,16 +241,49 @@ export function useTodayExercise(): ExerciseState {
   return useExercise(nutritionDayStart(day), nutritionDayStart(addDays(day, 1)));
 }
 function useExercise(dayStart: number, dayEnd: number): ExerciseState {
-  const [status, setStatus] = useState<ExerciseState['status']>('loading'), [entries, setEntries] = useState<ExerciseEntry[]>([]);
-  const generation = useRef(0);
-  const reload = useCallback(() => {
-    const current = ++generation.current; setStatus('loading');
-    listExercises(request, dayStart, dayEnd).then(rows => { if (current === generation.current) { setEntries(rows); setStatus('ready'); } })
-      .catch(error => { if (current === generation.current) { setEntries([]); setStatus(error instanceof ExerciseUnavailableError ? 'unavailable' : 'error'); } });
-  }, [dayStart, dayEnd]);
-  useEffect(() => { reload(); }, [reload]);
+  const generation = sessionSnapshot().generation;
+  const [log, setLog] = useState<{ generation: number; dayStart: number; status: ExerciseState['status']; entries: ExerciseEntry[] }>(
+    { generation, dayStart, status: 'loading', entries: [] });
+  const sequence = useRef(0);
+  const busy = useRef(false);
+  const invalidate = useCallback(() => { sequence.current++; busy.current = false; }, []);
+  const read = useCallback(async (automatic: boolean) => {
+    if (generation !== sessionSnapshot().generation || (automatic && busy.current)) return;
+    const id = ++sequence.current;
+    const current = () => id === sequence.current && generation === sessionSnapshot().generation;
+    busy.current = true;
+    if (!automatic) setLog(prev => ({ ...prev, status: 'loading' }));
+    try {
+      const entries = await listExercises(request, dayStart, dayEnd);
+      if (current()) setLog({ generation, dayStart, status: 'ready', entries });
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ExerciseUnavailableError) setLog({ generation, dayStart, status: 'unavailable', entries: [] });
+      else setLog(prev => ({ generation, dayStart, status: 'error',
+        entries: prev.dayStart === dayStart && prev.generation === generation ? prev.entries : [] }));
+    } finally {
+      if (id === sequence.current) busy.current = false;
+    }
+  }, [dayStart, dayEnd, generation]);
+  const reload = useCallback(() => { void read(false); }, [read]);
+  const refresh = useCallback(() => { void read(true); }, [read]);
+  useEffect(() => { reload(); return invalidate; }, [reload, invalidate]);
+  // Phone calls can settle outside this tab, including shortly after it regains focus.
+  useVisibleStepsRefresh(refresh, ACCOUNT_SESSIONS, 'today');
   useDataChanged(['exercise'], reload);
-  return { status, entries, reload, add: entry => { if (entry.at >= dayStart && entry.at < dayEnd) setEntries(rows => [...rows.filter(r => r.id !== entry.id), entry].sort((a, b) => a.at - b.at)); }, remove: id => setEntries(rows => rows.filter(r => r.id !== id)) };
+  const edit = (change: (rows: ExerciseEntry[]) => ExerciseEntry[]) => {
+    if (generation !== sessionSnapshot().generation) return;
+    invalidate(); // A pre-edit read must not undo a confirmed save or removal.
+    if (ACCOUNT_SESSIONS) invalidateAccountReads(['exercise_list']);
+    setLog(prev => prev.dayStart === dayStart && prev.generation === generation
+      ? { ...prev, status: 'ready', entries: change(prev.entries) } : prev);
+  };
+  const sameDay = log.generation === generation && log.dayStart === dayStart;
+  return { status: sameDay ? log.status : 'loading', entries: sameDay ? log.entries : [], reload,
+    add: entry => {
+      if (entry.at >= dayStart && entry.at < dayEnd) edit(rows => [...rows.filter(r => r.id !== entry.id), entry].sort((a, b) => a.at - b.at));
+    },
+    remove: id => edit(rows => rows.filter(r => r.id !== id)) };
 }
 
 const WHEN_LABEL: Record<ExerciseWhen, string> = { now: 'Now', earlier: 'Earlier today', yesterday: 'Yesterday' };

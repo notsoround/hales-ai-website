@@ -2,15 +2,12 @@ import { useEffect, useState } from 'react';
 import { type Conversation, libraryRequest } from './library';
 import { type ActivityReview } from './accountVoicePostCall';
 import { type ExerciseEntry, exerciseReceiptId } from './exerciseApi';
-import { phoneActivityDrafts, validPhoneActivity } from './phoneActivityDrafts';
+import { phoneActivityDrafts, validPhoneActivity, PHONE_SETTLE_MS } from './phoneActivityDrafts';
 import { phoneTranscriptForCards } from './assistantActionsModel';
 import { assertGeneration, sessionSnapshot } from './accountSession';
 import ActivityReviewCard from './ActivityReviewCard';
 import VoiceSaveCards from './VoiceSaveCards';
 
-// A delayed provider delivery may still settle after indexing. The ordinary
-// writer accepts calls up to 180s old. Leave time for the final transaction.
-const settleMs = 240_000;
 type Result = { call: Conversation; drafts: ActivityReview[]; savedSets: string[] };
 const label = (n: number, name: string) => n.toLocaleString('en-US') + ' ' +
   (n === 1 ? name.replace(/s$/, '') : name).replace(/^(push|pull|sit)up/, '$1-up');
@@ -60,8 +57,8 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let mounted = true;
-    const delay = Date.parse(call.provenance?.occurredAt || '') + settleMs - Date.now();
-    if (!Number.isFinite(delay) || delay > settleMs) { setFailed(true); return; }
+    const delay = Date.parse(call.provenance?.occurredAt || '') + PHONE_SETTLE_MS - Date.now();
+    if (!Number.isFinite(delay) || delay > PHONE_SETTLE_MS) { setFailed(true); return; }
     // Give immediate feedback while the automatic writer can still finish.
     // No controls or AI request until a fresh read confirms the final status.
     if (delay > 0 && call.phoneActivity?.status !== 'checking') {
