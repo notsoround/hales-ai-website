@@ -5,6 +5,8 @@ import type { Conversation, PhoneActivity } from './library';
 import { nutritionDay, validDay } from './nutritionModel';
 import { stepTotal } from './quickLogActions';
 
+// Wait past the 180-second automatic writer window before allowing manual saves.
+export const PHONE_SETTLE_MS = 240_000;
 const movement = /\b(?:steps?|push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/g;
 const activityName = (label: string) => label.replace(/^(push|pull|sit)[ -]up/, '$1up').replace(/s?$/, 's');
 const positive = (n: unknown, max: number) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && n <= max;

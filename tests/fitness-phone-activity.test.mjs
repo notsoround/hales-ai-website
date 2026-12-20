@@ -1,0 +1,115 @@
+// Exercise Fitness day changes, resume, signed call routing and saved reps.
+import { createHash, randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+import { createServer } from 'vite';
+
+const require = createRequire(import.meta.url);
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-call-entry-'));
+const server = await createServer({
+  cacheDir,
+  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
+  plugins: [{ name: 'synthetic-call-history', configureServer(s) {
+    s.middlewares.use((req, _res, next) => {
+      if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-browser-preview.html';
+      next();
+    });
+  } }],
+  server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
+});
+let browser;
+try {
+  await server.listen();
+  const base = 'http://127.0.0.1:' + server.httpServer.address().port;
+  browser = await (process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium).launch();
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  const sourceObjectId = randomUUID();
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const key = unit => hash('cupcake-assistant-action:'+JSON.stringify(['phone-activity:v1',sourceObjectId,unit])).slice(0,32);
+  const pushupId = 'exe_'+hash('cupcake-exercise-v1:ex_'+key('pushups')).slice(0,24);
+  await page.addInitScript(({sourceObjectId,pushupId,stepId}) => {
+    sessionStorage.setItem('synthetic-legacy-seeded','1');
+    localStorage.setItem('synthetic-account-server','acc_synthetic_a');
+    const sourceVersion = 'b'.repeat(64), occurredAt = '2026-03-18T15:51:00Z';
+    const call = {id:'doc_'+'c'.repeat(32),sourceVersion,sourceApp:'Cupcake phone transcript',status:'ready',
+      title:'Private call',kind:'transcript',createdAt:occurredAt,providerEndedReason:'customer-ended-call',
+      provenance:{occurredAt,sourceVersion,sourceObjectId,sourceSystem:'vapi-call-memory',
+        channel:'vapi-phone',eventType:'phone.call_memory.finalized.v3',attribution:{participantIdentity:'owner'}}};
+    const text = "Synthetic.\n\nOrdered provider speech turns:\n\nMatt (owner):\nI've done 14 more push ups. I've done about 25 more sit ups. And I've walked about 2100 more steps.\n\nCupcake (AI assistant):\nI heard 2100 extra steps, 14 more push ups, and 25 more sit ups. Is that right?\n\nMatt (owner):\nYes. That's correct.\n\nAI/provider summary (interpretation, separate from original):\nSynthetic.";
+    window.fixture = 'empty';
+    window.writes = [];
+    window.syntheticReceiptNavigation = (owner,body) => {
+      if (owner !== 'acc_synthetic_a') return;
+      const partial = window.fixture === 'partial';
+      const phoneActivity = {version:1,status:partial?'review':window.fixture};
+      if (body.action==='steps_list') return {entries:[{date:'2026-03-18',count:323,source:'galaxy_a55'}]};
+      if (body.action==='exercise_list') return {entries:[{id:'exe_'+'d'.repeat(24),performedAt:'2026-03-18T14:51:00Z',
+        description:window.fixture==='empty'?'Workout':'Workout refreshed',items:[{activity:'squats',sets:3,reps:8}],kcal:0,minutes:0,basis:'quick-log-unestimated'},
+        ...(partial?[{id:pushupId,description:'17 pushups',performedAt:occurredAt,items:[{activity:'pushups',reps:17}],
+          kcal:0,minutes:0,basis:'quick-log-unestimated'}]:[])]};
+      if (body.action==='list' && body.sourceFilter==='phone-calls') return {browseTotal:1,
+        documents:window.fixture==='failed'?null:window.fixture==='empty'?[]:[{...call,phoneActivity}]};
+      if (body.action==='fetch' && body.id===call.id) return {document:{...call,phoneActivity,text,isCurrentSourceVersion:true,sourceState:'current'}};
+      if (body.action==='clock_steps_get') return partial
+        ? {day:body.day,steps:2423,deviceSteps:323,revision:1,requestId:stepId,source:'owner-reported'} : {day:body.day,steps:323,deviceSteps:323,revision:0,requestId:null,source:'device'};
+      if (/^(?:exercise_log|clock_steps_add|clock_steps_save|quick_chat_begin|voice_session_start)$/.test(body.action)) window.writes.push(body);
+    };
+  },{sourceObjectId,pushupId,stepId:'voice_steps_'+key('steps')});
+  await page.clock.setFixedTime(new Date('2026-03-18T16:00:00Z'));
+  await page.goto(base+'/cupcake/account?tab=fitness');
+  const panel = page.getByRole('region',{name:'Workouts and phone activity'});
+  await panel.getByText('Squats 3×8').waitFor();
+  const refresh = panel.getByRole('button',{name:'Refresh workouts and phone activity'});
+  const set = state => page.evaluate(state=>{window.fixture=state;},state);
+  await set('checking');
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await panel.getByText('Checking phone activity').waitFor();
+  await page.locator('#cc-exercise-log .cc-exercise-list').getByText('Workout refreshed',{exact:true}).waitFor();
+  assert.doesNotMatch(await panel.innerText(),/2,100|push-ups/);
+  await set('failed'); await refresh.click();
+  await panel.getByRole('alert').waitFor();
+  await set('review'); await panel.getByText('Retry').click();
+  const review = panel.getByRole('button',{name:/Review before saving/});
+  await review.waitFor();
+  assert.match(await review.innerText(),/2,100 steps · 14 push-ups · 25 sit-ups/);
+  assert.ok(await panel.evaluate(e=>e.clientWidth+1>=e.scrollWidth && e.getBoundingClientRect().bottom<innerHeight));
+  const steps = page.getByRole('article',{name:'Steps',exact:true});
+  await steps.getByRole('button',{name:/Tue, Mar 17/}).click();
+  await panel.getByText('No workouts saved for this day.').waitFor();
+  assert.equal(await review.count(),0);
+  await steps.getByRole('button',{name:/Today,/}).click();
+  await review.waitFor();
+  await set('partial'); await refresh.click();
+  await panel.getByText('Push-ups ×17').waitFor();
+  await review.getByText('25 sit-ups',{exact:true}).waitFor();
+  assert.doesNotMatch(await review.innerText(),/2,100|14 push-ups/);
+  await set('review'); await refresh.click();
+  await review.getByText(/2,100 steps/).waitFor();
+  await review.click();
+  const recap=page.getByRole('region',{name:'From this call'});
+  await recap.getByRole('button',{name:'Save 25 situps'}).waitFor();
+  assert.deepEqual(await recap.locator('input').evaluateAll(inputs=>inputs.map(i=>i.value)),['2100','14','25']);
+  assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+  await page.goBack();
+  await review.waitFor();
+  await page.evaluate(()=>{
+    window.accountFixture.serverOwner('acc_synthetic_b');
+    void window.accountFixture.request({action:'projects'}).catch(()=>{});
+  });
+  await page.getByRole('heading',{name:'Sign in to Cupcake'}).waitFor();
+  assert.equal(await panel.count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('Passed Fitness saved sets, private estimate review, failure recovery, resume and selected day at 360px.');
+} finally {
+  await browser?.close();
+  await server.close();
+  rmSync(cacheDir,{recursive:true,force:true});
+}
