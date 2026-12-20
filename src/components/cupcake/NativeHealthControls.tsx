@@ -49,11 +49,13 @@ export function HealthUploadCheck({ source }: { source: NativeHealthReceipt['sou
 function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [receipt, setReceipt] = useState<NativeHealthReceipt | null>(null);
   const label = source === 'ios_healthkit' ? 'iPhone' : 'Android';
   const read = async () => {
     if (busy) return;
     setBusy(true);
     setMessage('');
+    setReceipt(null);
     try {
       const result = await withTimeout(accountNativeHealth('sync', {}), REQUEST_TIMEOUT_MS);
       const saved = syncResult(result);
@@ -62,8 +64,10 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
         .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at))[0];
       if (!latest) {
         setMessage(saved.truncated ? 'No ' + label + ' upload in the recent receipts.' :
-          'No saved ' + label + ' upload found. Check sharing in the Cupcake preview app.');
+          'No saved ' + label + ' upload found. Check sharing in ' +
+            (source === 'ios_healthkit' ? 'Cupcake → Health.' : 'Cupcake by Hales → Sign in & Health Connect.'));
       } else {
+        setReceipt(latest);
         const records = latest.types.filter(row => row.record_count > 0).map(row => nativeHealthLabels[row.type]);
         setMessage('Received ' + new Date(latest.received_at).toLocaleString() + ' · ' +
           (records.length ? records.join(', ') : 'No readings in this upload'));
@@ -75,10 +79,17 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
     }
   };
   return <div className="nx-health-check">
+    <p className="nx-connect-note">You send each upload from the app. {source === 'ios_healthkit'
+      ? 'Steps and weight can update your daily recap. Sleep and heart rate stay in your upload history.'
+      : 'Steps can update your daily recap. Android weight, sleep and heart rate stay in your upload history.'}</p>
     <button type="button" className="cc-text-button" disabled={busy} onClick={read}>
       {busy ? 'Checking…' : 'Check last ' + label + ' app upload'}
     </button>
     <p className="nx-connect-note" role="status">{message}</p>
+    {receipt && <details className="cc-native-health-proof">
+      <summary>View {label} upload details</summary>
+      <NativeHealthSyncDetail value={{ receipt }} />
+    </details>}
   </div>;
 }
 

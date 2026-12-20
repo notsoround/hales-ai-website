@@ -17,7 +17,8 @@ async function open(browser,url=base+'/cupcake/account?ios=1',signedIn=true) {
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
   await context.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
   if(signedIn)await context.addInitScript(()=>sessionStorage.setItem('synthetic-native-signed-in','1'));
-  const page=await context.newPage();page.setDefaultTimeout(9000);await page.goto(url);return {context,page};
+  // Let Vite compile the first page on a cold cache. Keep UI assertions at nine seconds.
+  const page=await context.newPage();page.setDefaultTimeout(9000);await page.goto(url,{timeout:30000});return {context,page};
 }
 try { for(const engine of ['chromium','webkit']) {
   const browser=await pw[engine].launch({headless:true});try {
@@ -76,8 +77,21 @@ try { for(const engine of ['chromium','webkit']) {
 
       const synced = await open(browser, base+'/cupcake/account?ios=1&weight='+scope);
       const ui = synced.page;
+      await ui.setViewportSize({width:scope==='only'?320:390,height:705});
+      const check = ui.locator('.nx-health-check');
+      await check.getByText(/Steps and weight can update your daily recap/).waitFor();
       await ui.getByRole('button', {name:'Check last iPhone app upload'}).click();
       await ui.getByRole('status').filter({hasText:/Received .*Weight readings/}).waitFor();
+      const showReceipt = check.getByText('View iPhone upload details', {exact:true});
+      await showReceipt.click();
+      await check.getByRole('listitem').filter({hasText:/Weight.*1 source record/}).waitFor();
+      assert.ok(await check.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+      assert.equal(await ui.evaluate(()=>window.nativeFixture.requests.some(r=>r.route==='native/health/batch')),false);
+      await ui.evaluate(()=>{window.nativeFixture.mode='health-malformed'});
+      await ui.getByRole('button', {name:'Check last iPhone app upload'}).click();
+      await check.getByText(/Couldn’t check saved uploads/).waitFor();
+      assert.equal(await showReceipt.count(),0);
+      await ui.evaluate(()=>{window.nativeFixture.mode='normal'});
       await ui.getByText('Mobile app connections',{exact:true}).click();
       await ui.getByText('Health uploads',{exact:true}).click();
       await ui.getByRole('button',{name:'Load upload permissions',exact:true}).click();
