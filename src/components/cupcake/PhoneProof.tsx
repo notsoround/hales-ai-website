@@ -15,7 +15,7 @@ type Props = {
   revision: number;
   maskedPhone: string;
   reload: () => void;
-  onWelcomeRequested: () => void;
+  onWelcomeRequested: (revision:number) => void;
   coordinatorDetails: ReactNode;
 };
 
@@ -46,6 +46,10 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
             && (proof.welcome === undefined || typeof proof.welcome === 'boolean')) {
           setWelcome(proof.welcome === true);
           setStep('offer');
+        } else if (proof?.available === false && proof.state === 'welcome_requested' && Object.keys(proof).length === 2) {
+          // Refresh can land after the check committed and before the worker
+          // updates this revision. Restore the receipt without another send.
+          onWelcomeRequested(revision);
         } else if (proof?.available === false && proof.state === 'operator_confirmation_required' && validDeadline(proof.expiresAt)) {
           setExpiresAt(proof.expiresAt); setStep('pending');
         } else setStep('waiting');
@@ -53,7 +57,7 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
     }
     void discover();
     return () => { controller.abort(); request.current?.abort(); };
-  }, [generation, revision]);
+  }, [generation, revision, onWelcomeRequested]);
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -107,7 +111,7 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
       if (result.ok !== true) throw Error();
       if (welcome) {
         if (result.phoneProof?.state !== 'welcome_requested') throw Error();
-        onWelcomeRequested();
+        onWelcomeRequested(revision);
         return;
       }
       if (result.phoneProof?.state !== 'operator_confirmation_required') throw Error();
@@ -125,7 +129,7 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
   if (step === 'skipped') return welcome ? null : <>{coordinatorDetails}</>;
   if (step === 'waiting') return <>
     <div className="cc-phone-status">
-      <p>Waiting for text verification? When your coordinator is ready, refresh here. Stay signed in.</p>
+      <p>Text verification isn’t available yet. If you skipped guided setup, finish it in Personal setup. Stay signed in and refresh here to check again.</p>
       <button type="button" onClick={reload}>Refresh phone status</button>
     </div>
     {coordinatorDetails}

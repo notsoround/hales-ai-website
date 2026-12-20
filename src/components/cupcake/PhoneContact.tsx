@@ -52,6 +52,10 @@ export function PhoneContact({generation}:{generation:number}) {
   const busy = useRef(false);
   const hint = useId();
   const reload = () => { setContact(null); setRefresh(n=>n+1); };
+  const welcomeRequested = useCallback((revision:number) => {
+    setNotice('');
+    setWelcomeRevision(revision);
+  }, []);
   const reset = useCallback(() => {
     setPhone(''); setEdit(false); setConsent(false); setRemoving(false);
   }, []);
@@ -162,7 +166,7 @@ export function PhoneContact({generation}:{generation:number}) {
           {!queued && !writing && !contact.verifiedAt && session.generation===generation && session.identity &&
             <PhoneProof key={generation+':'+contact.revision} generation={generation} revision={contact.revision}
               maskedPhone={contact.maskedPhone!} reload={reload}
-              onWelcomeRequested={()=>{setNotice('');setWelcomeRevision(contact.revision);}}
+              onWelcomeRequested={welcomeRequested}
               coordinatorDetails={<details>
                 <summary>Private verification details</summary>
                 <p>Share these only with your pilot coordinator during a direct ownership check.</p>

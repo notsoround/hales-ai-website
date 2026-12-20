@@ -64,6 +64,9 @@ async function run(engine) {
           if (mode==='pending') return ok({phoneProof:{available:false,state:'operator_confirmation_required',expiresAt:Date.now()/1000+120}});
           if (mode==='malformed') return ok({phoneProof:{available:true,welcome:'true'}});
           if (mode==='ineligible') return ok({phoneProof:{available:false,welcome:true}});
+          if (mode==='queued') return ok({phoneProof:{available:false,state:'welcome_requested'}});
+          if (mode==='bad-queued') return ok({phoneProof:{available:true,state:'welcome_requested'}});
+          if (mode==='conflicting') return ok({phoneProof:{available:false,state:'welcome_requested',welcome:true}});
           if (welcome) return ok({phoneProof:{available:true,welcome:true}});
           return ok({phoneProof:{available:mode!=='disabled'}});
         case 'phone_proof_start':
@@ -110,9 +113,11 @@ async function run(engine) {
       assert.equal(starts(),before+1);
     };
     assert.equal(requests.length,0);
-    for (const next of ['disabled','missing','malformed','ineligible']) {
+    for (const next of ['disabled','missing','malformed','ineligible','bad-queued','conflicting']) {
       await open(next);
       await button('Refresh phone status').waitFor();
+      await panel.getByText(/Text verification isn’t available.*guided setup.*Personal setup/).waitFor();
+      assert.equal(await panel.getByText(/welcome call request is queued/).count(),0);
       await panel.getByText('Private verification details').click();
       assert.equal(await proof.count(),0);
     }
@@ -164,7 +169,7 @@ async function run(engine) {
     // or call request may run on mount, refresh, skip, cancel or expiry.
     assert.equal(starts(),4);
     await open('disabled');
-    await panel.getByText(/Waiting for text verification/).waitFor();
+    await panel.getByText(/Text verification isn’t available/).waitFor();
     mode='welcome';
     await button('Refresh phone status').click();
     const consent=proof.getByRole('checkbox');
@@ -222,6 +227,19 @@ async function run(engine) {
     await panel.getByText(/welcome call request is queued/).waitFor();
     assert.equal(reads(),priorReads);
     assert.equal(await send.count(),0);
+    // Reload the web app in the original session before the worker updates
+    // the contact revision. Status alone must restore the queued receipt.
+    mode='queued';
+    await page.reload();
+    await openAccountSettings(page);
+    await toggle.click();
+    await panel.getByText(/welcome call request is queued/).waitFor();
+    assert.equal(reads(),priorReads+1);
+    assert.equal(await send.count(),0);
+    assert.equal(await field.count(),0);
+    assert.equal(await panel.locator('code').count(),0);
+    assert.equal(starts(),9);
+    assert.equal(checks.length,submitted+1);
     // An asynchronous verification finished between the response and Revoke.
     contact={...contact,verifiedAt:Date.now()/1000,eligible:true,revision:3};
     await button('Revoke call permission').click();
@@ -249,7 +267,7 @@ async function run(engine) {
     assert.equal(starts(),9);
     assert.equal(checks.length,submitted+1);
     assert.deepEqual(errors,[]);
-    console.log('PASS '+engine.name()+' · legacy proof, opt-in welcome, cancel, expiry, ambiguity, wrong code, pending coordinator, verified race, revoke and 320px fit');
+    console.log('PASS '+engine.name()+' · legacy proof, opt-in welcome, cancel, expiry, ambiguity, wrong code, pending coordinator, reload while queued, verified race, revoke and 320px fit');
   } finally { await browser.close(); }
 }
 try { for (const engine of [pw.chromium,pw.webkit]) await run(engine); }
