@@ -109,7 +109,8 @@ export function PhoneContact({generation}:{generation:number}) {
   const hasNumber = !!contact?.maskedPhone;
   const session = sessionSnapshot();
   return <section className="cc-phone" aria-label="Optional phone check-ins">
-    <p>You can use Talk in the app without a phone number. Phone calls need your separate approval and an independent check that the number is yours.</p>
+    <p>You can use Talk in the app without a phone number. To save updates after a Talk, open Voice history, choose the conversation and select Find updates to review.</p>
+    <p>Phone check-ins are optional. Saving your number and giving permission here won’t start a call or send a text. A coordinator must verify your number separately.</p>
     {contact ? <>
       {hasNumber && <div className="cc-phone-number">
         <strong aria-label={'Phone ending in '+contact.maskedPhone!.slice(-4)}>{contact.maskedPhone}</strong>

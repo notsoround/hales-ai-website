@@ -520,6 +520,8 @@ try{
   await settings.getByText('Phone check-ins',{exact:true}).click();
   const contact=fresh.getByRole('region',{name:'Optional phone check-ins'});
   const phoneButton=name=>contact.getByRole('button',{name,exact:true});
+  await contact.getByText(/Voice history.*Find updates to review/).waitFor();
+  await contact.getByText(/won’t start a call or send a text/).waitFor();
   const field=contact.getByLabel('Mobile number',{exact:true});
   await field.waitFor();
   for(const width of [320,390,1280]){
