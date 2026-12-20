@@ -179,6 +179,13 @@ window.fetch=async(input,init)=>{
     const result=remote ? await remote(owner.account_id,body) : dailyGoalReply(localStorage,owner.account_id,body);
     return response(result.status,{...result.value,identity});
   }
+  if (typeof body.action==='string' && body.action.startsWith('phone_proof_')) {
+    if (init?.redirect!=='error' || headers['x-cupcake-account-context']!==owner.account_id) throw Error('Unsafe verification request');
+    const remote=(window as unknown as {syntheticProofServer?:(owner:string,input:Record<string,unknown>)=>Promise<{status:number;value:object}>}).syntheticProofServer;
+    if (!remote) return ok({phoneProof:{available:false}});
+    const result=await remote(owner.account_id,body);
+    return response(result.status,{...result.value,identity});
+  }
   if (typeof body.action==='string' && (body.action.startsWith('phone_contact_') || body.action==='phone_call_consent')) {
     const remote=(window as unknown as {syntheticPhoneServer?:(owner:string,input:Record<string,unknown>)=>Promise<{status:number;value:object}>}).syntheticPhoneServer;
     if (!remote) return response(503,{ok:false,error:'phone_contact_unavailable',identity});
