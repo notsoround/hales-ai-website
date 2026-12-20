@@ -673,6 +673,7 @@ export type ReportableReply = { kind: 'quick_chat'; threadId: string; turnId: st
   | { kind: 'voice'; sessionId: string; lineIndex: number };
 
 export async function accountReplyReport(reply: ReportableReply, reason: string) {
+  if (!mode.ACCOUNT_REPLY_REPORTS) throw new AccountRequestError('Reply reporting isn’t available yet.', 'account_reply_report_not_ready');
   const result = await accountJSON<{ ok: boolean; report?: { id?: string; reportedAt?: string } }>(
     'reply-report', { ...reply, ...(reason ? { reason } : {}) }, state);
   if (result.ok !== true || typeof result.report?.id !== 'string' || !result.report.id ||

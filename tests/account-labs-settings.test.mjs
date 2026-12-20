@@ -60,6 +60,18 @@ async function check(page, base, scheme) {
   assert.deepEqual(await labs.getByRole('heading').allTextContents(),
     ['Camera & food', 'Daily readings', 'Plans & actions', 'Calls & replies']);
   assert.equal(await switches.count(), source.length);
+  assert.equal(await labs.getByRole('switch', {name: 'Report AI replies'}).count(), 0);
+  assert.deepEqual(await page.evaluate(async () => {
+    const { personalStorage } = await import('/src/components/cupcake/personalStorage.ts');
+    const { accountReplyReport } = await import('/src/components/cupcake/accountSession.ts');
+    const { readLab, writeLab } = await import('/src/components/cupcake/labsFlags.ts');
+    const store = personalStorage('localStorage');
+    store.setItem('cupcake-labs-reply-reports', '1');
+    try {
+      const code = await accountReplyReport({ kind:'voice', sessionId:'fixture', lineIndex:0 }, '').then(()=>'sent',e=>e.code);
+      return [readLab('reply-reports'), writeLab('reply-reports', true), code];
+    } finally { store.removeItem('cupcake-labs-reply-reports'); }
+  }), [false, false, 'account_reply_report_not_ready']);
   assert.equal(await labs.getByRole('switch', { checked: true }).count(), 0);
   for (const { key, label, detail } of source) {
     const control = labs.getByRole('switch', { name: label, exact: true });
