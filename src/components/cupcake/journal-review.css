@@ -1,0 +1,59 @@
+.cc-app .cc-recap-panel .cc-journal {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:10px;
+  min-width:0;
+  padding:4px 0 14px;
+  margin-bottom:14px;
+  border-bottom:1px solid var(--cc-border);
+  overflow-wrap:anywhere;
+  line-height:1.45;
+}
+.cc-app .cc-journal :is(p,h4) { margin:0; }
+.cc-app .cc-journal p, .cc-app .cc-journal li { font-size:14px; }
+.cc-app .cc-journal ul { margin:8px 0 0; padding-inline-start:18px; }
+.cc-app .cc-journal :is(h4,.cc-journal-saved) { display:flex; gap:7px; align-items:center; }
+.cc-app .cc-journal svg { flex:none; color:var(--cc-accent); }
+.cc-app .cc-journal .cc-journal-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,84px);
+  gap:8px 4px;
+  align-items:center;
+  padding:8px 10px;
+  border:1px solid var(--cc-border);
+  border-radius:14px;
+  background:var(--cc-surface-2);
+  min-width:0;
+}
+.cc-app .cc-journal-row[data-included=true] { background:var(--cc-accent-wash); }
+.cc-app .cc-journal-row label {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:15px;
+  font-weight:650;
+  min-height:44px;
+  min-width:0;
+  cursor:pointer;
+}
+.cc-app .cc-journal-row input[type=checkbox] { appearance:auto; flex:none; width:19px; height:19px; min-height:0; margin:0; accent-color:var(--cc-accent); }
+.cc-app .cc-journal-row :is(input[type=text],textarea) {
+  box-sizing:border-box;
+  font:inherit;
+  font-size:16px;
+  min-height:44px;
+  min-width:0;
+  width:100%;
+  padding:7px;
+  border:1px solid var(--cc-border);
+  color:var(--cc-text);
+  border-radius:10px;
+  background:var(--cc-surface);
+}
+.cc-app .cc-journal-row input[type=text] { font-weight:700; text-align:center; }
+.cc-app .cc-journal-row :is(small,textarea), .cc-app .cc-journal-row label:has(+textarea) { grid-column:1/-1; }
+.cc-app .cc-journal-row small { font-size:13px; }
+.cc-app .cc-journal-row textarea { resize:vertical; }
+.cc-app .cc-journal-row .cc-journal-invalid { font-weight:650; }
+.cc-app .cc-journal button { min-height:44px; min-width:0; width:100%; white-space:normal; }
+.cc-app .cc-journal :is(button,input,textarea) { scroll-margin-block:95px 135px; }

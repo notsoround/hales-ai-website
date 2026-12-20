@@ -6,6 +6,8 @@ import { ReadAloudButton } from './ReadAloudButton';
 import { useLab } from './labsFlags';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import MissedCallReview from './MissedCallReview';
+import JournalReview from './JournalReview';
+import { parseJournalCard } from './journalCard';
 import PhoneActivityReview from './PhoneActivityReview';
 import VoiceSaveCards from './VoiceSaveCards';
 import { phoneTranscriptForCards } from './assistantActionsModel';
@@ -104,6 +106,11 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
     }
   }
 
+  const updateJournal = useCallback((doc: Conversation) => {
+    setDetail(old => old?.id === doc.id && old.sourceVersion === doc.sourceVersion ? doc : old);
+    setCalls(list => list.map(row => row.id === doc.id && row.sourceVersion === doc.sourceVersion
+      ? {...row, journalCard:doc.journalCard} : row));
+  }, []);
   const openDocument = useRef(onOpenDocument); openDocument.current = onOpenDocument;
   const linked = useRef<string>();
   function openTranscript(id: string) {
@@ -165,6 +172,7 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
       const known = detail && expanded ? { ...call, ...detail } : call;
       const outcome = callOutcome(call), OutcomeIcon = outcomeIcons[outcome], outcomeDetail = callOutcomeDetail(call);
       const facts = [when(call), call.provenance?.attribution?.participantIdentity === 'coach' ? 'Coach' : '', callDuration(call)].filter(Boolean);
+      const reviewing = ACCOUNT_SESSIONS && parseJournalCard(known.journalCard)?.status === 'review';
       const line = savedCallRecap(known), summaryState = callSummaryState(known);
       const recap = detail && expanded ? savedCallRecap(detail) : '';
       return <div key={call.id}>
@@ -179,15 +187,17 @@ export default function PhoneCallArchive({ onOpenDocument }: { onOpenDocument: (
               {outcomeDetail && <span className="cc-call-reason">{outcomeDetail}</span>}
             </span>
           </span>
-          <span className="cc-call-row-action">{expanded ? 'Close' : 'Recap'}</span>
+          <span className="cc-call-row-action">{expanded ? 'Close' : reviewing ? 'Review' : 'Recap'}</span>
         </button>
         {expanded && <section ref={recapPanel} tabIndex={-1} aria-label="Call recap" className="cc-card cc-recap-panel">
           {detail ? <>
-            {ACCOUNT_SESSIONS && detail.phoneActivity && <PhoneActivityReview key={'activity-' + detail.id} call={detail} />}
+            {ACCOUNT_SESSIONS && (detail.journalCard !== undefined
+              ? <JournalReview key={detail.id} call={detail} onChange={updateJournal}/>
+              : detail.phoneActivity && <PhoneActivityReview key={'activity-' + detail.id} call={detail} onJournal={updateJournal} />)}
             <h4>Call summary</h4>
             <p>{recap || (callSummaryState(detail) === 'pending' ? 'The summary for this call is not ready yet.' : 'This call has no saved summary.')}</p>
             {recap && <ReadAloudButton key={call.id} text={recap} label="Listen to recap" deviceOnly />}
-            {voiceCards && !detail.phoneActivity && detail.provenance?.eventType !== 'phone.call_memory.finalized.v3' && call.provenance?.attribution?.participantIdentity !== 'coach' && (() => {
+            {voiceCards && detail.journalCard === undefined && !detail.phoneActivity && detail.provenance?.eventType !== 'phone.call_memory.finalized.v3' && call.provenance?.attribution?.participantIdentity !== 'coach' && (() => {
               const spoken = phoneTranscriptForCards(detail.transcript || detail.text || '');
               return spoken ? <VoiceSaveCards key={call.id} sessionId={`phone-${call.id}`} transcriptText={spoken} recordedAt={detail.provenance?.occurredAt || null} /> : null;
             })()}

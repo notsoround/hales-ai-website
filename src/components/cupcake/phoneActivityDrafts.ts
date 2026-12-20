@@ -20,10 +20,9 @@ export function savedPhoneSets(receipt: PhoneActivity) {
 
 // The authenticated fetch attaches this receipt only to the current verified
 // owner document. Checking, deleted and uncertain receipts never reopen a lane.
-export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
+export function currentOwnerCall(call: Conversation) {
   const p = call.provenance;
-  if (r.version !== 1 || (r.status !== 'review' && r.status !== 'saved')
-      || call.sourceApp !== 'Cupcake phone transcript' || call.status !== 'ready'
+  if (call.sourceApp !== 'Cupcake phone transcript' || call.status !== 'ready'
       || call.isCurrentSourceVersion !== true || (call.sourceState && call.sourceState !== 'current')
       || call.supersededByDocumentId || call.supersedesVersion
       || p?.sourceSystem !== 'vapi-call-memory' || p.channel !== 'vapi-phone'
@@ -31,6 +30,11 @@ export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
       || !p.sourceObjectId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.sourceObjectId)
       || (p.sessionId !== undefined && p.sessionId !== p.sourceObjectId)
       || (call.sourceVersion && call.sourceVersion !== p.sourceVersion)) return false;
+  return true;
+}
+
+export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
+  if (!currentOwnerCall(call) || r.version !== 1 || (r.status !== 'review' && r.status !== 'saved')) return false;
   if ([r.handledSteps, r.handledExercise, r.exerciseDeleted].some(flag => flag !== undefined && flag !== true)
       || (r.stepsAdded !== undefined && (!r.handledSteps || !positive(r.stepsAdded, 100000)))
       || (r.exerciseDeleted && (!r.handledExercise || r.exercise))

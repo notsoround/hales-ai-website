@@ -6,6 +6,7 @@ import { exerciseReceiptId, formatExerciseItem, parseExerciseEntry, type Exercis
 import type { Conversation } from '../library';
 import { addDays, nutritionDayStart, NUTRITION_TIME_ZONE } from '../nutritionModel';
 import { mentionsUnresolvedWorkout, phoneActivityDrafts, validPhoneActivity, PHONE_SETTLE_MS } from '../phoneActivityDrafts';
+import { isCount, parseJournalCard } from '../journalCard';
 import { openPhoneResult, phoneResultDocumentId } from '../phoneCallHistory';
 import { validStepReading, type StepReading } from '../quickLogActions';
 import { stepsDayLabel } from '../stepsApi';
@@ -44,6 +45,17 @@ async function recentCalls(day: string, start: number, end: number, generation: 
         call.provenance?.sourceObjectId !== source.provenance?.sourceObjectId ||
         call.provenance?.occurredAt !== source.provenance?.occurredAt || !validPhoneActivity(call,call.phoneActivity))
       throw Error('Call changed');
+    if (call.journalCard !== undefined) {
+      const card = parseJournalCard(call.journalCard);
+      if (!card) throw Error('Could not verify review');
+      if (card.status === 'checking') return checking;
+      const pending = card.items.filter(item=>isCount(item.kind));
+      if (pending.length && card.status==='review')
+        return {id,at,title:'Review call updates',detail:'Check activity and other items together'};
+      if (call.phoneActivity.status==='saved' || (card.status==='saved' && pending.length))
+        return {id,at,title:'Phone recap',detail:'View saved activity'};
+      return null;
+    }
     const drafts = await phoneActivityDrafts(call);
     const pending: string[] = [];
     for (const {steps,exercise} of drafts) {
