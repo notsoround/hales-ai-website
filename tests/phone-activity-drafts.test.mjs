@@ -43,7 +43,7 @@ for (const fields of [pair, {...pair,stepsAdded:undefined},
 }
 for (const corrupt of [{exercise:saved.exercise}, {exercises:[saved.exercise]}, {exercises:[saved.exercise,saved.exercise]},
   {exercises:[null,saved.exercise]}, {exercises:[saved.exercise,{activity:'situps',reps:1001}]},
-  {exercises:[saved.exercise,{activity:'squats',reps:41}]}, {exercises:null}, {exerciseDeleted:true},
+  {exercises:[saved.exercise,{activity:'squats',reps:41}]}, {exercises:null}, {exerciseDeleted:true,exercises:[]},
   {handledExercise:false}, {handledSteps:undefined,stepsAdded:undefined}, {status:'review'}]) {
   const source = call(report,{...pair,...corrupt});
   assert.equal(validPhoneActivity(source,source.phoneActivity),false);
@@ -166,6 +166,33 @@ const mixed = [
 const offer = 'As of a few minutes ago I see 321 steps. Should I log 450 extra steps on top of that? Plus 12 push ups, 19 sit ups, and 8 jumping jacks?';
 const complete = [...mixed,[bot,offer],'Yes. Yes, please.',[bot,'I will check that after the call.'],
   'I said yes, please.',[bot,'Thanks.'],'Alright. Thanks.'];
+// Exercise receipts come from the account's verified projection. The owner
+// transcript never reopens those lanes, including after individual deletions.
+const threeSets = [{activity:'pushups',reps:12},{activity:'situps',reps:19},{activity:'jumping jacks',reps:8}];
+const four = {...pair,stepsAdded:450,exercises:threeSets};
+const directFour = ['I did 450 extra steps, 12 push ups, 19 sit ups and 8 jumping jacks.'];
+for (let mask=0; mask<8; mask++) {
+  const survivors = threeSets.filter((_,index)=>mask & (1<<index)).reverse();
+  for (const lines of [directFour,complete]) {
+    const source = call(lines,{...four, exerciseDeleted:mask===7 ? undefined : true,
+      exercises:survivors.length ? survivors : undefined});
+    assert.ok(validPhoneActivity(source,source.phoneActivity));
+    assert.deepEqual(await drafts(source),[]);
+  }
+}
+for (const corrupt of [
+  {exerciseDeleted:true}, {exercises:[threeSets[0],threeSets[2]]},
+  {exercises:[...threeSets,threeSets[1]]}, {exercises:[threeSets[0],threeSets[1],threeSets[1]]},
+  {exercises:[...threeSets.slice(0,2),{activity:'jumpingjacks',reps:8}]},
+  {exercises:[...threeSets.slice(0,2),{activity:'jumping jacks',reps:0}]},
+  {exercises:[...threeSets.slice(0,2),null]}, {handledExercise:undefined},
+  {handledSteps:undefined,stepsAdded:undefined}, {exercise:threeSets[2]}, {status:'review'},
+]) {
+  const source = call(directFour,{...four,...corrupt});
+  assert.equal(validPhoneActivity(source,source.phoneActivity),false);
+  assert.deepEqual(await drafts(source),[]);
+}
+console.log('phone-activity-drafts: verified three-set bundles and all deletion combinations passed');
 const conflict = await drafts(call(complete));
 const aligned = await drafts(call(['I did 450 extra steps, 12 push ups, 19 sit ups and 8 jumping jacks.']));
 assert.equal(aligned.length,3);
