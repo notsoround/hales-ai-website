@@ -6,7 +6,7 @@ import { useDataChanged } from '../dataChanges';
 import { useLab } from '../labsFlags';
 import { addDays, validDay } from '../nutritionModel';
 import { SignalSheet } from '../SignalSheet';
-import { bankCheckLabel, dateLabel, pendingActivity, spendMoney, waitingOnAlerts, type Period } from '../spendingSummary';
+import { alertExclusion, bankCheckLabel, dateLabel, pendingActivity, spendMoney, waitingOnAlerts, type Period, type Summary } from '../spendingSummary';
 import { useSpendingSummary } from '../useSpendingSummary';
 import { CashEntries } from './CashEntries';
 import { CashReceiptReview } from './CashReceiptReview';
@@ -15,12 +15,16 @@ import './today-spending.css';
 type SpendClock = { spending?: ClockSpending | null; retryClock: () => void };
 type SpendButton = {
   spending?: ClockSpending | null; onOpen: () => void; value: string; label: string;
-  detail: ReactNode; breakdown?: boolean; pending?: string | null;
+  detail: ReactNode; breakdown?: boolean; summary?: Summary | null;
 };
+
+function AlertNotice({label}: {label: string}) {
+  return <span className="cc-spend-uccu">{label}<i>{alertExclusion}</i></span>;
+}
 
 // Only signed-in, date-checked Clock readings drive this comparison. In particular,
 // incoming card alerts may precede posting and cannot be added to net spend.
-export function TodaySpendButton({spending, onOpen, value, label, detail, breakdown, pending}: SpendButton) {
+export function TodaySpendButton({spending, onOpen, value, label, detail, breakdown, summary}: SpendButton) {
   const week = spending?.weeklyPay;
   const guide = spending?.periodBudget;
   const daily = guide?.budgetCents;
@@ -32,11 +36,17 @@ export function TodaySpendButton({spending, onOpen, value, label, detail, breakd
     pct === 0 && week?.spendCents ? '<0.1%' : pct.toLocaleString('en-US', {maximumFractionDigits:1}) + '%';
   const estimate = week?.basis === 'recentMedian';
   const show = guide != null && daily != null;
-  const preview = show && spending ? pendingActivity({...spending, period:'day'}).preview || pending : pending;
+  const clockDay = spending && {...spending, period:'day' as const};
+  const clockActivity = clockDay && pendingActivity(clockDay);
+  const useClock = clockActivity?.alertLabel || (show && clockActivity?.preview);
+  const activity = useClock ? clockActivity : summary && pendingActivity(summary);
+  const preview = activity?.preview;
+  const alertLabel = activity?.alertLabel;
+  const waiting = alertLabel && waitingOnAlerts((useClock ? clockDay : summary) ?? null);
   const feedNote = show && !breakdown && guide.spendCents === null && !preview && value !== '—' && value !== '$0.00'
     ? value + (/notifications/i.test(label) ? ' in card alerts' : ' in feed') : '';
-  const amount = !show ? value : guide.spendCents === null && preview ? 'Pending' : spendMoney(guide.spendCents);
-  const source = !show ? label : guide.partial ? 'Recorded subtotal' : 'Net spending';
+  const amount = waiting ? 'Pending' : !show ? value : guide.spendCents === null && preview ? 'Pending' : spendMoney(guide.spendCents);
+  const source = waiting ? 'Waiting for bank details' : !show ? label : guide.partial ? 'Recorded subtotal' : 'Net spending';
   const help = [`Spent today ${amount}`, source, preview, feedNote,
     show && refund && 'Net refund this week',
     show && ratio && `${ratio} of ${estimate ? 'estimated ' : ''}weekly pay spent`,
@@ -58,9 +68,12 @@ export function TodaySpendButton({spending, onOpen, value, label, detail, breakd
       {refund && <strong>Net refund this week</strong>}
       {ratio && <strong>{estimate ? '≈' : ''}{ratio} weekly pay</strong>}
       <i>{guide.estimated ? '≈' : ''}{spendMoney(daily)}/day</i>
-    </span> : <span>{detail}</span>}
+    </span> : <span>{waiting ? source : detail}</span>}
     <ChevronRight size={16} className="nx-spend-chevron" aria-hidden="true"/>
-    {(preview || feedNote) && <span className="cc-spend-pending-preview">{preview || feedNote}</span>}
+    {alertLabel ? <>
+      {activity.verified && <span className="cc-spend-pending-preview">{activity.verified}</span>}
+      <AlertNotice label={alertLabel}/>
+    </> : (preview || feedNote) && <span className="cc-spend-pending-preview">{preview || feedNote}</span>}
   </button>;
 }
 
@@ -87,7 +100,6 @@ function SpendReading({today, onOpenBank, spending, retryClock}: SpendClock & {t
   const amount = food ? summary?.foodNetCents : summary?.netCents;
   const covered = summary?.coverage;
   const pending = summary && pendingActivity(summary);
-  const todayPending = day.summary && pendingActivity(day.summary).preview;
   const bankCheck = bankCheckLabel(covered?.bankCheckedAt);
   const waiting = waitingOnAlerts(day.summary);
   const todayValue = waiting ? 'Pending' : spendMoney(day.summary?.netCents);
@@ -101,7 +113,7 @@ function SpendReading({today, onOpenBank, spending, retryClock}: SpendClock & {t
   return <>
     <div className="nx-spend" role="group" aria-label="Spent today">
       <TodaySpendButton spending={spending} onOpen={showDetails} value={todayValue}
-        label={label} detail={label} breakdown pending={todayPending}/>
+        label={label} detail={label} breakdown summary={day.summary}/>
       <button type="button" className="nx-spend-refresh" onClick={() => { refresh(); retryClock(); }} aria-label="Refresh spending"><RotateCw size={15} aria-hidden="true"/></button>
     </div>
     <SignalSheet open={open} onClose={() => setOpen(false)} label="Spending breakdown">
@@ -124,6 +136,7 @@ function SpendReading({today, onOpenBank, spending, retryClock}: SpendClock & {t
             <p className="cc-spend-range">{period === 'week' ? dateLabel(summary.start) + ' – ' : ''}{dateLabel(summary.end)} · Chicago</p>
             <strong className="cc-spend-total">{awaiting ? 'Pending' : spendMoney(amount)}</strong>
             <p>{awaiting ? 'Waiting for bank details' : amount === null ? 'No total available' : (food ? 'Food ' : '') + (covered?.status === 'complete' ? 'net spending' : 'recorded subtotal')}</p>
+            {!food && pending?.alertLabel && <AlertNotice label={pending.alertLabel}/>}
           </>}
         </div>
         {summary && <>
@@ -133,7 +146,7 @@ function SpendReading({today, onOpenBank, spending, retryClock}: SpendClock & {t
             <h3>Pending activity</h3><p className="cc-muted cc-small">Excluded from net spending.</p>
             <dl className="cc-spend-lines">{pending.lines.map(({label,value}) =>
               <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-            {pending.note && <p>{pending.note}.</p>}
+            {!pending.alertLabel && pending.note && <p>{pending.note}.</p>}
           </section>}
           {food && pending?.preview && <p className="cc-muted cc-small">See All for pending activity.</p>}
           {bankCheck && <p className="cc-muted cc-small"><time dateTime={covered?.bankCheckedAt || undefined}>{bankCheck}</time></p>}

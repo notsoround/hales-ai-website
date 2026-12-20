@@ -125,7 +125,8 @@ function LiveClock({fallbackSpend,onOpenFood,onOpenSleep,onOpenSpending=()=>open
   useDataChanged(['purchase'], refreshSpending);
   const spend = spending.summary;
   const knownSpend = typeof spend?.netCents === 'number';
-  const pending = spend ? pendingActivity(spend).preview : '';
+  const spendActivity = spend && pendingActivity(spend);
+  const pending = spendActivity?.preview;
   const waiting = waitingOnAlerts(spend);
   const bankChecked = bankCheckLabel(spend?.coverage.bankCheckedAt);
   const showSleepHistory = () => {
@@ -179,7 +180,7 @@ function LiveClock({fallbackSpend,onOpenFood,onOpenSleep,onOpenSpending=()=>open
             .filter(([, cents]) => cents !== null)
             .map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{spendMoney(cents)}</dd></div>)}</dl>
           <p>{spend.coverage.bankComplete ? 'Posted charges and logged cash, less refunds.' : 'Bank coverage is incomplete. This subtotal uses the records available.'}</p>
-          {pending && <p>{pending} · separate from this total</p>}
+          {pending && <p>{pending}{!spendActivity?.alertLabel && ' · separate from this total'}</p>}
           {bankChecked && <p>{bankChecked}</p>}
           <button type="button" className="cc-secondary" onClick={onOpenSpending}>Receipts and bank history <ChevronRight size={15} aria-hidden="true" /></button>
         </div>

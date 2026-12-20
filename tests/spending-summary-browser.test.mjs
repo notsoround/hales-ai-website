@@ -35,12 +35,21 @@ try {
       window.syntheticReceiptNavigation = (id, b) => {
         if (id !== owner) throw Error('Unexpected account');
         if (b.action !== 'clock_period' && b.action !== 'spending_summary') return;
-        const empty=window.payCase==='pending', over=window.payCase==='over';
+        const uccu=window.payCase.startsWith('uccu');
+        const empty=window.payCase==='pending' || (uccu && window.payCase!=='uccu-posted'), over=window.payCase==='over';
         const day=empty?null:2050, week=over?84000:window.payCase==='refund'?-1500:15610;
         const bank={start:today,end:today,period:'custom',currency:'USD',pendingCents:empty?700:0,
           postedCents:day??0,cashCents:0,refundCents:0,netCents:day??0,foodNetCents:0,
           coverage:{status:'partial',bankComplete:false,unverifiedCurrencyCount:0,excludedNonUsdCount:0,unresolvedCount:0,unclassifiedCount:0},
           counts:{posted:empty?0:1,cash:0,pending:empty?1:0,refund:0},reconciliation:{eligible:0,matched:0,open:0,items:[]}};
+        if (uccu) {
+          const hold=empty?0:700;
+          bank.coverage.unverifiedCurrencyCount=3;
+          bank.counts.pending=hold?1:0;
+          Object.assign(bank,{pendingCents:hold,bankPendingCents:hold,bankPendingCount:bank.counts.pending,
+            alertPendingCents:0,alertPendingCount:0,receiptBackedAlertPendingCents:0,receiptBackedAlertPendingCount:0,
+            unverifiedPendingAlertCount:3,uccuAlertPreview:{reportedHundredths:32109,count:window.payCase==='uccu-invalid'?2:3}});
+        }
         if (b.action==='spending_summary') return {summary:{...bank,period:'day'}};
         window.todayReads++;
         const weeklyPay={start:'2026-11-09',end:today,weekToDate:true,partial:true,pendingCents:bank.pendingCents,
@@ -48,7 +57,7 @@ try {
           selectedSpendPercent:day===null || week<=0?null:100*day/week,sampleWeeks:4,basis:over?'payroll':'recentMedian'};
         const periodBudget={start:today,end:today,days:1,coveredDays:1,partial:true,estimated:!over,
           spendCents:day,budgetCents:10000,spentPercent:day===null?null:day/100,remainingCents:day===null?null:10000-day};
-        const comparison=window.payCase==='missing'?{}:{weeklyPay,periodBudget};
+        const comparison=['missing','uccu-plain'].includes(window.payCase)?{}:{weeklyPay,periodBudget};
         return {start:today,end:today,timeZone:'America/Chicago',spending:{...bank,...comparison},history:{coverage:{goals:true},
           days:[{date:today,apps:[],steps:10,exerciseMinutes:null,screenMinutes:null,asleepMinutes:null,sessionMinutes:null,goalDone:true,goalText:'Check in'}]}};
       };
@@ -100,6 +109,50 @@ try {
     await page.setViewportSize({width:384,height:800});
     const plainHeight=await row.evaluate(el=>el.offsetHeight);
     assert.ok(meterHeight<=plainHeight+1,'Spend row height with meter '+meterHeight+' vs plain '+plainHeight);
+    // Synthetic unverified amounts carry no currency and never change verified totals.
+    const notice=button.locator('.cc-spend-uccu');
+    const expectNotice=async target=>{
+      await target.getByText('321.09 across 3 UCCU alerts').waitFor();
+      await target.getByText('Currency unconfirmed · excluded from totals').waitFor();
+      assert.ok(!(await target.innerText()).includes('$321.09'));
+    };
+    await refresh('uccu');
+    await guide.waitFor();
+    await expectNotice(button);
+    assert.equal(await button.locator('b').innerText(),'Pending');
+    assert.ok((await button.getAttribute('aria-label')).includes('321.09 across 3 UCCU alerts · Currency unconfirmed · excluded from totals'));
+    for (const width of [320,384,610,830,1280]) {
+      await page.setViewportSize({width,height:800});
+      await notice.scrollIntoViewIfNeeded();
+      if (process.env.TODAY_SCREENSHOTS) await row.screenshot({path:join(process.env.TODAY_SCREENSHOTS,'today-pending-'+width+'.png')});
+      assert.ok(await row.evaluate(el=>[el,...el.querySelectorAll('.cc-spend-uccu,.cc-spend-uccu i')].every(item=>
+        item.getBoundingClientRect().right<=el.getBoundingClientRect().right+1 && item.scrollWidth<=item.clientWidth+1)),
+        'Unverified alert label and exclusion fit at '+width);
+    }
+    await page.setViewportSize({width:320,height:800});
+    await button.click();
+    const detail=page.getByRole('dialog',{name:'Spending breakdown'});
+    await expectNotice(detail);
+    assert.equal(await detail.locator('.cc-spend-total').innerText(),'Pending');
+    assert.equal(await detail.getByText('Pending in verified USD').locator('..').locator('dd').innerText(),'$0.00');
+    await detail.getByRole('button',{name:'Food',exact:true}).click();
+    assert.equal(await detail.locator('.cc-spend-uccu').count(),0);
+    await detail.getByRole('button',{name:'Back to Today'}).click();
+    await refresh('uccu-posted');
+    await button.getByText('$7.00 pending').waitFor();
+    await expectNotice(button);
+    assert.equal(await button.locator('b').innerText(),'$20.50');
+    await refresh('uccu-invalid');
+    await button.getByText('3 card alerts awaiting currency confirmation').waitFor();
+    assert.equal(await notice.count(),0);
+    await page.evaluate(async()=> (await import('/src/components/cupcake/labsFlags.ts')).writeLab('spending-summary',false));
+    await page.getByRole('button',{name:/^Spent today .*Open bank purchases$/}).waitFor();
+    await refresh('uccu-plain');
+    await guide.waitFor({state:'hidden'});
+    await expectNotice(button);
+    assert.equal(await button.locator('b').innerText(),'Pending');
+    assert.doesNotMatch(await button.innerText(),/Nothing reported|Day total so far/);
+    await page.setViewportSize({width:384,height:800});
     // Load Clock inside the full account shell, where the larger bank breakdown type is also loaded.
     await page.goto(base+'/cupcake/account?tab=clock');
     const pay=page.locator('.cc-week-pay > summary');

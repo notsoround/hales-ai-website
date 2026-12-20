@@ -45,7 +45,7 @@ function WeekDetail({week:w,bank}:{week:WeeklyPay;bank:ClockSpending}) {
 
 export function SpendGuide({bank,onOpenSpending}:{bank:ClockSpending;onOpenSpending?:()=>void}) {
   const bankChecked=bankCheckLabel(bank.coverage.bankCheckedAt);
-  const pending=pendingActivity({...bank,period:'day'}).preview;
+  const {preview:pending,alertLabel}=pendingActivity({...bank,period:'day'});
   const {periodBudget:b,weeklyPay:w}=bank;
   const fullWeek=!!w && !w.weekToDate && w.start===bank.start && w.end===bank.end;
   const selected=b && !fullWeek ? b : null;
@@ -88,7 +88,7 @@ export function SpendGuide({bank,onOpenSpending}:{bank:ClockSpending;onOpenSpend
       <small>Bank breakdown · {range(bank.start,bank.end)}</small>
       {([['Posted charges',bank.postedCents],['Cash',bank.cashCents],['Refunds',bank.refundCents]] as const)
         .map(([label,cents])=>cents!=null && <div key={label}><span>{label}</span><strong>{spendMoney(cents)}</strong></div>)}
-      {pending && <p>{pending} · excluded</p>}
+      {pending && <p>{pending}{!alertLabel && ' · excluded'}</p>}
       {bankChecked && <p>{bankChecked}</p>}
       <button type="button" className="cc-secondary" onClick={onOpenSpending ?? (()=>openLibraryReceipts({bank:true}))}>Receipts and bank history</button>
       {w && <WeekDetail bank={bank} week={w}/>}
