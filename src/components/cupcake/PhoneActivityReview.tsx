@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { type Conversation, libraryRequest } from './library';
 import { type ActivityReview } from './accountVoicePostCall';
 import { type ExerciseEntry, exerciseReceiptId } from './exerciseApi';
-import { phoneActivityDrafts, validPhoneActivity, PHONE_SETTLE_MS } from './phoneActivityDrafts';
+import { mentionsUnresolvedWorkout, phoneActivityDrafts, savedPhoneSets, validPhoneActivity, PHONE_SETTLE_MS } from './phoneActivityDrafts';
 import { phoneTranscriptForCards } from './assistantActionsModel';
 import { assertGeneration, sessionSnapshot } from './accountSession';
 import ActivityReviewCard from './ActivityReviewCard';
@@ -40,7 +40,7 @@ async function preview(call: Conversation, generation: number): Promise<Result> 
       const existing = entries.find(e => e.id === id);
       if (!existing) continue;
       const item = existing.items?.[0];
-      if (item?.activity !== draft.exercise.activity || !Number.isSafeInteger(item.reps) || !item.reps)
+      if (item?.activity !== draft.exercise.activity || !Number.isSafeInteger(item.reps) || !item.reps || item.reps < 1 || item.reps > 1000)
         throw Error('Workout changed');
       savedSets.push(label(item.reps, item.activity));
       delete draft.exercise;
@@ -83,10 +83,10 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
   if (status?.version !== 1 || record.isCurrentSourceVersion !== true ||
       record.provenance?.attribution?.participantIdentity !== 'owner' ||
       (status.status !== 'checking' && !validPhoneActivity(record, status))) return null;
-  const {stepsAdded, exercise, exercises} = status;
+  const {stepsAdded, exercises} = status;
   const saved = status.status === 'saved' ? [
     ...(stepsAdded ? ['+' + label(stepsAdded, 'steps')] : []),
-    ...(exercises ?? (exercise ? [exercise] : [])).map(item => label(item.reps, item.activity)),
+    ...savedPhoneSets(status).map(item => label(item.reps, item.activity)),
   ] : [];
   saved.push(...(result?.savedSets || []));
   const drafts = result?.drafts ?? [];
@@ -108,7 +108,9 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
         {!exercises && <p className="cc-muted cc-small">Checking what reached Fitness. This can take a few minutes.</p>}
       </div>
     : drafts.length ? <ActivityReviewCard review={drafts[0]} additional={drafts.slice(1)} beforeSave={beforeSave}/>
-    : !saved.length && <p className="cc-muted cc-small">No new activity verified for this call. Check Fitness before adding anything.</p>}
+    : !saved.length && <p className="cc-muted cc-small">{mentionsUnresolvedWorkout(record)
+      ? 'Workout counts are unverified. Open the full transcript to check what you reported before logging it.'
+      : 'No new activity verified for this call. Check Fitness before adding anything.'}</p>}
     {transcript && <VoiceSaveCards key={sessionId} sessionId={sessionId} transcriptText={transcript}
       recordedAt={record.provenance?.occurredAt}
       suppressMeals={!!record.phoneMealCorrection}

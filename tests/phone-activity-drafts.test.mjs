@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
-const { phoneActivityDrafts: drafts, validPhoneActivity } = await importCupcakeSource('phoneActivityDrafts.ts');
+const { phoneActivityDrafts: drafts, validPhoneActivity, savedPhoneSets, mentionsUnresolvedWorkout } = await importCupcakeSource('phoneActivityDrafts.ts');
 const { nutritionDay } = await importCupcakeSource('nutritionModel.ts');
 const owner = 'Matt (owner)', bot = 'Cupcake (AI assistant)';
 const sourceObjectId = crypto.randomUUID(), sourceVersion = 'a'.repeat(64);
@@ -43,7 +43,7 @@ for (const fields of [pair, {...pair,stepsAdded:undefined},
 }
 for (const corrupt of [{exercise:saved.exercise}, {exercises:[saved.exercise]}, {exercises:[saved.exercise,saved.exercise]},
   {exercises:[null,saved.exercise]}, {exercises:[saved.exercise,{activity:'situps',reps:1001}]},
-  {exercises:[saved.exercise,{activity:'squats',reps:41}]}, {exercises:null}, {exerciseDeleted:true,exercises:[]},
+  {exercises:[saved.exercise,{activity:'rowing',reps:41}]}, {exercises:null}, {exerciseDeleted:true,exercises:[]},
   {handledExercise:false}, {handledSteps:undefined,stepsAdded:undefined}, {status:'review'}]) {
   const source = call(report,{...pair,...corrupt});
   assert.equal(validPhoneActivity(source,source.phoneActivity),false);
@@ -181,7 +181,7 @@ for (let mask=0; mask<8; mask++) {
   }
 }
 for (const corrupt of [
-  {exerciseDeleted:true}, {exercises:[threeSets[0],threeSets[2]]},
+  {exercises:[threeSets[2]]}, {exercises:[threeSets[0],{activity:'pull-ups',reps:1}]},
   {exercises:[...threeSets,threeSets[1]]}, {exercises:[threeSets[0],threeSets[1],threeSets[1]]},
   {exercises:[...threeSets.slice(0,2),{activity:'jumpingjacks',reps:8}]},
   {exercises:[...threeSets.slice(0,2),{activity:'jumping jacks',reps:0}]},
@@ -193,6 +193,58 @@ for (const corrupt of [
   assert.deepEqual(await drafts(source),[]);
 }
 console.log('phone-activity-drafts: verified three-set bundles and all deletion combinations passed');
+
+const movements = [...threeSets,{activity:'pullups',reps:1},{activity:'squats',reps:27},
+  {activity:'lunges',reps:34},{activity:'burpees',reps:1000}];
+const allMoves = ['I did 450 extra steps, 12 push ups, 19 sit ups, 8 jumping jacks, 1 pull‑up, 27 squats, 34 lunges and 1000 burpees.'];
+assert.equal((await drafts(call(allMoves))).length,7);
+for (let mask=0; mask<128; mask++) {
+  const subset = movements.filter((_,index)=>mask & (1<<index));
+  const exercises = [...subset].reverse();
+  const lines = ['I did 450 extra steps, '+subset.map(item=>item.reps+' '+item.activity).join(', ')+'.'];
+  if (subset.length >= 2) {
+    const source = call(lines,{...four,exercises});
+    assert.ok(validPhoneActivity(source,source.phoneActivity));
+    assert.deepEqual(savedPhoneSets(source.phoneActivity),subset);
+    assert.deepEqual(exercises,[...subset].reverse());
+    assert.deepEqual(await drafts(source),[]);
+    assert.equal(mentionsUnresolvedWorkout(source),false);
+  }
+  if (subset.length < 7) {
+    const source = call(allMoves,{...four,exerciseDeleted:true,exercises:exercises.length ? exercises : undefined});
+    assert.ok(validPhoneActivity(source,source.phoneActivity));
+    assert.deepEqual(await drafts(source),[]);
+    assert.equal(mentionsUnresolvedWorkout(source),false);
+  }
+}
+for (const corrupt of [
+  {exerciseDeleted:true,exercises:movements}, {exercises:[...movements, movements[0]]},
+  ...[0,-1,1.5,1001,'13',true,null].map(reps=>({exercises:[...threeSets,{activity:'pullups',reps}]})),
+]) {
+  const source = call(allMoves,{...four,...corrupt});
+  assert.equal(validPhoneActivity(source,source.phoneActivity),false);
+  assert.deepEqual(await drafts(source),[]);
+}
+const unclear = ['I did 12 push-ups, 19 sit-ups and 8 jumping jacks. I took some steps.',
+  [bot,'Should I log 900 extra steps and the three sets?'],
+  'No, I meant 475 steps. And I did a pull-up too.',
+  [bot,'475 more steps, 12 push-ups, 19 sit-ups and 8 jumping jacks?'],
+  'Yes, but add my pull-ups too.'];
+assert.deepEqual(await drafts(call(unclear)),[]);
+assert.equal(mentionsUnresolvedWorkout(call(unclear)),true);
+assert.equal(mentionsUnresolvedWorkout(call(['500 extra steps, 12 pull-ups. No, 550.'])),true);
+for (const source of [
+  call(['What are the next steps?']), call(['We discussed lunch.']),
+  call(['How do pull-ups compare to squats?']),call(['My goal is 1500 steps and 10 sit-ups.']),
+  call(['Tomorrow I plan to add 15 pull-ups and 2 squats.']), call(["I didn't do push-ups or sit-ups."]),
+  call([[bot,'How many steps and pull-ups?'],'Yes.']),
+  call(['I took 800 steps.',[bot,'What about push-ups?']]),
+  call([['Other (trusted coach)','I did 500 steps and 10 pull-ups.']]),
+  call(unclear,{status:'checking'}),call(unclear,{handledExercise:true}),
+  call(unclear,{handledSteps:true}), {...call(unclear),isCurrentSourceVersion:false},
+  {...call(unclear),text:'User: I did 10 pull-ups and 450 steps.'},
+]) assert.equal(mentionsUnresolvedWorkout(source),false);
+console.log('phone-activity-drafts: all 120 workout groups, 127 deletion states and caller-only review links passed');
 const conflict = await drafts(call(complete));
 const aligned = await drafts(call(['I did 450 extra steps, 12 push ups, 19 sit ups and 8 jumping jacks.']));
 assert.equal(aligned.length,3);

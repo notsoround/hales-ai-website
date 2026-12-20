@@ -5,7 +5,7 @@ import { useDataChanged } from '../dataChanges';
 import { exerciseReceiptId, formatExerciseItem, parseExerciseEntry, type ExerciseEntry } from '../exerciseApi';
 import type { Conversation } from '../library';
 import { addDays, nutritionDayStart, NUTRITION_TIME_ZONE } from '../nutritionModel';
-import { phoneActivityDrafts, validPhoneActivity, PHONE_SETTLE_MS } from '../phoneActivityDrafts';
+import { mentionsUnresolvedWorkout, phoneActivityDrafts, validPhoneActivity, PHONE_SETTLE_MS } from '../phoneActivityDrafts';
 import { openPhoneResult, phoneResultDocumentId } from '../phoneCallHistory';
 import { validStepReading, type StepReading } from '../quickLogActions';
 import { stepsDayLabel } from '../stepsApi';
@@ -66,6 +66,9 @@ async function recentCalls(day: string, start: number, end: number, generation: 
     if (call.phoneActivity.status === 'saved')
       return {id,at,title:'Phone recap',detail:call.phoneActivity.stepsAdded
         ? '+'+count(call.phoneActivity.stepsAdded,'steps')+' recorded' : 'Check saved activity'};
+    if (!drafts.length && mentionsUnresolvedWorkout(call))
+      return Date.now() < at + PHONE_SETTLE_MS ? checking
+        : {id,at,title:'Review workout call',detail:'Open the recap to check unverified counts'};
     return null;
   }));
   return calls.filter((call): call is CallLink => !!call);

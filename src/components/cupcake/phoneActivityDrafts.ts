@@ -1,4 +1,4 @@
-import type { ActivityReview } from './accountVoicePostCall';
+import { repActivities, type ActivityReview } from './accountVoicePostCall';
 import { phoneProviderTurns, stableHex } from './assistantActionsModel';
 import { EXERCISE_MAX_AGE_MS } from './exerciseApi';
 import type { Conversation, PhoneActivity } from './library';
@@ -10,6 +10,13 @@ export const PHONE_SETTLE_MS = 240_000;
 const movement = /\b(?:steps?|push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/g;
 const activityName = (label: string) => label.replace(/^(push|pull|sit)[ -]up/, '$1up').replace(/s?$/, 's');
 const positive = (n: unknown, max: number) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && n <= max;
+const validSet = (item: PhoneActivity['exercise']) => !!item && positive(item.reps, 1000) && repActivities.includes(item.activity);
+
+export function savedPhoneSets(receipt: PhoneActivity) {
+  const sets = receipt.exercises ?? (receipt.exercise ? [receipt.exercise] : []);
+  // Older receipts can arrive in spoken order. Leave the signed source intact.
+  return [...sets].sort((a,b) => repActivities.indexOf(a.activity) - repActivities.indexOf(b.activity));
+}
 
 // The authenticated fetch attaches this receipt only to the current verified
 // owner document. Checking, deleted and uncertain receipts never reopen a lane.
@@ -27,23 +34,19 @@ export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
   if ([r.handledSteps, r.handledExercise, r.exerciseDeleted].some(flag => flag !== undefined && flag !== true)
       || (r.stepsAdded !== undefined && (!r.handledSteps || !positive(r.stepsAdded, 100000)))
       || (r.exerciseDeleted && (!r.handledExercise || r.exercise))
-      || (r.exercise !== undefined && (!r.handledExercise || !positive(r.exercise?.reps, 1000)
-          || typeof r.exercise.activity !== 'string'
-          || !/^(?:pushups|pullups|situps|squats|lunges|burpees|jumping jacks)$/.test(r.exercise.activity)))) return false;
+      || (r.exercise !== undefined && (!r.handledExercise || !validSet(r.exercise)))) return false;
   const sets = r.exercises;
   if (sets !== undefined) {
-    // A complete receipt is the original pair or that pair with jumping jacks.
-    // After a deletion any one or two of those three could remain. No deleted
-    // movement may be offered again from a transcript.
+    // A group has at least two distinct sets. A deletion can leave one or
+    // more survivors, or omit the array entirely if all sets were removed.
     if (!r.handledSteps || !r.handledExercise || r.exercise !== undefined || !Array.isArray(sets)
-        || !(r.exerciseDeleted ? [1,2] : [2,3]).includes(sets.length)) return false;
+        || sets.length < (r.exerciseDeleted ? 1 : 2)
+        || sets.length > repActivities.length - (r.exerciseDeleted ? 1 : 0)) return false;
     const names = new Set<string>();
     for (const item of sets) {
-      if (!positive(item?.reps, 1000) || !['pushups','situps','jumping jacks'].includes(item.activity)
-          || names.has(item.activity)) return false;
+      if (!validSet(item) || names.has(item.activity)) return false;
       names.add(item.activity);
     }
-    if (!r.exerciseDeleted && (!names.has('pushups') || !names.has('situps'))) return false;
   }
   return (r.status === 'saved') === !!(r.stepsAdded || r.exercise || sets);
 }
@@ -56,11 +59,32 @@ function speechGroups(text: string): Speech[] {
   const groups: Speech[] = [];
   for (const turn of phoneProviderTurns(text) || []) {
     const last = groups[groups.length - 1];
-    const line = turn.text.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
+    const line = turn.text.toLowerCase().replace(/’/g, "'").replace(/[‐‑]/g, '-').replace(/\s+/g, ' ');
     if (last?.owner === turn.owner) last.text += ' ' + line;
     else groups.push({owner:turn.owner, text:line});
   }
   return groups;
+}
+
+// Only a navigation hint for an unresolved call. Never use these mentions as
+// evidence for quantities, or rely on the assistant's question or summary.
+export function mentionsUnresolvedWorkout(call: Conversation) {
+  const r = call.phoneActivity;
+  if (!r || r.status !== 'review' || r.handledExercise || r.handledSteps || !validPhoneActivity(call,r)) return false;
+  const activities = new Set<string>();
+  let reported = false;
+  for (const {owner,text} of speechGroups(call.text || call.transcript || '')) {
+    if (!owner) continue;
+    for (const line of text.split(/[.!?]+/)) {
+      const units = line.match(movement);
+      if (!units || /\b(?:goal|plan|tomorrow|pretend|example|never|didn't|did not|don't|do not)\b/.test(line)) continue;
+      for (const unit of units) activities.add(activityName(unit));
+      if (/\bi(?:'ve| have)? (?:just |also |already )?(?:did|done|completed|finished|took|taken|walked|got|meant)\b/.test(line)
+          || /\b(?:log|record|add|save|forgot|missed)\b|^\s*\d/.test(line))
+        reported = true;
+    }
+  }
+  return reported && activities.size >= 2;
 }
 
 // Validate the ENTIRE count before using the existing spoken-number parser.
@@ -351,7 +375,7 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
   // A corrected quantity, a repeated line and a reopened recap must all keep
   // the same id. The call ID and transcript are never sent as the request ID.
   const key = async (kind: string) => (await stableHex(JSON.stringify(['phone-activity:v1', p.sourceObjectId, kind]))).slice(0, 32);
-  const saved = r.exercises ?? (r.exercise ? [r.exercise] : []);
+  const saved = savedPhoneSets(r);
   for (const [activity, reps] of counts) {
     if (activity === 'steps' || r.exerciseDeleted || (r.handledExercise && (!saved.length || saved.some(item => item.activity === activity)))
         || Date.now() - at > EXERCISE_MAX_AGE_MS) continue;
