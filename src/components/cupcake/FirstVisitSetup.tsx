@@ -230,7 +230,7 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
             </details>}
             <details className="cc-iphone-first">
               <summary><PhoneCall size={18} aria-hidden/><span>Phone check-ins<small>Optional · Calls off</small></span><ChevronDown size={20} aria-hidden/></summary>
-              <div>Talk works in the app without a phone number. Go to Settings → Phone check-ins to add a number. Calls require separate permission and verification. Pilot calls are currently off.</div>
+              <div>Talk works in the app without a phone number. Go to Settings → Phone check-ins to add a number. Calls require separate permission and verification. If a welcome call is available, you choose when to request it.</div>
             </details>
           </div>
         </>}

@@ -48,8 +48,14 @@ export function PhoneContact({generation}:{generation:number}) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [welcomeRevision, setWelcomeRevision] = useState<number | null>(null);
   const busy = useRef(false);
   const hint = useId();
+  const reload = () => { setContact(null); setRefresh(n=>n+1); };
+  const welcomeRequested = useCallback((revision:number) => {
+    setNotice('');
+    setWelcomeRevision(revision);
+  }, []);
   const reset = useCallback(() => {
     setPhone(''); setEdit(false); setConsent(false); setRemoving(false);
   }, []);
@@ -77,13 +83,30 @@ export function PhoneContact({generation}:{generation:number}) {
     setWriting(true); setNotice(''); setError('');
     try {
       assertGeneration(generation);
-      const result = await accountData<{contact:Contact}>({...request, expectedRevision:contact.revision});
+      const submit = (expectedRevision:number) => accountData<{contact:Contact}>({...request, expectedRevision});
+      let result;
+      try {
+        result = await submit(contact.revision);
+      } catch (reason) {
+        // Verification can finish while the member taps Revoke. Only follow
+        // the one new verified revision of this same permission. Never replay
+        // an ambiguous write or transfer consent to a different contact.
+        if (!(reason instanceof AccountRequestError && reason.code === 'phone_contact_changed')
+            || request.action !== 'phone_call_consent' || request.approved || !contact.approved || contact.verifiedAt) throw reason;
+        assertGeneration(generation);
+        const fresh = checkedContact((await accountData<{contact:Contact}>({action:'phone_contact_get'})).contact,contact);
+        assertGeneration(generation);
+        if (fresh.revision !== contact.revision + 1 || !fresh.eligible || fresh.approvedAt !== contact.approvedAt
+            || fresh.maskedPhone !== contact.maskedPhone) throw reason;
+        result = await submit(fresh.revision);
+      }
       assertGeneration(generation);
       const next = checkedContact(result.contact, contact);
       if (request.action === 'phone_contact_save' && !next.maskedPhone?.endsWith(request.phone.slice(-4))
           || request.action === 'phone_contact_remove' && next.maskedPhone !== null
           || request.action === 'phone_call_consent' && next.approved !== request.approved) throw Error();
       setContact(next);
+      setWelcomeRevision(null);
       reset();
       setNotice(request.action === 'phone_contact_save' ? 'Number saved.' :
         request.action === 'phone_contact_remove' ? 'Number removed. Phone calls are off.' :
@@ -108,14 +131,15 @@ export function PhoneContact({generation}:{generation:number}) {
     void change({action:'phone_contact_save',phone:number});
   }
   const hasNumber = !!contact?.maskedPhone;
+  const queued = contact?.approved && welcomeRevision === contact.revision;
   const session = sessionSnapshot();
   return <section className="cc-phone" aria-label="Optional phone check-ins">
     <p>You can use Talk in the app without a phone number. To save updates after a Talk, open Voice history, choose the conversation and select Find updates to review.</p>
-    <p>Phone check-ins are optional. Saving your number and giving permission here won’t start a call or send a text. A coordinator must verify your number separately.</p>
+    <p>Phone check-ins are optional. Saving your number and approving check-ins won’t start a call or send a text.</p>
     {contact ? <>
       {hasNumber && <div className="cc-phone-number">
         <strong aria-label={'Phone ending in '+contact.maskedPhone!.slice(-4)}>{contact.maskedPhone}</strong>
-        <span>{contact.eligible ? 'Eligible for calls' : contact.approved ? 'Verification pending' : 'Calls off'}</span>
+        <span>{contact.eligible ? 'Eligible for calls' : queued ? 'Welcome requested' : contact.approved ? 'Verification pending' : 'Calls off'}</span>
       </div>}
       {(!hasNumber || edit) && <form onSubmit={save} aria-label="Save a phone number">
         <label>Mobile number
@@ -130,21 +154,26 @@ export function PhoneContact({generation}:{generation:number}) {
       {hasNumber && !edit && !removing && <>
         <div className="cc-phone-status">
           <div><ShieldCheck size={18} aria-hidden="true"/><span>{contact.approved?'You approved phone check-ins.':'Permission is off.'}</span></div>
-          <div>{contact.verifiedAt ? <Check size={18} aria-hidden="true"/> : <Clock3 size={18} aria-hidden="true"/>}
-            <span>{contact.verifiedAt ? 'Your number has been verified.' : 'After approval, the pilot coordinator must independently verify you control this number.'}</span>
-          </div>
+          {!queued && <div>{contact.verifiedAt ? <Check size={18} aria-hidden="true"/> : <Clock3 size={18} aria-hidden="true"/>}
+            <span>{contact.verifiedAt ? 'Your number has been verified.' : 'We need to verify your number before a call.'}</span>
+          </div>}
         </div>
         {contact.approved ? <>
-          {!writing && !contact.verifiedAt && session.generation===generation && session.identity &&
+          {queued && <div className="cc-phone-status">
+            <p role="status">Your welcome call request is queued. Stay signed in and keep your phone nearby. If the call doesn’t arrive, check with your pilot coordinator.</p>
+            <button type="button" disabled={writing} onClick={reload}>Refresh phone status</button>
+          </div>}
+          {!queued && !writing && !contact.verifiedAt && session.generation===generation && session.identity &&
             <PhoneProof key={generation+':'+contact.revision} generation={generation} revision={contact.revision}
-              maskedPhone={contact.maskedPhone!} reload={()=>{setContact(null);setRefresh(n=>n+1);}}/>}
-          {!contact.verifiedAt && session.generation===generation && session.identity && <details>
-            <summary>Private verification details</summary>
-            <p>Share these only with your pilot coordinator during a direct ownership check.</p>
-            <p>Account ID <code>{session.identity.account_id}</code></p>
-            <p>Phone revision <code>{contact.revision}</code></p>
-          </details>}
-          <p>No call is scheduled here. Revoking permission also clears verification.</p>
+              maskedPhone={contact.maskedPhone!} reload={reload}
+              onWelcomeRequested={welcomeRequested}
+              coordinatorDetails={<details>
+                <summary>Private verification details</summary>
+                <p>Share these only with your pilot coordinator during a direct ownership check.</p>
+                <p>Account ID <code>{session.identity.account_id}</code></p>
+                <p>Phone revision <code>{contact.revision}</code></p>
+              </details>}/>}
+          <p>Revoking permission also clears verification.</p>
           <button type="button" className="cc-secondary" disabled={writing}
             onClick={()=>void change({action:'phone_call_consent',approved:false,consentVersion:VERSION})}>Revoke call permission</button>
         </> : <>

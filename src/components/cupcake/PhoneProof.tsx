@@ -1,21 +1,29 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { accountData, assertGeneration } from './accountSession';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { accountData, AccountRequestError, assertGeneration } from './accountSession';
 
-type Step = 'hidden' | 'offer' | 'sending' | 'code' | 'checking' | 'pending' | 'expired' | 'unconfirmed';
+type Step = 'hidden' | 'waiting' | 'offer' | 'sending' | 'code' | 'checking' | 'pending' | 'expired' | 'unconfirmed' | 'uncertain' | 'skipped';
 type Challenge = { challengeId: string; expiresAt: number };
 type Proof<T> = { ok: true; phoneProof: T };
-type Availability = {available: boolean; state?: string; expiresAt?: number};
+type Availability = {available: boolean; state?: string; expiresAt?: number; welcome?: boolean};
 function validDeadline(expiresAt: unknown): expiresAt is number {
   if (typeof expiresAt !== 'number') return false;
   const remaining = expiresAt * 1000 - Date.now();
   return remaining > 0 && remaining <= 360000;
 }
-type Props = { generation: number; revision: number; maskedPhone: string; reload: () => void };
+type Props = {
+  generation: number;
+  revision: number;
+  maskedPhone: string;
+  reload: () => void;
+  onWelcomeRequested: (revision:number) => void;
+  coordinatorDetails: ReactNode;
+};
 
 // Mounted only with active call consent. The server also checks membership, adult
 // eligibility, the exact approved contact revision, destination and SMS allowance.
-export function PhoneProof({ generation, revision, maskedPhone, reload }: Props) {
+export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcomeRequested, coordinatorDetails }: Props) {
   const [step, setStep] = useState<Step>('hidden');
+  const [welcome, setWelcome] = useState(false);
   const [consent, setConsent] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -34,24 +42,32 @@ export function PhoneProof({ generation, revision, maskedPhone, reload }: Props)
         assertGeneration(generation);
         if (signal.aborted || result.ok !== true) return;
         const proof = result.phoneProof;
-        if (proof?.available === true && proof.state === undefined) setStep('offer');
-        else if (proof?.available === false && proof.state === 'operator_confirmation_required' && validDeadline(proof.expiresAt)) {
+        if (proof?.available === true && proof.state === undefined
+            && (proof.welcome === undefined || typeof proof.welcome === 'boolean')) {
+          setWelcome(proof.welcome === true);
+          setStep('offer');
+        } else if (proof?.available === false && proof.state === 'welcome_requested' && Object.keys(proof).length === 2) {
+          // Refresh can land after the check committed and before the worker
+          // updates this revision. Restore the receipt without another send.
+          onWelcomeRequested(revision);
+        } else if (proof?.available === false && proof.state === 'operator_confirmation_required' && validDeadline(proof.expiresAt)) {
           setExpiresAt(proof.expiresAt); setStep('pending');
-        }
-      } catch { /* No proof service means the existing coordinator path stays unchanged. */ }
+        } else setStep('waiting');
+      } catch { if (!signal.aborted) setStep('waiting'); }
     }
     void discover();
     return () => { controller.abort(); request.current?.abort(); };
-  }, [generation, revision]);
+  }, [generation, revision, onWelcomeRequested]);
 
   useEffect(() => {
     if (!expiresAt) return;
     const timer = setTimeout(() => {
       request.current?.abort();
-      setChallengeId(''); setExpiresAt(null); setCode(''); setError(''); setStep('expired');
+      setChallengeId(''); setExpiresAt(null); setCode(''); setError('');
+      setStep(current => current === 'checking' && welcome ? 'uncertain' : 'expired');
     }, Math.max(0, expiresAt * 1000 - Date.now()));
     return () => clearTimeout(timer);
-  }, [expiresAt]);
+  }, [expiresAt, welcome]);
 
   async function send() {
     if (request.current || step !== 'offer' || !consent) return;
@@ -62,6 +78,7 @@ export function PhoneProof({ generation, revision, maskedPhone, reload }: Props)
       assertGeneration(generation);
       const result = await accountData<Proof<Challenge>>({
         action:'phone_proof_start', expectedRevision:revision, sendRequested:true,
+        ...(welcome ? {welcomeRequested:true} : {}),
       }, controller.signal);
       assertGeneration(generation);
       if (controller.signal.aborted) return;
@@ -87,28 +104,49 @@ export function PhoneProof({ generation, revision, maskedPhone, reload }: Props)
       assertGeneration(generation);
       const result = await accountData<Proof<{state: string}>>({
         action:'phone_proof_check', expectedRevision:revision, challengeId, code,
+        ...(welcome ? {welcomeRequested:true} : {}),
       }, controller.signal);
       assertGeneration(generation);
       if (controller.signal.aborted) return;
-      if (result.ok !== true || result.phoneProof?.state !== 'operator_confirmation_required') throw Error();
+      if (result.ok !== true) throw Error();
+      if (welcome) {
+        if (result.phoneProof?.state !== 'welcome_requested') throw Error();
+        onWelcomeRequested(revision);
+        return;
+      }
+      if (result.phoneProof?.state !== 'operator_confirmation_required') throw Error();
       setChallengeId(''); setStep('pending');
-    } catch {
+    } catch (reason) {
       if (controller.signal.aborted) return;
-      if (attempts.current >= 5) { setChallengeId(''); setExpiresAt(null); setStep('unconfirmed'); }
+      if (welcome && !(reason instanceof AccountRequestError && reason.code === 'phone_proof_unavailable')) {
+        setChallengeId(''); setExpiresAt(null); setStep('uncertain');
+      } else if (attempts.current >= 5) { setChallengeId(''); setExpiresAt(null); setStep('unconfirmed'); }
       else { setError('We couldn’t confirm that code. Check the text or ask your pilot coordinator for help.'); setStep('code'); }
     } finally { request.current = null; }
   }
 
   if (step === 'hidden') return null;
+  if (step === 'skipped') return welcome ? null : <>{coordinatorDetails}</>;
+  if (step === 'waiting') return <>
+    <div className="cc-phone-status">
+      <p>Text verification isn’t available yet. If you skipped guided setup, finish it in Personal setup. Stay signed in and refresh here to check again.</p>
+      <button type="button" onClick={reload}>Refresh phone status</button>
+    </div>
+    {coordinatorDetails}
+  </>;
   return <section className="cc-phone-status" aria-label="Text verification">
     {step === 'offer' && <>
-      <p>Start when your pilot coordinator is ready. You both have five minutes to finish.</p>
+      {welcome ? <>
+        <strong>Meet Cupcake by phone</strong>
+        <p>Have a minute? Stay signed in and enter the code here within five minutes. You can cancel before you verify.</p>
+      </> : <p>Start when your pilot coordinator is ready. You both have five minutes to finish.</p>}
       <label className="cc-phone-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>
-        <span>I agree to one verification text at {maskedPhone}. Message and data rates may apply.</span>
+        <span>I agree to one verification text at {maskedPhone}{welcome
+          ? ' and one automated AI call from Cupcake right after I verify. The call lasts up to 60 seconds.' : '.'} Message and data rates may apply.</span>
       </label>
       <button type="button" className={consent ? 'cc-primary' : 'cc-secondary'} disabled={!consent}
         onClick={() => void send()}>Text me a code</button>
-      <button type="button" onClick={() => setStep('hidden')}>Skip text verification</button>
+      <button type="button" onClick={() => {setConsent(false);setStep('skipped');}}>{welcome ? 'Skip welcome call' : 'Skip text verification'}</button>
     </>}
     {step === 'sending' && <p role="status">Requesting one text…</p>}
     {(step === 'code' || step === 'checking') && <form onSubmit={check}>
@@ -117,17 +155,20 @@ export function PhoneProof({ generation, revision, maskedPhone, reload }: Props)
           onChange={event => setCode(event.target.value)} pattern="[0-9]{6}" required disabled={step==='checking'}/>
       </label>
       <p>Enter the code sent to {maskedPhone} here. Keep it private, even from your coordinator.</p>
+      {welcome && <p>Stay signed in. Tap “Verify &amp; call me” to request a 60-second AI call from Cupcake now.</p>}
       {error && <p role="alert">{error}</p>}
       <button type="submit" className="cc-primary" disabled={step==='checking' || !/^[0-9]{6}$/.test(code)}>
-        {step === 'checking' ? 'Checking…' : 'Check code'}
+        {step === 'checking' ? 'Checking…' : welcome ? 'Verify & call me' : 'Check code'}
       </button>
       <button type="button" disabled={step === 'checking'} onClick={() => {
-        setChallengeId(''); setExpiresAt(null); setCode(''); setError(''); setStep('hidden');
+        setChallengeId(''); setExpiresAt(null); setCode(''); setError(''); setStep('skipped');
       }}>Cancel verification</button>
     </form>}
     {step === 'pending' && expiresAt && <p role="status">Code accepted. Stay signed in. Your coordinator must confirm phone ownership by {new Date(expiresAt * 1000).toLocaleTimeString()}. Calls are still off.</p>}
     {step === 'expired' && <p role="status">The five-minute window has ended. Check your phone settings for the latest status.</p>}
     {step === 'unconfirmed' && <p role="alert">Verification couldn’t be confirmed. Check with your pilot coordinator before trying again.</p>}
-    {['pending','expired','unconfirmed'].includes(step) && <button type="button" onClick={reload}>Refresh phone status</button>}
+    {step === 'uncertain' && <p role="alert">We couldn’t confirm your request. A call may still come through. Don’t submit again.</p>}
+    {['pending','expired','unconfirmed','uncertain'].includes(step) && <button type="button" onClick={reload}>Refresh phone status</button>}
+    {!welcome && coordinatorDetails}
   </section>;
 }

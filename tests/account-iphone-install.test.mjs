@@ -164,6 +164,13 @@ async function firstVisitOnMobile(mode) {
     page.setDefaultTimeout(12000);
     const clean=base+'/cupcake/account?assistant=cupcake';
     await page.goto(clean+(mode==='extra'?'&tracking=ignore':'')+'#invite='+token);
+    // The approved TestFlight handoff now precedes shared signup in Safari.
+    // Exercise the actual fallback without opening Apple or spending a seat.
+    if(mode==='safari'){
+      await page.getByRole('region',{name:'Install Cupcake on iPhone'}).waitFor();
+      assert.equal(await page.getByLabel('Your email',{exact:true}).count(),0);
+      await page.getByRole('button',{name:'Continue in Safari',exact:true}).click();
+    }
     if(['native','android'].includes(mode)){
       await page.getByText(/Big fan of you/).waitFor();
       if(process.env.CUPCAKE_IPHONE_EVIDENCE){
@@ -172,6 +179,7 @@ async function firstVisitOnMobile(mode) {
       }
     }
     await page.getByLabel(shared?'Your email':'Invited email',{exact:true}).fill('b@example.invalid');
+    assert.equal(await page.getByRole('region',{name:'Install Cupcake on iPhone'}).count(),0);
     assert.equal(new URL(page.url()).hash,'');
     await page.getByLabel('Your name',{exact:true}).fill('Sam');
     await page.getByLabel(shared?'Password':'Choose your own password',{exact:true}).fill('Synthetic password 123!');
@@ -210,7 +218,7 @@ async function firstVisitOnMobile(mode) {
     assert.equal(await page.evaluate(()=>window.accountFixture.requests.some(r=>r.route.startsWith('health/')||r.route.startsWith('native/health/'))),false);
     await shot('saved');
     await page.locator('.fv-extras summary').filter({hasText:'Phone check-ins'}).click();
-    await page.getByText(/Calls require separate permission/).waitFor();
+    await page.getByText(/Calls require separate permission.*you choose when to request it/).waitFor();
     await page.locator('.fv-extras summary').filter({hasText:'Phone check-ins'}).click();
     if(mode==='android'){
       const panel=page.locator('details').filter({hasText:'Optional Android connection'});
