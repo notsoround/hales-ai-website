@@ -172,6 +172,44 @@ function confirmedEstimates(groups: Speech[]) {
   if (spoken && heard && [...spoken].every(([name,n]) => heard.get(name) === n)) return spoken;
 }
 
+// A caller can pause on a movement and name the last unit before its count.
+// Only fold an unnumbered restart into the SAME label. Require four distinct
+// amounts on each side, with no other words, numbers or speaker changes.
+function workoutCounts(line: string, owner: boolean) {
+  line = line.replace(/\b(push|sit)[ ‐‑-]?ups\b/g, '$1ups');
+  if (owner) {
+    line = line.replace(/\bi've done (pushups|situps|jumping jacks)[.,] (?:i've done )?let's see[.,] i've done (\d{1,4}) \1\b/, "i've done $2 $1")
+      .replace(/\band (?:then )?(pushups|situps|jumping jacks),? i've done (\d{1,4})[.!]?$/, "and i've done $2 $1");
+  }
+  const counts = new Map<string,number>();
+  for (const part of line.replace(/[.!]$/, '').split(/[.,!] (?:and )?| and /)) {
+    const item = /^([1-9]\d{0,5}|[1-9]\d{0,2},\d{3}) (steps|pushups|situps|jumping jacks)$/.exec(owner ? part.replace(lead, '') : part);
+    if (!item || (owner && !lead.test(part)) || counts.has(item[2])) return;
+    const n = quantity(item[1]);
+    if (!positive(n, item[2] === 'steps' ? 100000 : 1000)) return;
+    counts.set(item[2], n);
+  }
+  if (counts.size === 4) return counts;
+}
+
+function confirmedWorkout(groups: Speech[]) {
+  if (groups.length > 7 || groups.some(g => g.text.length > 500)) return;
+  const index = groups.findIndex(g => g.owner && g.text.match(movement));
+  if (index < 0 || ![0,1,3].includes(index)) return;
+  if (index === 3 && (groups[0].owner || !/^hey,? [a-z]+[.!] it's cupcake[.!] got a minute for me\?$/.test(groups[0].text)
+      || !(assent.test(groups[1].text) || /^(?:yeah|yes|sure)[.,!]? i(?:'ve)? got a minute[.!]?$/.test(groups[1].text)))) return;
+  if (index && !/^how many (?:extra )?steps,? push[ -]?ups,? sit[ -]?ups,? and jumping jacks did you do today\?$/.test(groups[index-1].text)) return;
+  const question = groups[index+1]?.text.match(recapQuestion);
+  const answer = groups[index+2];
+  if (!question || !answer?.owner || !assent.test(answer.text)) return;
+  const closing = groups[index+3];
+  if (groups.length > index+4 || (closing && (closing.owner ||
+      !/^i'll check that after the call[.!] you can check fitness then[.!]?$/.test(closing.text)))) return;
+  const spoken = workoutCounts(groups[index].text, true);
+  const heard = workoutCounts(question[1], false);
+  if (spoken && heard && [...spoken].every(([key,n]) => heard.get(key) === n)) return spoken;
+}
+
 // A broken step number must not discard independently confirmed sets. This
 // fallback never selects a step count, even if the assistant picked one. Only
 // a matching, explicitly accepted readback can rescue direct owner reports.
@@ -305,7 +343,8 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
   groups.forEach((g,i) => {
     if (!g.owner && /\b\d+ \d+ steps?\b/.test(g.text)) split = i;
   });
-  const direct = split >= 0 ? undefined : reports(groups.filter(g => g.owner).map(g => g.text)) ?? confirmedEstimates(groups);
+  const direct = split >= 0 ? undefined : reports(groups.filter(g => g.owner).map(g => g.text))
+    ?? confirmedEstimates(groups) ?? confirmedWorkout(groups);
   const counts = split >= 0 ? correctedSetReview(groups,split) : direct ?? conflictingStepReview(groups);
   if (!counts?.size) return [];
   const reviews: ActivityReview[] = [];
