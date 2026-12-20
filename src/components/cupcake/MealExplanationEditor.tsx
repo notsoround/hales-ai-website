@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, PencilLine, Sparkles } from 'lucide-react';
 import type { FoodMeal } from './DashboardView';
-import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
+import { accountData, AccountRequestError, assertGeneration, invalidateNutritionReads, sessionSnapshot } from './accountSession';
 import { personalStorage } from './personalStorage';
 import { RepeatOrderReview } from './RepeatOrderReview';
 import { repeatOrderIntent } from './repeatOrder';
 import { nutritionDay } from './nutritionModel';
+import { MealPhotoDetails } from './MealPhotoDetails';
+import { samePhotoMeal } from './photoClarification';
 import './meal-explanation.css';
 
-type Job = { requestId:string; note:string; revision:string };
+// A pending save must be checked against the food log before another write.
+// The empty string means a receipt has not yet reached this client.
+type Job = { requestId:string; note:string; revision:string; verifyRevision?:string };
 type Proposal = {
   mealId:string; sourceRevision:string; summary:string; needsClarification:boolean; clarification?:string|null;
   total?:Record<string,number|null>; totalIsPartial?:boolean;
@@ -23,6 +27,8 @@ const message = (cause:unknown) => cause instanceof AccountRequestError && /budg
   ? 'Meal recalculation is outside your current AI allowance. Your saved meal is unchanged.'
   : cause instanceof AccountRequestError && cause.code==='meal_adjustment_source_changed'
   ? 'This meal changed since the preview. Close this note and reopen the meal for the latest totals.'
+  : cause instanceof AccountRequestError && cause.code==='meal_adjustment_not_saved'
+  ? 'The saved meal still has its original totals. Try saving this preview again.'
   : cause instanceof AccountRequestError && cause.code==='account_action_not_ready'
   ? 'Meal notes are not available on the server yet. Your saved meal is unchanged.'
   : 'Couldn’t confirm the result. Check the same request before trying a different explanation.';
@@ -32,6 +38,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
   onBack?:()=>void; onBusy?:(value:boolean)=>void;
 }) {
   const capability=meal.adjustment;
+  const noteId=useId();
   const [generation]=useState(()=>sessionSnapshot().generation);
   const [storage]=useState(()=>personalStorage('sessionStorage'));
   const key='meal-explanation-'+meal.id;
@@ -40,7 +47,8 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
       const value=JSON.parse(storage.getItem(key)||'null');
       if(value && typeof value.note==='string' && value.note.length<=1000 &&
           (!value.job || typeof value.job.requestId==='string' && /^[a-f0-9-]{36}$/i.test(value.job.requestId) &&
-           typeof value.job.note==='string' && value.job.note.length<=1000 && typeof value.job.revision==='string')) return value as {note:string;job?:Job};
+           typeof value.job.note==='string' && value.job.note.length<=1000 && typeof value.job.revision==='string' &&
+           (value.job.verifyRevision===undefined || typeof value.job.verifyRevision==='string'))) return value as {note:string;job?:Job};
     } catch { /* A fresh draft remains available when a saved draft cannot be read. */ }
     return null;
   });
@@ -49,6 +57,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
   const [job,setJob]=useState<Job|null>(restored?.job??null);
   const [result,setResult]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [saved,setSaved]=useState(false),[missing,setMissing]=useState(false);
+  const [followup,setFollowup]=useState<{question:string; previous:string}|null>(null);
   const alive=useRef(true),sending=useRef(false),timer=useRef<ReturnType<typeof setTimeout>>();
   const textarea=useRef<HTMLTextAreaElement>(null),review=useRef<HTMLHeadingElement>(null);
   const active=()=>{assertGeneration(generation);if(!alive.current)throw new DOMException('Meal closed','AbortError');};
@@ -58,6 +67,10 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
   useEffect(()=>{if(!open&&!job)setNote(capability?.note||'');},[capability?.note,open,job]);
   useEffect(()=>{if(open&&!job)textarea.current?.focus();},[open,job]);
   const store=(text:string,pending:Job|null)=>{active();storage.setItem(key,JSON.stringify({note:text,...(pending?{job:pending}:{})}));};
+  function updateDraft(text:string) {
+    setNote(text);setSaved(false);
+    try { store(text,null);setError(''); } catch { setError('This browser could not keep your draft.'); }
+  }
   const accept=(value:Result,pending:Job)=>{
     active();
     if(value.request?.request_id!==pending.requestId || !['queued','running','completed','failed','uncertain'].includes(value.request.status)
@@ -92,27 +105,82 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
     } catch(cause){if(alive.current&&sessionSnapshot().generation===generation)setError(message(cause));}
     finally{sending.current=false;if(alive.current)setBusy(false);}
   }
+  async function readSavedMeal() {
+    active();
+    // A food_get already in flight may have started before this change.
+    invalidateNutritionReads();
+    const {meal:current}=await accountData<{meal:FoodMeal}>({action:'food_get',mealId:meal.id});
+    active();
+    return current;
+  }
+  async function applyPhoto(pending:Job, preview:Proposal) {
+    let revision=pending.verifyRevision;
+    if(revision===undefined) {
+      const checking={...pending,verifyRevision:''};
+      store(note,checking);setJob(checking);
+      try {
+        const receipt=await accountData<{meal:FoodMeal}>({action:'food_adjustment_apply',mealId:meal.id,request_id:pending.requestId});
+        active();
+        if(!samePhotoMeal(meal,receipt.meal) || !receipt.meal.adjustment?.revision)
+          throw new AccountRequestError('Invalid meal receipt','meal_adjustment_source_changed');
+        revision=receipt.meal.adjustment.revision;
+        const withReceipt={...pending,verifyRevision:revision};
+        store(note,withReceipt);setJob(withReceipt);
+      } catch (cause) {
+        // A dropped response is ambiguous. Read back the original meal, never resend it here.
+        active();
+        if(cause instanceof AccountRequestError && cause.code==='meal_adjustment_source_changed') throw cause;
+      }
+    }
+    const current=await readSavedMeal();
+    if(!samePhotoMeal(meal,current)||!current.adjustment?.revision) throw Error('Invalid meal readback');
+    if(current.adjustment.revision===pending.revision) {
+      if(!revision) {
+        const retry={...pending,verifyRevision:undefined};
+        store(note,retry);setJob(retry);
+        throw new AccountRequestError('No change yet','meal_adjustment_not_saved');
+      }
+      throw Error('Waiting for saved revision');
+    }
+    if((revision && current.adjustment.revision!==revision) || !current.adjustment.adjusted ||
+        current.adjustment.note!==pending.note || current.adjustment.summary!==preview.summary ||
+        !preview.total || !current.total || !Object.entries(preview.total).every(([k,v])=>current.total?.[k]===v)) {
+      throw new AccountRequestError('Meal changed','meal_adjustment_source_changed');
+    }
+    return current;
+  }
   async function save(restore=false) {
     if(sending.current||!capability||!restore&&!job)return;
     sending.current=true;setBusy(true);setError('');
     try{
       active();
-      const value=await accountData<{meal:FoodMeal}>(restore?{action:'food_adjustment_restore',mealId:meal.id,expectedRevision:capability.revision}
-        :{action:'food_adjustment_apply',mealId:meal.id,request_id:job!.requestId});active();
-      if(value.meal?.id!==meal.id)throw Error('Wrong meal');
-      // Canonical readback also confirms a save whose response was lost.
-      const confirmed=await accountData<{meal:FoodMeal}>({action:'food_get',mealId:meal.id});active();
-      if(confirmed.meal?.id!==meal.id || !confirmed.meal.adjustment || confirmed.meal.adjustment.revision!==value.meal.adjustment?.revision ||
-          (restore?confirmed.meal.adjustment.adjusted:confirmed.meal.adjustment.note!==job!.note))throw Error('Save unconfirmed');
-      storage.removeItem(key);setJob(null);setResult(null);setOpen(false);setNote(confirmed.meal.adjustment.note||'');setSaved(true);onSaved(confirmed.meal);
+      let confirmed:FoodMeal;
+      if(!restore && meal.source==='account-photo-estimate' && job && proposal) {
+        confirmed=await applyPhoto(job,proposal);active();
+      } else {
+        const value=await accountData<{meal:FoodMeal}>(restore?{action:'food_adjustment_restore',mealId:meal.id,expectedRevision:capability.revision}
+          :{action:'food_adjustment_apply',mealId:meal.id,request_id:job!.requestId});active();
+        if(value.meal?.id!==meal.id)throw Error('Wrong meal');
+        confirmed=await readSavedMeal();active();
+        if(confirmed?.id!==meal.id || !confirmed.adjustment || confirmed.adjustment.revision!==value.meal.adjustment?.revision ||
+            (restore?confirmed.adjustment.adjusted:confirmed.adjustment.note!==job!.note))throw Error('Save unconfirmed');
+      }
+      storage.removeItem(key);setJob(null);setResult(null);setOpen(false);setNote(confirmed.adjustment?.note||'');setSaved(true);setFollowup(null);onSaved(confirmed);
     }catch(cause){if(alive.current&&sessionSnapshot().generation===generation)setError(message(cause));}
     finally{sending.current=false;if(alive.current)setBusy(false);}
   }
-  function edit(){active();setJob(null);setResult(null);setError('');setMissing(false);store(note,null);}
-  function cancel(){active();storage.removeItem(key);setOpen(false);setJob(null);setResult(null);setError('');setNote(capability?.note||'');onBack?.();}
+  function edit(){
+    active();
+    setFollowup(proposal?.needsClarification && job
+      ? {question:proposal.clarification || 'What else should Cupcake know about this meal?',previous:job.note}
+      : null);
+    setJob(null);setResult(null);setMissing(false);updateDraft(note);
+  }
+  function cancel(){active();storage.removeItem(key);setOpen(false);setJob(null);setResult(null);setError('');setFollowup(null);setNote(capability?.note||'');onBack?.();}
   if(!capability?.editable)return null;
   const proposal=result?.request.status==='completed'?result.proposal:null;
   const pending=result?.request.status==='queued'||result?.request.status==='running';
+  const photoDetails=!!onBack && meal.source==='account-photo-estimate' && meal.total?.calories==null;
   return <section className="cc-meal-explanation" aria-label="What you actually ate">
     {!onBack && open && <div className="cc-meal-explanation-heading"><PencilLine size={18} aria-hidden="true"/><h4>What I actually ate</h4></div>}
     {!open ? <>
@@ -130,12 +198,16 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
             try { store(value,null); } catch { setError('This browser could not keep your draft.'); }
             textarea.current?.focus();
           }}/>}
-      <label htmlFor="cc-meal-explanation-note">Tell Cupcake what changed</label>
-      <textarea id="cc-meal-explanation-note" ref={textarea} rows={3} maxLength={1000} value={note} disabled={!!job||busy}
+      <label htmlFor={noteId}>{!job && followup ? followup.question : 'Tell Cupcake what changed'}</label>
+      <textarea id={noteId} ref={textarea} rows={3} maxLength={1000} value={note} disabled={!!job||busy}
         placeholder={onBack ? "What was in it? How much did you eat?" : "I ate all the chicken and vegetables, but none of the rice. I also had another piece of chicken."}
-        aria-describedby="cc-meal-explanation-hint" onChange={event=>{setNote(event.target.value);setSaved(false);try{store(event.target.value,null);}catch{setError('This browser could not keep your draft.');}}}/>
-      <p id="cc-meal-explanation-hint" className="cc-muted cc-small">You’ll preview the new estimate before saving.</p>
-      {!job&&<div className="cc-meal-explanation-actions"><button type="button" className="cc-primary" disabled={busy||!note.trim()} onClick={()=>void preview()}><Sparkles size={16} aria-hidden="true"/>Recalculate meal</button><button type="button" className="cc-text-button" onClick={cancel}>Cancel</button></div>}
+        aria-describedby={noteId+'-hint'} onChange={event=>updateDraft(event.target.value)}/>
+      {photoDetails&&!job&&!busy&&<MealPhotoDetails note={note} onChange={text=>{
+        updateDraft(text);
+        requestAnimationFrame(()=>{if(textarea.current)textarea.current.scrollTop=textarea.current.scrollHeight;});
+      }}/>}
+      <p id={noteId+'-hint'} className="cc-muted cc-small">{photoDetails?'Preview before saving.':'You’ll preview the new estimate before saving.'}</p>
+      {!job&&<div className="cc-meal-explanation-actions"><button type="button" className="cc-primary" disabled={busy||!note.trim()||note.trim()===followup?.previous} onClick={()=>void preview()}><Sparkles size={16} aria-hidden="true"/>Recalculate meal</button><button type="button" className="cc-text-button" onClick={cancel}>Cancel</button></div>}
       {job&&!proposal&&<>
         {pending||busy?<p role="status" className="cc-muted">Considering your explanation… Your food log is unchanged.</p>:<p role="status" className="cc-muted">{result?.request.status==='failed'?'No revised estimate was returned. Your food log is unchanged.':'Your request is kept. Check it without starting another estimate.'}</p>}
         <div className="cc-meal-explanation-actions">{!busy&&<button type="button" className="cc-secondary" onClick={()=>void (missing?preview(true):check(job))}>{missing?'Send same explanation':'Check estimate'}</button>}
@@ -146,13 +218,14 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
         <h5 ref={review} tabIndex={-1}>{proposal.needsClarification?'One detail to clarify':'Review your revised meal'}</h5>
         <p>{proposal.needsClarification?proposal.clarification:proposal.summary}</p>
         {!proposal.needsClarification&&<>
-          <table><caption>Estimated nutrition · not saved yet{proposal.totalIsPartial?' · partial':''}</caption><thead><tr><th scope="col">Nutrient</th><th scope="col">Saved</th><th scope="col">Revised</th></tr></thead>
+          <table><caption>Estimated nutrition · {job?.verifyRevision!==undefined?'save unconfirmed':'not saved yet'}{proposal.totalIsPartial?' · partial':''}</caption><thead><tr><th scope="col">Nutrient</th><th scope="col">Saved</th><th scope="col">Revised</th></tr></thead>
             <tbody>{labels.map(([key,label,unit])=><tr key={key}><th scope="row">{label}</th><td>{amount(meal.total?.[key],unit)}</td><td>{amount(proposal.total?.[key],unit)}</td></tr>)}</tbody></table>
           <ul className="cc-meal-explanation-items">{proposal.changes?.map(change=><li key={change.id}><span>{change.name}</span><strong>{fraction(change.fraction)}</strong>{change.reason&&<small>{change.reason}</small>}</li>)}
             {proposal.items?.filter(item=>!proposal.changes?.some(change=>change.id===item.id)).map(item=><li key={item.id}><span>{item.name}</span><strong>Added · estimate</strong><small>{item.portionAssumption}</small></li>)}</ul>
         </>}
-        <div className="cc-meal-explanation-actions">{!proposal.needsClarification&&<button type="button" className="cc-primary" disabled={busy} onClick={()=>void save()}>{busy?'Saving…':'Save revised meal'}</button>}
-          <button type="button" className="cc-secondary" disabled={busy} onClick={edit}>Edit explanation</button><button type="button" className="cc-text-button" disabled={busy} onClick={cancel}>Discard preview</button></div>
+        <div className="cc-meal-explanation-actions">{!proposal.needsClarification&&<button type="button" className="cc-primary" disabled={busy} onClick={()=>void save()}>{job?.verifyRevision!==undefined ? (busy?'Checking…':'Check saved meal') : (busy?'Saving…':'Save revised meal')}</button>}
+          {job?.verifyRevision===undefined&&<button type="button" className="cc-secondary" disabled={busy} onClick={edit}>{photoDetails&&proposal.needsClarification?'Answer question':'Edit explanation'}</button>}
+          <button type="button" className="cc-text-button" disabled={busy} onClick={cancel}>{job?.verifyRevision!==undefined?'Close preview':'Discard preview'}</button></div>
       </div>}
     </>}
     {error&&<p role="alert" className="cc-error">{error}</p>}

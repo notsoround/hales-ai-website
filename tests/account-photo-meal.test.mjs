@@ -37,7 +37,80 @@ async function saved(page) { await page.getByRole('heading', { name: 'Meal saved
 const followup = page => page.getByRole('dialog', { name: 'What’s inside?', exact: true });
 const answers = page => page.evaluate(() => window.photoFixture.requests.filter(row => row.body.action === 'food_photo_clarification_set'));
 const answerMode = (page, value) => page.evaluate(value => { window.photoFixture.answerMode = value; }, value);
+// Simulate another surface loading the previous meal. Verification must
+// finish independently of that older request.
+async function holdOldRead(page, mealId) {
+  await mode(page,'holdGet');
+  await page.evaluate(async id=>{
+    const {accountData}=await import('/src/components/cupcake/accountSession.ts');
+    window.photoFixture.background=accountData({action:'food_get',mealId:id});
+  },mealId);
+  await page.waitForFunction(()=>window.photoFixture.held==='get');
+}
+const releaseOldRead = page => page.evaluate(async ()=>{
+  window.photoFixture.release();
+  await window.photoFixture.background;
+});
 async function followupCases() {
+  for (const failure of ['lostSave','wrongSaveTotals','beforeSave']) {
+    const {page,context,errors}=await open('?layout&detail=askSize&count=0&theme=caribbean');
+    await page.setViewportSize({width:320,height:580});
+    await choose(page);
+    const sheet=page.getByRole('dialog',{name:'What filling was in the calzone?',exact:true});
+    const tap=async name=>sheet.getByRole('button',{name,exact:true}).click();
+    await tap('Add details');
+    const field=sheet.getByRole('textbox');
+    const input='Cheese, spinach and mushrooms with dipping sauce.';
+    await field.fill(input+' I ate half.');
+    assert.equal(await sheet.getByRole('button',{name:'All of it',exact:true}).count(),0);
+    await field.fill(input);
+    await tap('Half'); await tap('All of it');
+    assert.equal(await field.inputValue(),input+'\nI ate all of it.');
+    const requests=()=>page.evaluate(()=>window.photoFixture.requests.map(x=>x.body).filter(r=>r.action?.startsWith('food_adjustment')));
+    assert.deepEqual(await requests(),[]);
+    await tap('Recalculate meal');
+    await sheet.getByText('How large was the dish?').waitFor();
+    await tap('Answer question');
+    await sheet.getByRole('textbox',{name:'How large was the dish?'}).waitFor();
+    assert.ok(await sheet.getByRole('button',{name:'Recalculate meal'}).isDisabled());
+    await tap('Small'); await tap('Medium');
+    const draft=input+'\nI ate all of it.\nThe dish was medium.';
+    assert.equal(await field.inputValue(),draft);
+    assert.ok(await sheet.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    if (screenshots && failure==='lostSave') await page.screenshot({path:path.join(screenshots,engine.name()+'-portion-details.png')});
+    await tap('Recalculate meal');
+    await sheet.getByText('Mushroom filling',{exact:true}).waitFor();
+    const [first,second]=await requests();
+    assert.equal(second.note,draft);
+    assert.notEqual(first.request_id,second.request_id);
+    assert.equal(first.mealId,second.mealId);
+    assert.equal(await page.evaluate(()=>window.photoFixture.meals()[0].total.calories),null);
+    if(failure==='lostSave') await holdOldRead(page,second.mealId);
+    await answerMode(page,failure);
+    await tap('Save revised meal');
+    if (failure==='wrongSaveTotals') {
+      await sheet.getByRole('alert').waitFor();
+      assert.equal(await page.getByText('Estimate updated.',{exact:true}).count(),0);
+      await answerMode(page,'normal');
+      await holdOldRead(page,second.mealId);
+      await tap('Check saved meal');
+    } else if (failure==='beforeSave') {
+      await sheet.getByText(/still has its original totals/).waitFor();
+      assert.equal(await page.evaluate(()=>window.photoFixture.meals()[0].total.calories),null);
+      await tap('Save revised meal');
+    }
+    await sheet.waitFor({state:'hidden'});
+    await page.getByText('415 kcal (estimate)',{exact:true}).waitFor();
+    if(failure!=='beforeSave') await releaseOldRead(page);
+    const rows=await requests();
+    assert.equal(rows.length,failure==='beforeSave'?4:3);
+    for (const save of rows.slice(2))
+      assert.deepEqual(save,{action:'food_adjustment_apply',mealId:second.mealId,request_id:second.request_id});
+    assert.equal((await uploads(page)).length,1);
+    assert.equal(await page.evaluate(()=>window.photoFixture.meals().length),1);
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS: single photo, whole-plate draft, retained question and verified save after '+failure);
+  }
   {
     const { page, context, errors } = await open('?layout&detail&count=0&theme=caribbean');
     await page.setViewportSize({ width:320, height:640 });
@@ -570,8 +643,10 @@ try {
       assert.equal((await uploads(p))[0].body.attach_to_meal_id,undefined);
       assert.equal((await uploads(p))[0].body.meal_kind,undefined);
     } else {
+      await holdOldRead(p,'meal_'+'1'.repeat(32));
       await p.getByRole('button',{name:/Attach to Two slices/}).click();
       await p.getByRole('heading',{name:'Photo attached to your logged meal'}).waitFor();
+      await releaseOldRead(p);
       assert.equal((await uploads(p)).length,1);
       assert.equal((await uploads(p))[0].body.attach_to_meal_id,'meal_'+'1'.repeat(32));
       assert.equal((await uploads(p))[0].body.meal_kind,undefined);

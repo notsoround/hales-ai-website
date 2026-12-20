@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TodayEnergy, type ExerciseState } from '../src/components/cupcake/TodayEnergy';
-import { accountData, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { accountData, invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { chicagoHourOnDay } from '../src/components/cupcake/glucoseApi';
 import { nutritionDay, type NutritionSettings } from '../src/components/cupcake/nutritionModel';
 import '../src/index.css';
@@ -18,7 +18,7 @@ let owner: Owner = 'A', appearance = 'caribbean';
 const listeners = new Set<() => void>();
 const fixture = {
   requests: [] as { owner: Owner; route: string; body: Record<string, unknown>; headers: Record<string, string>; credentials?: RequestCredentials }[], blocked: [] as string[], completed: [] as {owner: Owner; route: string}[], wrongEcho: false,
-  async switchOwner(next: Owner) { owner = next; await restoreSession(); },
+  async switchOwner(next: Owner) { invalidateSession('', false); owner = next; await restoreSession(); },
   async manualWrite() { return accountData({ action: 'glucose_add', requestId: crypto.randomUUID(), observedAt: new Date().toISOString(), glucoseMgDl: 117, method: 'fingerstick' }); },
   theme(next: string) { appearance = next; for (const listener of listeners) listener(); },
 };

@@ -71,9 +71,9 @@ try {
   await assert.rejects(api.loadNutritionHistory(request, async () => ({})), error => error instanceof TypeError);
 
   // The dial. Synthetic history: one logged meal today.
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
+  // An hour ago can be yesterday during the first hour of the Chicago day.
   const history = {
-    meals: [{ id: 'meal_' + '1'.repeat(32), description: 'Synthetic lunch', consumedAt: new Date(Date.now() - 3600000).toISOString(), sheetLoggedAt: 'receipt', countedInTotals: true, total: { calories: 850, protein_g: 32, carbs_g: 90, fat_g: 45 } }],
+    meals: [{ id: 'meal_' + '1'.repeat(32), description: 'Synthetic lunch', consumedAt: new Date().toISOString(), sheetLoggedAt: 'receipt', countedInTotals: true, total: { calories: 850, protein_g: 32, carbs_g: 90, fat_g: 45 } }],
     complete: true, pendingCount: 0, undatedLoggedCount: 0, unknownTimeCount: 0,
   };
   const render = props => renderToStaticMarkup(React.createElement(NutritionWorkspace, { onOpenMeal() {}, onRetry() {}, ...props }));

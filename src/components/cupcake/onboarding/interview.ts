@@ -191,11 +191,18 @@ function weight(text:string): Measure | undefined {
 const none = /^(?:no|none|nothing|nope|nothing to avoid|no restrictions|no preferences?|none at all|no,? thanks)$/;
 const ambiguous = /\?|…|\.{3}|\b(?:maybe|perhaps|not sure|i don't know|i guess|sometimes|it depends|can't remember|i think|approximately|roughly|about \d|around \d|between \d)\b/i;
 const privateDetails = /\b(?:pass(?:word|code)|credit card|confirmation code|verification code|social security|account number|sign me up|give permission|i consent|change my coach|(?:(?:girl|boy)friend|partner|challenge|playful) (?:mode|experience)|my pronouns)\b|@|(?:\d[\s().+-]*){7}/i;
+export function privateInterviewDetails(text:string):boolean {
+  return /[\p{C}]/u.test(text) || privateDetails.test(text.replace(/\s+/g,' '));
+}
 // A unitless weight is never an answer. Keep only a single, clear number
 // in this call until an explicit unit arrives, never a range or raw speech.
-export function pendingWeightNumber(text:string): number | undefined {
-  if(text.length>100 || privateDetails.test(text) || ambiguous.test(text))return;
-  const number=quantity(words(text).replace(weightPrefix,''));
+export function pendingWeightNumber(text:string, field:'weight'|'target'): number | undefined {
+  if(text.length>100 || privateInterviewDetails(text) || ambiguous.test(text))return;
+  // A unit button or voice follow-up must never move the other measurement into this one.
+  const phrase=words(text);
+  if(field==='weight' ? /\b(?:goal|target|want to)\b/.test(phrase) :
+    /\b(?:current|currently|starting|i weigh)\b/.test(phrase))return;
+  const number=quantity(phrase.replace(weightPrefix,''));
   if(number>0 && number<=1500)return number;
 }
 const dietAliases = new Map([
@@ -247,7 +254,7 @@ function parse(a:Answers, field:InterviewField, raw:string): Answers | string {
   const g={...a.guided};
   const guided=(patch:Partial<Guided>)=>({...a,guided:{...g,...patch}});
   const help='Try a shorter answer, or skip this question.';
-  if (/[\p{C}]/u.test(raw) || privateDetails.test(raw))
+  if (privateInterviewDetails(raw))
     return 'Keep private details and permissions out of setup. Try a different answer.';
   if (/^(?:uh|um|hmm|ok|okay|yes|sure|yeah|yep|nah|what|repeat|say that again|repeat (?:that|the question))$/.test(text)
       || (field!=='notes' && ambiguous.test(raw.replace(/’/g,"'"))))

@@ -11,7 +11,7 @@ import { ReadQuestion } from './ReadQuestion';
 import { MeasurePicker } from './MeasurePicker';
 import { useSetupSound } from './Sound';
 import { answerInterview, editInterview, interviewChoices, interviewFields, interviewLabels, interviewQuestions,
-  interviewValue, type InterviewField, type InterviewState } from './interview';
+  interviewValue, pendingWeightNumber, privateInterviewDetails, type InterviewField, type InterviewState } from './interview';
 import { beginDialogue, hear, initialInterview, interviewPayload, verifiedDialogue, type Dialogue } from './interviewSession';
 import './interview.css';
 
@@ -45,20 +45,38 @@ function Measure({field,answers,submit}:{field:InterviewField;answers:Answers;su
     {picked!==undefined&&<button type="button" className="cc-primary" onClick={send}>Use this {field==='target'?'target':field}</button>}
   </div>;
 }
-function Question({s,submit}:{s:InterviewState;submit:(text:string)=>void}) {
+function Question({s,submit}:{s:InterviewState;submit:(text:string)=>InterviewState|undefined}) {
   const [text,setText]=useState('');
+  const [editing,setEditing]=useState(false);
+  const entry=useRef<HTMLFormElement>(null);
+  const feedback=editing?undefined:s.clarify;
+  useLayoutEffect(()=>{
+    if(feedback)entry.current?.scrollIntoView({block:'nearest'});
+  },[feedback,s.seen.length]);
   if(s.field==='review')return null;
   const field=s.field;
-  const send=(value:string)=>{setText('');submit(value);};
+  const pending=field==='weight'||field==='target'?pendingWeightNumber(text,field):undefined;
+  const send=(value:string)=>{
+    const next=submit(value);
+    setEditing(false);
+    // Only the current question can retain a failed attempt, never a blocked private answer.
+    setText(next?.clarify && next.field===field && !privateInterviewDetails(value)?value:'');
+  };
   return <div className="iv-entry">
     <Measure key={field} field={field} answers={s.answers} submit={send}/>
     {interviewChoices[field]&&<div className="iv-chips">{interviewChoices[field]?.map(choice=>
       <button type="button" key={choice.label} onClick={()=>send(choice.text)}>{choice.label}</button>)}</div>}
-    <form onSubmit={e=>{e.preventDefault();if(text.trim())send(text);}}>
+    <form ref={entry} onSubmit={e=>{e.preventDefault();if(text.trim())send(text);}}>
       <label htmlFor="iv-input">Type or use your keyboard’s microphone</label>
       <div><input id="iv-input" value={text} type="text" enterKeyHint="next" autoComplete="off" maxLength={field==='notes'?500:300}
-        placeholder={prompts[field]||'Your answer'} onChange={e=>setText(e.target.value)}/>
+        aria-invalid={!!feedback} aria-describedby={feedback?'iv-feedback':undefined}
+        placeholder={prompts[field]||'Your answer'} onChange={e=>{setEditing(true);setText(e.target.value);}}/>
         <button type="submit" className="cc-primary" disabled={!text.trim()}>Next</button></div>
+      {feedback&&<p id="iv-feedback" className="iv-alert" role="status">{feedback}</p>}
+      {pending!==undefined&&<div className="iv-actions" role="group" aria-label="Choose a weight unit">
+        {['lb','kg'].map(unit=><button key={unit} type="button" className="cc-secondary"
+          onClick={()=>send(pending+' '+unit)}>{pending} {unit}</button>)}
+      </div>}
     </form>
     <div className="iv-actions">
       <button type="button" className="cc-text-button" onClick={()=>send('skip')}>{s.returnTo?'Keep previous answer':'Skip this question'}</button>
@@ -203,6 +221,7 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
   function submit(text:string) {
     const prev=working.current;
     if(prev.field==='review'||locked.current||busy)return;
+    if(prev.returnTo&&text==='skip'){changeMode('review');return;}
     const next=answerInterview(prev,{text,field:prev.field,turnId:crypto.randomUUID(),sessionId:'manual'});
     if(next===prev)return;
     dirty.current=true;setNotice('');
@@ -211,6 +230,7 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
       setShort(false);switchTo(next,'review');return;
     }
     switchTo(next,next.paused||(prev.returnTo&&!next.clarify)?'review':'manual');
+    return next;
   }
   function edit(f:InterviewField){
     setShort(false);setNotice('');switchTo(editInterview(state,f),'manual');
@@ -281,7 +301,7 @@ export function InterviewSetup({profile,generation,onSaved,onClose}:Props) {
           </div>
           <img src={picture('roxy')} alt=""/>
         </div>
-        {mode!=='review'&&s.clarify&&<p className="iv-alert" role="status">{s.clarify}</p>}
+        {mode==='audio'&&s.clarify&&<p className="iv-alert" role="status">{s.clarify}</p>}
         {notice&&<p className="iv-note" role="status">{notice}</p>}
         {mode==='audio'&&<>
           {!busy&&field==='goal'&&!s.completed.length&&<div className="iv-length" role="group" aria-label="Interview length">

@@ -166,6 +166,7 @@ async function downloadZIP(page, owner, selected, originals = false) {
 try {
   for (const selected of [['source_history'], ['recordings', 'source_history']]) {
     mode = 'json'; const test = await open(), p = test.page; await login(p); await settings(p); assert.equal(test.downloads.length, 0);
+    await ui(p).getByText('What’s included & technical notes', { exact: true }).click();
     await ui(p).getByText('Saved source-event history includes retained original event versions.', { exact: false }).waitFor();
     await choose(p, selected); await prepare(p); await ui(p).getByText('Saved source-event history: 6 saved records', { exact: true }).waitFor();
     assert.equal(await ui(p).getByRole('list', { name: 'Saved store read times' }).getByRole('listitem').count(), selected.length + 1);

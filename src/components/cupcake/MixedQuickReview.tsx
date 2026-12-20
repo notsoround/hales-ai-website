@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { accountData, assertGeneration, sessionSnapshot } from './accountSession';
+import { accountData, assertGeneration, invalidateNutritionReads, sessionSnapshot } from './accountSession';
 import { notifyDataChanged, notifyMealLogged } from './dataChanges';
 import { dayLabel, nutritionDay, validDay } from './nutritionModel';
 import { cue } from './feedback';
@@ -64,6 +64,7 @@ export function MixedQuickReview({ text, requestId, now, generation, context, pa
       edit(-1);
       await saveQuickEntries(pending, async <T,>(body: Record<string, unknown>) => {
         assertGeneration(generation);
+        if (body.action === 'food_get') invalidateNutritionReads();
         const result = await accountData<T>(body);
         assertGeneration(generation);
         return result;

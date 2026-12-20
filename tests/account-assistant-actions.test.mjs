@@ -315,8 +315,10 @@ try {
   });
   await spoken.getByRole('button',{name:'Open old snack'}).click();
   const savedDialog=spoken.getByRole('dialog');
-  const explanationHeading = savedDialog.getByRole('heading', { name: 'What I actually ate' });
-  await explanationHeading.waitFor();
+  // The heading appears only after opening the editor, which locks nutrition edits.
+  const explanationButton = savedDialog.getByRole('region', { name: 'What you actually ate' })
+    .getByRole('button', { name: 'Add a meal note' });
+  await explanationButton.waitFor();
   assert.deepEqual(duplicateMealKeys, [], 'the nutrition and explanation editors coexist with distinct React identities');
   await savedDialog.getByRole('button',{name:'Estimate nutrition'}).click();
   await savedDialog.getByRole('button',{name:'Apply estimate'}).waitFor();
@@ -324,7 +326,7 @@ try {
   await savedDialog.getByRole('button',{name:'Apply estimate'}).click();
   assert.equal((await byAction('food_description_estimate_apply'))[0].generateIllustration,undefined);
   await savedDialog.getByText('180 kcal',{exact:true}).waitFor();
-  await explanationHeading.waitFor();
+  await explanationButton.waitFor();
   assert.equal(await savedDialog.getByRole('button',{name:'Estimate nutrition'}).count(),0);
   await savedDialog.getByText('Estimate details & sources').click();
   await savedDialog.getByText('Provided nutrition · protein').waitFor();

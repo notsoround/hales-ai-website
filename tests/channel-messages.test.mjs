@@ -31,6 +31,7 @@ function surface(file, props, { api = async () => { throw Error('Unexpected API 
     useId() { const i = cursor++; if (!slots[i]) slots[i] = { value: `fixture-id-${i}` }; return slots[i].value; },
     useState(initial) { const i = cursor++; if (!slots[i]) slots[i] = { value: typeof initial === 'function' ? initial() : initial }; return [slots[i].value, update => { const value = typeof update === 'function' ? update(slots[i].value) : update; if (!Object.is(value, slots[i].value)) { slots[i].value = value; dirty = true; } }]; },
     useRef(initial) { const i = cursor++; if (!slots[i]) slots[i] = { value: { current: initial } }; return slots[i].value; },
+    useId: () => 'fixture-channel-id',
     useMemo,
     useCallback: (callback, deps) => useMemo(() => callback, deps),
     useEffect(effect, deps) { const i = cursor++; if (!slots[i] || !sameDeps(slots[i].deps, deps)) { const previous = slots[i]; slots[i] = { deps, cleanup: previous?.cleanup }; pendingEffects.push(() => { previous?.cleanup?.(); slots[i].cleanup = effect(); }); } },
@@ -38,18 +39,19 @@ function surface(file, props, { api = async () => { throw Error('Unexpected API 
   const emptyComponent = () => null;
   const context = {
     exports: {}, Date: FixtureDate, Intl, URL, URLSearchParams, setInterval, clearInterval,
-    location: { search: '', href: 'https://fixture.invalid/cupcake' }, history: { replaceState() {} },
+    location: { search: '', href: 'https://fixture.invalid/cupcake' }, history: { replaceState() {}, pushState() {} },
+    window: Object.assign(new EventTarget(), { scrollY: 0 }),
     require(name) {
       if (name === 'react') return hooks;
       if (name === './accountMode') return { ACCOUNT_SESSIONS: false };
       if (name === 'react/jsx-runtime') return { jsx: node, jsxs: node, Fragment: 'fragment' };
       if (name === 'lucide-react') return new Proxy({}, { get: () => emptyComponent });
       if (name === './dashboardModel') return dashboardModel;
-      if (name === './library') return { libraryRequest: api };
+      if (name === './library') return { libraryRequest: api, isCallNote: () => false };
       if (name === './nativeFeel' || name === '../nativeFeel') return { useBackClose: () => {}, haptic: () => {}, useScreenAwake: () => {}, useConnection: () => ({ online: true, back: false }), useResumed: () => {} };
       if (name === './appConfirm') return { appConfirm: async message => window.confirm(message) };
       if (name.endsWith('.css')) return {};
-      if (['./ConnectionCheck', './StrategyRequests', './PlanningWorkspace', './ReceiptWorkspace', './ConversationPanel'].includes(name)) return { default: emptyComponent, AnalysisCard: emptyComponent };
+      if (['./PhoneCallArchive', './VoiceUpdatesCard', './LibraryFinder', './ConnectionCheck', './StrategyRequests', './PlanningWorkspace', './ReceiptWorkspace', './ConversationPanel'].includes(name)) return { default: emptyComponent, AnalysisCard: emptyComponent };
       throw Error(`Unexpected fixture dependency ${name}`);
     },
     ...extra,
@@ -70,7 +72,7 @@ const requests=[];
 const app=surface('LibraryWorkspace.tsx',{active:true,onOpenRecording(){},onWork(){}},{api:async body=>{requests.push(body);if(body.action==='list')return body.sourceFilter==='channel-messages'?{documents:[{id:'doc_synthetic',title:'Synthetic',createdAt:'2026-09-20T00:00:00Z',status:'ready',speakerRole:'assistant',sourceApp:'Cupcake Telegram conversation',excerpt:'Synthetic excerpt'}],browseTotal:510,nextCursor:'synthetic-next'}:{documents:[],projects:[],browseTotal:0,libraryTotal:510,hasMore:false};throw Error('Unexpected request');}});
 await app.settle();assert.equal(requests[0].sourceFilter,'artifacts');
 button(app.tree,'Channel messages').props.onClick();await app.settle();
-assert.equal(requests.at(-1).sourceFilter,'channel-messages');assert.match(text(app.tree),/1 shown of 510 channel messages/);assert.match(text(app.tree),/Cupcake · AI/);assert.match(text(app.tree),/Continue the conversation in Telegram or WhatsApp/);
+assert.equal(requests.at(-1).sourceFilter,'channel-messages');assert.match(text(app.tree),/1 shown of 510 channel messages/);assert.match(text(app.tree),/Cupcake · AI/);assert.match(text(app.tree),/Messages saved from Telegram and WhatsApp, with each speaker kept separate/);
 button(app.tree,'Load more messages').props.onClick();button(app.tree,'Load more messages').props.onClick();await app.settle();assert.equal(requests.filter(x=>x.cursor).length,1);assert.match(text(app.tree),/1 shown of 510/);
 one(app.tree,item=>item.type==='button'&&item.props['aria-label']==='Refresh channel messages').props.onClick();await app.settle();assert.equal(requests.filter(x=>x.sourceFilter==='channel-messages').length,3);
 app.unmount();console.log('Channel message view and refresh passed');

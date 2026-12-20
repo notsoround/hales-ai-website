@@ -6,7 +6,7 @@ import { SavedMealDialog } from '../src/components/cupcake/SavedMealDialog';
 import { useCupcakeViewport } from '../src/components/cupcake/useCupcakeViewport';
 import { AccountReceiptPhoto } from '../src/components/cupcake/AccountReceiptPhoto';
 import { AccountPhotoMeal } from '../src/components/cupcake/AccountPhotoMeal';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { photoDraftStore, type PhotoIntent } from '../src/components/cupcake/accountFoodPhotoDraft';
 import { requestFoodCamera } from '../src/components/cupcake/accountMealPhotoHandoff';
 import { applyScheme } from '../src/components/cupcake/accountScheme';
@@ -58,7 +58,7 @@ const revisions = new Map<string, { owner: string; mealId: string; note: string 
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
   answerMode: 'normal', held: null as 'upload' | 'get' | 'history' | 'answer' | null,
-  async switchOwner(value: 'A' | 'B') { owner = value; await restoreSession(); },
+  async switchOwner(value: 'A' | 'B') { invalidateSession('', false); owner = value; await restoreSession(); },
   async drafts() { return await photoDraftStore().list(); },
   async choices() { return (await photoDraftStore().recover()).choices; },
   meals() { return [...saved[owner].values()].map(entry => entry.meal); },
@@ -153,16 +153,31 @@ window.fetch = async (input, init) => {
     const summary = 'Mushroom filling', total = { calories:415, protein_g:16 };
     if (body.action === 'food_adjustment_preview') {
       if (body.expectedRevision !== meal.adjustment.revision) throw Error('Mismatched revision');
+      if (params.get('detail')==='askSize' && !body.note.includes('The dish was')) {
+        return response({request:{request_id:body.request_id,status:'completed'},
+          proposal:{mealId:meal.id,sourceRevision:body.expectedRevision,summary:'',needsClarification:true,
+            clarification:'How large was the dish?'}});
+      }
       revisions.set(body.request_id, { owner:scope, mealId:meal.id, note:body.note });
       return response({request:{request_id:body.request_id,status:'completed'},
         proposal:{mealId:meal.id,sourceRevision:body.expectedRevision,summary,total,needsClarification:false}});
     }
     const preview = revisions.get(body.request_id);
     if (!preview || preview.owner !== scope || preview.mealId !== meal.id) throw Error('Unmatched preview');
+    if (fixture.answerMode==='beforeSave') {
+      fixture.answerMode='normal';
+      throw new TypeError('Synthetic connection failure before save');
+    }
     meal.adjustment = { ...meal.adjustment, adjusted:true, revision:'synthetic-2', summary, note:preview.note };
     meal.total = total;
+    meal.needsClarification=false;
+    meal.clarification=null;
     delete meal.photoClarification;
     persist();
+    if (fixture.answerMode==='lostSave') {
+      fixture.answerMode='normal';
+      throw new TypeError('Synthetic response lost after save');
+    }
     return response({meal});
   }
   if (body.action === 'food_photo_clarification_set') {
@@ -201,6 +216,10 @@ window.fetch = async (input, init) => {
     return response({ meal: labelMeal, unchanged: current === fraction });
   }
   if (body.action === 'food_get') {
+    if (fixture.answerMode==='wrongSaveTotals' && fixture.requests.some(row=>row.body.action==='food_adjustment_apply')) {
+      const meal=[...saved[scope].values()].find(entry=>entry.meal.id===body.mealId)?.meal;
+      return response({meal:{...meal,total:{calories:207}}});
+    }
     if (fixture.mode === 'offlineGet') return new Response(null,{status:502});
     if (fixture.mode === 'holdGet') await hold('get');
     if (fixture.mode === 'missingSnackTag') {
@@ -225,7 +244,7 @@ function Preview() {
   const meals = [...saved[owner].values()].filter(entry => entry.status === 'completed').map(entry => entry.meal);
   const count = params.get('count') === '0' ? 0 : params.get('count') === '1' ? 1 : 300;
   const items = Array.from({ length: count }, (_, index) => ({ id: 'synthetic_signal_' + index, type: 'food', date: '2026-11-08', time: '12:00', title: 'Synthetic signal ' + (index + 1), body: 'Retained timestamp and detail ' + (index + 1), calories: index + 1 }));
-  return <div className="cc-app" data-entry={followup ? 'account' : undefined} data-appearance={params.get('theme') === 'caribbean' ? 'caribbean' : 'rose'}><main style={{ maxWidth: 900, padding: 16, margin: 'auto' }}><p>Isolated synthetic photo preview. No real uploads or provider calls.</p>
+  return <div className="cc-app" data-entry={followup || params.has('detail') ? 'account' : undefined} data-appearance={params.get('theme') === 'caribbean' ? 'caribbean' : 'rose'}><main style={{ maxWidth: 900, padding: 16, margin: 'auto' }}><p>Isolated synthetic photo preview. No real uploads or provider calls.</p>
     {followup && <button type="button" className="cc-secondary" onClick={() => requestFoodCamera()}>Camera and food log</button>}
     {followup && <button type="button" className="cc-secondary" onClick={() => setFollowupActive(value => !value)}>{followupActive ? 'Open chat over Food' : 'Return to Food'}</button>}
     {session.identity && <AccountPhotoMeal key={session.generation} followupActive={followupActive} onSaved={() => { fixture.savedCallbacks += 1; savedVersion(value => value + 1); }}/>}

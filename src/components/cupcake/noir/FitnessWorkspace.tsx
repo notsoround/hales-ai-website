@@ -20,6 +20,7 @@ import {
   type StepsDay,
   stepsWindowLabel,
   stepsDayLabel,
+  stepsDeviceSource,
   stepsSourceLabel,
   stepsSourceSummary,
   stepsUpdatedLabel,
@@ -161,12 +162,17 @@ export function FitnessWorkspace({
       .catch(() => setItems([]));
   }, [today]);
 
+  const weightRequest = useRef(0);
+  const invalidateWeight = useCallback(() => { weightRequest.current++; }, []);
   const loadWeight = useCallback(() => {
+    const request = ++weightRequest.current;
+    const generation = sessionSnapshot().generation;
     setWeightState(prev => ({ ...prev, loading: true, error: false }));
     void Promise.allSettled([
       loadWeightPage(),
       libraryRequest<{ body?: BodyWeightSummary }>({ action: 'body_headline_get' }),
     ]).then(([w, b]) => {
+      if (request !== weightRequest.current || generation !== sessionSnapshot().generation) return;
       const pageFailed = w.status === 'rejected';
       const bodyFailed = b.status === 'rejected' && !isUnknownAction(b.reason);
       setWeightState(prev => ({
@@ -181,7 +187,8 @@ export function FitnessWorkspace({
   useEffect(() => {
     loadFeed();
     loadWeight();
-  }, [loadFeed, loadWeight]);
+    return invalidateWeight;
+  }, [loadFeed, loadWeight, invalidateWeight]);
 
   useDataChanged(['weight'], loadWeight);
   useDataChanged(['exercise', 'food', 'glucose'], loadFeed);
@@ -200,6 +207,10 @@ export function FitnessWorkspace({
   const showReport = ACCOUNT_SESSIONS && !!activeSteps?.stepRevision && !!sessionSnapshot().identity;
   const windowLabel = activeSteps && !(showReport && activeSteps.source === 'owner-reported') && stepsWindowLabel(activeSteps);
   const deviceSamples = activeSteps?.sources?.filter(sample => sample.source !== 'owner-reported');
+  const usesDevice = activeSteps && (activeSteps.source !== 'owner-reported' ||
+    (activeSteps.deviceSteps != null && activeSteps.untrackedSteps !== undefined &&
+     activeSteps.deviceSteps + activeSteps.untrackedSteps === activeSteps.count));
+  const deviceSource = usesDevice ? stepsDeviceSource(activeSteps) : undefined;
   const readingNow = Date.now();
   const recent7 = useMemo(() => {
     const byDate = new Map(stepsState.days.map(d => [d.date, d]));
@@ -237,7 +248,10 @@ export function FitnessWorkspace({
   const headlineW = useMemo(() => resolveHeadlineWeight(weightState.page, weightState.body), [weightState.page, weightState.body]);
   const trend30 = useMemo(() => {
     const now = Date.now();
-    return measurements.filter(m => now - Date.parse(m.measuredAt) <= 30 * 864e5).map(m => m.weightLb);
+    return measurements.filter(m => {
+      const age = now - Date.parse(m.measuredAt);
+      return m.correction?.operation !== 'exclude' && age >= 0 && age <= 30 * 864e5;
+    }).map(m => m.weightLb);
   }, [measurements]);
 
   const parsedWeight = Number(weighRaw.trim());
@@ -250,11 +264,11 @@ export function FitnessWorkspace({
     setWeighErr('');
     setWeighSaved('');
     try {
+      // recordQuickWeight notifies the same weight listener as synced edits.
       await recordQuickWeight(parsedWeight);
       setWeighRaw('');
       setWeighOpen(false);
       setWeighSaved(`Saved ${parsedWeight.toFixed(1)} lb`);
-      loadWeight();
     } catch (e) {
       setWeighErr(e instanceof Error ? e.message : 'Could not save weigh-in right now.');
     } finally {
@@ -362,11 +376,13 @@ export function FitnessWorkspace({
             {deviceSamples && deviceSamples.length > 1 && (
               <div className="nx-steps-sources" role="group" aria-label="Synced devices">
                 {deviceSamples.map(src => (
-                  <span key={src.source} className={src.source === (activeSteps.winningSource || activeSteps.source) ? 'is-winner' : undefined}>
+                  <span key={src.source} className={src.source === deviceSource ? 'is-winner' : undefined}>
                     {stepsSourceLabel(src.source)} · {fmtInt(src.count)}
                   </span>
                 ))}
-                <small className="cc-muted">Devices can count the same walk. Cupcake uses the highest device count.</small>
+                <small className="cc-muted">{usesDevice
+                  ? 'Devices can count the same walk. Cupcake uses the highest device count.'
+                  : 'Your entries set the total. Device counts are shown for comparison.'}</small>
               </div>
             )}
           </>

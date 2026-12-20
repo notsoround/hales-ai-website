@@ -16,6 +16,7 @@ const context = {
     if (name === './libraryApproval') return { confirmedLibraryRequest: offline };
     if (name === './appConfirm') return { appConfirm: offline };
     if (name === './accountMode') return { get ACCOUNT_SESSIONS() { return offline(); } };
+    if (name === './receiptNavigation') return { receiptWorkspaceUrl: offline };
     if (name === './accountSession') return { accountData: offline };
     throw Error(`Unexpected fixture dependency ${name}`);
   },

@@ -5,7 +5,7 @@ import { MealDialog } from './MealDialog';
 import { readLab } from './labsFlags';
 import { FoodKind } from './FoodKind';
 import { MealTimeInput } from './MealTimeInput';
-import { sessionSnapshot } from './accountSession';
+import { assertGeneration, invalidateNutritionReads, sessionSnapshot } from './accountSession';
 import { aiSharing } from './accountMode';
 import { cue } from './feedback';
 import { notifyMealLogged } from './dataChanges';
@@ -22,6 +22,19 @@ const nutrients = [
 type Nutrient = typeof nutrients[number][0];
 type Intent = { mealKind?: 'snack'; autoApplyEstimate?: true; descriptionEstimateId?: string; generateIllustration?: true; action: 'food_manual_log'; dedupeKey: string; confirmConsumed: true; description: string; consumedAt: string; source: 'manual-entry'; total: Partial<Record<Nutrient, number>> };
 const recoveryKey = 'cupcake-manual-meal-intent-v1';
+
+// Match cupcake_manual_meal._text and _total for new entries and for
+// readback of older pending requests. Never rewrite an existing retry.
+function savedDescription(text: string) {
+  // eslint-disable-next-line no-control-regex -- Python str.split also treats these four separators as whitespace.
+  return text.split('\0').join('').split(/[\p{White_Space}\u001c-\u001f]+/u).filter(Boolean).join(' ');
+}
+function savedAmount(value: number) {
+  // At two decimals an exact binary tie is an odd eighth. Python rounds
+  // those ties to the nearest even hundredth, unlike JS toFixed.
+  return (value * 8) % 2 === 1 ? Math.round(value * 50) / 50 : Number(value.toFixed(2));
+}
+
 function restoreIntent(): Intent | null {
   try {
     const intent = JSON.parse(personalStorage('sessionStorage').getItem(recoveryKey) || 'null') as Intent | null;
@@ -55,7 +68,12 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
   const time = Date.parse(consumedAt), now = Date.now();
   const validTime = Number.isFinite(time) && time <= now + 300000 && time >= now - 400 * 86400000;
   const validNumbers = nutrients.every(([key, , , max]) => !values[key]?.trim() || (Number.isFinite(Number(values[key])) && Number(values[key]) >= 0 && Number(values[key]) <= max));
-  const valid = description.trim().length > 0 && description.trim().length <= 300 && validTime && validNumbers && confirmed;
+  const normalized = savedDescription(description);
+  const valid = normalized.length > 0 && normalized.length <= 300 && validTime && validNumbers && confirmed;
+  const roundsValues = validNumbers && nutrients.some(([key]) => {
+    const value = values[key];
+    return value?.trim() && savedAmount(Number(value)) !== Number(value);
+  });
 
   const save = async () => {
     if (sending.current || (!intent && !valid)) return;
@@ -68,8 +86,8 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
       action: 'food_manual_log', ...(snack ? { mealKind: 'snack' as const } : {}),
       ...(allowAI && !values.calories?.trim() ? {autoApplyEstimate:true,descriptionEstimateId:crypto.randomUUID()} : {}),
       ...(allowAI && readLab('custom-meal-illustrations') ? {generateIllustration:true} : {}),
-      dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: description.trim(), consumedAt,
-      source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])),
+      dedupeKey: crypto.randomUUID(), confirmConsumed: true, description: normalized, consumedAt,
+      source: 'manual-entry', total: Object.fromEntries(nutrients.filter(([key]) => values[key]?.trim()).map(([key]) => [key, savedAmount(Number(values[key]))])),
     };
     try {
       // Save before sending: navigation or a lost response must not create a new intent.
@@ -77,8 +95,19 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
       const result = await libraryRequest<{ meal: FoodMeal; matchesRequest: boolean }>({ ...request });
       if (result.matchesRequest !== true) throw Error('This request key belongs to different meal details. No edited meal was confirmed. Check your food history before starting a new meal.');
       if (!result.meal?.id) throw Error('The save returned no meal receipt. Retry the same meal to check it.');
+      assertGeneration(generation);
+      invalidateNutritionReads();
       const saved = await libraryRequest<{ meal: FoodMeal }>({ action: 'food_get', mealId: result.meal.id });
-      if (saved.meal?.id !== result.meal.id || saved.meal.mealKind !== request.mealKind || saved.meal.source !== 'manual-entry' || saved.meal.description !== request.description || Date.parse(saved.meal.consumedAt || '') !== Date.parse(request.consumedAt) || !saved.meal.manualLoggedAt || !saved.meal.sheetLoggedAt || saved.meal.countedInTotals !== true || saved.meal.logState !== 'logged') throw Error('The saved meal could not be confirmed in your food log. Retry the same meal to check it.');
+      assertGeneration(generation);
+      if (saved.meal?.id !== result.meal.id || saved.meal.mealKind !== request.mealKind || saved.meal.source !== 'manual-entry' || saved.meal.description !== savedDescription(request.description) || Date.parse(saved.meal.consumedAt || '') !== Date.parse(request.consumedAt) || !saved.meal.manualLoggedAt || !saved.meal.sheetLoggedAt || saved.meal.countedInTotals !== true || saved.meal.logState !== 'logged') throw Error('The saved meal could not be confirmed in your food log. Retry the same meal to check it.');
+      // An estimate may fill in blanks. Every supplied value, including zero,
+      // must agree with the account record before announcing success.
+      if (nutrients.some(([key]) => {
+        const value = request.total[key];
+        return value !== undefined && saved.meal.total?.[key] !== savedAmount(value);
+      })) {
+        throw Error('The saved nutrition differs from what you entered. Check Food before retrying the same meal.');
+      }
       store.removeItem(recoveryKey); setIntent(null); setReceipt(saved.meal); notifyMealLogged(saved.meal.id); onSaved?.();
     } catch (cause) {
       if (generation === sessionSnapshot().generation) cue('oops');
@@ -107,6 +136,7 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
           <MealTimeInput value={consumedAt} onChange={setConsumedAt}/>
           {consumedAt && !validTime && <p className="cc-error">Choose the actual meal time within the last 400 days, no later than five minutes from now.</p>}
           <div className="cc-manual-nutrients">{nutrients.map(([key, label, unit, max]) => <label key={key}>{label} ({unit})<input type="number" inputMode="decimal" min={0} max={max} step="any" value={values[key] || ''} placeholder="Unknown" onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))}/></label>)}</div>
+          {roundsValues && <p className="cc-muted cc-small">Cupcake rounds nutrition values to two decimal places.</p>}
           <label className="cc-manual-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>I ate this {snack ? 'snack' : 'meal'} at the time shown above.</label>
         </fieldset>
         {intent && <p className="cc-muted" role="status">Save not yet confirmed. Retry sends the original meal details once, using the same request key.</p>}

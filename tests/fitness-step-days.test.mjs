@@ -284,6 +284,17 @@ try {
   assert.match(await details.innerText(), /Earlier · Phone call · \+150 steps/);
   assert.match(await details.innerText(), /Galaxy A55 · 8,000 \+ 260 untracked = 8,260 steps/);
   assert.doesNotMatch(await details.innerText(), /until the device|PRIVATE|synthetic-private-id/);
+  // The overall winner is the combined total. Mark the verified device used
+  // as its base, even when that device is second in the source array.
+  await page.evaluate(()=>{
+    window.stepReport.row.winningSource='owner-reported';
+    window.stepReport.row.sources.splice(1,0,{source:'ringconn',count:7390});
+  });
+  await card.getByRole('button',{name:'Refresh steps'}).click();
+  await devices.getByText('RingConn · 7,390').waitFor();
+  assert.match(await devices.locator('.is-winner').innerText(),/Galaxy A55 · 8,000/);
+  assert.equal(await card.locator('.nx-steps-big').innerText(),'8,260');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await report([added,byPhone],9200);
   await details.getByText(/9,200 \+ 260 untracked = 9,460/).waitFor();
   await report([added,byPhone],7900);
@@ -313,6 +324,49 @@ try {
   await card.getByText('No step reading for Mon, Mar 16.').waitFor();
   assert.equal(await details.count(), 0, 'late reports cannot follow a day change');
   console.log('Passed: authenticated phone and Talk receipts, device catch-up, manual and restored totals, missing device, zero, stale day and revision.');
+  // Hold a pre-save read across a quick weigh-in. It cannot replace the
+  // confirmed refresh, even if the old response is last to arrive.
+  await page.evaluate(async()=>{
+    const {notifyDataChanged}=await import('/src/components/cupcake/dataChanges.ts');
+    const original=window.fetch;
+    const identity={account_id:'acc_synthetic_a',email:'a@example.invalid',name:'Synthetic A'};
+    const respond=value=>Response.json({ok:true,identity,...value});
+    window.weighWrites=0;
+    window.weighReads=0;
+    window.fetch=(input,init)=>{
+      const body=JSON.parse(typeof init?.body==='string'?init.body:'{}');
+      if(body.action==='weight_add'){
+        window.weighWrites++;
+        window.weighIn=body.value;
+        return Promise.resolve(respond({entry:{id:'test-weight'}}));
+      }
+      if(body.action==='weight_list'){
+        window.weighReads++;
+        const latest={id:'test-weight',weightLb:window.weighIn??177,measuredAt:'2026-03-18T15:59:00Z',source:'owner-reported-weight',basis:'owner_reported'};
+        const reply=respond({measurements:[latest,
+          {...latest,id:'discarded',measuredAt:'2026-03-17T15:59:00Z',correction:{operation:'exclude'}},
+          {...latest,id:'future',measuredAt:'2026-03-20T15:59:00Z'}],latestMeasurement:latest,total:3,nextCursor:null,coverage:{}});
+        if(window.weighReads===1)return new Promise(resolve=>{window.releaseWeigh=()=>resolve(reply);});
+        return Promise.resolve(reply);
+      }
+      return original(input,init);
+    };
+    notifyDataChanged('weight');
+  });
+  await page.waitForFunction(()=>!!window.releaseWeigh);
+  const weight=page.getByRole('article',{name:'Weight',exact:true});
+  await weight.getByRole('button',{name:'Quick weigh-in'}).click();
+  await weight.getByRole('spinbutton').fill('173.5');
+  await weight.getByRole('button',{name:'Save weigh-in'}).click();
+  await weight.locator('.nx-fitness-weight-val').filter({hasText:/173\.5/}).waitFor();
+  await page.evaluate(async()=>{
+    window.releaseWeigh();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+  assert.match(await weight.locator('.nx-fitness-weight-val').innerText(),/173.5/);
+  assert.equal(await weight.locator('.nx-fitness-spark').count(),0);
+  assert.deepEqual(await page.evaluate(()=>[window.weighWrites,window.weighReads]),[1,2]);
+  console.log('Passed: a delayed fitness read cannot overwrite a saved weight or graph excluded or future readings.');
   await page.evaluate(() => window.clearSyntheticStepReadings());
   await card.getByRole('button', { name: 'Refresh steps' }).click();
   await history.getByText('0 of 30 complete phone days · Mon, Feb 16 – Tue, Mar 17').waitFor();

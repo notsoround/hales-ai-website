@@ -135,7 +135,15 @@ try {
 
   mode = 'normal'; const switched = await open(), s = switched.page; await login(s); await settings(s); await list(s); await loaded(s); await audioGroup(s); const switchNative = native.length;
   mode = 'hold'; await audio(s).click(); while (!pendingRelease) await new Promise(resolve => setTimeout(resolve, 5));
-  await s.getByRole('button', { name: 'Close settings', exact: true }).click(); await s.getByRole('button', { name: /^Sign out of / }).click(); await s.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor(); await login(s, 'b'); pendingRelease(); pendingRelease = undefined; mode = 'normal'; await settings(s); await list(s); await ui(s).getByText('No saved meal photos, receipt photos or recording audio were found for this account.', { exact: true }).waitFor(); assert.equal(native.length, switchNative); assert.equal(await ui(s).getByText('Recording audio · 41', { exact: true }).count(), 0); await safe(switched); await switched.context.close();
+  await s.getByRole('dialog', { name: 'Settings', exact: true })
+    .getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click();
+  await s.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor();
+  await login(s, 'b'); pendingRelease(); pendingRelease = undefined; mode = 'normal';
+  await settings(s); await list(s);
+  await ui(s).getByText('No saved meal photos, receipt photos or recording audio were found for this account.', { exact: true }).waitFor();
+  assert.equal(native.length, switchNative);
+  assert.equal(await ui(s).getByText('Recording audio · 41', { exact: true }).count(), 0);
+  await safe(switched); await switched.context.close();
   console.log('PASS: late link after account switch/unmount cannot download; second owner receives only its own empty inventory');
 
   for (const denied of ['revoked', 'changedContext']) { mode = 'normal'; const test = await open(), r = test.page; await login(r); await settings(r); await list(r); await loaded(r); await audioGroup(r); const before = native.length; mode = denied; await audio(r).click(); await r.getByRole('heading', { name: 'Sign in to Cupcake', exact: true }).waitFor(); assert.equal(native.length, before); await safe(test); await test.context.close(); }

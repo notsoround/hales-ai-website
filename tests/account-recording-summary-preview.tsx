@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import AccountRecordingArchive from '../src/components/cupcake/AccountRecordingArchive';
 import LibraryWorkspace from '../src/components/cupcake/LibraryWorkspace';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import '../src/index.css';
 import '../src/components/cupcake/studio.css';
 import '../src/components/cupcake/design/tokens.css';
@@ -27,7 +27,7 @@ const fixture = {
   requests: [] as { owner: Owner; route: string; body: Record<string, unknown>; headers: Record<string, string> }[],
   blocked: [] as string[],
   behavior: 'normal',
-  async switchOwner(next: Owner) { owner = next; await restoreSession(); },
+  async switchOwner(next: Owner) { invalidateSession('', false); owner = next; await restoreSession(); },
   appearance(next: Appearance) { preview = { ...preview, appearance: next }; notifyPreview(); },
   show(visible: boolean) { preview = { ...preview, visible }; notifyPreview(); },
   refresh() { preview = { ...preview, version: preview.version + 1 }; notifyPreview(); },

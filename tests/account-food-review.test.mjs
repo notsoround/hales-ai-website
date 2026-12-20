@@ -15,7 +15,9 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serv
 page.setDefaultTimeout(10000);
 await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
 try {
-  await page.goto(base + '/cupcake/account?review-tools=1');
+  // Allow cold Vite compilation when the suite runs in parallel. Keep the
+  // 10-second interaction limit once the fixture has loaded.
+  await page.goto(base + '/cupcake/account?review-tools=1', { timeout: 60000 });
   await page.getByRole('heading', { name: 'Food', exact: true }).waitFor();
   const review = page.locator('details.nx-food-review');
   const reads = () => page.evaluate(() => window.mediaFixture.requests.filter(r => r.action === 'food_review_list').length);

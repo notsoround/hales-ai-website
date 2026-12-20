@@ -472,9 +472,15 @@ test('only attach an explicit unit to an unambiguous quantity for the same weigh
   assert.equal(kg.state.answers.guided?.weightLb,154.32);
   assert.equal(kg.state.answers.guided?.units,'metric');
   assert.equal(say(ask(bare),'180 lb').state.answers.guided?.weightLb,180);
+  const clarify=speak(bare,'assistant','Was that in pounds or kilograms?');
+  assert.equal(say(clarify,'In pounds, please.').state.answers.guided?.weightLb,170);
+  assert.equal(say(clarify,'Pounds or kilograms?').state.answers.guided?.weightLb,undefined);
+  assert.equal(say(clarify,'In pounds and 5 more.').state.answers.guided?.weightLb,undefined);
+  assert.equal(say(speak(bare,'assistant','Do you mean pounds or kilos?'),'Kilos, please.').state.answers.guided?.units,'metric');
   const target=beginDialogue(startInterview(withWeight(),'target'),'s');
   assert.equal(say(say(ask(target),'150'),'lb').state.answers.guided?.targetWeightLb,150);
-  for(const invalid of ['70 or 80','maybe 70','166 pounds?','about 70','70, no, 80']) {
+  assert.equal(say(say(ask(target),'I weigh 150'),'lb').state.answers.guided?.targetWeightLb,undefined);
+  for(const invalid of ['70 or 80','maybe 70','166 pounds?','about 70','70, no, 80','my target weight is 155','I want to weigh 150']) {
     assert.equal(say(ask(say(ask(seed),invalid)),'Pounds.').state.answers.guided?.weightLb,undefined,invalid);
   }
   assert.equal(say(ask(bare,'days'),'Pounds').state.answers.guided?.weightLb,undefined);

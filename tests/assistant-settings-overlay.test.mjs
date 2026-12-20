@@ -41,6 +41,7 @@ try {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(60000); // Cold Vite starts can overlap other browser suites.
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(`${base}tests/assistant-integration-preview.html?tab=chat`);
       const assistant = page.locator('#cupcake-assistant');

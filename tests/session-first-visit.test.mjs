@@ -31,7 +31,25 @@ try {for(const engine of ['chromium','webkit']) {
     await ready();await page.getByText(warning,{exact:true}).waitFor();checks++;
     await login();await page.evaluate(async()=>{window.sessionFixture.mismatch();const s=await import('/src/components/cupcake/accountSession.ts');await s.accountData({action:'projects'}).catch(()=>{});});
     await ready();await page.getByText(warning,{exact:true}).waitFor();checks++;
+    // The browser still has a valid login even though the first session read fails.
+    await page.goto(base+'cupcake/account?offline#invite=ci_'+'x'.repeat(43));
+    const reconnect=page.getByRole('button',{name:'Check session again'});
+    await reconnect.waitFor();
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(await page.locator('form,input').count(),0);
+    assert.equal(await page.evaluate(()=>window.sessionFixture.previews),0);
+    await page.evaluate(()=>window.sessionFixture.reconnect());
+    await reconnect.click();
+    const retry=page.getByRole('button',{name:'Check invitation again'});
+    await retry.waitFor();
+    assert.equal(await page.locator('form,input').count(),0);
+    await retry.click();
+    await page.getByText(/You’re already signed in/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>[window.sessionFixture.previews,window.sessionFixture.writes]),[2,0]);
+    await page.getByRole('button',{name:'Open my Cupcake'}).click();
+    await page.getByRole('heading',{name:'Signed in: Synthetic A',exact:true}).waitFor();
+    checks++;
     await context.close();
   }finally{await browser.close();}
 }}finally{await server.close();rmSync(cacheDir,{recursive:true,force:true});}
-console.log(`PASS: ${checks} Chromium/WebKit session cases; neutral first visit/no sibling lock; known-session verify/restore401 and context409 still lock; no real credentials or requests`);
+console.log(`PASS: ${checks} Chromium/WebKit session cases; neutral first visit/no sibling lock, known-session expiry, context mismatch, invitation reconnect without a write`);

@@ -20,7 +20,9 @@ async function open() {
   const page = await context.newPage(); page.setDefaultTimeout(10000);
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base + '/cupcake/account'); await page.getByRole('button', { name: 'Manual entry', exact: true }).waitFor();
+  // First navigation includes cold Vite compilation. Interactions keep their 10s limit.
+  await page.goto(base + '/cupcake/account', { timeout: 60000 });
+  await page.getByRole('button', { name: 'Manual entry', exact: true }).waitFor();
   return { page, context, errors };
 }
 const dialog = page => page.getByRole('dialog', { name: 'Log a meal manually', exact: true });
@@ -141,6 +143,41 @@ try {
   await snack.context.close();
   console.log('PASS: manual Snack survives a lost response and an immutable retry as one labeled history row.');
 
+  {
+    const { page:p, context, errors } = await open();
+    const f = await draft(p, '  Synthetic\tmeal\n with  two\u00a0sides ', {
+      'Calories (kcal)': 8.123, 'Protein (g)': 9.125, 'Total carbs (g)': 0.375,
+      'Fat (g)': 2.675, 'Fiber (g)': 1.335, 'Sugar (g)': 0.005,
+    });
+    await f.getByText(/rounds nutrition values to two decimal places/).waitFor();
+    await f.getByRole('button', {name:'Save meal', exact:true}).click();
+    await saved(p);
+    const writes = await requests(p);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].body.description, 'Synthetic meal with two sides');
+    assert.deepEqual(writes[0].body.total, {calories:8.12, protein_g:9.12, carbs_g:0.38, fat_g:2.67, fiber_g:1.33, sugar_g:0.01});
+    assert.deepEqual(errors, []); await context.close();
+  }
+  {
+    const { page:p, context, errors } = await open();
+    await p.getByRole('button', {name:'Leave Food preview'}).click();
+    const original = await p.evaluate(async () => {
+      const {personalStorage} = await import('/src/components/cupcake/personalStorage.ts');
+      const old = {action:'food_manual_log',source:'manual-entry',dedupeKey:crypto.randomUUID(),confirmConsumed:true,
+        description:'Synthetic\n legacy  meal',consumedAt:new Date().toISOString(),total:{calories:201,protein_g:8.125}};
+      personalStorage('sessionStorage').setItem('cupcake-manual-meal-intent-v1',JSON.stringify(old));
+      return old;
+    });
+    await mode(p, 'legacyPrecision');
+    await p.getByRole('button', {name:'Return to Food preview'}).click();
+    await p.getByRole('button', {name:'Resume meal save'}).click();
+    await dialog(p).getByRole('button', {name:'Retry same meal'}).click();
+    await saved(p);
+    assert.deepEqual((await requests(p)).map(row=>row.body),[original]);
+    assert.deepEqual(errors, []); await context.close();
+  }
+  console.log('PASS: manual meal normalization matches server precision, multiline descriptions and immutable legacy retries');
+
   const transient = await open();
   const transientForm = await draft(transient.page, 'Synthetic transient readback');
   await mode(transient.page, 'readbackTransient');
@@ -150,6 +187,38 @@ try {
   assert.equal(await transient.page.evaluate(() => window.manualFixture.requests.filter(row => row.body.action === 'food_get').length), 2);
   assert.deepEqual(transient.errors, []); await transient.context.close();
   console.log('PASS: a transient readback recovers automatically with one write and two reads');
+
+  for (const failure of ['wrongCalories', 'missingZero']) {
+    const { page:p, context, errors } = await open();
+    const f = await draft(p, 'Synthetic supplied values', {'Calories (kcal)': 310, 'Protein (g)': 0});
+    await p.evaluate(() => {
+      window.mealNotices = [];
+      window.addEventListener('cupcake-account-meal-logged', e => window.mealNotices.push(e.detail));
+    });
+    await mode(p, failure);
+    await f.getByRole('button', { name: 'Save meal', exact: true }).click();
+    await f.getByRole('alert').filter({hasText:/saved nutrition differs/}).waitFor();
+    assert.deepEqual(await p.evaluate(() => window.mealNotices), []);
+    const [original] = await requests(p);
+    assert.deepEqual(original.body.total, {calories:310,protein_g:0});
+    // A separate read started before retry must not satisfy this save check.
+    const mealId = 'meal_' + original.body.dedupeKey.replaceAll('-', '');
+    await mode(p,'holdGet');
+    await p.evaluate(async id => {
+      const {accountData}=await import('/src/components/cupcake/accountSession.ts');
+      window.priorMealRead=accountData({action:'food_get',mealId:id});
+    },mealId);
+    await p.waitForFunction(()=>window.manualFixture.mode==='normal');
+    await mode(p,'fillUnknown');
+    await f.getByRole('button', { name: 'Retry same meal', exact: true }).click();
+    await saved(p);
+    assert.deepEqual(await requests(p), [original,original]);
+    assert.deepEqual(await p.evaluate(() => window.mealNotices), [mealId]);
+    await p.evaluate(async ()=>{ window.manualFixture.release(); await window.priorMealRead; });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  console.log('PASS: manual meal checks supplied nutrition including zero, accepts new values in blanks and retries with a fresh read');
 
   for (const failure of ['lost', 'readbackFail', 'conflict']) {
     const test = await open(), p = test.page;

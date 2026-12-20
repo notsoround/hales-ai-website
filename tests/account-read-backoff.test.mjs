@@ -109,4 +109,38 @@ async function setup(handler) {
   old.resolve(ok({version:1})); await before;
   assert.equal(attempts.length,2);
 }
+// Exercise real event delivery. The post-save listener must get a new snapshot,
+// concurrent listeners share it, and unrelated events leave the existing read alone.
+const changes = ts.transpileModule(readFileSync('src/components/cupcake/dataChanges.ts','utf8'),
+  {compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+for (const [area,action] of [['exercise','steps_list'],['exercise','clock_steps_get'],['exercise','exercise_list'],
+  ['weight','weight_list'],['weight','body_headline_get'],['call-review','missed_call_review_list'],
+  ['call-review','notifications_summary'],['outcome','notifications_summary'],
+  ['food','feed_get'],['food','food_review_list'],['plan','clock_period'],['diary','diary_day'],
+  ['glucose','glucose_manual_list'],['purchase','spending_summary'],['purchase','receipt_get'],
+  ['purchase','cash_receipt_review_list'],['purchase','bank_purchase_list']]) {
+  const old=deferred(), fresh=deferred();
+  const {api,attempts}=await setup((_,n)=>n===1?old.promise:fresh.promise);
+  const events = new EventTarget(), bridge={exports:{},window:events,CustomEvent,
+    require:name=>name==='react'?{}:api};
+  vm.runInNewContext(changes,bridge);
+  const get=()=>api.accountData({action});
+  const before=get();
+  await flush();
+  bridge.exports.notifyDataChanged('food-refresh');
+  const unchanged=get();
+  await flush();
+  assert.equal(attempts.length,1);
+  const after=[];
+  bridge.exports.subscribeDataChanges(()=>{after.push(get(),get());});
+  bridge.exports.notifyDataChanged(area);
+  await flush();
+  assert.equal(attempts.length,2,area+' should refresh '+action+' once');
+  old.resolve(ok({version:1}));
+  await flush();
+  after.push(get());
+  fresh.resolve(ok({version:2}));
+  assert.deepEqual((await Promise.all([before,unchanged,...after])).map(x=>x.version),[1,1,2,2,2]);
+  assert.equal(attempts.length,2,'late response should not evict the current read');
+}
 console.log('PASS shared read pause, single recovery probe, abort, account reset, write isolation and fresh post-edit read');

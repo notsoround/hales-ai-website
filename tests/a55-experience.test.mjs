@@ -116,8 +116,8 @@ try {
   }
   }
   {
-    const {page,context,errors}=await open('tab=week');
-    const row=page.locator('.cc-dashboard-entry').first();await row.waitFor();await page.evaluate(()=>document.fonts.ready);
+    const {page,context,errors}=await open('tab=week&talkDeepDetail=1');
+    const row=page.locator('.cc-dashboard-entry[data-signal-id="synthetic-deep-detail"]');await row.waitFor();await page.evaluate(()=>document.fonts.ready);
     await row.scrollIntoViewIfNeeded();
     await row.evaluate(el=>el.addEventListener('click',()=>{window.clickedSignalPosition={y:scrollY,top:el.getBoundingClientRect().top,id:el.getAttribute('data-signal-id')};},{once:true,capture:true}));
     await row.click();const before=await page.evaluate(()=>window.clickedSignalPosition);

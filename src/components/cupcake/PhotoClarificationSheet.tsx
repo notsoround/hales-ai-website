@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
-import { accountData, AccountRequestError, sessionSnapshot } from './accountSession';
+import { accountData, AccountRequestError, invalidateNutritionReads, sessionSnapshot } from './accountSession';
 import type { FoodMeal } from './DashboardView';
 import { MealExplanationEditor } from './MealExplanationEditor';
 import { shortMealTitle } from './presentationText';
@@ -64,6 +64,8 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
     setBusy(true); setNotice('');
     const isCurrent = () => pending.current === controller && !signal.aborted && sessionSnapshot().generation === generation;
     const read = async () => {
+      if (!isCurrent()) throw new DOMException('Question closed', 'AbortError');
+      invalidateNutritionReads();
       const result = await accountData<{ meal: FoodMeal }>({ action: 'food_get', mealId: meal.id }, signal);
       if (!samePhotoMeal(meal, result.meal)) throw Error('The saved meal could not be verified.');
       return { meal: result.meal, clarification: readPhotoClarification(result.meal.photoClarification) };

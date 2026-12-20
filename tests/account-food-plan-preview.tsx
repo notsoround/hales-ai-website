@@ -2,7 +2,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SnapView } from '../src/pages/cupcake/sandbox/cupcakegpt/page';
-import { restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
+import { invalidateSession, restoreSession, sessionSnapshot, subscribeSession } from '../src/components/cupcake/accountSession';
 import { MealPlanCard } from '../src/components/cupcake/robyn/CoachSections';
 import type { Coach } from '../src/components/cupcake/robyn/viewerApi';
 import '../src/index.css';
@@ -13,7 +13,7 @@ import '../src/components/cupcake/noir/noir-light.css';
 if (!import.meta.env.DEV) throw Error('Synthetic food plan preview is development only.');
 const owners = { A: { account_id: 'acc_plan_a', email: 'a@example.invalid', name: 'Synthetic A' }, B: { account_id: 'acc_plan_b', email: 'b@example.invalid', name: 'Synthetic B' } };
 let owner: 'A' | 'B' = 'A';
-const fixture = { requests: [] as { owner: string; body: Record<string, unknown>; headers: Record<string, string> }[], blocked: [] as string[], async switchOwner(next: 'A' | 'B') { owner = next; await restoreSession(); } };
+const fixture = { requests: [] as { owner: string; body: Record<string, unknown>; headers: Record<string, string> }[], blocked: [] as string[], async switchOwner(next: 'A' | 'B') { invalidateSession('', false); owner = next; await restoreSession(); } };
 (window as unknown as { planFixture: typeof fixture }).planFixture = fixture;
 const nativeFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {

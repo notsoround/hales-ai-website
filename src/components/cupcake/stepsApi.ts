@@ -189,11 +189,22 @@ export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt' | 'wi
   return 'Updated ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }).format(ms);
 }
 
+// On a combined day the overall winner is "owner-reported". Match the
+// separate sensor total without silently breaking ties by array order.
+export function stepsDeviceSource(day: StepsDay, device = day.deviceSteps): string | undefined {
+  if (day.source !== 'owner-reported') return day.winningSource || day.source;
+  if (device == null) return;
+  const sensors = day.sources?.filter(s => s.source !== 'owner-reported') ?? [];
+  if (sensors.some(s => s.count > device)) return;
+  const matching = sensors.filter(s => s.count === device);
+  return matching.length === 1 ? matching[0].source : undefined;
+}
+
 export function stepsDaySource(day: StepsDay): string {
   if (!day.untrackedSteps) return stepsSourceLabel(day.winningSource || day.source);
   if (day.deviceSteps == null || day.deviceSteps + day.untrackedSteps !== day.count) return 'Your entries';
-  const device = day.sources?.find(s => s.source !== 'owner-reported' && s.count === day.deviceSteps);
-  return (device ? stepsSourceLabel(device.source) : 'Device') + ' + entries';
+  const device = stepsDeviceSource(day);
+  return (device ? stepsSourceLabel(device) : 'Device') + ' + entries';
 }
 
 /** Concise provenance summary for a multi-device steps record (e.g. "Samsung Health · higher of 2 devices"). */

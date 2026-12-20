@@ -42,6 +42,9 @@ try {
         abort() {}
       };
     });
+    // The rich fixture emits its first glucose sample at 07:12 Chicago time.
+    // At midnight the dial correctly omits that fill, leaving no contrast to test.
+    await page.clock.setFixedTime(new Date('2026-12-19T20:30:00Z'));
     await page.goto(base + '/cupcake/account?tab=feed&rich=1');
     const identity = page.locator('.cc-top .cc-account-identity');
     await identity.filter({ hasText: 'Synthetic A' }).waitFor();

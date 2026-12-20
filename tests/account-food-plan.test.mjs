@@ -37,7 +37,11 @@ async function open(width = 390) {
   return { context, page, errors };
 }
 // Desktop folds Meal plan and Groceries into one "Plan & groceries" tab.
-const tab = async (page, name) => { const wide = name !== 'Food log' && await page.getByRole('tab', { name: 'Plan & groceries', exact: true }).count(); return page.getByRole('tab', { name: wide ? 'Plan & groceries' : name, exact: true }).click(); };
+const tab = (page, name) => {
+  const requested = page.getByRole('tab', { name, exact: true });
+  // Account changes remount the tab list. Wait for either layout while the workspace loads.
+  return (name === 'Food log' ? requested : requested.or(page.getByRole('tab', { name: 'Plan & groceries', exact: true }))).click();
+};
 const plan = page => page.getByRole('region', { name: 'Meal plan workspace', exact: true });
 const save = page => page.getByRole('button', { name: 'Save plan & groceries', exact: true });
 const saved = page => page.getByText('Plan and groceries saved to your account.', { exact: false }).waitFor();
