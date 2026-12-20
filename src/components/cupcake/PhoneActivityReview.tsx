@@ -64,7 +64,7 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
     if (delay > 0 && call.phoneActivity?.status !== 'checking') {
       void phoneActivityDrafts(call).then(items => {
         if (mounted) setHeard(items.flatMap(({steps,exercise}) => [
-          steps ? label(steps.count,'steps') : '', exercise ? label(exercise.reps, exercise.activity) : '',
+          steps?.count === null ? 'Check step count' : steps ? label(steps.count,'steps') : '', exercise ? label(exercise.reps, exercise.activity) : '',
         ]).filter(Boolean));
       }).catch(() => {});
     }

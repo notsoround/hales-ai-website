@@ -159,6 +159,57 @@ function confirmedEstimates(groups: Speech[]) {
   if (spoken && heard && [...spoken].every(([name,n]) => heard.get(name) === n)) return spoken;
 }
 
+// A broken step number must not discard independently confirmed sets. This
+// fallback never selects a step count, even if the assistant picked one. Only
+// a matching, explicitly accepted readback can rescue direct owner reports.
+function conflictingStepReview(groups: Speech[]) {
+  if (groups.length > 40 || groups.some(g => g.text.length > 500)) return;
+  const offers = groups.filter(g => !g.owner && /\bextra steps on top of\b/.test(g.text));
+  if (offers.length !== 1) return;
+  const question = offers[0].text.match(/^(?:as of [a-z0-9:., ]{1,40} i see [\d,]+ steps\. )?(?:should i|want me to) (?:log|add) ([\d,]+) extra steps on top of (?:that|what your devices tracked)[?,]? (?:plus|and) (.+)\?$/);
+  const index = groups.indexOf(offers[0]);
+  const answer = groups[index+1];
+  if (!question || !answer?.owner || !/^(?:(?:yes|yeah|yep|correct)(?:,? please)?(?:[.,! ]+|$)){1,3}$/.test(answer.text)) return;
+  for (const turn of groups.slice(index+2)) {
+    if (turn.owner && !/^(?:(?:i said )?yes(?:,? please)?|(?:(?:ok|okay|alright|thanks|thank you|bye|goodbye)[,.! ]*){1,4})[.!]*$/.test(turn.text)) return;
+    if (!turn.owner && (turn.text.match(movement) || retract.test(turn.text))) return;
+  }
+  const confirmed = reports(['i did ' + question[2]]);
+  if (!confirmed?.size || confirmed.has('steps')) return;
+
+  const sets = new Map<string,number>();
+  let conflict = false;
+  for (const turn of groups.slice(0,index)) {
+    if (!turn.owner) {
+      if (turn.text.match(movement) && /\d/.test(turn.text)) return;
+      continue;
+    }
+    const line = turn.text;
+    if (reject.test(line) || retract.test(line)
+        || /\b(?:nope|nah|stop|total|tracked|already|device|or|don't|didn't|haven't|unsure|probably|last week|last month|before)\b/.test(line)) return;
+    // A run of competing numeric fragments in a single owner turn. Never
+    // concatenate digits across a tool message or a speaker boundary.
+    const fragments = /\b(?:how many steps\?|i (?:walked|took|did)) ((?:[\d,]+[?!.] ){1,4}[\d,]+)(?=(?: and)?(?: steps?\b|$))/.exec(line);
+    if (fragments && /\bsteps?\b/.test(line)) {
+      const choices = new Set(fragments[1].split(/[?!.] /).map(quantity));
+      if (conflict || choices.size < 2 || !choices.has(quantity(question[1])) ||
+          [...choices].some(n => !positive(n,100000))) return;
+      conflict = true;
+    }
+    let start = 0;
+    for (const unit of line.matchAll(movement)) {
+      const activity = activityName(unit[0]);
+      const before = line.slice(start,unit.index).trim();
+      start = unit.index! + unit[0].length;
+      if (activity === 'steps') continue;
+      const clause = /(?:^|[.,!?] )(?:and |also )?i (?:also |just )?(?:did|completed|finished) ([1-9]\d{0,3})$/.exec(before);
+      if (!clause || sets.has(activity) || +clause[1] !== confirmed.get(activity) || line[start] === '?') return;
+      sets.set(activity,+clause[1]);
+    }
+  }
+  if (conflict && sets.size === confirmed.size) return sets;
+}
+
 /** Editable previews only. No fetch, storage, provider call or write. The signed-in
  * review card checks ledger revision and replay on the owner's individual tap. */
 export async function phoneActivityDrafts(call: Conversation): Promise<ActivityReview[]> {
@@ -169,7 +220,8 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
   if (!Number.isFinite(at) || at > Date.now()) return [];
   const day = nutritionDay(p.occurredAt), performedAt = new Date(at).toISOString();
   const groups = speechGroups(call.text || call.transcript || '');
-  const counts = reports(groups.filter(g => g.owner).map(g => g.text)) ?? confirmedEstimates(groups);
+  const direct = reports(groups.filter(g => g.owner).map(g => g.text)) ?? confirmedEstimates(groups);
+  const counts = direct ?? conflictingStepReview(groups);
   if (!counts?.size) return [];
   const reviews: ActivityReview[] = [];
   // A corrected quantity, a repeated line and a reopened recap must all keep
@@ -181,8 +233,8 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
         || Date.now() - at > EXERCISE_MAX_AGE_MS) continue;
     reviews.push({day, exercise: {activity, reps, requestId: 'ex_' + await key(activity), performedAt}});
   }
-  const steps = counts.get('steps');
-  if (steps && !r.handledSteps) {
+  const steps = direct ? counts.get('steps') : null;
+  if (steps !== undefined && !r.handledSteps) {
     if (!reviews.length) reviews.push({day});
     reviews[0].steps = {count: steps, requestId: 'voice_steps_' + await key('steps')};
   }
