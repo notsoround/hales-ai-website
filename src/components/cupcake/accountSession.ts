@@ -517,6 +517,12 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       account_budget_reconciliation_required: 'An earlier AI charge needs reconciliation. Your photo is kept while the allowance is checked.',
     };
     if (!response.ok && typeof result?.error === 'string' && photoErrors[result.error]) throw new AccountRequestError(photoErrors[result.error], result.error);
+    // A rejected code can be entered again by the member. A lost response
+    // may already have queued a welcome, so never treat it as a rejection.
+    if (route === 'data' && body?.action === 'phone_proof_check' && response.status === 409
+        && result?.error === 'phone_proof_unavailable') {
+      throw new AccountRequestError('The code could not be confirmed.', result.error);
+    }
     if (route === 'data' && !response.ok && typeof result?.error === 'string'
         && ['phone_contact_changed', 'phone_contact_invalid', 'phone_consent_invalid', 'phone_contact_unavailable'].includes(result.error)) {
       throw new AccountRequestError('Cupcake could not confirm your phone preferences.', result.error);
