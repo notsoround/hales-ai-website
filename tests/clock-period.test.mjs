@@ -101,3 +101,34 @@ test('Clock and Today accept only pay comparisons belonging to the displayed dat
   assert.equal(read({bank:{netCents:-5000},budget:{spendCents:-5000,spentPercent:-50,remainingCents:15000},
     pay:{selectedSpendPercent:-25}}).periodBudget.spentPercent,-50);
 });
+
+test('UCCU alert amounts are a day-only preview and never become verified money', async () => {
+  const { checkedSummary, pendingActivity, waitingOnAlerts } = await importCupcakeSource('spendingSummary.ts');
+  const summary = {start:today,end:today,period:'day',currency:'USD',coverage:{status:'partial',unverifiedCurrencyCount:3},
+    netCents:0,postedCents:0,cashCents:0,refundCents:0,foodNetCents:0,pendingCents:0,unverifiedPendingAlertCount:3,
+    uccuAlertPreview:{reportedHundredths:32109,count:3}};
+  const bank = checkedSummary(summary, 'day', today);
+  const clock = checkedPeriod({...singleDay(today),timeZone:'America/Chicago',history:{days:[d],coverage:{}},
+    spending:{...bank,period:'custom',counts:{posted:0,cash:0,pending:0,refund:0},
+      reconciliation:{eligible:0,matched:0,open:0,items:[]}}}, singleDay(today));
+  for (const value of [bank, {...clock.spending,period:'day'}]) {
+    assert.equal(waitingOnAlerts(value),true);
+    const activity = pendingActivity(value);
+    assert.equal(activity.preview,'321.09 across 3 UCCU alerts · Currency unconfirmed · excluded from totals');
+    assert.deepEqual(activity.lines,[{label:'Pending in verified USD',value:'$0.00'}]);
+    assert.equal(value.netCents,0);
+    assert.equal(value.pendingCents,0);
+  }
+  assert.equal(pendingActivity({...bank,unverifiedPendingAlertCount:1,
+    uccuAlertPreview:{reportedHundredths:100020,count:1}}).alertLabel,'1,000.20 in 1 UCCU alert');
+  const generic = pendingActivity({...bank,uccuAlertPreview:undefined});
+  for (const invalid of [null, [], {}, {count:2,reportedHundredths:32109}, {count:'3',reportedHundredths:32109},
+    ...[0,-5,0.5,NaN,Number.MAX_SAFE_INTEGER+1,'1234'].map(reportedHundredths=>({count:3,reportedHundredths}))]) {
+    assert.deepEqual(pendingActivity({...bank,uccuAlertPreview:invalid}),generic);
+  }
+  for (const invalid of [{period:'week'}, {start:'2026-12-01'}, {currency:'EUR'},
+    {coverage:{status:'complete'}}, {coverage:{status:'unavailable'}}, {unverifiedPendingAlertCount:undefined},
+    {pendingCents:null}, {pendingCents:-5}, {pendingCents:0.15}]) {
+    assert.equal(pendingActivity({...bank,...invalid}).alertLabel,'');
+  }
+});

@@ -10,6 +10,7 @@ type PendingSources = {
 };
 export type Summary = Partial<PendingSources> & {
   period: Period; start: string; end: string; currency: 'USD';
+  uccuAlertPreview?: { reportedHundredths: number; count: number };
   postedCents: number | null; cashCents: number | null; refundCents: number | null; pendingCents: number | null;
   netCents: number | null; foodNetCents: number | null; provisionalCashCents?: number | null;
   coverage: { status: 'complete' | 'partial' | 'unavailable'; bankComplete: boolean; bankCheckedAt?: string | null;
@@ -33,9 +34,26 @@ function hasPendingSources(summary: Summary): summary is Summary & PendingSource
   return fields.every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0);
 }
 
+export const alertExclusion = 'Currency unconfirmed · excluded from totals';
+
+// Display only. The signed summary holds a number without a verified currency.
+// Never infer a subtotal from individual alerts or combine it with USD amounts.
+function uccuAlertLabel(summary: Summary) {
+  const p = summary.uccuAlertPreview;
+  if (!p || typeof p !== 'object' || Array.isArray(p) || summary.period !== 'day' ||
+      summary.start !== summary.end || !validDay(summary.start) || summary.currency !== 'USD' ||
+      summary.coverage.status !== 'partial' || summary.pendingCents === null ||
+      !Number.isSafeInteger(summary.pendingCents) || summary.pendingCents < 0 ||
+      !Number.isSafeInteger(p.count) || p.count <= 0 || p.count !== summary.unverifiedPendingAlertCount ||
+      !Number.isSafeInteger(p.reportedHundredths) || p.reportedHundredths <= 0) return '';
+  const whole = Math.floor(p.reportedHundredths / 100).toLocaleString('en-US');
+  const amount = whole + '.' + String(p.reportedHundredths % 100).padStart(2, '0');
+  return amount + (p.count === 1 ? ' in 1 UCCU alert' : ' across ' + p.count + ' UCCU alerts');
+}
+
 export function pendingActivity(summary: Summary) {
   const lines: {label: string; value: string}[] = [];
-  if (summary.pendingCents === null || summary.coverage.status === 'unavailable') return {lines, note:'', preview:''};
+  if (summary.pendingCents === null || summary.coverage.status === 'unavailable') return {lines, note:'', preview:'', verified:'', alertLabel:''};
   lines.push({label:'Pending in verified USD',value:spendMoney(summary.pendingCents)});
   const split = hasPendingSources(summary);
   if (split) {
@@ -46,9 +64,11 @@ export function pendingActivity(summary: Summary) {
   }
   const count = split ? summary.unverifiedPendingAlertCount : summary.coverage.unverifiedCurrencyCount;
   const noun = split ? 'card alert' : 'record';
-  const note = count > 0 ? `${count} ${noun}${count === 1 ? '' : 's'} awaiting currency confirmation` : '';
-  const preview = [summary.pendingCents > 0 ? spendMoney(summary.pendingCents) + ' pending' : '',note].filter(Boolean).join(' · ');
-  return {lines,note,preview};
+  const alertLabel = uccuAlertLabel(summary);
+  const note = alertLabel ? alertLabel + ' · ' + alertExclusion : count > 0 ? `${count} ${noun}${count === 1 ? '' : 's'} awaiting currency confirmation` : '';
+  const verified = summary.pendingCents > 0 ? spendMoney(summary.pendingCents) + ' pending' : '';
+  const preview = [verified,note].filter(Boolean).join(' · ');
+  return {lines,note,preview,verified,alertLabel};
 }
 
 // A zero subtotal can hide activity whose currency is still unknown.
