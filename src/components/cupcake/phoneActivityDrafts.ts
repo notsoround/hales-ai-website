@@ -11,7 +11,7 @@ const positive = (n: unknown, max: number) => typeof n === 'number' && Number.is
 
 // The authenticated fetch attaches this receipt only to the current verified
 // owner document. Checking, deleted and uncertain receipts never reopen a lane.
-function eligible(call: Conversation, r: PhoneActivity) {
+export function validPhoneActivity(call: Conversation, r: PhoneActivity) {
   const p = call.provenance;
   if (r.version !== 1 || (r.status !== 'review' && r.status !== 'saved')
       || call.sourceApp !== 'Cupcake phone transcript' || call.status !== 'ready'
@@ -26,8 +26,14 @@ function eligible(call: Conversation, r: PhoneActivity) {
       || (r.stepsAdded !== undefined && (!r.handledSteps || !positive(r.stepsAdded, 100000)))
       || (r.exerciseDeleted && (!r.handledExercise || r.exercise))
       || (r.exercise !== undefined && (!r.handledExercise || !positive(r.exercise?.reps, 1000)
+          || typeof r.exercise.activity !== 'string'
           || !/^(?:pushups|pullups|situps|squats|lunges|burpees|jumping jacks)$/.test(r.exercise.activity)))) return false;
-  return (r.status === 'saved') === !!(r.stepsAdded || r.exercise);
+  const sets = r.exercises;
+  if (sets !== undefined && (!r.handledSteps || !r.handledExercise || r.exercise !== undefined
+      || !Array.isArray(sets) || sets.length !== (r.exerciseDeleted ? 1 : 2)
+      || !sets.every(item => positive(item?.reps, 1000) && ['pushups','situps'].includes(item.activity))
+      || new Set(sets.map(item => item.activity)).size !== sets.length)) return false;
+  return (r.status === 'saved') === !!(r.stepsAdded || r.exercise || sets);
 }
 
 // Use the structured speaker order from the V3 projection, never the free-form
@@ -114,7 +120,7 @@ function reports(groups: string[]) {
  * review card checks ledger revision and replay on the owner's individual tap. */
 export async function phoneActivityDrafts(call: Conversation): Promise<ActivityReview[]> {
   const r = call.phoneActivity, p = call.provenance;
-  if (!r || !p?.occurredAt || !eligible(call, r) || !validDay(p.occurredAt.slice(0, 10))
+  if (!r || !p?.occurredAt || !validPhoneActivity(call, r) || !validDay(p.occurredAt.slice(0, 10))
       || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(p.occurredAt)) return [];
   const at = Date.parse(p.occurredAt);
   if (!Number.isFinite(at) || at > Date.now()) return [];
@@ -125,8 +131,9 @@ export async function phoneActivityDrafts(call: Conversation): Promise<ActivityR
   // A corrected quantity, a repeated line and a reopened recap must all keep
   // the same id. The call ID and transcript are never sent as the request ID.
   const key = async (kind: string) => (await stableHex(JSON.stringify(['phone-activity:v1', p.sourceObjectId, kind]))).slice(0, 32);
+  const saved = r.exercises ?? (r.exercise ? [r.exercise] : []);
   for (const [activity, reps] of counts) {
-    if (activity === 'steps' || r.exerciseDeleted || (r.handledExercise && (!r.exercise || r.exercise.activity === activity))
+    if (activity === 'steps' || r.exerciseDeleted || (r.handledExercise && (!saved.length || saved.some(item => item.activity === activity)))
         || Date.now() - at > EXERCISE_MAX_AGE_MS) continue;
     reviews.push({day, exercise: {activity, reps, requestId: 'ex_' + await key(activity), performedAt}});
   }

@@ -111,9 +111,14 @@ try {
       };
       if (body.action === 'list' && body.sourceFilter === 'phone-calls') return {documents:[other],browseTotal:2,nextCursor:'older'};
       if (body.action === 'fetch' && body.id === id) {
-        const phoneActivity = window.phoneState === 'saved'
-          ? {version:1,status:'saved',handledSteps:true,stepsAdded:1400,handledExercise:true,exercise:{activity:'pushups',reps:26}}
-          : {version:1,status:'review'};
+        const credit = {version:1,status:'saved',handledSteps:true,stepsAdded:1400,handledExercise:true};
+        const exercises = [{activity:'pushups',reps:26},{activity:'situps',reps:41}];
+        const phoneActivity = {
+          saved: {...credit,exercise:exercises[0]},
+          pair: {...credit,exercises},
+          removed: {...credit,exerciseDeleted:true,exercises:exercises.slice(1)},
+          partial: credit,
+        }[window.phoneState] || {version:1,status:'review'};
         return {document:{...call,phoneActivity,sourceVersion:window.phoneState==='changed'?'b'.repeat(64):sourceVersion}};
       }
       if (body.action === 'clock_steps_get') return {day:body.day,...reading};
@@ -221,6 +226,23 @@ try {
     .update('cupcake-assistant-action:' + JSON.stringify(['phone-activity:v1', sourceObjectId, kind])).digest('hex').slice(0,32);
   assert.deepEqual(saved.map(w=>w.requestId), ['steps','pushups','situps'].map(expectedId));
   assert.ok(saved.slice(1).every(w=>w.performedAt===occurredAt && w.minutes===0 && w.kcal===0));
+  // The automatic pair must stand on its own, without lookup of manually saved
+  // entries. A removal or incomplete pair must not reopen a proposal.
+  const manualChecks = () => page.evaluate(()=>window.fixtureCallReads.filter(([a])=>a==='exercise_list').length);
+  const checks = await manualChecks();
+  for (const state of ['pair','removed','partial']) {
+    await page.evaluate(value=>{window.phoneState=value;},state);
+    await reopen();
+    await recap.getByText(/Handled separately here · Rep counts · Steps/).waitFor();
+    const text = await recap.innerText();
+    const expected = ['+1,400 steps',state === 'pair' && '26 push-ups',state !== 'partial' && '41 sit-ups'].filter(Boolean);
+    assert.deepEqual(text.match(/\+1,400 steps|26 push-ups|41 sit-ups/g),expected);
+    assert.equal(text.includes('A removed workout stays removed.'),state === 'removed');
+    assert.equal(await recap.locator('input').count(),0);
+    assert.equal(await manualChecks(),checks);
+    assert.deepEqual(await writes(),saved);
+    assert.ok(await recap.evaluate(el=>el.scrollWidth<=el.clientWidth+1), 'Saved recap fits the mobile width');
+  }
   // The same tab and history entry must lose the selected document on account switch.
   await page.evaluate(() => {
     window.accountFixture.serverOwner('acc_synthetic_b');
