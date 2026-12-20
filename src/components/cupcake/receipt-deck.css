@@ -112,10 +112,10 @@
 
 /* Browse every saved bank purchase without exhausting the suggestions. */
 .cc-app[data-entry=account] .cc-deck-actions:has(.cc-deck-search) {
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 46px;
   gap: 6px;
 }
-.cc-app[data-entry=account] .cc-deck-actions .cc-deck-search { padding: 0; }
+.cc-app[data-entry=account] .cc-deck-actions .cc-deck-search { padding: 0; min-height: 46px; }
 @media (max-width: 600px) {
   .cc-app[data-entry=account] .cc-deck .cc-deck-actions:has(.cc-deck-search) button {
     padding-inline: 4px; font-size: .84rem; line-height: 1.2; white-space: normal;

@@ -1,3 +1,4 @@
+import { usePopupViewport } from './usePopupViewport';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './pilot-privacy.css';
@@ -10,6 +11,7 @@ export function PilotPrivacy({ start = 'privacy', label }: { start?: Page; label
   const [page, setPage] = useState<Page | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  usePopupViewport(dialog, !!page);
   const open = () => {
     setPage(start);
     dialog.current?.showModal();

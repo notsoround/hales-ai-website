@@ -43,12 +43,14 @@ async function check(mode) {
         outside.push({url:url.href, referrer:request.headers().referer});
         return route.fulfill({status:204,body:''});
       }
-      if (mode !== 'inactive' && url.pathname.endsWith('/TestFlightHandoff.tsx')) {
+      if (url.pathname.endsWith('/TestFlightHandoff.tsx')) {
         const response = await route.fetch();
-        const config = mode === 'wrong-origin' ? apple.replace('apple.com','apple.com.invalid') : mode === 'query' ? apple + '?private=1' : apple;
+        const config = mode === 'inactive' ? null : mode === 'wrong-origin' ? apple.replace('apple.com','apple.com.invalid') : mode === 'query' ? apple + '?private=1' : apple;
         const code = await response.text();
-        const body = code.replace(/(const TESTFLIGHT_JOIN_URL\s*=\s*)null/, '$1' + JSON.stringify(config));
-        replaced = body !== code;
+        // Exercise active and disabled builds independently of the current public target.
+        const assignment = /(const TESTFLIGHT_JOIN_URL\s*=\s*)(?:null|["'][^"']*["'])/;
+        replaced = assignment.test(code);
+        const body = code.replace(assignment, '$1' + JSON.stringify(config));
         return route.fulfill({response, body});
       }
       return route.continue();
@@ -119,7 +121,7 @@ async function check(mode) {
         await email.waitFor();
       }
     } else await email.waitFor();
-    assert.equal(replaced,mode !== 'inactive');
+    assert.equal(replaced,true, 'test must exercise the link configuration');
     assert.equal(await flight.count(),0);
     assert.equal(new URL(page.url()).hash,'');
     assert.equal((await page.content()).includes(token),false);

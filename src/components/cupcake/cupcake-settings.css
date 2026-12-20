@@ -100,3 +100,15 @@
 .cc-app[data-entry=account] .cc-settings-panel { scroll-padding-top: 76px; }
 .cc-app[data-entry=account] .cc-settings-head { position: sticky; top: -10px; z-index: 4; margin: -10px -16px 8px; padding: 10px 16px; background: var(--nx-bg, var(--cc-bg)); border-bottom: 1px solid var(--nx-hair, var(--cc-border)); }
 .cc-app[data-entry=account] .cc-settings-head .cc-settings-close { flex: none; }
+
+@media (max-width: 600px) {
+  .cc-app[data-appearance] .cc-settings[open] .cc-settings-panel {
+    left: var(--popup-left, 0px);
+    right: auto;
+    bottom: auto;
+    top: calc(var(--popup-top, 0px) + env(safe-area-inset-top, 0px) + 12px);
+    width: var(--popup-width, 100vw);
+    max-height: calc(var(--popup-height, 100dvh) - env(safe-area-inset-top, 0px) - 12px);
+    overscroll-behavior: contain;
+  }
+}

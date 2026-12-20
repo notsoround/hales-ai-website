@@ -412,6 +412,15 @@ try {
   assert.equal(await desktop.page.evaluate(() => window.accountFixture.requests.some(r => r.route.startsWith('native/'))), false);
   await android.click();
   await settings(desktop.page).getByRole('status').filter({hasText:/Received .*Sleep sessions, Step records/}).waitFor({timeout:5000});
+  await settings(desktop.page).getByText(/Android weight, sleep and heart rate stay in your upload history/).waitFor();
+  await settings(desktop.page).getByText('View Android upload details', {exact:true}).click();
+  const detail = settings(desktop.page).getByRole('region', {name:'Saved Android health sync'});
+  await detail.getByRole('listitem').filter({hasText:/Heart rate.*Android permission required/}).waitFor();
+  await detail.getByRole('listitem').filter({hasText:/Sleep.*1 source record/}).waitFor();
+  await desktop.page.setViewportSize({width:320,height:568});
+  await detail.getByText('Upload receipt identifiers',{exact:true}).click();
+  assert.ok(await detail.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+  await desktop.page.setViewportSize({width:1280,height:844});
   await iphone.click();
   await settings(desktop.page).getByText(/No saved iPhone upload found/).waitFor({timeout:5000});
   assert.deepEqual(await desktop.page.evaluate(() => window.accountFixture.requests.filter(r => r.route.startsWith('native/')).map(r => r.route)),

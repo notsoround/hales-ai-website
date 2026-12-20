@@ -236,3 +236,15 @@
 .cc-app .cc-reset-history-list { display: grid; gap: 8px; margin-top: 8px; }
 .cc-app .cc-reset-history-item { display: grid; gap: 4px; text-align: left; padding: 12px 14px; width: 100%; }
 .cc-app .cc-reset-history-msg { font-size: 14px; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .cc-app[data-entry=account] .nx-notif-panel {
+    --bell-top: min(calc(64px + env(safe-area-inset-top, 0px)), calc(var(--popup-height, 100dvh) * .2));
+    top: calc(var(--popup-top, 0px) + var(--bell-top));
+    right: auto;
+    left: calc(var(--popup-left, 0px) + max(8px, var(--popup-width, 100vw) - 368px));
+    width: min(352px, calc(var(--popup-width, 100vw) - 24px));
+    max-height: min(480px, 72dvh, calc(var(--popup-height, 100dvh) - var(--bell-top) - 12px - env(safe-area-inset-bottom, 0px)));
+    overscroll-behavior: contain;
+  }
+}

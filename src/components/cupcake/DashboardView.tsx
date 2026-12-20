@@ -153,9 +153,32 @@ export function FeedDashboard({ loadStats, feedLoader, loadMeal, updateIntervent
     restoreEntry.current = false;
     const control = document.querySelector<HTMLElement>(`[data-signal-id="${CSS.escape(sourcePosition.current.id)}"]`);
     control?.focus({ preventScroll: true });
-    const top = control && sourcePosition.current.top !== undefined
-      ? window.scrollY + control.getBoundingClientRect().top - sourcePosition.current.top : sourcePosition.current.y;
-    window.scrollTo({ top, behavior: 'instant' });
+    const {top, y} = sourcePosition.current;
+    if (!control || top === undefined) {
+      window.scrollTo({ top: y, behavior: 'instant' });
+      return;
+    }
+    // A restored feed can grow after the first layout, which clamps scrollY
+    // to the old page bottom. Settle on the row, unless the user moves first.
+    const align = () => {
+      if (document.activeElement !== control) return;
+      const delta = control.getBoundingClientRect().top - top;
+      if (Math.abs(delta) >= 1) window.scrollBy({top: delta, behavior: 'instant'});
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(document.body);
+    const frame = requestAnimationFrame(align);
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    const stop = () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      for (const event of events) window.removeEventListener(event, stop, true);
+    };
+    const timer = window.setTimeout(stop, 600);
+    for (const event of events) window.addEventListener(event, stop, {capture:true, passive:true});
+    return stop;
   }, [selected]);
   const [selectedList, setSelectedList] = useState<DashboardSelection | null>(null);
   const [pageBusy,setPageBusy]=useState(false);

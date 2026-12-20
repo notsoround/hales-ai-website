@@ -82,7 +82,14 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
     if(sending.current)return;
     sending.current=true;setBusy(true);
     try{accept(await accountData<Result>({action:'food_adjustment_status',request_id:pending.requestId}),pending);}
-    catch(cause){if(alive.current&&sessionSnapshot().generation===generation){setError(message(cause));setMissing(cause instanceof AccountRequestError&&cause.code==='meal_adjustment_not_found');}}
+    catch(cause){
+      if(alive.current&&sessionSnapshot().generation===generation){
+        const absent=pending.verifyRevision===undefined && cause instanceof AccountRequestError &&
+          cause.code==='meal_adjustment_not_found';
+        setMissing(absent);
+        setError(absent?'Cupcake found no preview. Send the same explanation again or edit your note.':message(cause));
+      }
+    }
     finally{sending.current=false;if(alive.current)setBusy(false);}
   }
   useEffect(()=>{
@@ -96,7 +103,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
   useEffect(()=>{if(result?.request.status==='completed')review.current?.focus();},[result]);
   async function preview(resend=false) {
     if(sending.current||!capability)return;
-    sending.current=true;setBusy(true);setError('');setSaved(false);
+    sending.current=true;setBusy(true);setError('');setSaved(false);setMissing(false);
     try{
       active();
       const pending=resend&&job?job:{requestId:crypto.randomUUID(),note:note.trim(),revision:capability.revision};
@@ -209,9 +216,9 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
       <p id={noteId+'-hint'} className="cc-muted cc-small">{photoDetails?'Preview before saving.':'You’ll preview the new estimate before saving.'}</p>
       {!job&&<div className="cc-meal-explanation-actions"><button type="button" className="cc-primary" disabled={busy||!note.trim()||note.trim()===followup?.previous} onClick={()=>void preview()}><Sparkles size={16} aria-hidden="true"/>Recalculate meal</button><button type="button" className="cc-text-button" onClick={cancel}>Cancel</button></div>}
       {job&&!proposal&&<>
-        {pending||busy?<p role="status" className="cc-muted">Considering your explanation… Your food log is unchanged.</p>:<p role="status" className="cc-muted">{result?.request.status==='failed'?'No revised estimate was returned. Your food log is unchanged.':'Your request is kept. Check it without starting another estimate.'}</p>}
+        {!missing&&(pending||busy?<p role="status" className="cc-muted">Considering your explanation… Your food log is unchanged.</p>:<p role="status" className="cc-muted">{result?.request.status==='failed'?'No revised estimate was returned. Your food log is unchanged.':'Your request is kept. Check it without starting another estimate.'}</p>)}
         <div className="cc-meal-explanation-actions">{!busy&&<button type="button" className="cc-secondary" onClick={()=>void (missing?preview(true):check(job))}>{missing?'Send same explanation':'Check estimate'}</button>}
-          {!busy&&result?.request.status==='failed'&&<button type="button" className="cc-text-button" onClick={edit}>Edit explanation</button>}
+          {!busy&&(missing||result?.request.status==='failed')&&<button type="button" className="cc-text-button" onClick={edit}>Edit explanation</button>}
           <button type="button" className="cc-text-button" disabled={busy} onClick={()=>{setOpen(false);onBack?.();}}>Keep for later</button></div>
       </>}
       {proposal&&<div className="cc-meal-explanation-preview">
