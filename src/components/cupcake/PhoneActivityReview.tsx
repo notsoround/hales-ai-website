@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { type Conversation, libraryRequest } from './library';
 import { type ActivityReview } from './accountVoicePostCall';
 import { type ExerciseEntry, exerciseReceiptId } from './exerciseApi';
-import { phoneActivityDrafts } from './phoneActivityDrafts';
+import { phoneActivityDrafts, validPhoneActivity } from './phoneActivityDrafts';
 import { phoneTranscriptForCards } from './assistantActionsModel';
 import { assertGeneration, sessionSnapshot } from './accountSession';
 import ActivityReviewCard from './ActivityReviewCard';
@@ -84,15 +84,14 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
   const record = result?.call ?? call;
   const status = record.phoneActivity;
   if (status?.version !== 1 || record.isCurrentSourceVersion !== true ||
-      record.provenance?.attribution?.participantIdentity !== 'owner') return null;
-  const {stepsAdded, exercise} = status;
-  const saved = [
-    status.handledSteps && Number.isSafeInteger(stepsAdded) && stepsAdded && stepsAdded > 0 && stepsAdded <= 100000
-      ? '+' + label(stepsAdded, 'steps') : '',
-    status.handledExercise && !status.exerciseDeleted && exercise && Number.isSafeInteger(exercise.reps)
-      && exercise.reps > 0 && exercise.reps <= 1000 && typeof exercise.activity === 'string'
-      ? label(exercise.reps, exercise.activity) : '',
-  ].filter(x => status.status === 'saved' && !!x).concat(result?.savedSets || []);
+      record.provenance?.attribution?.participantIdentity !== 'owner' ||
+      (status.status !== 'checking' && !validPhoneActivity(record, status))) return null;
+  const {stepsAdded, exercise, exercises} = status;
+  const saved = status.status === 'saved' ? [
+    ...(stepsAdded ? ['+' + label(stepsAdded, 'steps')] : []),
+    ...(exercises ?? (exercise ? [exercise] : [])).map(item => label(item.reps, item.activity)),
+  ] : [];
+  saved.push(...(result?.savedSets || []));
   const drafts = result?.drafts ?? [];
   const transcript = result && phoneTranscriptForCards(record.text || record.transcript || '');
   const beforeSave = async (requestId: string) => {
@@ -109,7 +108,7 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
       onClick={() => { setFailed(false); setRetry(n => n+1); }}>Check again</button></p>
     : !result ? <div role="status">
         {!!heard.length && <p><strong>Heard on this call</strong><br/>{heard.join(' · ')}</p>}
-        <p className="cc-muted cc-small">Checking what reached Fitness. This can take a few minutes.</p>
+        {!exercises && <p className="cc-muted cc-small">Checking what reached Fitness. This can take a few minutes.</p>}
       </div>
     : drafts.length ? <ActivityReviewCard review={drafts[0]} additional={drafts.slice(1)} beforeSave={beforeSave}/>
     : !saved.length && <p className="cc-muted cc-small">No new activity verified for this call. Check Fitness before adding anything.</p>}

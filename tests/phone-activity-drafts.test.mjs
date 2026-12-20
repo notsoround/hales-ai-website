@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
-const { phoneActivityDrafts: drafts } = await importCupcakeSource('phoneActivityDrafts.ts');
+const { phoneActivityDrafts: drafts, validPhoneActivity } = await importCupcakeSource('phoneActivityDrafts.ts');
 const { nutritionDay } = await importCupcakeSource('nutritionModel.ts');
 const owner = 'Matt (owner)', bot = 'Cupcake (AI assistant)';
 const sourceObjectId = crypto.randomUUID(), sourceVersion = 'a'.repeat(64);
@@ -33,6 +33,25 @@ assert.deepEqual(await drafts(call()),all);
 const saved = {status:'saved',stepsAdded:1400,handledSteps:true,handledExercise:true,exercise:{activity:'pushups',reps:26}};
 assert.deepEqual(await drafts(call(report,saved)),[all[1]]);
 assert.deepEqual(await drafts(call(report,{...saved,exercise:{activity:'pushups',reps:31}})),[all[1]]);
+const pair = {status:'saved',stepsAdded:1400,handledSteps:true,handledExercise:true,
+  exercises:[saved.exercise, {activity:'situps',reps:41}]};
+for (const fields of [pair, {...pair,stepsAdded:undefined},
+  {...pair,exerciseDeleted:true,exercises:pair.exercises.slice(1)}]) {
+  const source = call(report,fields);
+  assert.ok(validPhoneActivity(source,source.phoneActivity));
+  assert.deepEqual(await drafts(source),[]);
+}
+for (const corrupt of [{exercise:saved.exercise}, {exercises:[saved.exercise]}, {exercises:[saved.exercise,saved.exercise]},
+  {exercises:[null,saved.exercise]}, {exercises:[saved.exercise,{activity:'situps',reps:1001}]},
+  {exercises:[saved.exercise,{activity:'squats',reps:41}]}, {exercises:null}, {exerciseDeleted:true},
+  {handledExercise:false}, {handledSteps:undefined,stepsAdded:undefined}, {status:'review'}]) {
+  const source = call(report,{...pair,...corrupt});
+  assert.equal(validPhoneActivity(source,source.phoneActivity),false);
+  assert.deepEqual(await drafts(source),[]);
+}
+assert.deepEqual(await drafts({...call(report,pair),sourceVersion:'b'.repeat(64)}),[]);
+assert.deepEqual(await drafts(call(['I did 12 push-ups, 42 sit-ups and 2 squats.'],pair)),
+  await drafts(call(['I did 2 squats.'])));
 assert.deepEqual(await drafts(call(report,{handledSteps:true,handledExercise:true})),[]);
 assert.deepEqual(await drafts(call(report,{handledSteps:true,handledExercise:true,exerciseDeleted:true})),[]);
 assert.deepEqual(await drafts(call(report,{handledExercise:true})),[{day:nutritionDay(occurredAt),steps:all[0].steps}]);
