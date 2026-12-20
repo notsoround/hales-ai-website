@@ -278,3 +278,41 @@ for (const lines of [
   change(8,'Sorry, I heard 27 push ups.'),
 ]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
 console.log('phone-activity-drafts: corrected owner reports, split recap, matching assent, exclusions and replay passed');
+
+// A plain step readback resolves the amount, never the choice of total vs extra.
+const opener = [[bot,"Hey, Alex. It’s Cupcake. Got a minute for me?"],"Yeah. I got a minute.",
+  [bot,"How many steps push ups, sit ups, and jumping jacks did you do today?"]];
+const natural = "I’ve done 2468 steps. I’ve done 17 jumping jacks. I’ve done sit ups. I’ve done let’s see. I’ve done 32 sit ups. And then push ups, I’ve done 7.";
+const recap = "I heard 2,468 steps. 17 jumping jacks, 32 sit ups and 7 push ups. Is that right?";
+const story = (line=natural, read=recap, yes="That’s correct.") =>
+  [...opener,line,[bot,read],yes,[bot,"I’ll check that after the call. You can check fitness then."]];
+const expectedWorkout = await drafts(call(["I did 2468 steps, 17 jumping jacks, 32 sit ups and 7 push ups."]));
+assert.deepEqual(expectedWorkout.map(v=>[v.steps?.count,v.exercise.activity,v.exercise.reps]),
+  [[2468,'jumping jacks',17],[undefined,'situps',32],[undefined,'pushups',7]]);
+assert.deepEqual(await drafts(call(story())),expectedWorkout);
+assert.deepEqual(await drafts(call(story(natural.replaceAll(' ', '  ').replaceAll('sit  ups','sit‑ups'),
+  "I heard 7 push-ups, 32 situps, 17 jumping jacks and 2468 steps. Is that right?", "Yes."))),expectedWorkout);
+assert.deepEqual(await drafts(call(story().slice(2,-1))),expectedWorkout);
+assert.deepEqual(await drafts(call(story(),four)),[]);
+assert.deepEqual(await drafts(call(story(),{handledSteps:true,handledExercise:true,exerciseDeleted:true})),[]);
+assert.deepEqual(await drafts(call(story(),{handledSteps:true})),expectedWorkout.map(({day,exercise})=>({day,exercise})));
+for (const lines of [
+  story(natural.replace('sit ups.', 'push ups.')), story(natural.replace('sit ups.', '9 sit ups.')),
+  story(natural.replace('32 sit ups', '32 push ups')),story(natural.replace('I’ve done 7.', '7.')),
+  story(natural.replace('I’ve done 7.', 'he did 7.')),story(natural.replace('2468', '0')),
+  story(natural.replace('2468', '100001')),story(natural.replace('32', '1001')),
+  story(natural.replace('17 jumping jacks.', '17 jumping jacks yesterday.')),
+  story(natural,recap.replace('2,468','2469')),story(natural,recap.replace('7 push','8 push')),
+  story(natural,recap.replace('32 sit ups','32 push ups')), story(natural,recap.replace('17 jumping jacks, ','')),
+  story(natural,recap,'Maybe.'),story(natural,recap,'No.'),story().slice(0,5),
+  [...story(),'Actually, 10.'], [...story(),'Cancel that.'], [[bot,'I heard 7 push ups.'], ...story()],
+  [...opener, natural.split('let’s see')[0],[bot,'Take your time.'],natural.split('let’s see')[1],...story().slice(4)],
+]) assert.deepEqual(await drafts(call(lines)),[],JSON.stringify(lines));
+console.log('phone-activity-drafts: natural workout restarts, exact independent readback, consent and replay passed');
+
+const shortGreeting = story();
+shortGreeting[1] = 'Yes.';
+shortGreeting[2] = [bot,'How many extra steps, push-ups, sit-ups, and jumping jacks did you do today?'];
+assert.deepEqual(await drafts(call(shortGreeting)),expectedWorkout);
+shortGreeting[1] = "No, this is someone else's workout.";
+assert.deepEqual(await drafts(call(shortGreeting)),[]);
