@@ -17,7 +17,7 @@ async function current(call: Conversation, generation: number) {
   const {document} = await libraryRequest<{document: Conversation}>({action:'fetch', id:call.id});
   assertGeneration(generation);
   if (document.id !== call.id || !document.phoneActivity || document.phoneActivity.version !== 1 ||
-      document.phoneActivity.status === 'checking' || document.isCurrentSourceVersion !== true ||
+      (document.phoneActivity.status === 'checking' && document.journalCard === undefined) || document.isCurrentSourceVersion !== true ||
       document.sourceVersion !== call.sourceVersion || document.provenance?.sourceObjectId !== call.provenance?.sourceObjectId)
     throw Error('Reopen this call');
   return document;
@@ -49,7 +49,7 @@ async function preview(call: Conversation, generation: number): Promise<Result> 
   return {call, savedSets, drafts:drafts.filter(d => d.steps || d.exercise)};
 }
 
-export default function PhoneActivityReview({ call }: { call: Conversation }) {
+export default function PhoneActivityReview({ call, onJournal }: { call: Conversation; onJournal:(document:Conversation)=>void }) {
   const [generation] = useState(() => sessionSnapshot().generation);
   const [heard, setHeard] = useState<string[]>([]);
   const [result, setResult] = useState<Result>();
@@ -71,13 +71,17 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
     const check = async () => {
       try {
         const latest = delay > 0 || retry || call.phoneActivity?.status === 'checking' ? await current(call, generation) : call;
+        if (latest.journalCard !== undefined) {
+          if (mounted) onJournal(latest);
+          return;
+        }
         const next = await preview(latest, generation);
         if (mounted) setResult(next);
       } catch { if (mounted) setFailed(true); }
     };
     const timer = window.setTimeout(check, Math.max(delay, 0));
     return () => { mounted = false; clearTimeout(timer); };
-  }, [call, generation, retry]);
+  }, [call, generation, retry, onJournal]);
   const record = result?.call ?? call;
   const status = record.phoneActivity;
   if (status?.version !== 1 || record.isCurrentSourceVersion !== true ||
@@ -93,6 +97,10 @@ export default function PhoneActivityReview({ call }: { call: Conversation }) {
   const transcript = result && phoneTranscriptForCards(record.text || record.transcript || '');
   const beforeSave = async (requestId: string) => {
     const latest = await current(record, generation);
+    if (latest.journalCard !== undefined) {
+      onJournal(latest);
+      throw Error('Use the updated call review');
+    }
     const next = await phoneActivityDrafts(latest);
     if (!next.some(d => d.steps?.requestId === requestId || d.exercise?.requestId === requestId))
       throw Error('This call has changed');
