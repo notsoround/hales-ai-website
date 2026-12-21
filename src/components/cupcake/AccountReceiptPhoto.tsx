@@ -10,6 +10,7 @@ import './receipt-photo-recovery.css';
 import { flushSync } from 'react-dom';
 import { captureStorageScope } from './personalStorage';
 import { purchaseLinkClick, receiptWorkspaceUrl } from './receiptNavigation';
+import type { Receipt } from './receiptMatching';
 
 type SavedReceipt = { id: string; status: string };
 type PhotoResponse = { ok: boolean; receipt: SavedReceipt; duplicate: boolean };
@@ -26,7 +27,7 @@ function showReceipt(receiptId: string) {
 
 /** compact: once the account has saved receipts, start as one "Add receipt" button so the list stays above the fold. */
 export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = false, onExpand }: {
-  onSaved: (receiptId: string) => void;
+  onSaved: (receiptId: string, receipt: Receipt) => void;
   compact?: boolean;
   focusUpload?: boolean;
   onExpand?: (expanded: boolean) => void;
@@ -84,7 +85,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
 
   async function finishSavedDraft(original: ReceiptPhotoIntent, receiptId: string, compareOriginal = false) {
     // A direct upload has server-side hash verification. A lost response needs independent evidence.
-    const { receipt, image } = await accountData<{ receipt: SavedReceipt; image?: string }>({
+    const { receipt, image } = await accountData<{ receipt: Receipt; image?: string }>({
       action: 'receipt_get', receiptId, ...(compareOriginal ? { includeImage: true } : {}),
     });
     active();
@@ -94,6 +95,11 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     if (receipt?.id !== receiptId || !['saved_unread', 'extracting', 'extraction_failed', 'extracted', 'matched'].includes(receipt.status)) {
       throw Error('The saved receipt could not be confirmed.');
     }
+    // Hand the verified account row to the reader before local cleanup. A
+    // recovered upload can also be waiting for its first read.
+    setSaved({ id: receiptId, image: original.image });
+    if (!compareOriginal || receipt.status === 'saved_unread') savedCallback.current(receiptId, receipt);
+    else showReceipt(receiptId);
     await store.removeConfirmed(original);
     active();
     void removeReviewPhoto(original.request_id, captureStorageScope()).catch(() => undefined);
@@ -118,8 +124,6 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
         throw Error('The saved receipt could not be confirmed. Retry this same photo.');
       }
       await finishSavedDraft(claimed, receiptId);
-      setSaved({ id: receiptId, image: original.image });
-      savedCallback.current(receiptId);
     } catch (cause) {
       if (alive.current && sessionSnapshot().generation === generation) {
         setError(cause instanceof Error ? cause.message : 'The photo save could not be confirmed. Retry this same photo.');
@@ -153,8 +157,6 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     setChecking(true); setError('');
     try {
       await finishSavedDraft(original, receiptId, true);
-      setSaved({ id: receiptId, image: original.image });
-      showReceipt(receiptId);
     } catch {
       if (alive.current && sessionSnapshot().generation === generation) setError('Couldn’t confirm this receipt. Your pending photo is kept on this device. Check your connection or retry this same photo.');
     } finally { sending.current = false; if (alive.current) setChecking(false); }
@@ -217,7 +219,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       <strong>Add a receipt photo</strong>
       {canCollapse && <button type="button" className="cc-text-button" aria-expanded="true" aria-controls={optionsId} onClick={() => toggle(false)}>Hide</button>}
     </div>
-    <p className="cc-muted">Your photo will be saved to your account and sent to an AI provider to read the receipt. Compare it with your saved transactions afterward.</p>
+    <p className="cc-muted">Your photo is saved to your account. If you allow AI sharing, Cupcake reads it so you can compare it with saved transactions.</p>
     <div className="cc-action-row" id={optionsId}>
       <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => { setReplacing(null); setCameraOpen(true); }}>Take photo</button>
       <label className="cc-secondary cc-file">Choose image<input aria-label="Choose receipt image" disabled={busy || checking || loading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; void choose(file); }}/></label>

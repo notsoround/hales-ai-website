@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client';
+import { AccountAiReview } from '../src/components/cupcake/AccountAiControls';
+import { aiSharing } from '../src/components/cupcake/accountMode';
 import ReceiptWorkspace from '../src/components/cupcake/ReceiptWorkspace';
 import { restoreSession } from '../src/components/cupcake/accountSession';
 import '../src/index.css';
@@ -6,10 +8,11 @@ import '../src/index.css';
 if (!import.meta.env.DEV) throw Error('Synthetic fixture only.');
 const identity = { account_id: 'acc_receipt_flow', email: 'receipt@example.invalid', name: 'Synthetic receipt' };
 const date = new Date().toISOString().slice(0, 10);
-const state = { actions: [] as string[], startCount: 0, matchCount: 0, confirmCount: 0, noBank: false, needsBankAttention: false };
+const state = { actions: [] as string[], startCount: 0, loseUpload: false, loseStart: false, uploads: 0, matchCount: 0, confirmCount: 0, noBank: false, needsBankAttention: false };
 Object.assign(window, { receiptFlowFixture: state });
 let receipt: { id: string; status: string; merchant: string | null; date: string | null; currency: string | null; total: number | null; tip: number | null; tax: number | null; lineItems: never[]; matchedTransactionId: string | null; createdAt: string } | null = null;
 let readRequest: { request_id: string; receiptId: string; status: string; error: string | null; dispatched: boolean } | null = null;
+let image = '';
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
   if (url.origin !== 'https://automate.hales.ai') throw Error('Unexpected network');
@@ -18,7 +21,9 @@ window.fetch = async (input, init) => {
   if (url.pathname.endsWith('/session')) return response({});
   if (headers.get('X-Cupcake-Account-Context') !== identity.account_id || init?.credentials !== 'include') throw Error('Wrong account context');
   if (url.pathname.endsWith('/receipts/photo')) {
+    state.uploads++; image = body.image;
     receipt = { id: 'receipt_' + body.request_id.replace(/-/g, ''), status: 'saved_unread', merchant: null, date: null, currency: null, total: null, tip: null, tax: null, lineItems: [], matchedTransactionId: null, createdAt: new Date().toISOString() };
+    if (state.loseUpload) throw Error('Synthetic save response lost');
     return response({ receipt, duplicate: false });
   }
   if (!url.pathname.endsWith('/data')) throw Error('Unexpected synthetic route');
@@ -29,11 +34,12 @@ window.fetch = async (input, init) => {
     return response({ status: 'connected' });
   }
   if (body.action === 'receipt_list') return response({ receipts: receipt ? [receipt] : [] });
-  if (body.action === 'receipt_get') return response({ receipt });
+  if (body.action === 'receipt_get') return response({ receipt, ...(body.includeImage ? { image } : {}) });
   if (body.action === 'receipt_read_start') {
     state.startCount++;
     if (!receipt || body.receiptId !== receipt.id) throw Error('Wrong receipt');
     readRequest = { request_id: body.request_id, receiptId: receipt.id, status: 'queued', error: null, dispatched: false };
+    if (state.loseStart) throw Error('Synthetic read response lost');
     return response({ request: readRequest });
   }
   if (body.action === 'receipt_read_status') {
@@ -56,4 +62,4 @@ window.fetch = async (input, init) => {
   throw Error('Unexpected synthetic action: ' + body.action);
 };
 await restoreSession();
-createRoot(document.getElementById('root')!).render(<div className="cc-app"><ReceiptWorkspace/></div>);
+createRoot(document.getElementById('root')!).render(<div className="cc-app"><ReceiptWorkspace/>{aiSharing && <AccountAiReview guard={aiSharing}/>}</div>);
