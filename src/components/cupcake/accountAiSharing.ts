@@ -92,6 +92,9 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
   const listeners = new Set<Listener>();
   let owner: string | undefined;
   let prompt: AiScope | null = null;
+  // Only the currently displayed receipt may continue directly from its
+  // own affirmative disclosure. Settings grants never start a read.
+  let receiptRead: (() => void) | undefined;
   let revision = 0;
   function publish() { revision++; listeners.forEach(listener => listener()); }
   function remove(scope: AiScope) {
@@ -130,12 +133,26 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
       publish();
     }
   }
-  function review(scope:AiScope) {
+  function review(scope:AiScope, read?: () => void) {
     const requested = scope === 'camera' && !allowedVoice() ? 'voice' : scope;
     if (owner && !prompt && !withdrawals.has(scope) && !withdrawals.has(requested) && document.visibilityState === 'visible') {
+      receiptRead = requested === 'receipts' ? read : undefined;
       prompt = requested;
       publish();
     }
+  }
+  function dismiss() {
+    // A late acknowledgement must not override "Keep off", even if the user
+    // has already reopened the same prompt.
+    if (prompt) pending.delete(prompt);
+    receiptRead = undefined;
+    prompt = null; publish();
+  }
+  function granted(scope: AiScope) {
+    const read = receiptRead;
+    prompt = null;
+    receiptRead = undefined;
+    if (scope === 'receipts' && allowed(scope) && document.visibilityState === 'visible') read?.();
   }
   return {
     subscribe(listener:Listener) { listeners.add(listener); return () => {listeners.delete(listener);}; },
@@ -155,17 +172,16 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
     prompt: () => prompt,
     pending: (scope:AiScope) => pending.has(scope),
     withdrawalFailed: (scope:AiScope) => withdrawals.has(scope) && !pending.has(scope),
-    allowed, review,
-    dismiss() {
-      // A late acknowledgement must not override "Keep off", even if the user
-      // has already reopened the same prompt.
-      if (prompt) pending.delete(prompt);
-      prompt = null; publish();
+    allowed, dismiss, review: (scope: AiScope) => review(scope),
+    reviewingReceipt: () => !!receiptRead,
+    reviewReceipt(read: () => void) {
+      review('receipts', read);
+      return () => { if (receiptRead === read) dismiss(); };
     },
     reset(account?:string) {
       if (mode==='tab' && owner && owner!==account && grants.get('voice')?.remembered) forgetTalk(owner);
       for (const scope of scopes) remove(scope);
-      owner = account; prompt = null; pending.clear(); withdrawals.clear();
+      owner = account; prompt = null; receiptRead = undefined; pending.clear(); withdrawals.clear();
       publish();
     },
     check(scope:AiScope) {
@@ -202,7 +218,7 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
             if (savedTalk(account) !== expires) { forgetTalk(account); throw Error(AI_BLOCKED); }
           }
           allowLocal(scope, id, expires, remember);
-          prompt=null;
+          granted(scope);
         } else {
           remove(scope);
           if (scope === 'voice') {
@@ -239,7 +255,7 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
           remove(scope);
           const timer = window.setTimeout(() => { remove(scope); if (scope==='voice') remove('camera'); publish(); },expires-Date.now());
           grants.set(scope,{token:value.grant_token,expires,timer});
-          prompt = null;
+          granted(scope);
         } else withdrawals.delete(scope);
       } finally {
         if (pending.get(scope) === id) {pending.delete(scope);publish();}

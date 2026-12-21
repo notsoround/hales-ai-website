@@ -44,6 +44,19 @@ try {
   await page.getByRole('button', { name: 'Read receipt photo', exact: true }).click();
   await page.getByText('Receipt saved. Waiting to read the photo…').waitFor();
   assert.equal(await page.evaluate(() => window.readerFixture.starts), 1, 'previously saved unread photo can be read explicitly');
+  // The former client could save a random request ID before permission
+  // was granted. Check server status first, then reuse that ID on request.
+  const legacy = '55555555-aaaa-4333-8444-bbbbbbbbbbbb';
+  await page.evaluate(id => {
+    const key = Object.keys(localStorage).find(k => k.includes('receipt-read:'));
+    localStorage.setItem(key, id);
+  }, legacy);
+  await page.reload();
+  await page.getByText('Your photo is saved. No reading request was found.').waitFor();
+  assert.deepEqual(await page.evaluate(() => [window.readerFixture.checks, window.readerFixture.starts]), [1, 0]);
+  await page.getByRole('button', { name: 'Start reading' }).click();
+  await page.getByText('Receipt saved. Waiting to read the photo…').waitFor();
+  assert.equal(await page.evaluate(() => window.readerFixture.requestId), legacy);
   assert.deepEqual(outside, []); assert.deepEqual(errors, []);
   console.log('PASS: automatic owned read, uncertain status fence, explicit status check and single completion; synthetic only');
   await context.close();

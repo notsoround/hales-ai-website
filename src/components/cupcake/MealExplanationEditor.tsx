@@ -191,7 +191,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onBusy}
   return <section className="cc-meal-explanation" aria-label="What you actually ate">
     {!onBack && open && <div className="cc-meal-explanation-heading"><PencilLine size={18} aria-hidden="true"/><h4>What I actually ate</h4></div>}
     {!open ? <>
-      {capability.note?<><p className="cc-meal-explanation-note">{capability.note}</p><p className="cc-muted cc-small">{capability.summary}</p></>:null}
+      {capability.note && capability.note !== capability.summary && <p className="cc-meal-explanation-note">{capability.note}</p>}
       <div className="cc-meal-explanation-actions"><button type="button" className="cc-secondary" disabled={locked||busy} onClick={()=>{setSaved(false);setOpen(true);}}>{capability.note?'Update meal note':'Add a meal note'}</button>
       {capability.adjusted&&<button type="button" className="cc-text-button" disabled={busy||locked} onClick={()=>void save(true)}>Restore original plate</button>}</div>
       {saved&&<p role="status" className="cc-meal-explanation-saved"><Check size={16} aria-hidden="true"/>Meal updated. Food and Today use these totals.</p>}

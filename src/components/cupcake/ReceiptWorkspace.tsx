@@ -238,7 +238,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
   }, []);
   useEffect(() => { if (active && ACCOUNT_SESSIONS && route.bank && !route.transaction) void refreshBank(); }, [active, route.bank, route.transaction, refreshBank]);
   useEffect(() => {
-    if (!active) return;
+    if (!active) { setAutoReadId(''); return; }
     void refresh().catch(e => setError((e as Error).message));
     const restore = () => {
       const saved = history.state?.ccReceiptFocus;
@@ -317,14 +317,12 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
       setManual(true);
     } else void findMatches(receipt, transactionId);
   };
-  const photoSaved = async (receiptId: string) => {
-    const version = ++selectionVersion.current;
+  const photoSaved = async (receiptId: string, receipt: Receipt) => {
+    if (!active || route.receipt || route.transaction) return;
+    openReceipt(receipt);
+    setAutoReadId(receipt.status === 'saved_unread' ? receiptId : '');
+    const version = selectionVersion.current;
     try {
-      const data = await libraryRequest<{ receipt: Receipt }>({ action: 'receipt_get', receiptId });
-      if (selectionVersion.current !== version) return;
-      loadedReceiptId.current = receiptId; setReceiptLoading(false);
-      setSelected(data.receipt); setAutoReadId(receiptId); setOriginal(''); resetMatches(); setStatus(''); setError('');
-      navigate({ receipt: receiptId });
       await refresh();
     } catch (cause) {
       if (selectionVersion.current === version) setError((cause as Error).message);
@@ -561,7 +559,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
         <button type="button" aria-pressed={!!bankView} onClick={() => navigate({ bank: true })}>Bank purchases</button>
       </div>}
       {!bankView && <div className="cc-card cc-import-card cc-receipt-import">
-        {ACCOUNT_SESSIONS ? <AccountReceiptPhoto onSaved={receiptId => void photoSaved(receiptId)} compact={receipts.length > 0}
+        {ACCOUNT_SESSIONS ? <AccountReceiptPhoto onSaved={photoSaved} compact={receipts.length > 0}
           focusUpload={active && (!!route.uploads || uploadExpanded)} onExpand={toggleUpload} /> : <>
         <div><strong>Add a receipt</strong><p className="cc-muted">Include the entered tip and final total in the photo.</p></div>
         <div className="cc-action-row"><label className="cc-primary cc-file">Choose image<input disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label><label className="cc-secondary cc-file">Take photo<input disabled={busy} type="file" accept="image/*" capture="environment" onChange={e => { void choose(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
@@ -629,7 +627,7 @@ export default function ReceiptWorkspace({ active = true, onWork }: Props) {
         {step !== 'receipt' && <button type="button" className="cc-receipt-x" aria-label="Close receipt" title="Close receipt" onClick={goBack}><X size={18} aria-hidden="true" /></button>}
       </div>
       <div className="cc-receipt-heading"><div><span className="cc-kind">Saved receipt · {!selected.reviewArchivedAt && searched && !reconciling && !candidates.length && !isMatched(selected) && !selectedIsCash ? 'No bank match yet' : receiptState(selected, isMatched(selected), selectedIsCash)}</span><h3 ref={merchantHeading} tabIndex={-1}>{selected.merchant || 'Merchant not read'}</h3><p className="cc-muted cc-receipt-fact"><FactText fact={whileChecking(dateFact)} /></p></div><div className="cc-receipt-total"><small>Expected charge</small><strong>{amountFact.text}</strong>{whileChecking(amountFact).tag && <span className="cc-receipt-tag">{amountFact.tag}</span>}</div></div>
-      {ACCOUNT_SESSIONS && ['saved_unread', 'extracting', 'extraction_failed'].includes(selected.status) ? <AccountReceiptReader key={selected.id} receiptId={selected.id} autoStart={autoReadId === selected.id} canStart={selected.status !== 'extracting'} onFinished={() => void readingFinished(selected.id)}/> : selected.status === 'extraction_failed' ? <><p className="cc-notice">The photo is saved. Reading it needs another try.</p><button className="cc-primary" disabled={busy} onClick={() => void retry()}>Retry saved receipt</button></> : selected.matchedTransactionId ? <div className="cc-receipt-confirmed"><strong>{selected.matchMethod === 'automatic' ? 'Automatically matched to a bank purchase.' : selected.matchMethod === 'confirmed' ? 'Matched to the transaction you confirmed.' : 'Matched to a bank purchase.'}</strong>
+      {ACCOUNT_SESSIONS && ['saved_unread', 'extracting', 'extraction_failed'].includes(selected.status) ? active && route.receipt === selected.id && <AccountReceiptReader key={selected.id} receiptId={selected.id} autoStart={autoReadId === selected.id} canStart={selected.status !== 'extracting'} onFinished={() => void readingFinished(selected.id)}/> : selected.status === 'extraction_failed' ? <><p className="cc-notice">The photo is saved. Reading it needs another try.</p><button className="cc-primary" disabled={busy} onClick={() => void retry()}>Retry saved receipt</button></> : selected.matchedTransactionId ? <div className="cc-receipt-confirmed"><strong>{selected.matchMethod === 'automatic' ? 'Automatically matched to a bank purchase.' : selected.matchMethod === 'confirmed' ? 'Matched to the transaction you confirmed.' : 'Matched to a bank purchase.'}</strong>
         {bank && <p className="cc-receipt-bank-line">Bank purchase: {bank.merchant || 'Merchant unavailable'} · {bank.authorizedDate && bank.authorizedDate !== bank.date && <>Bought {dateText(bank.authorizedDate)} · </>}{bank.pending ? 'Pending' : 'Posted'} {dateText(bank.date)} · <span className="cc-receipt-nowrap">{purchaseMoney(bank.amount, bank.currency)}</span> · <span className="cc-receipt-nowrap">Ref {bank.transactionId.slice(-8)}</span></p>}
         {ACCOUNT_SESSIONS && <a className="cc-secondary" href={receiptWorkspaceUrl({transaction:selected.matchedTransactionId})} onClick={e => purchaseLinkClick(e, () => navigate({ transaction: selected.matchedTransactionId! }))}>Open matched bank purchase</a>}<details className="cc-receipt-evidence cc-receipt-source"><summary>Bank reference</summary><code>{selected.matchedTransactionId}</code></details>
         {ACCOUNT_SESSIONS && (unlinkPrompt ? <div className="cc-receipt-unlink" role="group" aria-label="Unlink this bank purchase?">

@@ -168,6 +168,8 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       {ACCOUNT_SESSIONS && originalPhoto}
       <h3 ref={mealHeading} tabIndex={-1}>{shortMealTitle(currentMeal.description || 'Food photo')}</h3>{currentMeal.description && shortMealTitle(currentMeal.description) !== currentMeal.description && <details className="cc-meal-description"><summary>Full meal description</summary><p>{currentMeal.description}</p></details>}
       <p><strong>{currentMeal.mealKind === 'snack' && 'Snack · '}{currentMeal.consumedAt ? `Eaten ${mealTimeLabel(currentMeal.consumedAt)}` : historical?.date ? `Eaten ${dayLabel(historical.date)} · time not recorded` : 'Eaten time not recorded'}</strong><br/><small className="cc-muted">America/Chicago · {logged ? 'In your food log' : 'Not in calorie totals yet'}</small></p>
+      {ACCOUNT_SESSIONS && logged && currentMeal.adjustment?.summary &&
+        <p className="cc-meal-explanation-note" role="note"><strong>Meal update</strong><br/>{currentMeal.adjustment.summary}</p>}
       {courses && <MealCourseBreakdown key={currentMeal.id} group={courses} currentId={currentMeal.id}
         locked={portionBusy || explanationOpen} onSelect={onSelect}/>}
       {ACCOUNT_SESSIONS && manual && logged && <QuickWorkoutRecovery key={currentMeal.id} meal={currentMeal}/>}

@@ -69,6 +69,19 @@ try {
   await page.reload();
   await button('Update meal note').waitFor();
   await page.getByText('480 kcal', {exact:true}).waitFor();
+  const summary = page.getByText('Two roasted corn tacos.');
+  await summary.waitFor();
+  assert.equal(await summary.count(), 1);
+  await page.evaluate(() => {
+    const key = 'fictional-repeat-order-record';
+    const stored = JSON.parse(sessionStorage.getItem(key));
+    Object.assign(stored.adjustment, { editable:false, note:'' });
+    sessionStorage.setItem(key, JSON.stringify(stored));
+  });
+  await page.reload();
+  await summary.waitFor();
+  assert.equal(await button('Update meal note').count(), 0);
+  assert.deepEqual(await writes(), [], 'a read-only update needs no follow-up write');
   assert.deepEqual(errors, []);
   console.log('PASS simulated receipt selection, private draft, explicit preview, same-meal save and reload.');
 

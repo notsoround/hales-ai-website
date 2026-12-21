@@ -15,6 +15,7 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
   const [error,setError] = useState('');
   const [remember,setRemember] = useState(false);
   const voice = scope === 'voice';
+  const readReceipt = scope === 'receipts' && guard.reviewingReceipt();
   const offerRemember = voice && guard.canRememberTalk;
   const pending = guard.pending(scope);
   useLayoutEffect(() => {
@@ -67,13 +68,14 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
           <p>{details.details}</p>
           <p>Sharing lasts up to {guard.hours} hours. Reloading ends it{offerRemember?' unless you choose Remember':''}. Sign out or use <strong>Settings → AI sharing</strong> to turn it off sooner.</p>
           {voice ? <p>Allowing sharing won’t start a call. Your microphone and camera each need separate permission. You can always type instead.</p>
+            : readReceipt ? <p>Allow sharing for this tab to read the selected receipt now. If you keep it off, your photo stays saved and you can read it later.</p>
             : <p>You can still type notes, review your history and log manually. Allowing sharing won’t resend anything. Repeat your action when ready.</p>}
         </div>
         <PilotPrivacy/>
       </div>
       <div className="cc-ai-actions">
         <button type="button" onClick={()=>guard.dismiss()}>Keep off</button>
-        <button type="button" disabled={pending} onClick={()=>void allow()}>{pending?'Checking…':remember?'Allow for 4 hours':'Allow for this tab'}</button>
+        <button type="button" disabled={pending} onClick={()=>void allow()}>{pending?'Checking…':readReceipt?'Allow and read':remember?'Allow for 4 hours':'Allow for this tab'}</button>
       </div>
     </dialog>, document.body);
 }

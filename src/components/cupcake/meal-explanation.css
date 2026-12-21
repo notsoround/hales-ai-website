@@ -9,7 +9,7 @@
 .cc-app[data-entry=account] .cc-meal-explanation textarea:disabled{opacity:.75}
 .cc-app[data-entry=account] .cc-meal-explanation-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cc-app[data-entry=account] .cc-meal-explanation-actions button{min-height:44px;max-width:100%;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-size:.9rem}
-.cc-app[data-entry=account] .cc-meal-explanation-note{white-space:pre-wrap;border-left:2px solid var(--cc-pink);padding-left:12px}
+.cc-app[data-entry=account] .cc-meal-explanation-note{white-space:pre-wrap;overflow-wrap:anywhere;border-left:2px solid var(--cc-pink);padding-left:12px}
 .cc-app[data-entry=account] .cc-meal-explanation-preview{display:grid;gap:16px;border-top:1px solid var(--nx-hair);padding-top:18px;min-width:0}
 .cc-app[data-entry=account] .cc-meal-explanation table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
 .cc-app[data-entry=account] .cc-meal-explanation caption{text-align:left;color:var(--cc-text-2);font-size:.8rem;line-height:1.5;padding-bottom:8px}
