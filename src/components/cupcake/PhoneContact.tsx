@@ -37,8 +37,11 @@ export function PhoneContactSettings({generation,closeRequest}:{generation:numbe
   </SettingsGroup>;
 }
 
+const invalidUS = 'Use your invited 10-digit US mobile number.';
 const invalid = 'Include + and your country code, followed by your number. Use 8 to 15 digits in all.';
-export function PhoneContact({generation}:{generation:number}) {
+export function PhoneContact({generation, welcomeOnly=false, onQueued, onVerifying}:{
+  generation:number; welcomeOnly?:boolean; onQueued?:(value:boolean)=>void; onVerifying?:(value:boolean)=>void;
+}) {
   const [contact, setContact] = useState<Contact|null>(null);
   const [phone, setPhone] = useState('');
   const [edit, setEdit] = useState(false);
@@ -55,7 +58,8 @@ export function PhoneContact({generation}:{generation:number}) {
   const welcomeRequested = useCallback((revision:number) => {
     setNotice('');
     setWelcomeRevision(revision);
-  }, []);
+    onQueued?.(true);
+  }, [onQueued]);
   const reset = useCallback(() => {
     setPhone(''); setEdit(false); setConsent(false); setRemoving(false);
   }, []);
@@ -107,13 +111,14 @@ export function PhoneContact({generation}:{generation:number}) {
           || request.action === 'phone_call_consent' && next.approved !== request.approved) throw Error();
       setContact(next);
       setWelcomeRevision(null);
+      onQueued?.(false);
       reset();
       setNotice(request.action === 'phone_contact_save' ? 'Number saved.' :
         request.action === 'phone_contact_remove' ? 'Number removed. Phone calls are off.' :
         request.approved ? 'Permission saved.' : 'Permission revoked. Phone verification cleared.');
     } catch (reason) {
       const code = reason instanceof AccountRequestError ? reason.code : '';
-      if (code === 'phone_contact_invalid') setError(invalid);
+      if (code === 'phone_contact_invalid') setError(welcomeOnly ? invalidUS : invalid);
       else {
         reset(); setContact(null);
         setError(code === 'phone_contact_changed' ? 'Your phone settings changed elsewhere. Reload before making another change.'
@@ -126,7 +131,9 @@ export function PhoneContact({generation}:{generation:number}) {
 
   function save(event: FormEvent) {
     event.preventDefault();
-    const number = phone.replace(/[ ()\-.]/g, '');
+    const digits = phone.replace(/[ ()\-.]/g, '');
+    const number = welcomeOnly && /^(?:1)?[0-9]{10}$/.test(digits) ? '+1'+digits.slice(-10) : digits;
+    if (welcomeOnly && !/^\+1[2-9][0-9]{9}$/.test(number)) { setError(invalidUS); return; }
     if (!/^\+[1-9][0-9]{7,14}$/.test(number)) { setError(invalid); return; }
     void change({action:'phone_contact_save',phone:number});
   }
@@ -134,8 +141,9 @@ export function PhoneContact({generation}:{generation:number}) {
   const queued = contact?.approved && welcomeRevision === contact.revision;
   const session = sessionSnapshot();
   return <section className="cc-phone" aria-label="Optional phone check-ins">
+    {welcomeOnly ? <p>Use your invited US mobile number. You choose when to request a text and a call.</p> : <>
     <p>You can use Talk in the app without a phone number. To save updates after a Talk, open Voice history, choose the conversation and select Find updates to review.</p>
-    <p>Phone check-ins are optional. Saving your number and approving check-ins won’t start a call or send a text.</p>
+    <p>Phone check-ins are optional. Saving your number and approving check-ins won’t start a call or send a text.</p></>}
     {contact ? <>
       {hasNumber && <div className="cc-phone-number">
         <strong aria-label={'Phone ending in '+contact.maskedPhone!.slice(-4)}>{contact.maskedPhone}</strong>
@@ -145,9 +153,9 @@ export function PhoneContact({generation}:{generation:number}) {
         <label>Mobile number
           <input type="tel" inputMode="tel" autoComplete="tel" maxLength={32} placeholder="+1 202 555 0123"
             value={phone} onChange={e=>{setPhone(e.target.value);setError('');setNotice('');}}
-            aria-describedby={hint} aria-invalid={error===invalid} disabled={writing} required/>
+            aria-describedby={hint} aria-invalid={error===invalid || error===invalidUS} disabled={writing} required/>
         </label>
-        <p id={hint}>{edit ? 'A different number clears your permission and verification.' : 'Include + and your country code. Saving won’t trigger a call or text.'}</p>
+        <p id={hint}>{edit ? 'A different number clears your permission and verification.' : welcomeOnly ? 'Enter your 10-digit US number. Saving alone won’t send anything.' : 'Include + and your country code. Saving won’t trigger a call or text.'}</p>
         <button className={phone.trim() ? "cc-primary" : "cc-secondary"} type="submit" disabled={writing || !phone.trim()}>{edit?'Save new number':'Save number'}</button>
         {edit && <button type="button" disabled={writing} onClick={()=>{reset();setError('');}}>Cancel change</button>}
       </form>}
@@ -158,6 +166,7 @@ export function PhoneContact({generation}:{generation:number}) {
             <span>{contact.verifiedAt ? 'Your number has been verified.' : 'We need to verify your number before a call.'}</span>
           </div>}
         </div>
+        {welcomeOnly && contact.eligible && !queued && <p role="status">This number is already verified. There’s no new welcome to request. You can use Talk in the app anytime.</p>}
         {contact.approved ? <>
           {queued && <div className="cc-phone-status">
             <p role="status">Your welcome call request is queued. Stay signed in and keep your phone nearby. If the call doesn’t arrive, check with your pilot coordinator.</p>
@@ -167,7 +176,8 @@ export function PhoneContact({generation}:{generation:number}) {
             <PhoneProof key={generation+':'+contact.revision} generation={generation} revision={contact.revision}
               maskedPhone={contact.maskedPhone!} reload={reload}
               onWelcomeRequested={welcomeRequested}
-              coordinatorDetails={<details>
+              welcomeOnly={welcomeOnly} onVerifying={onVerifying}
+              coordinatorDetails={welcomeOnly ? null : <details>
                 <summary>Private verification details</summary>
                 <p>Share these only with your pilot coordinator during a direct ownership check.</p>
                 <p>Account ID <code>{session.identity.account_id}</code></p>

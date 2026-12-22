@@ -1,0 +1,47 @@
+.cc-meet-card {
+  box-sizing:border-box; display:grid; gap:7px; width:100%; max-width:410px; min-width:0;
+  margin:14px auto; padding:16px; text-align:left; overflow-wrap:anywhere;
+  border:1px solid #9ad8ca; border-radius:20px; color:#103431;
+  background:linear-gradient(115deg,#ebfbf4,#ddf6f5); font:400 15px/1.4 Inter,system-ui,sans-serif;
+}
+.cc-meet-intro {display:flex;gap:12px;align-items:center}
+.cc-meet-card .cc-meet-intro img {width:62px;height:62px;flex:none;border-radius:50%;object-fit:cover;object-position:top;background:#fff;border:2px solid white}
+.cc-meet-card .cc-meet-intro strong {display:block;font:650 21px/1.2 Outfit,system-ui,sans-serif;margin-bottom:4px}
+.cc-meet-card .cc-meet-intro span {font:400 14px/1.4 Inter,system-ui,sans-serif;color:#204742}
+.gs .cc-meet-card + .gs-hero {display:none}
+@media (max-height:700px) {
+  .gs-frame:has(.cc-meet-card) .gs-burst {width:76px;height:76px;margin:10px auto 18px}
+  .gs-frame .cc-meet-card {margin:10px auto;padding:12px}
+}
+.cc-meet-card > small {color:#3b615f;font:500 12px/1.4 Inter,system-ui,sans-serif;text-align:center}
+.cc-meet-card > button,.cc-meet button.cc-primary,.cc-meet button.cc-secondary {
+  display:flex; justify-content:center; align-items:center; gap:9px; border:0; width:100%; box-sizing:border-box;
+  background:#00695e; color:white; border-radius:14px; min-height:48px; padding:12px;
+  font:600 16px/1.35 Inter,system-ui,sans-serif; cursor:pointer; touch-action:manipulation;
+}
+.cc-meet-card > button {margin-top:5px}
+.cc-meet-card > button:focus-visible,.cc-meet :focus-visible {outline:3px solid #7664cb;outline-offset:2px}
+dialog.cc-meet {
+  --nx-accent:#00766a; --nx-hair:#c9dbd7; --nx-ink:#112927; --nx-ink-2:#455d5c;
+  position:fixed; inset:var(--popup-top,0px) 0 auto; top:calc(var(--popup-top,0px) + var(--popup-height,100dvh) / 2);
+  transform:translateY(-50%); margin:0 auto; padding:0; border:0; border-radius:24px;
+  width:calc(100% - 20px); max-width:440px; max-height:calc(var(--popup-height,100dvh) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overscroll-behavior:contain; overflow:auto; text-align:left; background:white; color:var(--nx-ink); color-scheme:light;
+  box-shadow:0 22px 70px #04181d36; font:400 15px/1.45 Inter,system-ui,sans-serif;
+}
+dialog.cc-meet[open] {display:flex;flex-direction:column}
+.cc-meet::backdrop {background:#0b1d2db8}
+.cc-meet * {box-sizing:border-box}
+.cc-meet-heading {position:sticky;top:0;background:#fff;z-index:1;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 18px;border-bottom:1px solid var(--nx-hair)}
+.cc-meet-heading h2 {font:650 21px/1.25 Outfit,system-ui,sans-serif;margin:0}
+.cc-meet-heading button {min-height:44px;border:0;background:none;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;color:var(--nx-accent);padding:4px;white-space:nowrap}
+.cc-meet-body {flex:none;padding:14px 18px 18px}
+.cc-meet-details {display:grid;gap:12px;margin:0}
+.cc-meet-details p {margin:0}
+.cc-meet-details small {display:block;font-size:14px;color:var(--nx-ink-2)}
+.cc-meet-details input[type=text] {width:100%;padding:12px;font-size:18px;border-radius:12px;border:1px solid #799f98;margin-top:6px}
+.cc-meet-switch {display:flex;gap:10px;cursor:pointer}
+.cc-meet-switch input {flex:none;width:21px;height:21px;margin:0;accent-color:var(--nx-accent)}
+.cc-meet button.cc-secondary {background:#e2f3ef;color:#16443c}
+.cc-meet button:disabled {opacity:.55;cursor:default}
+.cc-meet input {scroll-margin-top:76px}

@@ -17,11 +17,13 @@ type Props = {
   reload: () => void;
   onWelcomeRequested: (revision:number) => void;
   coordinatorDetails: ReactNode;
+  welcomeOnly?: boolean;
+  onVerifying?: (value:boolean) => void;
 };
 
 // Mounted only with active call consent. The server also checks membership, adult
 // eligibility, the exact approved contact revision, destination and SMS allowance.
-export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcomeRequested, coordinatorDetails }: Props) {
+export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcomeRequested, coordinatorDetails, welcomeOnly=false, onVerifying }: Props) {
   const [step, setStep] = useState<Step>('hidden');
   const [welcome, setWelcome] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -33,6 +35,11 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
   const attempts = useRef(0);
 
   useEffect(() => {
+    onVerifying?.(step === 'sending' || step === 'code' || step === 'checking');
+    return () => onVerifying?.(false);
+  }, [step, onVerifying]);
+
+  useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     async function discover() {
@@ -40,9 +47,11 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
         assertGeneration(generation);
         const result = await accountData<Proof<Availability>>({ action:'phone_proof_status' }, signal);
         assertGeneration(generation);
-        if (signal.aborted || result.ok !== true) return;
+        if (signal.aborted) return;
+        if (result.ok !== true) { setStep('waiting'); return; }
         const proof = result.phoneProof;
         if (proof?.available === true && proof.state === undefined
+            && (!welcomeOnly || proof.welcome === true)
             && (proof.welcome === undefined || typeof proof.welcome === 'boolean')) {
           setWelcome(proof.welcome === true);
           setStep('offer');
@@ -50,14 +59,14 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
           // Refresh can land after the check committed and before the worker
           // updates this revision. Restore the receipt without another send.
           onWelcomeRequested(revision);
-        } else if (proof?.available === false && proof.state === 'operator_confirmation_required' && validDeadline(proof.expiresAt)) {
+        } else if (!welcomeOnly && proof?.available === false && proof.state === 'operator_confirmation_required' && validDeadline(proof.expiresAt)) {
           setExpiresAt(proof.expiresAt); setStep('pending');
         } else setStep('waiting');
       } catch { if (!signal.aborted) setStep('waiting'); }
     }
     void discover();
     return () => { controller.abort(); request.current?.abort(); };
-  }, [generation, revision, onWelcomeRequested]);
+  }, [generation, revision, onWelcomeRequested, welcomeOnly]);
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -129,7 +138,7 @@ export function PhoneProof({ generation, revision, maskedPhone, reload, onWelcom
   if (step === 'skipped') return welcome ? null : <>{coordinatorDetails}</>;
   if (step === 'waiting') return <>
     <div className="cc-phone-status">
-      <p>Text verification isn’t available yet. If you skipped guided setup, finish it in Personal setup. Stay signed in and refresh here to check again.</p>
+      {welcomeOnly ? <p>Text verification isn’t available for this welcome right now. Check that you’re using the invited number, or use Talk in the app.</p> : <p>Text verification isn’t available yet. If you skipped guided setup, finish it in Personal setup. Stay signed in and refresh here to check again.</p>}
       <button type="button" onClick={reload}>Refresh phone status</button>
     </div>
     {coordinatorDetails}

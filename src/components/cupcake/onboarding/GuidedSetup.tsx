@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, LockKeyhole, X } from 'lucide-react';
 import { AccountRequestError, assertGeneration } from '../accountSession';
 import { saveVerifiedIntake, type Intake } from '../useAccountIntake';
+import { MeetCupcake } from '../MeetCupcake';
 import { CalendarLink, Celebration, MealScan, Spot } from './Scenes';
 import { Membership } from './Membership';
 import { useSetupSound } from './Sound';
@@ -257,6 +258,9 @@ export default function GuidedSetup({profile=blank, generation, membership=false
               g.avatar==='roxy' ? 'Look at you making plans. Now let’s give tomorrow something to brag about.' :
               g.avatar==='knox' ? 'Voilà. The plan is yours. Before life gets loud, take that first step.' : actions[first][0]+' whenever you’re ready.'}</p>
             {!preview && g.reminder && <CalendarLink reminder={g.reminder}/>}
+            {!preview && saved.current?.status==='complete' && saved.current.answers.guided?.avatar==='roxy' &&
+              <MeetCupcake generation={generation} profile={saved.current}
+                onSaved={receipt=>{saved.current=receipt;set(receipt.answers);}}/>}
             <img className="gs-hero" alt="" src={picture(g.avatar||'jade',engagementMode(g))}/>
           </> : <>
             <div className="gs-head">
