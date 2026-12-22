@@ -4,6 +4,7 @@ import { AccountRequestError, assertGeneration } from './accountSession';
 import { saveVerifiedIntake, type Intake } from './useAccountIntake';
 import { createFirstNote, saveFirstNote } from './firstNote';
 import { FirstVisitIPhone } from './AccountInstallInstructions';
+import { MeetCupcake } from './MeetCupcake';
 import { detectPlatform } from './accountDeviceChoice';
 import { useSetupSound } from './onboarding/Sound';
 import GuidedSetup from './onboarding/GuidedSetup';
@@ -81,6 +82,13 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
     profile ? (active?.prompt || 'What’s one thing worth remembering about today?') :
     avatar==='roxy' && mode==='coach' ? 'I’m in your corner. Your excuses can find their own. Pick one thing we can do today.' :
     coachOpening(guide, guided);
+
+  function updateCoach(saved:Intake) {
+    const id = saved.answers.guided?.avatar;
+    setAvatar(featured(id) ? id : preset==='cupcake' ? 'roxy' : 'knox');
+    setMode(engagementMode(saved.answers.guided));
+    setProfile(saved);
+  }
 
   useEffect(() => () => inFlight.current?.abort(), []);
   useLayoutEffect(() => {
@@ -222,19 +230,22 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
           <p className="fv-caption">Find it again in Today → Diary. Tomorrow, try Note on the Cupcake widget.</p>
           <button type="button" className="cc-primary" onClick={onDone}>Open Today <ArrowRight size={19} aria-hidden/></button>
           <button type="button" className="fv-skip" onClick={()=>setExpand(true)}>Personalize my full plan</button>
-          <div className="fv-extras cc-phone">
-            <FirstVisitIPhone/>
-            {detectPlatform()==='android' && <details className="cc-iphone-first">
-              <summary><HeartPulse size={18} aria-hidden/><span>Health Connect<small>Optional Android connection</small></span><ChevronDown size={20} aria-hidden/></summary>
-              <div>In Cupcake by Hales, open Sign in &amp; Health Connect. Check your account and preview steps, sleep, heart rate or weight. You choose what to upload.</div>
-            </details>}
-            <details className="cc-iphone-first">
-              <summary><PhoneCall size={18} aria-hidden/><span>Phone check-ins<small>Optional · Calls off</small></span><ChevronDown size={20} aria-hidden/></summary>
-              <div>Talk works in the app without a phone number. Go to Settings → Phone check-ins to add a number. Calls require separate permission and verification. If a welcome call is available, you choose when to request it.</div>
-            </details>
-          </div>
         </>}
       </div>
+      {/* Keep phone verification mounted while the separate first note is saved. */}
+      {profile?.status==='complete' && profile.answers.guided?.avatar==='roxy' &&
+        <MeetCupcake generation={generation} profile={profile} onSaved={updateCoach}/>}
+      {confirmed && <div className="fv-extras cc-phone">
+        <FirstVisitIPhone/>
+        {detectPlatform()==='android' && <details className="cc-iphone-first">
+          <summary><HeartPulse size={18} aria-hidden/><span>Health Connect<small>Optional Android connection</small></span><ChevronDown size={20} aria-hidden/></summary>
+          <div>In Cupcake by Hales, open Sign in &amp; Health Connect. Check your account and preview steps, sleep, heart rate or weight. You choose what to upload.</div>
+        </details>}
+        <details className="cc-iphone-first">
+          <summary><PhoneCall size={18} aria-hidden/><span>Phone check-ins<small>Optional · Manage in Settings</small></span><ChevronDown size={20} aria-hidden/></summary>
+          <div>Talk works in the app without a phone number. Go to Settings → Phone check-ins to manage your number. Calls require separate permission and verification. If a welcome call is available, you choose when to request it.</div>
+        </details>
+      </div>}
     </section>
     {interview&&<InterviewSetup generation={generation}
       profile={{...blank,answers:{...blank.answers,goal:goal.trim()||null,coachingStyle:guide[3],guided:{avatar}}}}
@@ -250,11 +261,7 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
     {choosingTone && profile && <GuidedSetup profile={profile} generation={generation} coachOnly startWithTone
       onDone={(_,saved)=>{
         setChoosingTone(false);
-        if(!saved)return;
-        const id=saved.answers.guided?.avatar;
-        setAvatar(featured(id)?id:preset==='cupcake'?'roxy':'knox');
-        setMode(engagementMode(saved.answers.guided));
-        setProfile(saved);
+        if(saved)updateCoach(saved);
       }}/>}
   </main>;
 }

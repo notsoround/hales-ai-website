@@ -10,6 +10,7 @@ import { feedRequest, feedCoverage, phoneOutcomesAvailable } from '../../../../c
 import { personalAssistantName, useAssistantDocumentBrand } from '../../../../components/cupcake/assistantBrand';
 import { AccountControls, AccountSessionGate } from '../../../../components/cupcake/AccountSessionGate';
 import { PhoneContactSettings } from '../../../../components/cupcake/PhoneContact';
+import { MeetCupcake } from '../../../../components/cupcake/MeetCupcake';
 import CupcakeSettings, { SettingsGroup } from '../../../../components/cupcake/CupcakeSettings';
 import { AccountSelfExport } from '../../../../components/cupcake/AccountSelfExport';
 import { AccountClosureControls } from '../../../../components/cupcake/AccountClosureControls';
@@ -305,6 +306,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     return params.get('billing')==='return' ? 'billing' : params.get('setup')==='personal' ? 'personal' : null;
   });
   const [setupOpen, setSetupOpen] = useState(false);
+  const [personalOpen, setPersonalOpen] = useState(false);
   const [interviewMode, setInterviewMode] = useState(false);
   const [reviewInterview, setReviewInterview] = useState<VoiceSession>();
   const [setupNotice, setSetupNotice] = useState('');
@@ -640,11 +642,14 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
     ) : <><AssistantPortrait persona={appearance.persona} name={assistantName} small/><div><strong className="cc-account-identity">{accountIdentity?<AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name||accountIdentity.email}/>:assistantName}</strong><small>Your private companion</small>{!ACCOUNT_SESSIONS&&<span className="cc-version" title="App version">Original · v{CUPCAKE_VERSION}</span>}</div></>}
       {ACCOUNT_SESSIONS && accountIdentity && access === 'ready' && <QuickNoteButton disabled={logDisabled}/>}
       {ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover ownerName={(accountIdentity?.name || accountIdentity?.email || 'there').split(/[\s@]/)[0]} previewSurface={!quickAction && !compactCall && !setupOpen && !callBusy && (tab==='feed' || tab==='snap') ? tab : undefined} recap={{assistantName, snapshot:recap, onCamera:button=>{if(launchCamera)launchCamera(button);else setTab('snap');}, onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu logDisabled={logDisabled} onChat={() => openAssistantMode('text')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
-      {accountIdentity && (intake.profile || intake.loadError) && <SettingsGroup title="Personal setup">
+      {accountIdentity && (intake.profile || intake.loadError) && <SettingsGroup title="Personal setup"
+        closeRequest={sharingCloseReq} onToggle={setPersonalOpen}>
         {intake.profile && <button className="cc-secondary" disabled={mediaBusy} onClick={()=>{setGuided('personal'); setSettingsCloseReq(n=>n+1);}}>Guided setup</button>}
         <button className="cc-secondary" disabled={mediaBusy} onClick={()=>{setGuided('billing'); setSettingsCloseReq(n=>n+1);}}>Account access</button>
         {intake.profile ? <button className="cc-secondary" onClick={() => {setReviewInterview(undefined); setSetupOpen(true); setSettingsCloseReq(n => n + 1);}}>{intake.profile.status === 'complete' ? 'Review my preferences' : intake.profile.status === 'draft' ? 'Continue setup' : 'Personalize Cupcake'}</button> :
           <button className="cc-secondary" onClick={intake.reload}>Retry loading preferences</button>}
+        {ACCOUNT_SESSIONS && personalOpen && !logDisabled && !turnBusy && intake.profile?.status==='complete' &&
+          <MeetCupcake generation={sessionSnapshot().generation} profile={intake.profile} onSaved={intake.setProfile}/>}
       </SettingsGroup>}
       {ACCOUNT_SESSIONS&&accountIdentity&&<PhoneContactSettings generation={sessionSnapshot().generation} closeRequest={sharingCloseReq}/>}
       <SettingsGroup title="Appearance"><AssistantAppearanceSettings {...appearance}/>{ACCOUNT_SESSIONS&&<AccountSchemeSettings choice={schemeChoice} onChange={setSchemeChoice}/>}{!ACCOUNT_SESSIONS&&<AccentHeatToggle heat={accentHeat} onChange={setAccentHeat}/>}</SettingsGroup>
