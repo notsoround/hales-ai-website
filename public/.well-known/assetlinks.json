@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ai.hales.cupcake",
+      "sha256_cert_fingerprints": [
+        "31:22:9E:DB:72:81:FB:00:53:B7:8F:A8:A4:0A:CC:16:1F:8F:DB:BD:22:E7:19:73:9D:36:27:4D:40:D7:23:8C"
+      ]
+    }
+  }
+]

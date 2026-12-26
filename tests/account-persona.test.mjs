@@ -55,7 +55,7 @@ async function value(page,name){await page.waitForFunction(name=>document.queryS
 async function saved(page){await page.getByText('Saved to your account.',{exact:true}).waitFor();}
 async function safe(page){const state=await page.evaluate(()=>({requests:window.accountFixture.requests,blocked:window.accountFixture.blocked,reads:window.accountFixture.legacyReads}));assert.equal(state.reads,0);assert.deepEqual(state.blocked,[]);for(const r of state.requests.filter(r=>r.body.action?.startsWith('persona_'))){assert.equal(r.credentials,'include');assert.match(r.headers['x-cupcake-account-context'],/^acc_synthetic_[ab]$/);assert.equal(r.headers['x-cupcake-key'],undefined);assert.equal(r.body.owner_id,undefined);}}
 try{
-  const context=await browser.newContext({viewport:{width:390,height:844}}),page=await open(context);
+  const context=await browser.newContext({viewport:{width:384,height:752}, userAgent:'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/143.0 Mobile Safari/537.36'}),page=await open(context);
   const hold=defer(A);blockedGet=hold;
   await page.evaluate(()=>localStorage.setItem('cupcake-account-v1:acc_synthetic_a:cupcake-assistant-appearance-v1',JSON.stringify({appearance:'caribbean',persona:'cupcake',name:'Local only A'})));
   await login(page,'a');await settings(page);
@@ -108,6 +108,18 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await safe(page);await safe(other);
   console.log('PASS: delayed old-account saves/hydration cannot update the next account or redirect its writes');
 
+  // The shortcut uses the existing account settings and never navigates to an intent by itself.
+  assert.equal(await other.locator('a[href^="intent:"]').count(),0);
+  await page.getByRole('button',{name:'Close settings'}).click();
+  await page.getByRole('button',{name:'Open menu',exact:true}).press('Enter');
+  const character=page.getByRole('button',{name:'Character & coach',exact:true});
+  await character.press('Enter');
+  await page.locator('#settings-appearance[open]').waitFor();
+  const intent=target=>'intent://device/'+target+'#Intent;scheme=cupcake-app;package=ai.hales.cupcake;end';
+  const androidArtwork=page.getByRole('link',{name:'Use on Android icon & widget'});
+  assert.equal(await page.getByRole('link',{name:'Android app settings'}).getAttribute('href'),intent('settings'));
+  assert.equal(await androidArtwork.getAttribute('referrerpolicy'),'no-referrer');
+  assert.equal(await page.locator('.cc-android-artwork').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   const art=page.getByRole('group',{name:'Cupcake image · This device'});
   assert.equal(await art.getByRole('button',{name:'Portrait'}).locator('img').getAttribute('src'), '/cupcake-setup/cupcake-warmup-v1.webp');
   const checkArt=async photo=>{
@@ -117,6 +129,8 @@ try{
       return !!document.querySelector('.cc-header-home .cc-assistant-photo img') && copies.length>=2 &&
         copies.every(image=>image.getAttribute('src')===src&&image.naturalWidth>0);
     },src);
+    assert.equal(await androidArtwork.getAttribute('href'),intent(photo?'portrait':'mascot'));
+    assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'),photo?src:'/cupcake-mascot-v1-192.png');
     assert.equal(await art.getByRole('button',{name:photo?'Portrait':'Icon'}).getAttribute('aria-pressed'),'true');
   };
   const personaButton=name=>page.locator('.cc-assistant-persona-options button').filter({hasText:name});
@@ -129,6 +143,7 @@ try{
   await settings(page);await value(page,'Unsaved B');await checkArt(true);
   assert.equal(requests.filter(r=>r.body.action==='persona_save').length,beforeArt);
   await personaButton('Matthieu').click();await saved(page);
+  assert.equal(await androidArtwork.getAttribute('href'),intent('matthieu'));
   assert.equal(await art.count(),0);assert.equal(await page.locator('.cc-header-home .cc-assistant-portrait svg').count(),1);
   await personaButton('Cupcake').click();await saved(page);await checkArt(true);
   await logout(page);await login(page,'a');await settings(page);await saved(page);

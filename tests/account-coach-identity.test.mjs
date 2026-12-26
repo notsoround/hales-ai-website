@@ -80,6 +80,18 @@ try {
     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     if (process.env.COACH_SCREENSHOTS) await page.screenshot({path:path.join(process.env.COACH_SCREENSHOTS,engine.name()+'-'+key+'.png')});
   };
+  await page.goto(base+'cupcake/account?tab=feed');
+  await page.getByRole('button',{name:'Open menu',exact:true}).click();
+  await page.getByRole('button',{name:'Character & coach',exact:true}).click();
+  const settings=page.getByRole('dialog',{name:'Settings',exact:true});
+  await settings.getByRole('button',{name:'Change coach · Matthieu',exact:true}).click();
+  await modal.locator('[data-step="guide"]').waitFor();
+  assert.equal(await settings.isVisible(),false);
+  await pick('Close setup');
+  await modal.waitFor({state:'hidden'});
+  assert.equal((await writes()).length,0);
+  assert.equal(new URL(page.url()).searchParams.get('tab'),'feed');
+  console.log('PASS: Today menu opens the coach picker, cancel preserves the current coach without any writes');
   await page.goto(base+'cupcake/account?tab=chat');
   // The default assistant and the saved coach have the same display name.
   await panel.getByRole('heading',{name:'Matthieu',exact:true}).waitFor();
