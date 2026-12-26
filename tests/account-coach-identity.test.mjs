@@ -49,6 +49,9 @@ try {
     };
   },initial);
   const page = await context.newPage();
+  // A real first-visit recap can cover the date-row controls until dismissed.
+  const dismiss = page.getByRole('button',{name:'Dismiss message',exact:true});
+  await page.addLocatorHandler(dismiss,()=>dismiss.click());
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.setDefaultTimeout(9000);
@@ -67,6 +70,13 @@ try {
       /girlfriend|boyfriend|flirt|roleplay|sweetheart|mon amour|love you|\bbabe\b|\bpartner\b/i);
   };
   const activeOutfit=filename=>portrait(modal.locator('.gs-outfit img[data-active=true]'),filename);
+  const checkBrand=async (name,filename)=>{
+    await portrait(page.locator('.cc-header-home .cc-assistant-photo img'),filename);
+    assert.ok((await page.locator('#cupcake-home-identity').textContent()).includes(name));
+    assert.equal(await page.locator('link[rel=icon]').first().getAttribute('href'),'/cupcake-setup/'+filename+'.webp');
+    assert.ok((await page.title()).startsWith(name+' —'));
+    await page.getByRole('button',{name:'Talk to '+name,exact:true}).waitFor();
+  };
   const headerOutfit=filename=>portrait(panel.locator('.cc-coach-avatar'),filename);
   const toMode=async ()=>{
     await pick('Continue');
@@ -92,6 +102,23 @@ try {
   assert.equal((await writes()).length,0);
   assert.equal(new URL(page.url()).searchParams.get('tab'),'feed');
   console.log('PASS: Today menu opens the coach picker, cancel preserves the current coach without any writes');
+  await checkBrand('Matthieu','matthieu-coach');
+  await page.getByRole('button',{name:'Customize Today'}).click();
+  const customize=page.getByRole('dialog',{name:'Customize Today'});
+  await customize.getByText('Chat & Talk · Elliot voice').waitFor();
+  assert.equal(await customize.getByRole('switch').count(),6);
+  assert.ok(await customize.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await screen('customize');
+  await customize.getByRole('button',{name:/Change coach · Matthieu/}).click();
+  await modal.locator('[data-step="guide"]').waitFor();
+  assert.equal(await customize.isVisible(),false);
+  await pick(/^Jade/);
+  await modal.getByText('Jade · Talk voice Layla').waitFor();
+  await screen('voice');
+  await pick('Close setup');
+  await modal.waitFor({state:'hidden'});
+  await checkBrand('Matthieu','matthieu-coach');
+  assert.equal((await writes()).length,0);
   await page.goto(base+'cupcake/account?tab=chat');
   // The default assistant and the saved coach have the same display name.
   await panel.getByRole('heading',{name:'Matthieu',exact:true}).waitFor();
@@ -159,6 +186,7 @@ try {
   assert.equal(await panel.getByLabel('Message Cupcake').inputValue(),'Unsent draft');
   await panel.locator('.nx-chat-empty').filter({hasText:/calling your bluff on “later/}).waitFor();
   await headerOutfit('cupcake-warmup-v1');
+  await checkBrand('Cupcake','cupcake-warmup-v1');
   const saved=await writes();
   assert.equal(saved.length,1);
   assert.equal(saved[0].headers['x-cupcake-account-context'],'acc_synthetic_a');
@@ -270,6 +298,43 @@ try {
   await panel.getByLabel('Message Cupcake').waitFor();
   assert.doesNotMatch(await panel.innerText(),/calling your bluff on “later|Unsent draft/);
   assert.equal(await panel.locator('.cc-coach-avatar').count(),0);
+  await page.setViewportSize({width:384,height:752});
+  await page.evaluate(answers=>localStorage.setItem('synthetic-intake-server:acc_synthetic_a',
+    JSON.stringify({schemaVersion:1,revision:1,status:'complete',answers})),initial);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'userAgent',{get:()=> 'Android'}));
+  await page.goto(base+'cupcake/account?assistant=cupcake&art=portrait&tab=feed');
+  const roster = [
+    ['Cupcake','Clara','cupcake-warmup-v1','portrait'],
+    ['Jade','Layla','jade','jade'],
+    ['Miles','Kai','miles-coach','miles'],
+    ['Belle','Savannah','cupcake-coach','belle'],
+    ['Sam','Godfrey','sam','sam'],
+    ['Sunny','Emma','sunny','sunny'],
+    ['Matthieu','Elliot','matthieu-coach','matthieu'],
+  ];
+  for (const [name,voice,file,slug] of roster) {
+    await page.getByRole('button',{name:'Customize Today'}).click();
+    await customize.getByRole('button',{name:/Change coach/}).click();
+    await pick(new RegExp('^'+name+' ·'));
+    await modal.getByText(name+' · Talk voice '+voice).waitFor();
+    if (!['Sam','Sunny'].includes(name)) await toMode();
+    await pick('Save '+name+' as my coach');
+    await modal.waitFor({state:'hidden'});
+    await checkBrand(name,file);
+    await page.getByText(new RegExp('Assigned voice · '+voice)).waitFor();
+    await page.getByRole('button',{name:'Android icon & widget',exact:true}).click();
+    const apply=settings.getByRole('link',{name:'Use on Android icon & widget'});
+    assert.equal(await apply.getAttribute('href'),'intent://device/'+slug+'#Intent;scheme=cupcake-app;package=ai.hales.cupcake;end');
+    if (name==='Cupcake') await screen('saved-settings');
+    assert.equal((await writes()).length,1);
+    await page.reload();
+    await page.getByRole('button',{name:'Talk to '+name,exact:true}).waitFor();
+    await checkBrand(name,file);
+    assert.equal((await writes()).length,0);
+    if (name==='Cupcake') await screen('saved-today');
+  }
+  assert.equal(await page.evaluate(()=>window.accountFixture.micRequests),0);
+  console.log('PASS '+engine.name()+' all seven coaches via Customize, one write per save, next Talk voice, launcher intent, reload');
   assert.deepEqual(errors,[]);
   console.log('PASS '+engine.name()+' account coach selection, explicit mode consent, verified change, safe foreground refresh, clearing, same-name fallback, opt-in goal and isolation');
 }finally{await browser.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}

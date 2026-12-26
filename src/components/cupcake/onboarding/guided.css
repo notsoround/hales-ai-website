@@ -23,6 +23,9 @@ dialog.gs {
 .gs-top button:last-child {color:var(--muted)}
 .gs-brand {font:700 25px Outfit,sans-serif;letter-spacing:-1px}
 .gs-brand img {border-radius:12px}
+.gs-coach-face {width:36px;height:36px;overflow:hidden;border-radius:50%;background:var(--gs-mist,#edf3f3)}
+.gs-coach-face img {display:block;width:100%;height:100%;object-fit:cover;object-position:center top;transform:scale(2);transform-origin:55% top}
+@media (max-width:360px){.gs-coach-face{display:none}}
 .gs-track {width:100%;height:7px;background:#e8e9ed;border-radius:20px;overflow:hidden}
 .gs-track div {height:100%;border-radius:inherit;background:#079962;transition:width .45s cubic-bezier(.2,.7,.2,1)}
 .gs-main {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dce5e0 transparent}

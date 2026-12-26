@@ -7,8 +7,8 @@ export const portrait = '/cupcake-setup/cupcake-warmup-v1.webp';
 
 // Artwork stays local to this account on this browser. Name, persona and palette sync separately.
 function readPortrait() {
-  try { return personalStorage('localStorage').getItem(ART_KEY) === 'portrait'; }
-  catch { return false; }
+  try { return personalStorage('localStorage').getItem(ART_KEY); }
+  catch { return null; }
 }
 
 function subscribeArt(notify: () => void) {
@@ -21,11 +21,13 @@ function subscribeArt(notify: () => void) {
   };
 }
 
-export const usePortrait = () => useSyncExternalStore(subscribeArt, readPortrait, () => false);
+export function usePortrait(defaultPhoto = false) {
+  const choice = useSyncExternalStore(subscribeArt, readPortrait, () => null);
+  return choice === 'portrait' || (defaultPhoto && choice !== 'mark');
+}
 
 export function savePortrait(showPhoto: boolean) {
   const store = personalStorage('localStorage');
-  if (showPhoto) store.setItem(ART_KEY, 'portrait');
-  else store.removeItem(ART_KEY);
+  store.setItem(ART_KEY, showPhoto ? 'portrait' : 'mark');
   window.dispatchEvent(new Event(ART_EVENT));
 }

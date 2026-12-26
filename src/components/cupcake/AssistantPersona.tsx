@@ -1,22 +1,25 @@
 import { useId, useState } from 'react';
+import { coachArt, coachDisplay, coachImage, type CoachPicker, type PublicArt } from './coachDisplay';
+import type { Guide } from './onboarding/model';
 import type { AssistantAppearanceState, Persona } from './assistantAppearance';
 import { assertGeneration, sessionSnapshot } from './accountSession';
 import { detectPlatform } from './accountDeviceChoice';
 import { savePortrait, usePortrait, portrait } from './assistantArtwork';
 
-type PortraitProps = { persona: Persona; name: string; small?: boolean; busy?: boolean };
+type PortraitProps = { guide?: Guide; persona: Persona; name: string; small?: boolean; busy?: boolean };
 
 const icon = '/cupcake-mark-v1.svg';
 
-function CupcakeImage() {
-  const photo = usePortrait();
-  return <span className={photo ? 'cc-assistant-photo' : 'cc-assistant-photo is-mark'}>
-    <img src={photo ? portrait : icon} alt="" draggable={false} decoding="async" />
+function AssistantImage({ guide }: { guide?: Guide }) {
+  const photo = usePortrait(!!guide);
+  const image = guide ? coachImage(guide, photo) : photo ? portrait : undefined;
+  return <span className={image ? 'cc-assistant-photo' : 'cc-assistant-photo is-mark'}>
+    <img className={guide && 'cc-coach-avatar'} src={image || icon} alt="" draggable={false} decoding="async" />
   </span>;
 }
 
-function CupcakeImageSetting() {
-  const photo = usePortrait();
+function CupcakeImageSetting({ coached }: { coached: boolean }) {
+  const photo = usePortrait(coached);
   const generation = sessionSnapshot().generation;
   const [error, setError] = useState(false);
   function select(showPhoto: boolean) {
@@ -40,10 +43,10 @@ function CupcakeImageSetting() {
   </fieldset>;
 }
 
-export function AssistantPortrait({ persona, name, small = false, busy = false }: PortraitProps) {
+export function AssistantPortrait({ guide, persona, name, small = false, busy = false }: PortraitProps) {
   const label = name.trim() || (persona === 'matthieu' ? 'Matthieu' : 'Cupcake');
-  return <span className={`cc-assistant-portrait${persona === 'cupcake' ? ' is-photo' : ''}${small ? ' is-small' : ''}${busy ? ' is-busy' : ''}`} role="img" aria-label={`${label} assistant character`}>
-    {persona === 'cupcake' ? <CupcakeImage /> : <svg viewBox="0 0 100 112" aria-hidden="true" focusable="false">
+  return <span className={`cc-assistant-portrait${guide || persona === 'cupcake' ? ' is-photo' : ''}${small ? ' is-small' : ''}${busy ? ' is-busy' : ''}`} role="img" aria-label={`${label} assistant character`}>
+    {guide || persona === 'cupcake' ? <AssistantImage guide={guide} /> : <svg viewBox="0 0 100 112" aria-hidden="true" focusable="false">
         <ellipse cx="50" cy="105" rx="27" ry="4" fill="#120f1f" opacity=".3" />
         <path d="M17 106 21 85q3-14 21-18h17q18 5 21 18l4 21" fill="var(--assistant-art-jacket)" />
         <path d="m39 69 11 18 11-18-5 37H44Z" fill="var(--assistant-art-light)" />
@@ -63,38 +66,47 @@ export function AssistantPortrait({ persona, name, small = false, busy = false }
 }
 
 // Explicit taps only. The Play app previews the public artwork before applying it.
-function AndroidArtwork({ persona }: { persona: Persona }) {
-  const photo = usePortrait();
-  const artwork = persona === 'matthieu' ? 'matthieu' : photo ? 'portrait' : 'mascot';
-  const intent = (target: 'settings' | 'matthieu' | 'portrait' | 'mascot') =>
+export function AndroidArtwork({ persona, guide }: { persona: Persona; guide?: Guide }) {
+  const photo = usePortrait(!!guide);
+  const artwork = guide ? coachArt(guide, photo) : persona === 'matthieu' ? 'matthieu' : photo ? 'portrait' : 'mascot';
+  const intent = (target: 'settings' | PublicArt) =>
     `intent://device/${target}#Intent;scheme=cupcake-app;package=ai.hales.cupcake;end`;
+  const extended = !['portrait', 'mascot', 'matthieu'].includes(artwork);
   return <div className="cc-android-artwork">
     <a className="cc-secondary" href={intent(artwork)} referrerPolicy="no-referrer">Use on Android icon &amp; widget</a>
     <a className="cc-text-button" href={intent('settings')} referrerPolicy="no-referrer">Android app settings</a>
-    <p>Review the icon, then tap Apply. If the links don’t open, update to Cupcake 0.1.2 or later on Google Play. Hold the app icon and choose App settings.</p>
+    <p>Review the icon, then tap Apply. {extended
+      ? 'This portrait needs Android app 0.1.3 or later. Earlier versions support Cupcake and Matthieu.'
+      : 'Requires Android app 0.1.2 or later. You can also hold the app icon and choose App settings.'}</p>
   </div>;
 }
 
-type AppearanceProps = AssistantAppearanceState & {
-  coach?: { name?: string; busy: boolean; open: () => void };
-};
+type AppearanceProps = AssistantAppearanceState & { coach?: CoachPicker };
 
 export function AssistantAppearanceSettings({ appearance, setAppearance, persona, setPersona, name, setName, persistence, coach }: AppearanceProps) {
   const id = useId();
+  const guide = coach?.guide;
+  const fallback = <>
+    <fieldset disabled={!persistence.editable}><legend>Character</legend><div className="cc-assistant-persona-options">{(['cupcake', 'matthieu'] as const).map(value => <button key={value} type="button" aria-pressed={persona === value} onClick={() => setPersona(value)}><AssistantPortrait persona={value} name={value === 'cupcake' ? 'Cupcake' : 'Matthieu'} /><span>{value === 'cupcake' ? 'Cupcake' : 'Matthieu'}</span></button>)}</div></fieldset>
+    <label className="cc-assistant-preference">Assistant name<input aria-label="Assistant name" disabled={!persistence.editable} value={name} maxLength={24} autoComplete="off" onChange={e => setName(e.target.value)} onBlur={() => { if (!name.trim()) setName(persona === 'matthieu' ? 'Matthieu' : 'Cupcake'); }} /></label>
+  </>;
   return <section className="cc-assistant-appearance-settings" aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`}>Make it feel like you</h3>
     {coach && <>
       <button type="button" className="cc-secondary" aria-haspopup="dialog" disabled={coach.busy} onClick={coach.open}>
-        {coach.name ? `Change coach · ${coach.name}` : 'Choose a coach'}
+        {guide ? `Change coach · ${guide[1]}` : 'Choose a coach'}
       </button>
-      <p>Your coach sets the tone for Chat and Talk. {coach.busy && 'Finish your conversation or recording to switch coaches.'}</p>
+      <p>{guide ? `${guide[1]} guides Chat and uses ${coachDisplay[guide[0]].voice} for in-app Talk.` : 'Pick the coach you want in Chat and Talk.'} {coach.busy && 'Finish your conversation or recording to switch coaches.'}</p>
     </>}
-    <p>Choose the character and name you see in Cupcake. Your account and access stay the same.</p>
+    {!guide && <p>Choose the character and name you see in Cupcake. Your account and access stay the same.</p>}
     <label className="cc-assistant-preference">Appearance<select aria-label="Assistant appearance" disabled={!persistence.editable} value={appearance} onChange={e => setAppearance(e.target.value === 'rose' ? 'rose' : 'caribbean')}><option value="caribbean">Caribbean · turquoise & ocean</option><option value="rose">Violet · lilac & amethyst</option></select></label>
-    <fieldset disabled={!persistence.editable}><legend>Character</legend><div className="cc-assistant-persona-options">{(['cupcake', 'matthieu'] as const).map(value => <button key={value} type="button" aria-pressed={persona === value} onClick={() => setPersona(value)}><AssistantPortrait persona={value} name={value === 'cupcake' ? 'Cupcake' : 'Matthieu'} /><span>{value === 'cupcake' ? 'Cupcake' : 'Matthieu'}</span></button>)}</div></fieldset>
-    {persona === 'cupcake' && <CupcakeImageSetting />}
-    {persistence.mode === 'account' && detectPlatform() === 'android' && <AndroidArtwork persona={persona}/>}
-    <label className="cc-assistant-preference">Assistant name<input aria-label="Assistant name" disabled={!persistence.editable} value={name} maxLength={24} autoComplete="off" onChange={e => setName(e.target.value)} onBlur={() => { if (!name.trim()) setName(persona === 'matthieu' ? 'Matthieu' : 'Cupcake'); }} /></label>
+    {guide ? <details>
+      <summary>Usual assistant when no coach is selected</summary>
+      <p>These settings take effect if you clear your coach. They won’t change {guide[1]}.</p>
+      {fallback}
+    </details> : fallback}
+    {(guide ? guide[0] === 'roxy' : persona === 'cupcake') && <CupcakeImageSetting coached={!!guide}/>}
+    {persistence.mode === 'account' && detectPlatform() === 'android' && <AndroidArtwork guide={guide} persona={persona}/>}
     <p className="cc-assistant-preference-note" role={persistence.mode === 'account' ? 'status' : undefined}>{persistence.message}</p>
     {persistence.retry&&<button type="button" className="cc-text-button" onClick={persistence.retry}>Retry assistant preferences</button>}
     <p className="cc-assistant-preference-note">Colors and character are independent choices. Your system’s Reduce Motion setting is respected.</p>

@@ -94,6 +94,6 @@ export function useAccountIntake(enabled: boolean, holdRefresh: boolean) {
       .finally(() => { if (!controller.signal.aborted) setRequested(false); });
     return () => controller.abort();
   }, [enabled, requested, deferred]);
-  return { profile, setProfile, loadError, reload: () => setRequested(true) };
+  return { profile, setProfile, loadError, initialLoad: enabled && !profile && requested, reload: () => setRequested(true) };
 }
 

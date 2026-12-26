@@ -9,6 +9,7 @@ import { Membership } from './Membership';
 import { useSetupSound } from './Sound';
 import { Questions } from './Questions';
 import { actions, blank, clean, featured, engagementMode, guides, normalized, picture, pounds, sequence, shelf, order, type Answers, type Guided, type Step } from './model';
+import { coachDisplay } from '../coachDisplay';
 import './guided.css';
 
 const headings: Record<Step,[string,string?]> = {
@@ -232,7 +233,9 @@ export default function GuidedSetup({profile=blank, generation, membership=false
         {started && (!switching || step==='engagement') && !committed && !closing
           ? <button aria-label="Back" disabled={saving} onClick={()=>{if(returning && !invalid && clean(a.goal)){setReturning(false);go('review');}else {setReturning(false);go(steps[index-1]);}}}><ArrowLeft/></button>
           : <span/>}
-        {switching || showIntro || membership || closing ? <div className="gs-brand"><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</div>
+        {switching || showIntro || membership || closing ? <div className="gs-brand">{switching
+            ? picked ? <><span className="gs-coach-face"><img src={picture(picked[0])} alt=""/></span>{picked[1]}</> : 'Coach'
+            : <><img width="36" height="36" src="/cupcake-mascot-v1-192.png" alt=""/>Cupcake</>}</div>
           : <div className="gs-track" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={order.length-1}
               aria-valuenow={progress}><div style={{width:100*progress/(order.length-1)+'%'}}/></div>}
         <div className="gs-tools">{touchButton}{toggleButton}
@@ -269,6 +272,8 @@ export default function GuidedSetup({profile=blank, generation, membership=false
                 access ? (saved.current ? '✓ Setup saved' : 'Membership') : section}</span>
               <h1 tabIndex={-1}>{title}</h1>
               {sub && <p>{sub}</p>}
+              {picked && (step==='guide' || step==='engagement') &&
+                <p aria-live="polite">{picked[1]} · Talk voice {coachDisplay[picked[0]].voice}</p>}
             </div>
             <div className="gs-body" aria-busy={saving}>
               {access ? <Membership generation={generation}/> :
