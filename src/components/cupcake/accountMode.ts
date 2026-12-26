@@ -8,7 +8,7 @@ export const ACCOUNT_ENTRY_REQUESTED = isAccountEntryPath(window.location.pathna
 export const ACCOUNT_SESSIONS = ACCOUNT_BUILD_ENABLED && ACCOUNT_ENTRY_REQUESTED;
 // Only enable in a build matched to a server with the reporting route and schema.
 export const ACCOUNT_REPLY_REPORTS = ACCOUNT_SESSIONS && import.meta.env?.VITE_CUPCAKE_ACCOUNT_REPLY_REPORTS === 'true';
-// Per-tab choices govern actions started by this client. The separate
+// Local choices govern actions started by this client. The separate
 // experimental server receipt protocol stays opt-in for offline tests.
 export const MEMBER_PRIVACY = ACCOUNT_SESSIONS && import.meta.env?.VITE_CUPCAKE_MEMBER_PRIVACY === 'true';
 export const aiSharing = ACCOUNT_SESSIONS && import.meta.env?.VITE_CUPCAKE_ACCOUNT_AI_CONSENT === 'true'

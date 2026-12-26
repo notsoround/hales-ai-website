@@ -127,7 +127,7 @@ export function AccountManualMeal({ onSaved, compact = false }: { compact?: bool
     <MealDialog open={open} onClose={() => setOpen(false)} returnFocus={compact ? undefined : trigger} heading="Log a meal manually" closeLabel="Close manual meal">
       {receipt ? <div className="cc-manual-receipt" role="status"><h3>{receipt.mealKind === 'snack' ? 'Snack saved to your food log' : 'Meal saved to your food log'}</h3><strong>{receipt.description}</strong><p>Eaten {new Date(receipt.consumedAt!).toLocaleString()}</p><p>{receipt.nutritionEstimateStatus==='pending' ? 'Estimating calories for Today and Food.' : receipt.nutritionEstimateStatus==='applied' ? 'Your nutrition estimate is saved.' : receipt.nutritionEstimateStatus==='unavailable' ? 'Calorie estimate unavailable. You can edit calories in Food.' : 'Owner-entered nutrition. Blank values remain unknown.'}</p><small>Receipt: {receipt.id}</small><button type="button" className="cc-secondary" onClick={() => startNew(false)}>Add another meal</button></div> : <form className="cc-manual-form" onSubmit={event => { event.preventDefault(); void save(); }}>
         <p className="cc-muted">Describe the food and portion. {aiSharing
-          ? 'Enter calories if you know them. Blank calories stay unknown unless you allow meal estimates in Settings → AI sharing.'
+          ? 'Enter calories if you know them. Blank calories stay unknown when meal sharing is off. When it’s on, Cupcake requests an estimate. Check Settings → AI sharing.'
           : 'Leave calories blank for an estimate, or enter your own.'}</p>
         {notice && <p role="status" className="cc-muted">{notice}</p>}
         <fieldset disabled={busy || !!intent} className="cc-manual-fields">

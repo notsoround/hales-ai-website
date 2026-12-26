@@ -57,8 +57,8 @@ export function DescriptionNutrition({seed,description,reported={},autoStart=fal
   });
   const [meal,setMeal]=useState(restored?.description??description);
   const [draft,setDraft]=useState(meal), [editing,setEditing]=useState(false);
-  const [started,start]=useState(() => Boolean(restored?.accepted ||
-    ((restored || autoStart) && (aiSharing?.allowed('meals') ?? true)))),[revision,retry]=useState(0);
+  // Recover accepted jobs by status only. A fresh grant must never submit an old draft.
+  const [started,start]=useState(() => restored ? restored.accepted : autoStart && (aiSharing?.allowed('meals') ?? true)),[revision,retry]=useState(0);
   const [result,setResult]=useState<Result|null>(null),[analysisError,setAnalysisError]=useState('');
   const [pendingSave,setPendingSave]=useState<MealReview|null>(restored?.saving?{description:restored.description,estimateId:restored.estimateId, ...(restored.autoApplyEstimate ? {autoApplyEstimate:true} : {}), ...(restored.generateIllustration ? {generateIllustration:true} : {})}:null);
   const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
