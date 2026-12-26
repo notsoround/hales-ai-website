@@ -282,3 +282,18 @@
 @media(max-width: 360px) {
   .cc-app[data-entry=account] .nx-today-plan .nx-commit-main .nx-commit-pill { display: none; }
 }
+
+.cc-app .nx-layout-options button.nx-coach-picker {
+  display: flex;
+  width: 100%;
+  padding: 10px 12px;
+  margin: 12px 0;
+  gap: 12px;
+  border-radius: 16px;
+  background: var(--cc-surface);
+  text-align: left;
+  font-size: 15px;
+}
+.nx-coach-picker > span:last-of-type { flex: 1; }
+.nx-coach-picker small { display: block; margin-top: 3px; color: var(--nx-ink-2); font-weight: 400; }
+.nx-coach-picker:disabled { opacity: .65; cursor: default; }

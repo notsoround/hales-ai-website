@@ -2,7 +2,7 @@ import { personalStorage } from './personalStorage';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { ArrowLeft, ChevronDown, Headphones, Library, MessageCircle, Mic, Minus, X } from 'lucide-react';
 import { AssistantPortrait } from './AssistantPersona';
-import { picture, type Engagement, type Guide } from './onboarding/model';
+import type { Guide } from './onboarding/model';
 import type { Persona } from './assistantAppearance';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import './assistant-shell.css';
@@ -23,8 +23,8 @@ const readHidden = () => { try { const saved = personalStorage('localStorage').g
 const save = (key: string, value: string) => { try { personalStorage('localStorage').setItem(key, value); } catch { /* Still usable for this visit. */ } };
 const modes = [{ key: 'text', label: 'Text', Icon: MessageCircle }, { key: 'voice', label: 'Live voice', Icon: Headphones }, { key: 'record', label: 'Record', Icon: Mic }] as const;
 
-export function AssistantShell({ coach, coachMode, onCoach, turnBusy, onReceiptHost, onHome, compactCallOpen = false, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
-  coach?: Guide; coachMode?: Engagement; onCoach?: () => void; turnBusy?: boolean;
+export function AssistantShell({ coach, onCoach, turnBusy, onReceiptHost, onHome, compactCallOpen = false, historyView = false, talkDisabled = false, open, library, mode, onMode, onOpen, onMinimize, onLibrary, busy, activity, persona, name, children }: {
+  coach?: Guide; onCoach?: () => void; turnBusy?: boolean;
   onReceiptHost?: (host: HTMLDivElement | null) => void;
   compactCallOpen?: boolean; onHome?: () => void; historyView?: boolean; talkDisabled?: boolean; open: boolean; library: boolean; mode: AssistantMode; onMode: (mode: AssistantMode, event?: React.MouseEvent<HTMLButtonElement>) => void; onOpen: () => void; onMinimize: () => void; onLibrary: () => void;
   busy: boolean; activity: { kind: 'voice'|'record'|'library'|null; label: string }; persona: Persona; name: string; children: ReactNode;
@@ -162,8 +162,7 @@ export function AssistantShell({ coach, coachMode, onCoach, turnBusy, onReceiptH
     }
   };
   const label = coach?.[1] || name;
-  const portrait = coach ? <img className="cc-coach-avatar" alt="" src={picture(coach[0],coachMode)}/>
-    : <AssistantPortrait persona={persona} name={name} small busy={busy}/>;
+  const portrait = <AssistantPortrait guide={coach} persona={persona} name={label} small busy={busy}/>;
   return <>
     <section ref={shell} id="cupcake-assistant" hidden={!open && !library} className={`cc-assistant-workspace ${library ? 'is-library' : 'is-panel'}`} aria-label={historyView ? 'Voice history' : library ? 'Private Library' : `${label} assistant`} style={{ '--assistant-vh': `${viewport.height}px`, '--assistant-vtop': `${viewport.top}px` } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && open && !e.defaultPrevented && !document.querySelector('dialog[open],.cc-photo-viewer,.cc-detail')) { e.preventDefault(); onMinimize(); } }}>
       <header className="cc-assistant-head" hidden={library}>
@@ -192,7 +191,7 @@ export function AssistantShell({ coach, coachMode, onCoach, turnBusy, onReceiptH
     </section>
     {busy && !open && !library && !compactCallOpen && <button type="button" className="cc-assistant-status" onClick={onOpen}><span className="cc-dot"/>{activity.label || `${name} is working`}<span>Open controls</span></button>}
     {!open && !hidden && !obscured && !compactCallOpen && (placement.safe || dragging) && <div className={`cc-assistant-launcher ${dragging ? 'is-dragging' : ''}`} style={{ left: placement.x, top: placement.y }}>
-      <button type="button" className="cc-assistant-bubble" aria-label={`Open ${name} assistant. Drag to move; arrow keys reposition.`} aria-controls="cupcake-assistant" aria-expanded={open} onPointerDown={e => { if (e.button !== 0) return; ignoreClick.current = false; drag.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, x: placement.x, y: placement.y, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={e => { const d = drag.current; if (!d || d.id !== e.pointerId) return; const dx = e.clientX - d.startX, dy = e.clientY - d.startY; if (Math.hypot(dx, dy) > 7) d.moved = true; if (!d.moved) return; const b = bounds(); d.x = clamp(d.x + dx, b.left, b.width - 78); d.y = clamp(d.y + dy, b.minY, b.maxY); d.startX = e.clientX; d.startY = e.clientY; setDragging(true); setPlacement({ x: d.x, y: d.y, safe: true }); }} onPointerUp={() => finishDrag()} onPointerCancel={() => finishDrag(true)} onLostPointerCapture={() => finishDrag(true)} onClick={e => { if (ignoreClick.current) { ignoreClick.current = false; e.preventDefault(); return; } onOpen(); }} onKeyDown={e => { if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); remember({ side: ['ArrowLeft','Home'].includes(e.key) ? 'left' : ['ArrowRight','End'].includes(e.key) ? 'right' : position.side, ratio: clamp(position.ratio + (e.key === 'ArrowUp' ? -.12 : e.key === 'ArrowDown' ? .12 : 0), 0, 1) }); }}><AssistantPortrait persona={persona} name={name} small busy={busy}/>{busy && <span className="cc-assistant-active-dot"/>}</button>
+      <button type="button" className="cc-assistant-bubble" aria-label={`Open ${name} assistant. Drag to move; arrow keys reposition.`} aria-controls="cupcake-assistant" aria-expanded={open} onPointerDown={e => { if (e.button !== 0) return; ignoreClick.current = false; drag.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, x: placement.x, y: placement.y, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={e => { const d = drag.current; if (!d || d.id !== e.pointerId) return; const dx = e.clientX - d.startX, dy = e.clientY - d.startY; if (Math.hypot(dx, dy) > 7) d.moved = true; if (!d.moved) return; const b = bounds(); d.x = clamp(d.x + dx, b.left, b.width - 78); d.y = clamp(d.y + dy, b.minY, b.maxY); d.startX = e.clientX; d.startY = e.clientY; setDragging(true); setPlacement({ x: d.x, y: d.y, safe: true }); }} onPointerUp={() => finishDrag()} onPointerCancel={() => finishDrag(true)} onLostPointerCapture={() => finishDrag(true)} onClick={e => { if (ignoreClick.current) { ignoreClick.current = false; e.preventDefault(); return; } onOpen(); }} onKeyDown={e => { if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); remember({ side: ['ArrowLeft','Home'].includes(e.key) ? 'left' : ['ArrowRight','End'].includes(e.key) ? 'right' : position.side, ratio: clamp(position.ratio + (e.key === 'ArrowUp' ? -.12 : e.key === 'ArrowDown' ? .12 : 0), 0, 1) }); }}>{portrait}{busy && <span className="cc-assistant-active-dot"/>}</button>
       <button type="button" className="cc-assistant-hide" aria-label="Hide floating companion" onClick={hideCompanion}><X size={13}/></button>
     </div>}
   </>;

@@ -35,6 +35,7 @@ import { DialScene } from './DialScene';
 import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
+import type { CoachPicker } from '../coachDisplay';
 import { TodayLayout } from './TodayLayout';
 import { DayDiary } from './DayDiary';
 import { BookOpen, ChevronDown } from 'lucide-react';
@@ -249,8 +250,9 @@ function TodayClockScore({ score, onOpen }: { score:ReturnType<typeof clockScore
   </button>;
 }
 
-export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   scoreShortcut?: ScoreShortcut;
+  coachPicker?: CoachPicker;
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: TodayTone | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenClock?: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
@@ -562,7 +564,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
           <BookOpen size={15} aria-hidden="true"/>Diary<ChevronDown size={13} aria-hidden="true"/>
         </button></div></header>
       {showScore && onOpenClock && score && <TodayClockScore score={score} onOpen={onOpenClock}/>}
-      <TodayLayout />
+      <TodayLayout coach={coachPicker} />
     </div>
     {diaryOpen && <DayDiary key={today} today={today} days={intake} foodBusy={nutrition.loading}
       pending={nutrition.history?.pendingByDay} foodStale={!!foodError || !nutrition.history?.complete}

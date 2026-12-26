@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Activity, BarChart3, Check, ChevronsDownUp, Footprints, SlidersHorizontal, Utensils, Wallet } from 'lucide-react';
+import { coachDisplay, type CoachPicker } from '../coachDisplay';
+import { AssistantPortrait } from '../AssistantPersona';
+import { ChevronRight, Activity, BarChart3, Check, ChevronsDownUp, Footprints, SlidersHorizontal, Utensils, Wallet } from 'lucide-react';
 import { SignalSheet } from '../SignalSheet';
 import {
   useNextStepVisible, useSimpleToday, useTodaySection, writeNextStepVisible, writeSimpleToday,
@@ -7,7 +9,7 @@ import {
 } from '../todayGuidancePreference';
 import './today-layout.css';
 
-export function TodayLayout() {
+export function TodayLayout({ coach }: { coach?: CoachPicker }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
   const close = () => setOpen(false);
@@ -32,6 +34,15 @@ export function TodayLayout() {
           <h2>Customize Today</h2>
           <button type="button" onClick={close}><Check size={16} aria-hidden="true"/> Done</button>
         </div>
+        {coach && <button className="nx-coach-picker" type="button" aria-haspopup="dialog" disabled={coach.busy}
+          onClick={() => { close(); coach.open(); }}>
+          {coach.guide && <span aria-hidden="true"><AssistantPortrait small persona="cupcake" guide={coach.guide} name={coach.guide[1]}/></span>}
+          <span>{coach.guide ? `Change coach · ${coach.guide[1]}` : 'Choose a coach'}
+            <small>{coach.busy ? 'Finish your conversation or recording first.' : coach.guide
+              ? `Chat & Talk · ${coachDisplay[coach.guide[0]].voice} voice` : 'Personalize Chat and Talk'}</small>
+          </span>
+          <ChevronRight size={18} aria-hidden="true"/>
+        </button>}
         <p>Choose what you see on this device. Hiding a card keeps your data and connected services in place.</p>
         {options.map(({label, Icon, shown, write}) =>
           <label key={label}>

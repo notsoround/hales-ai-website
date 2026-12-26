@@ -48,7 +48,7 @@ try {
   const launch = page.locator('[data-account-splash]');
   await launch.getByText('Opening Matthieu…').waitFor();
   assert.equal(await launch.getAttribute('data-scheme'), 'light');
-  assert.equal(await launch.locator('img').getAttribute('src'), '/matthieu-app-192.png');
+  assert.equal(await launch.locator('img').getAttribute('src'), '/cupcake-setup/matthieu-coach.webp');
   assert.ok(!loaded.includes('/src/App.tsx'), 'Account start fetched the marketing router');
   finishDownload();
   await launch.getByText('Couldn’t open Matthieu').waitFor();
@@ -64,7 +64,13 @@ try {
   assert.equal(new URL(page.url()).search, '?assistant=matthieu&tab=snap');
   finishSession();
   const mascot = '/cupcake-mascot-v1-192.png';
-  for (const search of ['?assistant=cupcake', '']) {
+  for (const [search, expected] of [
+    ['?assistant=cupcake&tab=feed', '/cupcake-setup/cupcake-warmup-v1.webp'],
+    ['?assistant=cupcake&art=jade&tab=feed', '/cupcake-setup/jade.webp'],
+    ['?assistant=cupcake&art=mascot', mascot],
+    ['?assistant=cupcake&art=../../bad', mascot],
+    ['', mascot],
+  ]) {
     // Hold the anonymous session lookup so even a cached build shows the public launch screen.
     const start = loaded.length;
     holdSession = true;
@@ -73,11 +79,16 @@ try {
     await launch.getByText('Checking your sign-in…').waitFor();
     assert.equal(await launch.getAttribute('data-persona'), 'cupcake');
     const icon = launch.locator('img');
-    assert.equal(await icon.getAttribute('src'), mascot);
-    assert.deepEqual(await icon.evaluate(async image => {
+    assert.equal(await icon.getAttribute('src'), expected);
+    const dimensions = await icon.evaluate(async image => {
       await image.decode();
       return [image.naturalWidth, image.naturalHeight];
-    }), [192, 192]);
+    });
+    if (expected === mascot) assert.deepEqual(dimensions,[192,192]);
+    else assert.ok(dimensions.every(d => d > 84));
+    if (process.env.COACH_SCREENSHOTS && expected.includes('warmup')) {
+      await page.screenshot({path:path.join(process.env.COACH_SCREENSHOTS,'launch-cupcake.png')});
+    }
     holdSession = false;
     finishSession();
     await page.getByRole('heading', { name: 'Sign in to Cupcake' }).waitFor();

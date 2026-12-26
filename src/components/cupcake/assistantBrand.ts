@@ -14,7 +14,7 @@ export const personalAssistantName = (name: string) => name === 'Cupcake' ? 'MyC
 export const personalAssistantLabel = (name: string, owner: string) => `${personalAssistantName(name)} — ${owner}`;
 
 /** Metadata contains the public assistant name/icon, never account identity or data. */
-export function useAssistantDocumentBrand(name: string, persona: Persona, enabled = true, usePhoto = false) {
+export function useAssistantDocumentBrand(name: string, persona: Persona, enabled = true, usePhoto = false, coachPhoto?: string) {
   useLayoutEffect(() => {
     if (!enabled) return;
     const previousTitle = document.title;
@@ -25,9 +25,9 @@ export function useAssistantDocumentBrand(name: string, persona: Persona, enable
       const before = { href: link.getAttribute('href'), type: link.getAttribute('type') };
       const installIcon = rel === 'apple-touch-icon'
         ? accountInstallIcon() ?? (persona === 'cupcake' ? CUPCAKE_ACCOUNT_INSTALL_ICON : null) : null;
-      const showPhoto = rel === 'icon' && persona === 'cupcake' && usePhoto;
-      link.rel = rel; link.href = showPhoto ? portrait : installIcon || assistantIcon(persona);
-      link.type = showPhoto ? 'image/webp' : 'image/png';
+      const photo = rel === 'icon' && (coachPhoto || (persona === 'cupcake' && usePhoto ? portrait : undefined));
+      link.rel = rel; link.href = photo || installIcon || assistantIcon(persona);
+      link.type = photo ? 'image/webp' : 'image/png';
       if (!existing) document.head.appendChild(link);
       return () => {
         if (!existing) { link.remove(); return; }
@@ -37,5 +37,5 @@ export function useAssistantDocumentBrand(name: string, persona: Persona, enable
       };
     });
     return () => { document.title = previousTitle; changes.forEach(restore => restore()); };
-  }, [name, persona, enabled, usePhoto]);
+  }, [name, persona, enabled, usePhoto, coachPhoto]);
 }
