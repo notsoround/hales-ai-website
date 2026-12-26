@@ -1,32 +1,12 @@
-import { useId, useState, useSyncExternalStore } from 'react';
+import { useId, useState } from 'react';
 import type { AssistantAppearanceState, Persona } from './assistantAppearance';
 import { assertGeneration, sessionSnapshot } from './accountSession';
-import { matchesPersonalStorageKey, personalStorage } from './personalStorage';
+import { detectPlatform } from './accountDeviceChoice';
+import { savePortrait, usePortrait, portrait } from './assistantArtwork';
 
 type PortraitProps = { persona: Persona; name: string; small?: boolean; busy?: boolean };
 
-const ART_KEY = 'cupcake-portrait-v1';
-const ART_EVENT = 'cupcake-portrait-changed';
 const icon = '/cupcake-mark-v1.svg';
-const portrait = '/cupcake-setup/cupcake-warmup-v1.webp';
-
-// Artwork stays local to this account on this browser. Name, persona and palette sync separately.
-function readPortrait() {
-  try { return personalStorage('localStorage').getItem(ART_KEY) === 'portrait'; }
-  catch { return false; }
-}
-
-function subscribeArt(notify: () => void) {
-  const changed = (e: StorageEvent) => { if (matchesPersonalStorageKey(e.key, ART_KEY)) notify(); };
-  window.addEventListener(ART_EVENT, notify);
-  window.addEventListener('storage', changed);
-  return () => {
-    window.removeEventListener(ART_EVENT, notify);
-    window.removeEventListener('storage', changed);
-  };
-}
-
-const usePortrait = () => useSyncExternalStore(subscribeArt, readPortrait, () => false);
 
 function CupcakeImage() {
   const photo = usePortrait();
@@ -42,10 +22,7 @@ function CupcakeImageSetting() {
   function select(showPhoto: boolean) {
     try {
       assertGeneration(generation);
-      const store = personalStorage('localStorage');
-      if (showPhoto) store.setItem(ART_KEY, 'portrait');
-      else store.removeItem(ART_KEY);
-      window.dispatchEvent(new Event(ART_EVENT));
+      savePortrait(showPhoto);
       setError(false);
     } catch { setError(true); }
   }
@@ -85,14 +62,38 @@ export function AssistantPortrait({ persona, name, small = false, busy = false }
   </span>;
 }
 
-export function AssistantAppearanceSettings({ appearance, setAppearance, persona, setPersona, name, setName, persistence }: AssistantAppearanceState) {
+// Explicit taps only. The Play app previews the public artwork before applying it.
+function AndroidArtwork({ persona }: { persona: Persona }) {
+  const photo = usePortrait();
+  const artwork = persona === 'matthieu' ? 'matthieu' : photo ? 'portrait' : 'mascot';
+  const intent = (target: 'settings' | 'matthieu' | 'portrait' | 'mascot') =>
+    `intent://device/${target}#Intent;scheme=cupcake-app;package=ai.hales.cupcake;end`;
+  return <div className="cc-android-artwork">
+    <a className="cc-secondary" href={intent(artwork)} referrerPolicy="no-referrer">Use on Android icon &amp; widget</a>
+    <a className="cc-text-button" href={intent('settings')} referrerPolicy="no-referrer">Android app settings</a>
+    <p>Review the icon, then tap Apply. If the links don’t open, update to Cupcake 0.1.2 or later on Google Play. Hold the app icon and choose App settings.</p>
+  </div>;
+}
+
+type AppearanceProps = AssistantAppearanceState & {
+  coach?: { name?: string; busy: boolean; open: () => void };
+};
+
+export function AssistantAppearanceSettings({ appearance, setAppearance, persona, setPersona, name, setName, persistence, coach }: AppearanceProps) {
   const id = useId();
   return <section className="cc-assistant-appearance-settings" aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`}>Make it feel like you</h3>
-    <p>Colors, a character, and a name you choose. These preferences do not change your account or access.</p>
+    {coach && <>
+      <button type="button" className="cc-secondary" aria-haspopup="dialog" disabled={coach.busy} onClick={coach.open}>
+        {coach.name ? `Change coach · ${coach.name}` : 'Choose a coach'}
+      </button>
+      <p>Your coach sets the tone for Chat and Talk. {coach.busy && 'Finish your conversation or recording to switch coaches.'}</p>
+    </>}
+    <p>Choose the character and name you see in Cupcake. Your account and access stay the same.</p>
     <label className="cc-assistant-preference">Appearance<select aria-label="Assistant appearance" disabled={!persistence.editable} value={appearance} onChange={e => setAppearance(e.target.value === 'rose' ? 'rose' : 'caribbean')}><option value="caribbean">Caribbean · turquoise & ocean</option><option value="rose">Violet · lilac & amethyst</option></select></label>
     <fieldset disabled={!persistence.editable}><legend>Character</legend><div className="cc-assistant-persona-options">{(['cupcake', 'matthieu'] as const).map(value => <button key={value} type="button" aria-pressed={persona === value} onClick={() => setPersona(value)}><AssistantPortrait persona={value} name={value === 'cupcake' ? 'Cupcake' : 'Matthieu'} /><span>{value === 'cupcake' ? 'Cupcake' : 'Matthieu'}</span></button>)}</div></fieldset>
     {persona === 'cupcake' && <CupcakeImageSetting />}
+    {persistence.mode === 'account' && detectPlatform() === 'android' && <AndroidArtwork persona={persona}/>}
     <label className="cc-assistant-preference">Assistant name<input aria-label="Assistant name" disabled={!persistence.editable} value={name} maxLength={24} autoComplete="off" onChange={e => setName(e.target.value)} onBlur={() => { if (!name.trim()) setName(persona === 'matthieu' ? 'Matthieu' : 'Cupcake'); }} /></label>
     <p className="cc-assistant-preference-note" role={persistence.mode === 'account' ? 'status' : undefined}>{persistence.message}</p>
     {persistence.retry&&<button type="button" className="cc-text-button" onClick={persistence.retry}>Retry assistant preferences</button>}

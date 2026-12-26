@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react';
 import type { Persona } from './assistantAppearance';
+import { portrait } from './assistantArtwork';
 import { accountInstallIcon, CUPCAKE_LAUNCH_ICON, CUPCAKE_ACCOUNT_INSTALL_ICON } from './accountInstall';
 
 /** A public presentation hint only. Accounts and saved preferences remain server-bound. */
@@ -13,7 +14,7 @@ export const personalAssistantName = (name: string) => name === 'Cupcake' ? 'MyC
 export const personalAssistantLabel = (name: string, owner: string) => `${personalAssistantName(name)} — ${owner}`;
 
 /** Metadata contains the public assistant name/icon, never account identity or data. */
-export function useAssistantDocumentBrand(name: string, persona: Persona, enabled = true) {
+export function useAssistantDocumentBrand(name: string, persona: Persona, enabled = true, usePhoto = false) {
   useLayoutEffect(() => {
     if (!enabled) return;
     const previousTitle = document.title;
@@ -24,8 +25,9 @@ export function useAssistantDocumentBrand(name: string, persona: Persona, enable
       const before = { href: link.getAttribute('href'), type: link.getAttribute('type') };
       const installIcon = rel === 'apple-touch-icon'
         ? accountInstallIcon() ?? (persona === 'cupcake' ? CUPCAKE_ACCOUNT_INSTALL_ICON : null) : null;
-      link.rel = rel; link.href = installIcon || assistantIcon(persona);
-      link.type = 'image/png';
+      const showPhoto = rel === 'icon' && persona === 'cupcake' && usePhoto;
+      link.rel = rel; link.href = showPhoto ? portrait : installIcon || assistantIcon(persona);
+      link.type = showPhoto ? 'image/webp' : 'image/png';
       if (!existing) document.head.appendChild(link);
       return () => {
         if (!existing) { link.remove(); return; }
@@ -35,5 +37,5 @@ export function useAssistantDocumentBrand(name: string, persona: Persona, enable
       };
     });
     return () => { document.title = previousTitle; changes.forEach(restore => restore()); };
-  }, [name, persona, enabled]);
+  }, [name, persona, enabled, usePhoto]);
 }

@@ -122,3 +122,11 @@
 .cc-app[data-appearance] .cc-cupcake-art .cc-portrait-preview img{display:block;object-fit:cover;object-position:center top;transform:scale(2);transform-origin:60% top;border-radius:0;background:transparent}
 .cc-app[data-appearance] .cc-assistant-persona-options .cc-assistant-portrait.is-photo{width:56px;height:56px}
 .cc-app[data-appearance] .cc-assistant-bubble .cc-assistant-portrait.is-photo{width:58px;height:58px}
+
+/* The Android launcher stays under explicit device control. */
+.cc-app[data-entry=account] #settings-appearance { scroll-margin-top: 64px; }
+.cc-app[data-entry=account] .cc-assistant-appearance-settings > button.cc-secondary { width: 100%; margin-bottom: 8px; }
+.cc-app[data-entry=account] .cc-android-artwork { display: grid; gap: 4px; }
+.cc-app[data-entry=account] .cc-android-artwork a { display: flex; align-items: center; justify-content: center; min-height: 44px; text-align: center; text-wrap: balance; }
+.cc-app[data-entry=account] .cc-android-artwork a:focus-visible { outline: 2px solid var(--cc-pink); outline-offset: 1px; }
+.cc-app[data-entry=account] .cc-android-artwork p { color: var(--cc-text-2); font-size: 13px; line-height: 1.5; margin: 0; }

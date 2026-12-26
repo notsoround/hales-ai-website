@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, CalendarCheck, History, Library, Menu, MessageCircle, Mic, PhoneIncoming, Settings, Wallet } from 'lucide-react';
+import { BookOpen, CalendarCheck, History, Library, Menu, MessageCircle, Mic, PhoneIncoming, Settings, UsersRound, Wallet } from 'lucide-react';
 import { openQuickLog } from './quickLog';
 import './account-menu.css';
 
@@ -39,8 +39,8 @@ export function QuickNoteButton({ disabled }: { disabled: boolean }) {
   </button>;
 }
 
-export function AccountMenu({ onChat, onHistory, onSettings, logDisabled }: {
-  onChat: () => void; onHistory: () => void; onSettings: () => void; logDisabled?: boolean;
+export function AccountMenu({ onChat, onHistory, onSettings, onCharacter, logDisabled }: {
+  onChat: () => void; onHistory: () => void; onSettings: () => void; onCharacter: () => void; logDisabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -86,6 +86,7 @@ export function AccountMenu({ onChat, onHistory, onSettings, logDisabled }: {
       <button type="button" onClick={() => choose(() => openDestination('planning'))}><CalendarCheck size={19}/>Saved reviews</button>
       <hr/>
       <button type="button" onClick={() => choose(() => openDestination('context'))}><Library size={19}/>Library</button>
+      <button type="button" aria-haspopup="dialog" onClick={() => choose(onCharacter)}><UsersRound size={19} aria-hidden="true"/>Character &amp; coach</button>
       <button type="button" onClick={() => choose(onSettings)}><Settings size={19}/>Settings</button>
     </section>
   </div>;

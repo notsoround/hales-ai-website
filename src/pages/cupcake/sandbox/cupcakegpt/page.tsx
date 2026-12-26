@@ -58,6 +58,7 @@ import {
 import { Timeline } from '../../../../components/cupcake/TodayPulse';
 import { SavesHero } from '../../../../components/cupcake/SavesCard';
 import { AssistantShell, type AssistantMode } from '../../../../components/cupcake/AssistantShell';
+import { usePortrait } from '../../../../components/cupcake/assistantArtwork';
 import { AssistantPortrait, AssistantAppearanceSettings } from '../../../../components/cupcake/AssistantPersona';
 import { useAssistantAppearance } from '../../../../components/cupcake/assistantAppearance';
 import '../../../../components/cupcake/assistant-appearance.css';
@@ -312,7 +313,8 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [setupNotice, setSetupNotice] = useState('');
   const appearance = useAssistantAppearance();
   const assistantName = appearance.name.trim() || (appearance.persona==='matthieu'?'Matthieu':'Cupcake');
-  useAssistantDocumentBrand(assistantName, appearance.persona);
+  const showPortrait = usePortrait();
+  useAssistantDocumentBrand(assistantName, appearance.persona, true, !!accountIdentity && showPortrait);
   const [talkContextVersion, setTalkContextVersion] = useState(0);
   const [assistantMode, setAssistantMode] = useState<AssistantMode>(() => assistantModeFor(tab));
   const [initialReturn] = useState(() => assistantReturnLocation(tab, history.state));
@@ -368,6 +370,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [settingsOpenReq, setSettingsOpenReq] = useState(0);
   const [settingsCloseReq, setSettingsCloseReq] = useState(0);
   const [connectionsOpenReq, setConnectionsOpenReq] = useState(0);
+  const [appearanceOpenReq, setAppearanceOpenReq] = useState(0);
   const [accountOpenReq, setAccountOpenReq] = useState(0);
   const [deviceChoice, setDeviceChoice] = useState(() => ACCOUNT_SESSIONS && accountIdentity ? readDeviceChoice() : null);
   const [sharingOpenReq, setSharingOpenReq] = useState(0);
@@ -427,8 +430,9 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
   const [install, setInstall] = useState<InstallPrompt | null>(null);
   useBackClose(!!quickAction, () => setQuickAction(null));
   useScreenAwake(mediaBusy);
-  const openSettings = useCallback((section?: 'sharing' | 'connections' | 'account') => {
+  const openSettings = useCallback((section?: 'sharing' | 'connections' | 'account' | 'appearance') => {
     setSettingsOpenReq(n => n + 1);
+    if (section === 'appearance') setAppearanceOpenReq(n => n + 1);
     if (section === 'account') setAccountOpenReq(n => n + 1);
     if (section === 'connections') setConnectionsOpenReq(n => n + 1);
     if (section === 'sharing') {
@@ -641,7 +645,7 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
       </button>
     ) : <><AssistantPortrait persona={appearance.persona} name={assistantName} small/><div><strong className="cc-account-identity">{accountIdentity?<AccountIdentityLabel assistantName={assistantName} owner={accountIdentity.name||accountIdentity.email}/>:assistantName}</strong><small>Your private companion</small>{!ACCOUNT_SESSIONS&&<span className="cc-version" title="App version">Original · v{CUPCAKE_VERSION}</span>}</div></>}
       {ACCOUNT_SESSIONS && accountIdentity && access === 'ready' && <QuickNoteButton disabled={logDisabled}/>}
-      {ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover ownerName={(accountIdentity?.name || accountIdentity?.email || 'there').split(/[\s@]/)[0]} previewSurface={!quickAction && !compactCall && !setupOpen && !callBusy && (tab==='feed' || tab==='snap') ? tab : undefined} recap={{assistantName, snapshot:recap, onCamera:button=>{if(launchCamera)launchCamera(button);else setTab('snap');}, onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu logDisabled={logDisabled} onChat={() => openAssistantMode('text')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
+      {ACCOUNT_SESSIONS&&access==='ready'&&<NotificationsPopover ownerName={(accountIdentity?.name || accountIdentity?.email || 'there').split(/[\s@]/)[0]} previewSurface={!quickAction && !compactCall && !setupOpen && !callBusy && (tab==='feed' || tab==='snap') ? tab : undefined} recap={{assistantName, snapshot:recap, onCamera:button=>{if(launchCamera)launchCamera(button);else setTab('snap');}, onTalk:openTalkFromTap, talkDisabled, onWeigh:requestWeighIn, onOpenToday:goHome}} onNavigate={handleNotificationNavigate} onSummary={s=>setMissedCallsCount(s.missedCalls7d)}/>}{ACCOUNT_SESSIONS && accountIdentity && <AccountMenu logDisabled={logDisabled} onChat={() => openAssistantMode('text')} onHistory={() => setTab('voice-history')} onSettings={() => openSettings()} onCharacter={() => openSettings('appearance')}/>}<CupcakeSettings menuTriggerId={ACCOUNT_SESSIONS && accountIdentity ? 'cupcake-menu-button' : undefined} openRequest={settingsOpenReq} closeRequest={settingsCloseReq} onOpenChange={isOpen=>{if(!isOpen){setSharingMounted(false);setSharingCloseReq(n=>n+1);}}} onSignOut={()=>void lock()} signOutLabel={accountIdentity?'Sign out':'Lock'} signOutAriaLabel={accountIdentity?`Sign out of ${assistantName}`:`Lock ${assistantName}`} signOutDisabled={mediaBusy&&!accountIdentity}>
       {accountIdentity && (intake.profile || intake.loadError) && <SettingsGroup title="Personal setup"
         closeRequest={sharingCloseReq} onToggle={setPersonalOpen}>
         {intake.profile && <button className="cc-secondary" disabled={mediaBusy} onClick={()=>{setGuided('personal'); setSettingsCloseReq(n=>n+1);}}>Guided setup</button>}
@@ -652,7 +656,15 @@ const CupcakeGPT: React.FC<{accountIdentity?:AccountIdentity}> = ({accountIdenti
           <MeetCupcake generation={sessionSnapshot().generation} profile={intake.profile} onSaved={intake.setProfile}/>}
       </SettingsGroup>}
       {ACCOUNT_SESSIONS&&accountIdentity&&<PhoneContactSettings generation={sessionSnapshot().generation} closeRequest={sharingCloseReq}/>}
-      <SettingsGroup title="Appearance"><AssistantAppearanceSettings {...appearance}/>{ACCOUNT_SESSIONS&&<AccountSchemeSettings choice={schemeChoice} onChange={setSchemeChoice}/>}{!ACCOUNT_SESSIONS&&<AccentHeatToggle heat={accentHeat} onChange={setAccentHeat}/>}</SettingsGroup>
+      <SettingsGroup title="Appearance" id="settings-appearance" openRequest={appearanceOpenReq} closeRequest={sharingCloseReq}>
+        <AssistantAppearanceSettings {...appearance} coach={ACCOUNT_SESSIONS && accountIdentity && intake.profile ? {
+          name: coach?.[1],
+          busy: logDisabled || turnBusy || interviewMode,
+          open: () => {
+            setSettingsCloseReq(n => n + 1);
+            setGuided(intake.profile?.status === 'complete' ? 'coach' : 'personal');
+          },
+        } : undefined}/>{ACCOUNT_SESSIONS&&<AccountSchemeSettings choice={schemeChoice} onChange={setSchemeChoice}/>}{!ACCOUNT_SESSIONS&&<AccentHeatToggle heat={accentHeat} onChange={setAccentHeat}/>}</SettingsGroup>
       {ACCOUNT_SESSIONS&&accountIdentity&&<SettingsGroup id="settings-sharing" title="Sharing & Reports" openRequest={sharingOpenReq} closeRequest={sharingCloseReq} onToggle={open=>setSharingMounted(open)}>{sharingMounted&&<SectionBoundary label="Authorized reports"><AccountCoachView identity={accountIdentity} assistantName={assistantName} onPersonal={()=>{setTab('feed');setSharingMounted(false);setSharingCloseReq(n=>n+1);setSettingsCloseReq(n=>n+1);}}/></SectionBoundary>}</SettingsGroup>}
       {accountIdentity&&<><SettingsGroup title="Account & security" openRequest={accountOpenReq}>{ACCOUNT_SESSIONS&&<AiAllowanceBar/>}<AccountControls identity={accountIdentity} assistantName={assistantName} includePrivacy={false}/></SettingsGroup><SettingsGroup title="Download my data"><AccountSelfExport/></SettingsGroup><SettingsGroup title="Close account access" danger><AccountClosureControls identity={accountIdentity}/></SettingsGroup></>}
       <SettingsGroup title="App & updates">{ACCOUNT_SESSIONS&&<p className="cc-muted cc-small cc-app-version">Version v{CUPCAKE_VERSION}</p>}<AppUpdateNotice busy={mediaBusy} part="check"/>{install&&<button type="button" className="cc-text-button" onClick={promptInstall}>Install Cupcake on this device ↗</button>}{!ACCOUNT_SESSIONS&&<p className="cc-muted cc-small">To keep Cupcake handy: browser menu → Install app / Add to Home screen.</p>}</SettingsGroup>
