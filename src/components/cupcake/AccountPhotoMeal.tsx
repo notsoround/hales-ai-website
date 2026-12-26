@@ -11,6 +11,7 @@ import { mealTimeLabel, type FoodHistoryMeal } from './nutritionModel';
 import { prepareFoodImage } from './prepareFoodImage';
 import { MealTimeInput } from './MealTimeInput';
 import { MealCamera } from './MealCamera';
+import { MealPhotoScan, PhotoScanMark } from './MealPhotoScan';
 import { captureLabel, labelCapture, portionNote, FOOD_CAMERA_REQUESTED, MEAL_PHOTO_QUEUED, queuePreparedReceipt, queueAccountMealPhoto, takeFoodCameraRequest, takeQueuedAccountMealPhoto, type CaptureIntent } from './accountMealPhotoHandoff';
 import { CapturePreview } from './camera/CapturePreview';
 import { captureStorageScope } from './personalStorage';
@@ -158,6 +159,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const [recheck, setRecheck] = useState<{id:string; delay:number} | null>(null);
   const rechecks = useRef(new Map<string, number>()), checking = useRef(new Set<string>());
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [missing, setMissing] = useState(false);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [choice,setChoice] = useState<PhotoChoice | null>(null);
   const [pickedPrint,setPickedPrint] = useState<PickedPrint | null>(null);
   const readingPrint = useRef<AbortController | null>(null);
@@ -310,6 +312,8 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     sending.current = true; setBusy(true); setError(''); setMissing(false);
     try {
       active(); await store.save(original); active();
+      // Reserve the scan frame before the existing focus effect positions the photo.
+      if (!original.attach_to_meal_id) setUploadingId(original.request_id);
       current.current = original; setIntent(original); setChoice(null); await reloadDrafts();
       if (original.attach_to_meal_id) {
         const result = await accountFoodPhoto<{request_id:string; attachedMealId:string}>({...original}); active();
@@ -342,7 +346,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       cue('oops');
       setError(errorText(cause)); setMissing(false);
     }
-    finally { sending.current = false; if (alive.current) setBusy(false); }
+    finally { sending.current = false; if (alive.current) { setUploadingId(null); setBusy(false); } }
   };
   const checkNearby = async (photo: PhotoIntent, allowAutomaticUpload: boolean, snack = false) => {
     let meals: FoodHistoryMeal[] | null = null;
@@ -489,6 +493,12 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     setChoice(null); setError('');
   };
   const question = photoPrompt(receipt);
+  // Only show the scanner for a live upload or a matching estimate. Attaching a photo,
+  // restoring a draft or recovering a lost response must never imply a second estimate.
+  const phase = !intent || receipt || error || missing || intent.attach_to_meal_id || filedReceipt?.requestId === intent.request_id
+    ? null : request?.request_id === intent.request_id
+      ? request.status === 'failed' || request.status === 'uncertain' ? null : request.status
+      : uploadingId === intent.request_id ? 'uploading' : null;
   return <section className="cc-card cc-account-photo" data-compact={compact || undefined} data-active={isActive ? 'true' : undefined} aria-label="Photo meal logging">
     {(!compact || intent) && <div className="cc-account-photo-head"><h3>Log a food photo</h3>{!intent && !receipt && <p className="cc-muted cc-small">Snap your plate for an estimate. If there’s a recent meal, you can add a course.</p>}</div>}
     {choice && followupActive && <PhotoChoiceSheet key={choice.photo.request_id} choice={choice} busy={busy} error={error}
@@ -506,9 +516,9 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
     {pickedPrint && followupActive && <PickedPrintReview photo={pickedPrint} close={() => setPickedPrint(null)} choose={deliver}/>}
     {input(picker)}<MealCamera open={cameraOpen} intent={cameraIntent} onOpenFoodLog={() => undefined} onClose={() => { setCameraOpen(false); setCameraIntent('meal'); }} onPhoto={deliver}/>
     {loading && <p role="status">Checking this device’s saved photo requests…</p>}
-    {busy && <p role="status">Preserving your photo and checking its saved meal…</p>}
+    {busy && !phase && !receipt && <p role="status"><PhotoScanMark/>{receiptOnly ? 'Preparing your receipt…' : 'Preparing your photo…'}</p>}
     {intent && <div className="cc-account-photo-progress" data-allowance-blocked={allowanceBlocked || undefined} tabIndex={-1} ref={progress} role="group" aria-label="Meal photo status">
-      <img src={intent.image} alt="Selected meal photo"/>
+      {phase ? <MealPhotoScan image={intent.image} phase={phase}/> : <img src={intent.image} alt="Selected meal photo"/>}
       <p className="cc-muted">Meal time: {new Date(intent.consumed_at).toLocaleString()}</p>
       {filedReceipt?.requestId===intent.request_id ? <div role="status">Filed as a receipt. No meal counted.{' '}
         <a href={receiptWorkspaceUrl({receipt:filedReceipt.receiptId})}>Open receipt</a></div> : receipt ? <div className="cc-account-photo-receipt">
@@ -524,13 +534,10 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
           <button type="button" className="cc-primary" disabled={busy} onClick={() => void sendReceipt()}>Send to Receipts</button></>}
         {nonfood && <p role="status">No food was visible. No calories added.</p>}
         {allowanceBlocked && <PhotoAllowanceNotice/>}
-        {request && !receiptOnly && !nonfood && !allowanceBlocked && <p role="status">{
-          request.status === 'queued' ? 'Photo saved. Waiting to estimate your meal…'
-          : request.status === 'running' ? 'Estimating your meal…'
-          : request.status === 'uncertain' ? 'The estimate outcome is uncertain. Check your saved photo without requesting another estimate.'
+        {request && (request.status === 'failed' || request.status === 'uncertain') && !receiptOnly && !nonfood && !allowanceBlocked && <p role="status">{
+          request.status === 'uncertain' ? 'The estimate outcome is uncertain. Check your saved photo without requesting another estimate.'
           : unsent ? 'Photo kept. No calories added. The estimate never started.'
-          : request.status === 'failed' ? 'No calories added. Check the saved photo before trying another estimate.'
-          : 'Confirming your saved meal…'
+          : 'No calories added. Check the saved photo before trying another estimate.'
         }</p>}
         {missing && <p role="status">The server has no matching request. Send the original photo again using the same request key.</p>}
         {!receiptOnly && !nonfood && <div className="cc-snap-actions">

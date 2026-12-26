@@ -10,6 +10,7 @@ import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
 import { DAILY_STEP_GOAL, stepsDaySource, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
+import { PhotoScanMark } from '../MealPhotoScan';
 import { useSubmittedMealPhotos } from './useSubmittedMealPhotos';
 import { useDataChanged } from '../dataChanges';
 import { useBackClose } from '../nativeFeel';
@@ -573,7 +574,7 @@ export function TodayDashboard({ scoreShortcut, spend, name, assistantName, sass
     <div className="nx-today-top nx-today-primary">
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
-        {photoProcessing && metric === 'cal' && <small role="status" className="cc-muted">Estimating meal photo…</small>}
+        {photoProcessing && metric === 'cal' && <small role="status" className="cc-muted"><PhotoScanMark/>Estimating meal photo…</small>}
         <MultiDial separateUnavailable={Boolean(more)} metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
       </div>
       <div className="nx-today-plan">

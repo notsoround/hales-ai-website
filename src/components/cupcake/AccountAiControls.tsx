@@ -16,7 +16,7 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
   const [remember,setRemember] = useState(false);
   const voice = scope === 'voice';
   const readReceipt = scope === 'receipts' && guard.reviewingReceipt();
-  const offerRemember = voice && guard.canRememberTalk;
+  const offerRemember = (voice && guard.canRememberTalk) || guard.canRememberAnalysis(scope);
   const pending = guard.pending(scope);
   useLayoutEffect(() => {
     const sheet = dialog.current!;
@@ -44,7 +44,7 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
     setError('');
     try { await guard.decide(scope,true,submit,remember); }
     catch {
-      setError(remember ? 'Couldn’t remember Talk here. Uncheck Remember to allow it for this tab only.'
+      setError(remember ? 'Couldn’t save this choice here. Uncheck Remember to allow it for this tab only.'
         : 'Cupcake couldn’t verify permission. Sharing stays off. Try again later or continue manually.');
       dialog.current?.querySelector('.cc-ai-content')?.scrollTo(0,0);
     }
@@ -58,7 +58,8 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
         {error && <p role="alert">{error}</p>}
         {offerRemember && <label className="cc-ai-remember">
           <input type="checkbox" checked={remember} onChange={e=>{setRemember(e.target.checked);setError('');}}/>
-          <span><strong>Remember Talk for 4 hours</strong><br/>Use this account’s choice across tabs and reloads in this browser.</span>
+          {voice ? <span><strong>Remember Talk for 4 hours</strong><br/>Use this account’s choice across tabs and reloads in this browser.</span>
+            : <span><strong>Remember on this device</strong><br/>For this feature and account in this browser until you sign out or turn it off in Settings.</span>}
         </label>}
         <div id="cc-ai-details">
           <h3>Who receives your data</h3>
@@ -66,16 +67,17 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
           {details.provider.includes('OpenRouter') && <p>OpenRouter can route the request to a provider hosting the model.</p>}
           <h3>What they use</h3>
           <p>{details.details}</p>
-          <p>Sharing lasts up to {guard.hours} hours. Reloading ends it{offerRemember?' unless you choose Remember':''}. Sign out or use <strong>Settings → AI sharing</strong> to turn it off sooner.</p>
+          <p>{remember ? voice ? 'Talk stays on for up to 4 hours across reloads.' : 'This choice stays on across reloads.'
+            : <>Sharing ends on reload or after {guard.hours} hours.</>} Turn it off in <strong>Settings → AI sharing</strong> or sign out.</p>
           {voice ? <p>Allowing sharing won’t start a call. Your microphone and camera each need separate permission. You can always type instead.</p>
-            : readReceipt ? <p>Allow sharing for this tab to read the selected receipt now. If you keep it off, your photo stays saved and you can read it later.</p>
+            : readReceipt ? <p>Allow sharing to read the selected receipt now. If you keep it off, your photo stays saved and you can read it later.</p>
             : <p>You can still type notes, review your history and log manually. Allowing sharing won’t resend anything. Repeat your action when ready.</p>}
         </div>
         <PilotPrivacy/>
       </div>
       <div className="cc-ai-actions">
         <button type="button" onClick={()=>guard.dismiss()}>Keep off</button>
-        <button type="button" disabled={pending} onClick={()=>void allow()}>{pending?'Checking…':readReceipt?'Allow and read':remember?'Allow for 4 hours':'Allow for this tab'}</button>
+        <button type="button" disabled={pending} onClick={()=>void allow()}>{pending?'Checking…':readReceipt?'Allow and read':remember?voice?'Allow for 4 hours':'Allow and remember':'Allow for this tab'}</button>
       </div>
     </dialog>, document.body);
 }
@@ -100,7 +102,7 @@ function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
   const failed=guard.withdrawalFailed(scope);
   const enabled=guard.allowed(scope), pending=guard.pending(scope);
   const until=scope==='voice' && guard.rememberedUntil();
-  const status=until ? 'On in this browser until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
+  const status=guard.rememberedAnalysis(scope) ? 'On in this browser until sign-out' : until ? 'On in this browser until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
     : enabled?'On in this tab':'Off';
   const stop = async () => {
     try { await guard.decide(scope,false,submit); }
@@ -113,14 +115,14 @@ function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
       onClick={()=>enabled||failed ? void stop() : guard.review(scope)}>
       {pending?'Checking…':failed?'Retry':enabled?'Turn off':'Review'}
     </button>
-    {failed && <p role="alert">Off in this tab. Cupcake couldn’t confirm withdrawal with the server. Retry when connected.</p>}
+    {failed && <p role="alert">Off in this tab. Cupcake couldn’t confirm withdrawal. Please retry before reloading.</p>}
   </div>;
 }
 
 export function AccountAiControls({guard}:{guard:Guard}) {
   useSyncExternalStore(guard.subscribe,guard.snapshot);
   return <section aria-label="AI sharing choices">
-    <p>Choose each feature separately. Permissions end on reload{guard.canRememberTalk?' unless you chose Remember Talk':''}. Signing out or reaching the time limit ends all permissions. Turning off Talk also stops camera sharing. Phone check-ins have separate controls.</p>
+    <p>Choose each feature separately. {guard.canRememberTalk ? 'Remembered analysis choices last in this browser until sign-out. Talk can be remembered for 4 hours. Other permissions end on reload or after 4 hours.' : 'Permissions end on reload, sign-out or after 8 hours.'} Turning off Talk also stops camera sharing. Phone check-ins have separate controls.</p>
     <p>Turning sharing off stops new requests here. Requests already sent may finish. Use deletion help for existing copies.</p>
     {scopes.filter(scope=>scope!=='camera'||!isNativeIPhone()).map(scope=><Choice key={scope} guard={guard} scope={scope}/>)}
   </section>;

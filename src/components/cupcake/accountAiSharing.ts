@@ -16,7 +16,7 @@ export const AI_FEATURES = {
   },
   meals: {
     label: 'Meal estimates and images', provider: 'OpenRouter and OpenAI',
-    details: 'Food photos, meal descriptions, portions and corrections can be sent for nutrition estimates. If illustrations are on, a meal description can also be sent to generate an image.',
+    details: 'Food photos, meal descriptions, portions and corrections can be sent for nutrition estimates. Saving a meal with blank calories can request an estimate automatically. If illustrations are on, a meal description can also be sent to generate an image.',
   },
   receipts: {
     label: 'Read receipts', provider: 'OpenRouter and OpenAI',
@@ -35,7 +35,7 @@ export const AI_FEATURES = {
 export type AiScope = keyof typeof AI_FEATURES;
 export const scopes = Object.keys(AI_FEATURES) as AiScope[];
 export const AI_BLOCKED = 'Sharing is off. Review AI sharing in Settings, then try again.';
-type Grant = { token: string; expires: number; timer: number; remembered?: boolean };
+type Grant = { token: string; expires: number; timer?: number; remembered?: boolean; choice?: string };
 const TAB_MS = 4 * 3600000;
 
 // This is only a local choice for the existing tab-mode disclosure. No
@@ -55,6 +55,24 @@ function savedTalk(owner:string): number | undefined {
 }
 function forgetTalk(owner:string) {
   try { localStorage.removeItem(talkKey(owner)); } catch { /* Local access is revoked independently. */ }
+}
+
+// Only analysis of user-selected content is eligible. The choice ID is a
+// local revision, never a server token. Bind it to this sign-in and notice.
+const analysisScopes: AiScope[] = ['meals', 'receipts', 'recordings'];
+const choiceKey = (owner:string, scope:AiScope) =>
+  'cupcake-account-v1:' + encodeURIComponent(owner) + ':analysis-choice-v1:' + scope;
+const lockKey = 'cupcake-account-lock-v1';
+function savedChoice(owner:string, scope:AiScope): string | undefined {
+  if (!analysisScopes.includes(scope)) return;
+  try {
+    const raw = localStorage.getItem(choiceKey(owner, scope));
+    if (!raw) return;
+    const choice = JSON.parse(raw);
+    if (choice?.notice === AI_NOTICE_VERSION && choice?.scope === scope && choice?.owner === owner &&
+        choice.lock === localStorage.getItem(lockKey) && typeof choice.revision === 'string' &&
+        /^[0-9a-f-]{36}$/.test(choice.revision)) return choice.revision;
+  } catch { /* No readable, current choice means no access. */ }
 }
 
 type Listener = () => void;
@@ -104,19 +122,20 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
   function allowed(scope:AiScope): boolean {
     const grant = grants.get(scope);
     return !!owner && !!grant && grant.expires > Date.now()
+      && (!grant.choice || savedChoice(owner, scope) === grant.choice)
       && (!grant.remembered || savedTalk(owner) === grant.expires)
       && (scope !== 'camera' || allowedVoice());
   }
   function allowedVoice(): boolean { return allowed('voice'); }
-  function allowLocal(scope: AiScope, token: string, expires: number, remembered = false) {
+  function allowLocal(scope: AiScope, token: string, expires: number, remembered = false, choice?:string) {
     remove(scope);
-    const timer = window.setTimeout(() => {
+    const timer = choice ? undefined : window.setTimeout(() => {
       if (grants.get(scope)?.token !== token) return;
       remove(scope);
       if (scope === 'voice') remove('camera');
       publish();
     }, Math.max(0, expires - Date.now()));
-    grants.set(scope,{token,expires,timer,remembered});
+    grants.set(scope,{token,expires,timer,remembered,choice});
   }
   function recheck() {
     let expired = false;
@@ -130,6 +149,17 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
     const expires = savedTalk(owner);
     if (expires) {
       allowLocal('voice', crypto.randomUUID(), expires, true);
+      publish();
+    }
+  }
+  function resumeChoices() {
+    if (mode !== 'tab' || !owner) return;
+    resumeTalk();
+    for (const scope of analysisScopes) {
+      if (prompt === scope || withdrawals.has(scope)) continue;
+      const revision = savedChoice(owner, scope);
+      if (!revision || grants.get(scope)?.choice === revision) continue;
+      allowLocal(scope, crypto.randomUUID(), Infinity, false, revision);
       publish();
     }
   }
@@ -163,11 +193,23 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
       const grant = grants.get('voice');
       return grant?.remembered && allowedVoice() ? grant.expires : undefined;
     },
-    resumeTalk, recheck,
+    canRememberAnalysis: (scope:AiScope) => mode === 'tab' && analysisScopes.includes(scope),
+    rememberedAnalysis: (scope:AiScope) => !!grants.get(scope)?.choice && allowed(scope),
+    resumeTalk, resumeChoices, recheck,
     onStorage(event: StorageEvent) {
-      if (mode !== 'tab' || !owner || (event.key !== null && event.key !== talkKey(owner))) return;
+      if (mode !== 'tab' || !owner) return;
+      const account = owner;
+      const changed = analysisScopes.find(scope => event.key === choiceKey(account,scope));
+      if (event.key !== null && event.key !== talkKey(account) && event.key !== lockKey && !changed) return;
       recheck();
-      resumeTalk();
+      // Invalidate queued sends, even when this tab had a shorter grant.
+      // Never accept another tab's decision for a displayed prompt.
+      if (changed && event.newValue === null && grants.has(changed)) {
+        remove(changed);
+        publish();
+      }
+      if (changed && event.newValue !== null) resumeChoices();
+      if (event.key === talkKey(account)) resumeTalk();
     },
     prompt: () => prompt,
     pending: (scope:AiScope) => pending.has(scope),
@@ -178,8 +220,13 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
       review('receipts', read);
       return () => { if (receiptRead === read) dismiss(); };
     },
-    reset(account?:string) {
-      if (mode==='tab' && owner && owner!==account && grants.get('voice')?.remembered) forgetTalk(owner);
+    reset(account?:string, restoring = false) {
+      if (mode==='tab' && owner && owner!==account && !restoring) {
+        if (grants.get('voice')?.remembered) forgetTalk(owner);
+        for (const scope of analysisScopes) {
+          try { localStorage.removeItem(choiceKey(owner, scope)); } catch { /* The session lock also rotates. */ }
+        }
+      }
       for (const scope of scopes) remove(scope);
       owner = account; prompt = null; receiptRead = undefined; pending.clear(); withdrawals.clear();
       publish();
@@ -203,7 +250,7 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
         return mode === 'tab' ? {} : {'X-Cupcake-AI-Grant':token};
       };
     },
-    async decide(scope:AiScope, grant:boolean, submit:(body:Record<string,unknown>)=>Promise<{sharing?:unknown}>, rememberTalk=false) {
+    async decide(scope:AiScope, grant:boolean, submit:(body:Record<string,unknown>)=>Promise<{sharing?:unknown}>, remember=false) {
       if (!owner || pending.has(scope) || (grant && (prompt !== scope || withdrawals.has(scope)))) throw Error(AI_BLOCKED);
       const id = crypto.randomUUID();
       const account = owner;
@@ -211,16 +258,38 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
         if (grant && (document.visibilityState!=='visible' || (scope==='camera' && !allowedVoice()))) throw Error(AI_BLOCKED);
         if (grant) {
           const started = Date.now(), expires = started + TAB_MS;
-          const remember = scope === 'voice' && rememberTalk;
-          if (remember) {
+          const timedTalk = scope === 'voice' && remember;
+          let revision: string | undefined;
+          if (analysisScopes.includes(scope) && remember) {
+            revision = crypto.randomUUID();
+            localStorage.setItem(choiceKey(account,scope), JSON.stringify({
+              owner: account, scope, notice: AI_NOTICE_VERSION, lock: localStorage.getItem(lockKey), revision,
+            }));
+            if (savedChoice(account,scope) !== revision) {
+              localStorage.removeItem(choiceKey(account,scope));
+              throw Error(AI_BLOCKED);
+            }
+          }
+          if (timedTalk) {
             localStorage.setItem(talkKey(account), JSON.stringify({notice: AI_NOTICE_VERSION,
               lock: localStorage.getItem('cupcake-account-lock-v1'), started, expires}));
             if (savedTalk(account) !== expires) { forgetTalk(account); throw Error(AI_BLOCKED); }
           }
-          allowLocal(scope, id, expires, remember);
+          allowLocal(scope, id, revision ? Infinity : expires, timedTalk, revision);
           granted(scope);
         } else {
+          const revokeChoice = analysisScopes.includes(scope) && (!!grants.get(scope)?.choice || !!savedChoice(account,scope) || withdrawals.has(scope));
           remove(scope);
+          if (revokeChoice) {
+            try {
+              localStorage.removeItem(choiceKey(account,scope));
+              withdrawals.delete(scope);
+            } catch {
+              withdrawals.add(scope);
+              publish();
+              throw Error(AI_BLOCKED);
+            }
+          }
           if (scope === 'voice') {
             forgetTalk(account);
             remove('camera');

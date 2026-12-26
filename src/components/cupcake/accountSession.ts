@@ -90,7 +90,7 @@ function transition(identity: AccountIdentity | null, message = '', checking = f
   verifying = null;
   restoringAccount = restoreOwner;
   state = { identity, message, checking, transient, generation: state.generation + 1 };
-  aiSharing?.reset(identity?.account_id);
+  aiSharing?.reset(identity?.account_id, !!restoreOwner);
   try { window.speechSynthesis?.cancel(); } catch { /* Media components also stop on keyed unmount. */ }
   listeners.forEach(listener => listener());
   window.dispatchEvent(new Event(SESSION_EVENT));
@@ -560,7 +560,7 @@ export async function restoreSession() {
     const result = await send<{ identity: unknown }>('session', undefined, generation, expectedAccount);
     assertGeneration(generation);
     transition(checkedSession(result.identity, { account: expectedAccount }));
-    aiSharing?.resumeTalk();
+    aiSharing?.resumeChoices();
   } catch (error) {
     if (state.generation === generation) {
       const transient = !(error instanceof AccountRequestError && error.code === 'not_signed_in');
@@ -602,7 +602,10 @@ export async function verifySession() {
       const result = await send<{ identity: unknown }>('session', undefined, snapshot.generation, snapshot.identity!.account_id);
       assertGeneration(snapshot.generation);
       const verified = checkedSession(result.identity, { account: snapshot.identity!.account_id });
-      if (JSON.stringify(verified) !== JSON.stringify(snapshot.identity)) transition(verified);
+      if (JSON.stringify(verified) !== JSON.stringify(snapshot.identity)) {
+        transition(verified);
+        aiSharing?.resumeChoices();
+      }
       void refreshAccountSession();
     } catch { /* A 401/409 already locks every view; transient 429/5xx/network errors never sign the user out. */ }
   })();

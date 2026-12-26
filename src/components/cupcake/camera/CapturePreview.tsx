@@ -6,6 +6,7 @@ import { captureStorageScope } from '../personalStorage';
 import { keepReviewPhoto } from './localCaptureReview';
 import { useLab } from '../labsFlags';
 import { aiSharing } from '../accountMode';
+import { PhotoScanMark } from '../MealPhotoScan';
 
 const choices: CaptureKind[] = ['meal', 'receipt', 'other'];
 const titles = { meal: 'Meal', receipt: 'Receipt', other: 'Other' };
@@ -96,6 +97,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
     onPointerDown={event => { if (event.button === 0 && event.isPrimary) pauseForRetake(); }}
     onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') pauseForRetake(); }}
     onClick={() => { if (!busy.current) { pauseForRetake(); onRetake(packaged ? 'package' : guess ?? kind, snack); } }}>{retakeText}</button>;
+  const scanMark = checking && !retakePaused && !saving && <PhotoScanMark/>;
   const labelAction = !replaceReceipt && <button type="button" className="cc-secondary cc-label-start" disabled={saving}
     onPointerDown={event => { if (event.button === 0 && event.isPrimary) pauseForRetake(); }}
     onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') pauseForRetake(); }}
@@ -135,7 +137,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
   </div>;
   if (guess) return <div className="cc-capture-preview" data-autofile={guess}>
     <img src={url || undefined} alt="New photo"/>
-    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {retakePaused ? 'Countdown paused.' : checking ? 'Checking for a food label…' : guess === 'meal'
+    <p role="status" className="cc-capture-guess"><b>{intent === 'meal' ? 'Review your meal photo.' : `This looks like ${looks[guess]}.`}</b> {scanMark}{retakePaused ? 'Countdown paused.' : checking ? 'Checking for a food label…' : guess === 'meal'
       ? saving ? 'Checking your food log…' : `Checking your food log in ${left}…`
       : saving ? `Saving to ${places[guess]}…` : `Saving to ${places[guess]} in ${left}…`}</p>
     {error && <p role="alert">{error}</p>}
@@ -158,7 +160,7 @@ export function CapturePreview({ file, intent, replaceReceipt, paused, initialKi
       }}/>Snack</label>
     </fieldset>}
     {labelAction}
-    <p role="status">{retakePaused && checking ? 'Checking paused. You can choose where to save.' : checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : snack ? 'A separate snack in your food log.' : kind ? copy[kind] : paused || chosen.current ? 'Choose where to save your photo.' : 'Couldn’t tell what this is.'}</p>
+    <p role="status">{scanMark}{retakePaused && checking ? 'Checking paused. You can choose where to save.' : checking ? autoFile ? 'Looking at your photo on this device. You can choose now.' : 'Checking on this device. You can choose now.' : snack ? 'A separate snack in your food log.' : kind ? copy[kind] : paused || chosen.current ? 'Choose where to save your photo.' : 'Couldn’t tell what this is.'}</p>
     {error && <p role="alert">{error}</p>}
     <div className="cc-capture-actions">{retakeAction}
     <button type="button" className="cc-primary" disabled={saving || !kind} onClick={() => void finish(kind, snack)}>{replaceReceipt ? 'Use new receipt photo' : snack ? 'Log snack' : kind ? actions[kind] : 'Choose where it goes'}</button></div>
