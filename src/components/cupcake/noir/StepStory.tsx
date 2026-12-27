@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { BarChart3, Check, ChevronDown, Circle, Pause, Play, Smartphone, X } from 'lucide-react';
 import { accountData, sessionSnapshot } from '../accountSession';
+import { isNativeIPhone } from '../accountDeviceChoice';
+import { nutritionDay } from '../nutritionModel';
 import { cue } from '../feedback';
 import { stepReplay, type StepReplay } from '../stepReplay';
 import { replaySnapshot, singleGalaxy, stepReadings, stepStory, type StepStory } from '../stepStory';
@@ -145,6 +147,8 @@ export function DeviceStory({ day, story }: { day: StepsDay; story: StepStory })
     : eligible.length === 1 ? 'One verified reading'
     : !winner ? !allMatch ? 'Two devices tied for highest' : eligible.length === 3 ? 'All three devices agree' : 'Both devices agree'
     : stepsSourceLabel(winner) + ' counted ' + fmt(gap) + ' more' + (eligible.length === 3 ? ' than the next device' : '');
+  const needsUpload = day.date === nutritionDay() && day.deviceReadings?.some(r =>
+    r.source === 'iphone' && r.status === 'missing');
   const excluded = readings.some(d => d.status === 'partial' || d.status === 'review');
   return <div className="nx-step-story" data-result={result} data-total={total} data-extra={extra}>
     <div role="group" aria-label="Synced devices" className="nx-step-lanes">
@@ -163,6 +167,9 @@ export function DeviceStory({ day, story }: { day: StepsDay; story: StepStory })
             {tied && <small>Tied</small>}
             {!verified && <small>{status === 'missing' ? 'No reading' : status === 'partial' ? 'Partial · excluded' : 'Review · excluded'}</small>}
           </div>
+          {source === 'iphone' && needsUpload && isNativeIPhone() &&
+            <a className="nx-step-health" href="ai.hales.cupcake.health.preview.ios:/connect"
+              rel="noreferrer" referrerPolicy="no-referrer">Open Health in Cupcake</a>}
           {(verified || observed) && <div className="nx-step-lane-detail">
             {verified && <div className="nx-step-track" aria-hidden="true"><i className="nx-step-fill"
               style={{ width:(max && count ? 100 * count / max : 0) + '%' }}/></div>}
@@ -181,6 +188,9 @@ export function DeviceStory({ day, story }: { day: StepsDay; story: StepStory })
             : eligible.length === 1 ? 'Cupcake uses only the verified daily count.'
             : 'Devices can record the same walk. Cupcake counts ' + (tie && allMatch ? 'the matching total' : 'the highest verified reading') + ' once.'}</p>
           {extra > 0 && <p>{fmt(max)} device steps + {fmt(extra)} extra = <b>{fmt(total)}</b>.</p>}
+          {needsUpload && <p>On iPhone, open <strong>Health → All records</strong> and select <strong>Step records</strong>.
+            {' '}Under <strong>Send to Cupcake</strong>, set up uploads if asked. Read the past 24 hours,
+            then tap <strong>Review upload → Upload this preview</strong>. A preview stays on your phone until you send it.</p>}
           {excluded && <p>Partial readings and readings under review stay out of the total.</p>}
           {!comparison && gap > 0 && <p>The difference can’t tell us which individual steps overlapped.</p>}
         </div>

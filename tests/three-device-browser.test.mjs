@@ -78,7 +78,10 @@ function fixture({scheme, initial}) {
 }
 
 async function run(browser, base, scheme) {
-  const page = await browser.newPage({viewport:{width:384,height:752}, colorScheme:scheme,
+  // Simulate the native display hint in WebKit. The signed app owns navigation and consent.
+  const native = engine === 'webkit';
+  const userAgent = native ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CupcakeNative/0.6.0' : undefined;
+  const page = await browser.newPage({userAgent,viewport:{width:384,height:752}, colorScheme:scheme,
     reducedMotion:'reduce', serviceWorkers:'block', timezoneId:'America/Chicago'});
   page.setDefaultTimeout(10000);
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
@@ -227,6 +230,15 @@ async function run(browser, base, scheme) {
     if (!await proof.isVisible()) await story.locator('summary').filter({hasText:/How it counted/i}).press('Enter');
     await proof.waitFor();
     const explanation = await proof.innerText();
+    const needsUpload = row.deviceReadings.some(r => r.source === 'iphone' && r.status === 'missing');
+    const link = story.getByRole('link', {name:'Open Health in Cupcake'});
+    assert.equal(await link.count(),native && needsUpload ? 1 : 0);
+    assert.equal(explanation.includes('Upload this preview'),needsUpload);
+    if (native && needsUpload) {
+      assert.equal(await link.getAttribute('href'),'ai.hales.cupcake.health.preview.ios:/connect');
+      assert.equal(await link.getAttribute('referrerpolicy'),'no-referrer');
+      assert.ok((await link.boundingBox()).height >= 44);
+    }
     if (verified.length > 1) assert.match(explanation,/once/i);
     if (name === 'iphone') assert.match(explanation,/1,259/,'Lead over next highest device');
     if (name === 'extra') {
