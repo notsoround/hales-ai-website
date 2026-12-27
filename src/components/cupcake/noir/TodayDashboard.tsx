@@ -266,7 +266,11 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
   }, []);
   const openSteps = () => {
     window.history.replaceState({ ...window.history.state, cupcakeReturnControl: 'steps' }, '');
+    const before = window.location.href;
     onOpenFitness?.();
+    if (window.location.href !== before) {
+      window.history.replaceState({ ...window.history.state, cupcakeFitnessTarget: 'steps' }, '');
+    }
   };
   useScrollAtmosphere();
   const [boundary, setBoundary] = useState(0);

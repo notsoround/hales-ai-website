@@ -34,6 +34,8 @@ import {
   type WeightPage,
 } from '../weightApi';
 import { FitnessActivity } from './FitnessActivity';
+import { DeviceStory, ReplayButton } from './StepStory';
+import { singleGalaxy, stepStory } from '../stepStory';
 import { StepSourceDetails } from './StepSourceDetails';
 import { StepHistoryDisclosure } from './StepHistoryDisclosure';
 import { useStepsHistory } from './useStepsHistory';
@@ -207,6 +209,10 @@ export function FitnessWorkspace({
   const activeSteps = stepsState.days.find(day => day.date === activeDate) ?? (archivedStep?.date === activeDate ? archivedStep : null);
   const showReport = ACCOUNT_SESSIONS && !!activeSteps?.stepRevision && !!sessionSnapshot().identity;
   const windowLabel = activeSteps && !(showReport && activeSteps.source === 'owner-reported') && stepsWindowLabel(activeSteps);
+  const authenticated = ACCOUNT_SESSIONS && !!sessionSnapshot().identity;
+  const story = activeSteps && authenticated ? stepStory(activeSteps) : null;
+  const replayKey = [sessionSnapshot().generation, activeDate, activeSteps?.windowEnd, activeSteps?.count,
+    activeSteps?.stepRevision, story?.ring, story?.phone].join('/');
   const deviceSamples = activeSteps?.sources?.filter(sample => sample.source !== 'owner-reported');
   const usesDevice = activeSteps && (activeSteps.source !== 'owner-reported' ||
     (activeSteps.deviceSteps != null && activeSteps.untrackedSteps !== undefined &&
@@ -228,6 +234,19 @@ export function FitnessWorkspace({
     stepsHeading.current?.focus({ preventScroll: true });
     stepsHeading.current?.scrollIntoView({ block: 'start' });
   }
+
+  useEffect(() => {
+    if (stepsState.status === 'loading' || history.state?.cupcakeFitnessTarget !== 'steps') return;
+    const frame = requestAnimationFrame(() => {
+      if (history.state?.cupcakeFitnessTarget !== 'steps' || !stepsHeading.current) return;
+      stepsHeading.current.scrollIntoView({ block: 'start', behavior: 'instant' });
+      stepsHeading.current.focus({ preventScroll: true });
+      const next = { ...history.state };
+      delete next.cupcakeFitnessTarget;
+      history.replaceState(next, '');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [stepsState.status]);
 
   useEffect(() => {
     let frame = 0;
@@ -353,7 +372,7 @@ export function FitnessWorkspace({
                 </span>
               </div>
               <div className="nx-steps-meta">
-                <span className="nx-steps-source">{stepsSourceSummary(activeSteps)}</span>
+                <span className="nx-steps-source">{story?.result === 'tie' ? 'Both devices agree' : stepsSourceSummary(activeSteps)}</span>
                 <small>{stepsUpdatedLabel(activeSteps, readingNow, true)}</small>
                 {windowLabel && <small>{windowLabel}</small>}
               </div>
@@ -375,7 +394,13 @@ export function FitnessWorkspace({
 
             {showReport && <StepSourceDetails day={activeSteps}
               key={[sessionSnapshot().generation, activeDate, activeSteps.stepRevision].join('/')}/>}
-            {deviceSamples && deviceSamples.length > 1 && (
+            {story ? <DeviceStory day={activeSteps} story={story} key={replayKey} />
+            : authenticated && singleGalaxy(activeSteps) ? (
+              <div className="nx-step-actions nx-step-solo">
+                <ReplayButton day={activeSteps} phone={activeSteps.count} key={replayKey} />
+              </div>
+            )
+            : deviceSamples && deviceSamples.length > 1 && (
               <div className="nx-steps-sources" role="group" aria-label="Synced devices">
                 {deviceSamples.map(src => (
                   <span key={src.source} className={src.source === deviceSource ? 'is-winner' : undefined}>
