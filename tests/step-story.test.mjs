@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
 
-const { singleGalaxy, stepStory } = await importCupcakeSource('stepStory.ts');
+const { replaySnapshot, singleGalaxy, stepStory } = await importCupcakeSource('stepStory.ts');
 const { parseStepsDay } = await importCupcakeSource('stepsApi.ts');
 
 function pair(phone, ring) {
@@ -18,7 +18,7 @@ function report(devices, count, untrackedSteps) {
   return {
     ...devices, windowBasis:'reported_day', source:'owner-reported', winningSource:'owner-reported',
     stepRevision:3, deviceSteps:devices.count, count, untrackedSteps,
-    sourcesCount:3, sources:[...devices.sources, {source:'owner-reported', count}],
+    sourcesCount:devices.sources.length + 1, sources:[...devices.sources, {source:'owner-reported', count}],
   };
 }
 
@@ -84,4 +84,73 @@ test('only a verified daily Galaxy sample gets the solo replay', () => {
     assert.equal(singleGalaxy({ ...phone, ...invalid }),false);
   }
   assert.equal(singleGalaxy(pair(620, 619)),false);
+});
+
+function triple(phone, ring, iphone, status = 'verified') {
+  const day = pair(phone,ring);
+  const deviceReadings = [
+    {source:'iphone', count:iphone, status, observedAt:status === 'missing' ? null : '2026-03-08T17:40:00Z'},
+    ...day.sources.map(sample => ({...sample, status:'verified', observedAt:day.windowEnd})),
+  ];
+  const sources = deviceReadings.filter(r => r.status === 'verified').map(({source,count}) => ({source,count}));
+  const winner = status === 'verified' && iphone > day.count ? 'iphone' : day.source;
+  return { ...day, deviceReadings, sources, sourcesCount:sources.length, source:winner, winningSource:winner,
+    count:winner === 'iphone' ? iphone : day.count };
+}
+
+test('all three sources share one maximum, a lead over second place, and no artificial tie breaker', () => {
+  for (const [phone,ring,iphone,winner,gap] of [
+    [567,234,560,'galaxy_a55',7], [250,500,0,'ringconn',250], [100,500,850,'iphone',350],
+    [560,260,560,null,0], [100,750,750,null,0], [0,0,0,null,0],
+  ]) {
+    const raw = triple(phone,ring,iphone);
+    const day = parseStepsDay(raw);
+    assert.deepEqual(stepStory(day),{result:winner ? 'winner' : 'tie', phone, ring, iphone, winner, total:day.count, extra:0, gap});
+    const reordered = parseStepsDay({...raw, deviceReadings:[...raw.deviceReadings].reverse(), sources:[...raw.sources].reverse()});
+    assert.deepEqual(day.deviceReadings.map(d => d.source), ['galaxy_a55','ringconn','iphone']);
+    assert.equal(replaySnapshot(day), replaySnapshot(reordered));
+    assert.equal(stepStory(parseStepsDay({...raw,deviceReadings:undefined})).winner,winner);
+    const extra = parseStepsDay(report(raw,day.count+42,42));
+    assert.deepEqual(stepStory(extra),{result:'addition',phone,ring,iphone,winner,total:day.count+42,extra:42,gap});
+    const manual = parseStepsDay(report(raw,800));
+    assert.equal(stepStory(manual).result,'comparison');
+    assert.equal(stepStory(manual).winner,null);
+    assert.equal(stepStory(manual).extra,0);
+  }
+});
+
+test('missing, partial and review values never compete, even when larger or equal', () => {
+  for (const [count,status] of [[null,'missing'], [null,'partial'], [8400,'partial'], [4200,'review'], [0,'review']]) {
+    const raw = triple(4100,4200,count,status);
+    const day = parseStepsDay(raw);
+    assert.deepEqual(stepStory(day),{phone:4100,ring:4200,winner:'ringconn',extra:0,total:4200,gap:100,result:'winner'});
+    assert.equal(day.deviceReadings[2].count,count);
+    assert.equal(day.deviceReadings[2].status,status);
+    assert.equal(parseStepsDay({...raw, source:'iphone', winningSource:'iphone', count:count ?? 0}),null);
+    assert.equal(parseStepsDay({...raw,sources:[...raw.sources,{source:'iphone',count:count ?? 0}],sourcesCount:3}),null);
+  }
+  const raw = triple(340,230,400);
+  const lone = parseStepsDay({...raw,sources:raw.sources.slice(0,1),sourcesCount:1,
+    deviceReadings:raw.deviceReadings.map(d => d.source === 'iphone' ? d : {...d,count:null,status:'missing',observedAt:null})});
+  assert.equal(stepStory(lone).winner,'iphone');
+  assert.equal(stepStory(lone).phone,undefined);
+  assert.equal(singleGalaxy(lone),false);
+});
+
+test('a changed iPhone reading invalidates Replay and a contradictory comparison fails closed', () => {
+  const raw = triple(8400,5100,1800);
+  const day = parseStepsDay(raw);
+  const [apple, ring, phone] = raw.deviceReadings;
+  assert.notEqual(replaySnapshot(day),replaySnapshot(parseStepsDay(triple(8400,5100,1850))));
+  const later = parseStepsDay({...raw,deviceReadings:[{...apple,observedAt:'2026-03-08T19:30:00Z'},ring,phone]});
+  assert.notEqual(replaySnapshot(day),replaySnapshot(later));
+  for (const deviceReadings of [[apple,ring], [apple,ring,ring], [apple,phone,ring,phone],
+    ...[{status:'missing'},{status:'current'},{source:'apple_health'},{count:-1},{count:0},{count:1.5},
+       {count:null},{count:'1800'}].map(change => [{ ...apple, ...change },ring,phone])]) {
+    assert.equal(parseStepsDay({...raw,deviceReadings}),null);
+  }
+  for (const change of [{count:15300},{sourcesCount:2},{source:'iphone',winningSource:'iphone'},
+       {sources:[...raw.sources,{source:'other',count:-1}]}]) {
+    assert.equal(parseStepsDay({...raw,...change}),null);
+  }
 });

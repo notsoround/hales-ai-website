@@ -3,8 +3,8 @@ import { BarChart3, Check, ChevronDown, Circle, Pause, Play, Smartphone, X } fro
 import { accountData, sessionSnapshot } from '../accountSession';
 import { cue } from '../feedback';
 import { stepReplay, type StepReplay } from '../stepReplay';
-import { singleGalaxy, stepStory, type StepStory } from '../stepStory';
-import { parseStepsDay, stepsSourceLabel, type StepsDay } from '../stepsApi';
+import { replaySnapshot, singleGalaxy, stepReadings, stepStory, type StepStory } from '../stepStory';
+import { parseStepsDay, stepReadingTime, stepsSourceLabel, type StepsDay } from '../stepsApi';
 import './step-story.css';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -97,12 +97,14 @@ export function ReplayButton({ day, phone }: { day: StepsDay; phone: number }) {
       const result = Array.isArray(data.entries) && data.entries.length === 1 ? parseStepsDay(data.entries[0]) : null;
       const candidate = result && stepStory(result);
       const freshPhone = candidate?.phone ?? (result && singleGalaxy(result) ? result.count : null);
-      if (!result || result.source !== day.source || result.date !== day.date || freshPhone !== phone || result.count !== day.count ||
-          candidate?.ring !== stepStory(day)?.ring ||
-          result.windowEnd !== day.windowEnd || result.stepRevision !== day.stepRevision) {
+      if (!result || freshPhone !== phone || replaySnapshot(result) !== replaySnapshot(day)) {
         setState('changed'); return;
       }
-      const end = result.windowEnd ? Math.min(Date.now(), Date.parse(result.windowEnd)) : Date.now();
+      // The iPhone can win with an earlier (or later) cutoff than the Galaxy.
+      const observedAt = result.deviceReadings
+        ? result.deviceReadings.find(d => d.source === 'galaxy_a55')?.observedAt : result.windowEnd;
+      if (result.deviceReadings && !observedAt) { setState('empty'); return; }
+      const end = observedAt ? Math.min(Date.now(), Date.parse(observedAt)) : Date.now();
       const series = stepReplay(data.a55Replay ?? data.a55Intervals, day.date, phone, end);
       setState(series ?? 'empty');
     } catch { if (current()) setState('failed'); }
@@ -132,21 +134,41 @@ export function ReplayButton({ day, phone }: { day: StepsDay; phone: number }) {
 }
 
 export function DeviceStory({ day, story }: { day: StepsDay; story: StepStory }) {
-  const { result, phone, ring, total, extra, winner, gap } = story;
-  const max = Math.max(phone,ring);
+  const { result, phone, total, extra, winner, gap } = story;
+  const readings = stepReadings(day);
+  const eligible = readings.filter(r => r.status === 'verified');
+  const max = Math.max(0, ...eligible.map(r => r.count ?? 0));
   const comparison = result === 'comparison';
-  const headline = comparison ? 'Device comparison' : !gap ? 'Both devices agree' : stepsSourceLabel(winner!) + ' counted ' + fmt(gap) + ' more';
+  const tie = !comparison && !winner;
+  const allMatch = eligible.every(r => r.count === max);
+  const headline = comparison ? 'Device comparison'
+    : eligible.length === 1 ? 'One verified reading'
+    : !winner ? !allMatch ? 'Two devices tied for highest' : eligible.length === 3 ? 'All three devices agree' : 'Both devices agree'
+    : stepsSourceLabel(winner) + ' counted ' + fmt(gap) + ' more' + (eligible.length === 3 ? ' than the next device' : '');
+  const excluded = readings.some(d => d.status === 'partial' || d.status === 'review');
   return <div className="nx-step-story" data-result={result} data-total={total} data-extra={extra}>
     <div role="group" aria-label="Synced devices" className="nx-step-lanes">
-      {(['galaxy_a55','ringconn'] as const).map(source => {
-        const galaxy = source === 'galaxy_a55';
-        const count = galaxy ? phone : ring;
+      {readings.map(reading => {
+        const { source, count, status } = reading;
+        const verified = status === 'verified';
         const selected = source === winner;
-        return <div className={'nx-step-lane' + (selected ? ' is-winner' : '')} key={source} data-source={source}>
-          <div>{galaxy ? <Smartphone size={16} aria-hidden="true"/> : <Circle size={15} aria-hidden="true"/>}
-            <span>{stepsSourceLabel(source)} · <b>{fmt(count)}</b></span>
-            {selected && <small><Check size={13} aria-hidden="true"/> Counted</small>}</div>
-          <div className="nx-step-track" aria-hidden="true"><i className="nx-step-fill" style={{ width:(max ? 100 * count / max : 0) + '%' }}/></div>
+        const tied = verified && tie && count === max;
+        const observed = stepReadingTime(reading);
+        return <div className={'nx-step-lane' + (selected ? ' is-winner' : '')} key={source}
+          data-source={source} data-status={status} data-tied={tied || undefined}>
+          <div className="nx-step-lane-head">
+            {source === 'ringconn' ? <Circle size={15} aria-hidden="true"/> : <Smartphone size={16} aria-hidden="true"/>}
+            <span>{stepsSourceLabel(source)}{count !== null && <> · <b>{fmt(count)}</b></>}</span>
+            {selected && <small><Check size={13} aria-hidden="true"/> Counted</small>}
+            {tied && <small>Tied</small>}
+            {!verified && <small>{status === 'missing' ? 'No reading' : status === 'partial' ? 'Partial · excluded' : 'Review · excluded'}</small>}
+          </div>
+          {(verified || observed) && <div className="nx-step-lane-detail">
+            {verified && <div className="nx-step-track" aria-hidden="true"><i className="nx-step-fill"
+              style={{ width:(max && count ? 100 * count / max : 0) + '%' }}/></div>}
+            {observed ? <time dateTime={reading.observedAt!}>{observed}</time>
+              : day.deviceReadings && <small>No time</small>}
+          </div>}
         </div>;
       })}
     </div>
@@ -155,13 +177,15 @@ export function DeviceStory({ day, story }: { day: StepsDay; story: StepStory })
         <summary>How it counted <ChevronDown size={14} aria-hidden="true"/></summary>
         <div className="nx-step-proof">
           <strong>{headline}</strong>
-          <p>{comparison ? 'Your saved report sets the total. Both devices are shown for comparison.'
-            : 'Both devices can record the same walk. Cupcake counts ' + (gap ? 'the higher reading' : 'the matching total') + ' once.'}</p>
+          <p>{comparison ? 'Your saved report sets the total. Device readings are shown for comparison.'
+            : eligible.length === 1 ? 'Cupcake uses only the verified daily count.'
+            : 'Devices can record the same walk. Cupcake counts ' + (tie && allMatch ? 'the matching total' : 'the highest verified reading') + ' once.'}</p>
           {extra > 0 && <p>{fmt(max)} device steps + {fmt(extra)} extra = <b>{fmt(total)}</b>.</p>}
+          {excluded && <p>Partial readings and readings under review stay out of the total.</p>}
           {!comparison && gap > 0 && <p>The difference can’t tell us which individual steps overlapped.</p>}
         </div>
       </details>
-      <ReplayButton day={day} phone={phone}/>
+      {phone !== undefined && <ReplayButton day={day} phone={phone}/>}
     </div>
   </div>;
 }

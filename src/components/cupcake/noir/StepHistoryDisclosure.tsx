@@ -25,7 +25,7 @@ function rowNote(day: StepsDay | null, phoneAverage: boolean, inAverage: boolean
   if (!day) return inAverage ? 'No reading · not counted' : 'No reading';
   const source = stepsDaySource(day);
   const phone = phoneAverage ? completeA55Count(day) : null;
-  if (phone !== null && day.source === 'ringconn' && inAverage) return `${source} · ${number(phone)} from A55 in average`;
+  if (phone !== null && day.source !== 'galaxy_a55' && inAverage) return `${source} · ${number(phone)} from A55 in average`;
   if (phoneAverage && day.source !== 'galaxy_a55') return inAverage ? `${source} · not in A55 average` : source;
   if (phoneAverage && phone === null) return inAverage ? `${source} · partial day, not counted` : `${source} · partial day`;
   if (day.count === 0) return inAverage ? `${source} · reported zero, counted` : `${source} · reported zero`;

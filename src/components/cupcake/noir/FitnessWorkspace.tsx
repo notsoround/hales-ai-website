@@ -35,7 +35,7 @@ import {
 } from '../weightApi';
 import { FitnessActivity } from './FitnessActivity';
 import { DeviceStory, ReplayButton } from './StepStory';
-import { singleGalaxy, stepStory } from '../stepStory';
+import { replaySnapshot, singleGalaxy, stepStory } from '../stepStory';
 import { StepSourceDetails } from './StepSourceDetails';
 import { StepHistoryDisclosure } from './StepHistoryDisclosure';
 import { useStepsHistory } from './useStepsHistory';
@@ -211,8 +211,7 @@ export function FitnessWorkspace({
   const windowLabel = activeSteps && !(showReport && activeSteps.source === 'owner-reported') && stepsWindowLabel(activeSteps);
   const authenticated = ACCOUNT_SESSIONS && !!sessionSnapshot().identity;
   const story = activeSteps && authenticated ? stepStory(activeSteps) : null;
-  const replayKey = [sessionSnapshot().generation, activeDate, activeSteps?.windowEnd, activeSteps?.count,
-    activeSteps?.stepRevision, story?.ring, story?.phone].join('/');
+  const replayKey = activeSteps && sessionSnapshot().generation + '/' + replaySnapshot(activeSteps);
   const deviceSamples = activeSteps?.sources?.filter(sample => sample.source !== 'owner-reported');
   const usesDevice = activeSteps && (activeSteps.source !== 'owner-reported' ||
     (activeSteps.deviceSteps != null && activeSteps.untrackedSteps !== undefined &&
@@ -372,7 +371,7 @@ export function FitnessWorkspace({
                 </span>
               </div>
               <div className="nx-steps-meta">
-                <span className="nx-steps-source">{story?.result === 'tie' ? 'Both devices agree' : stepsSourceSummary(activeSteps)}</span>
+                <span className="nx-steps-source">{stepsSourceSummary(activeSteps)}</span>
                 <small>{stepsUpdatedLabel(activeSteps, readingNow, true)}</small>
                 {windowLabel && <small>{windowLabel}</small>}
               </div>

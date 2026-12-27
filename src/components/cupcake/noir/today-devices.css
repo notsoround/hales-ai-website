@@ -1,0 +1,60 @@
+/* Only expand the owner's step tile when the server provides the comparison.
+   Equal track lengths mean equal verified counts, independent of the goal. */
+.cc-app[data-entry=account] .nx-today .nx-day-signals:has(> .nx-steps-mini[data-devices]) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+}
+.cc-app[data-entry=account] .nx-today .nx-day-signals > button.nx-steps-mini[data-devices] {
+  display:grid; grid-column:1/-1; grid-template-columns:auto minmax(0,1fr) 14px;
+  align-items:center; gap:9px; padding:12px 6px 13px; margin:0;
+  border-bottom:1px solid var(--cc-border); border-radius:0; width:100%;
+}
+.cc-app[data-entry=account] .nx-day-signals button.nx-steps-mini[data-devices] > svg:last-child {
+  grid-row:1; grid-column:3; display:block; color:var(--nx-ink-2);
+}
+.cc-app[data-entry=account] .nx-today .nx-day-signals .nx-steps-mini[data-devices] .nx-steps-mini-copy {
+  grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:2px 9px;
+}
+.cc-app[data-entry=account] .nx-day-signals .nx-steps-mini[data-devices] .nx-steps-mini-copy > b {
+  grid-column:2; font-size:23px;
+}
+.cc-app[data-entry=account] .nx-today .nx-day-signals .nx-steps-mini[data-devices] .nx-steps-mini-copy > span {
+  grid-column:1/-1; color:var(--nx-ink-2);
+}
+.cc-app[data-entry=account] .nx-today .nx-day-signals > .nx-steps-mini[data-devices] + .nx-weightline {
+  border-inline-start:0;
+}
+.cc-app[data-entry=account] .nx-today .nx-day-signals > .nx-steps-mini[data-devices] + .nx-weightline:last-child {
+  grid-column:1/-1;
+}
+.cc-app .nx-steps-mini .nx-today-devices {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-column:1/-1;
+  width:100%; gap:clamp(8px,3vw,19px); text-align:start; font:500 12px/1.4 var(--nx-text);
+  font-variant-numeric:tabular-nums; color:var(--nx-ink-2);
+}
+.cc-app .nx-today-devices > span { display:grid; gap:2px; align-content:start; min-width:0; }
+.cc-app .nx-today-devices [data-best] { color:var(--nx-a); }
+.cc-app .nx-today-devices b, .cc-app .nx-today-devices em {
+  line-height:22px; font-weight:550; font-style:normal; overflow-wrap:anywhere;
+}
+.cc-app .nx-today-devices b { font-size:17px; color:var(--nx-ink); }
+.cc-app .nx-today-devices [data-best] b { color:inherit; }
+.cc-app .nx-today-devices small { font:450 11px/1.4 var(--nx-text); color:var(--nx-ink-2); }
+.cc-app .nx-today-devices i {
+  display:block; height:4px; margin:2px 0 3px; background:var(--cc-border); border-radius:4px;
+}
+.cc-app .nx-today-devices i > span { display:block; height:100%; background:currentColor; opacity:.55; border-radius:inherit; }
+.cc-app .nx-today-devices [data-best] i > span { opacity:1; }
+@media(max-width:600px) {
+  .cc-app[data-entry=account] .nx-today .nx-day-signals > .nx-steps-mini[data-devices] + .nx-weightline {
+    grid-column:1/-1;
+  }
+  .cc-app[data-entry=account] .nx-day-signals .nx-steps-mini[data-devices] + .nx-weightline .nx-spend-main {
+    grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:2px 9px;
+  }
+  .cc-app[data-entry=account] .nx-day-signals .nx-steps-mini[data-devices] + .nx-weightline .nx-spend-main > b { grid-column:2; }
+  .cc-app[data-entry=account] .nx-day-signals .nx-steps-mini[data-devices] + .nx-weightline .nx-spend-main > span { grid-column:1/-1; }
+}
+@media(max-width:360px) {
+  .cc-app .nx-steps-mini .nx-today-devices { font-size:11px; }
+  .cc-app .nx-steps-mini .nx-today-devices small { font-size:10px; }
+}
