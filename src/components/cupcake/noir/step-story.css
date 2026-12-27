@@ -7,6 +7,11 @@
 }
 .cc-app .nx-step-lanes { display: grid; gap: 12px; padding-block: 3px 13px; }
 .cc-app .nx-step-lane { color: var(--nx-ink-2); }
+.cc-app .nx-step-lane .nx-step-health {
+  display:inline-flex; min-height:44px; align-items:center; color:var(--trail-accent);
+  font-weight:600; text-decoration:underline; text-underline-offset:3px;
+}
+.cc-app .nx-step-lane .nx-step-health:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .cc-app .nx-step-lane.is-winner, .cc-app .nx-step-lane[data-tied] { color: var(--trail-accent); }
 .cc-app .nx-step-lane-head { display:flex; align-items:center; gap:4px 6px; flex-wrap:wrap; }
 .cc-app .nx-step-lane span { color:var(--nx-ink-2); }
