@@ -7,7 +7,7 @@ import { AccountRequestError, sessionSnapshot } from '../accountSession';
 import { libraryRequest, openLibraryReceipts } from '../library';
 import { MEAL_LOGGED_EVENT, notifyDataChanged, nutritionRevision, useDataChanged } from '../dataChanges';
 import { loadNutritionHistory, useNutritionSnapshot } from '../nutritionApi';
-import { useTodayGuidance, useNextStepVisible } from '../todayGuidancePreference';
+import { useTodayGuidance, useNextStepVisible, useSteadyMeals } from '../todayGuidancePreference';
 import { useNowMinute } from '../useNowMinute';
 import { useSnackCheck } from '../useSnackCheck';
 import { SnackCheck } from '../SnackCheck';
@@ -583,7 +583,10 @@ export function NotificationsPopover({
   }, [open, guidanceEnabled, previewOnToday, nutrition.history, nutrition.error, day, inboxScope]);
   const message = todayGuidance({ name: ownerName, now, history: food.history, error: food.error,
     processing: previewOnToday && recap?.snapshot?.day === day && recap.snapshot.photoProcessing });
-  const hasMessage = !!recap && guidanceEnabled && !!message.action;
+  const steady = useSteadyMeals();
+  // Fasting mode replaces the empty-day breakfast prompt with the live goal on Today.
+  // Saved meals, pending reviews and errors still belong in the bell.
+  const hasMessage = !!recap && guidanceEnabled && !!message.action && (steady || message.state !== 'empty');
   const appRoot = triggerRef.current?.closest('.cc-app');
   const retryFood = () => {
     close(true);

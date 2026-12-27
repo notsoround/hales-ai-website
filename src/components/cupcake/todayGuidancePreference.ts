@@ -52,3 +52,8 @@ export function useTodaySection(section: TodaySection) {
 export function writeTodaySection(section: TodaySection, visible: boolean) {
   return writeTodayGuidance(visible, 'cupcake-today-' + section);
 }
+
+const STEADY_KEY = 'cupcake-steady-meals';
+const readSteady = () => readTodayGuidance(STEADY_KEY);
+export const useSteadyMeals = () => useSyncExternalStore(subscribe, readSteady, () => true);
+export const writeSteadyMeals = (on: boolean) => writeTodayGuidance(on, STEADY_KEY);

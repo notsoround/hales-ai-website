@@ -335,6 +335,17 @@ export function NutritionWorkspace({ history, settings = EMPTY_NUTRITION_SETTING
     details.querySelector('summary')?.focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
   };
+  useEffect(() => {
+    if (!foodLogActive || location.hash !== '#daily-burn') return;
+    const id = requestAnimationFrame(() => {
+      if (!settingsDisclosure.current || location.hash !== '#daily-burn') return;
+      openBurnSettings();
+      const url = new URL(location.href);
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [foodLogActive]);
   const openMealHistory = (day: string) => {
     setAnchor(day);
     setScale('day');
