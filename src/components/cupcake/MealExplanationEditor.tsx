@@ -14,16 +14,18 @@ import './meal-explanation.css';
 // A pending save must be checked against the food log before another write.
 // The empty string means a receipt has not yet reached this client.
 type Job = { requestId:string; note:string; revision:string; verifyRevision?:string };
+type Change = {id:string;name:string;fraction:number;reason?:string;includedInBundle?:boolean};
 type Proposal = {
   mealId:string; sourceRevision:string; summary:string; needsClarification:boolean; clarification?:string|null;
   total?:Record<string,number|null>; totalIsPartial?:boolean;
-  changes?:{id:string;name:string;fraction:number;reason?:string}[];
+  changes?:Change[];
   items?:NonNullable<FoodMeal['items']>;
 };
 type Result = { request:{request_id:string;status:'queued'|'running'|'completed'|'failed'|'uncertain';error?:string}; proposal?:Proposal };
 const MAX_POLLS = 20;
 const labels = [['calories','Calories','kcal'],['protein_g','Protein','g'],['carbs_g','Carbs','g'],['fat_g','Fat','g']] as const;
 const amount = (value:number|null|undefined,unit:string) => value==null ? 'Unknown' : `${Number(value.toFixed(1)).toLocaleString()} ${unit}`;
+const includedInPlate = (change:Change) => change.fraction===0 && change.includedInBundle===true;
 const fraction = (value:number) => value===0 ? 'Skipped' : value===1 ? 'All of it' : `${Math.round(value*100)}% of original`;
 const message = (cause:unknown) => cause instanceof AccountRequestError && /budget/.test(cause.code)
   ? 'Meal recalculation is outside your current AI allowance. Your saved meal is unchanged.'
@@ -221,6 +223,8 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
   function cancel(){active();storage.removeItem(key);setOpen(false);setJob(null);setResult(null);setError('');setFollowup(null);setNote(capability?.note||'');onBack?.();}
   if(!capability?.editable)return null;
   const proposal=result?.request.status==='completed'?result.proposal:null;
+  const additions=proposal?.items?.filter(item=>!proposal.changes?.some(change=>change.id===item.id));
+  const plateEstimate=additions?.length===1 && proposal?.changes?.some(includedInPlate);
   const terminal=result?.request.status==='failed'||result?.request.status==='uncertain';
   const invalidReply=terminal&&result?.request.error==='invalid_reply';
   const paused=checks>=MAX_POLLS;
@@ -283,8 +287,8 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
         {!proposal.needsClarification&&<>
           <table><caption>Estimated nutrition · {job?.verifyRevision!==undefined?'save unconfirmed':'not saved yet'}{proposal.totalIsPartial?' · partial':''}</caption><thead><tr><th scope="col">Nutrient</th><th scope="col">Saved</th><th scope="col">Revised</th></tr></thead>
             <tbody>{labels.map(([key,label,unit])=><tr key={key}><th scope="row">{label}</th><td>{amount(meal.total?.[key],unit)}</td><td>{amount(proposal.total?.[key],unit)}</td></tr>)}</tbody></table>
-          <ul className="cc-meal-explanation-items">{proposal.changes?.map(change=><li key={change.id}><span>{change.name}</span><strong>{fraction(change.fraction)}</strong>{change.reason&&<small>{change.reason}</small>}</li>)}
-            {proposal.items?.filter(item=>!proposal.changes?.some(change=>change.id===item.id)).map(item=><li key={item.id}><span>{item.name}</span><strong>Added · estimate</strong><small>{item.portionAssumption}</small></li>)}</ul>
+          <ul className="cc-meal-explanation-items">{proposal.changes?.map(change=><li key={change.id}><span>{change.name}</span><strong>{includedInPlate(change)?'Included in plate':fraction(change.fraction)}</strong>{change.reason&&<small>{change.reason}</small>}</li>)}
+            {additions?.map(item=><li key={item.id}><span>{item.name}</span><strong>{plateEstimate?'Plate estimate':'Added · estimate'}</strong><small>{item.portionAssumption}</small></li>)}</ul>
         </>}
         <div className="cc-meal-explanation-actions">{!proposal.needsClarification&&<button type="button" className="cc-primary" disabled={busy} onClick={()=>void save()}>{job?.verifyRevision!==undefined ? (busy?'Checking…':'Check saved meal') : (busy?'Saving…':'Save revised meal')}</button>}
           {job?.verifyRevision===undefined&&<button type="button" className="cc-secondary" disabled={busy} onClick={edit}>{photoDetails&&proposal.needsClarification?'Answer question':'Edit explanation'}</button>}
