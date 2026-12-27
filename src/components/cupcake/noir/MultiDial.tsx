@@ -34,7 +34,7 @@ const START = 225, SWEEP = 270;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 type MultiDialProps = {
-  metrics: DialMetric[]; selected: DialTone; onSelect: (key: DialTone) => void; size?: number;
+  fastingFocus?: boolean; metrics: DialMetric[]; selected: DialTone; onSelect: (key: DialTone) => void; size?: number;
   mealClock?: MealEnergyClock | null; onOpenMealClock?: () => void; onOpenMeal: (id: string) => void;
 };
 
@@ -76,7 +76,7 @@ function ReadingFacts({ metric, omitRepeatedDetail = false }: { metric: DialMetr
   </>;
 }
 
-function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpenMealClock, onOpenMeal }:
+function AvailableDial({ metrics, active, fastingFocus, onSelect, size = 300, mealClock, onOpenMealClock, onOpenMeal }:
   Omit<MultiDialProps, 'selected'> & { active: DialMetric }) {
   const id = useId().replace(/:/g, '');
   const R = size * 0.385, cx = size / 2, cy = size / 2, wide = size * 0.032, thin = size * 0.011;
@@ -87,11 +87,23 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
   const arc = useMemo(() => { const [x0, y0] = pt(START), [x1, y1] = pt(START + SWEEP); return `M${x0.toFixed(2)},${y0.toFixed(2)}A${R},${R} 0 1 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size]);
-  const ticks = useMemo(() => Array.from({ length: 85 }, (_, i) => {
-    const a = START + SWEEP * i / 84, kind = i % 28 === 0 ? 'is-major' : i % 7 === 0 ? 'is-mid' : '', r0 = R + size * 0.03, [x0, y0] = pt(a, r0), [x1, y1] = pt(a, r0 + size * (kind === 'is-major' ? 0.022 : kind ? 0.015 : 0.008));
-    return <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} className={`nx-tick ${kind}`} />;
+  // Put major ticks at the same angles as the printed scale. In the fasting
+  // view each interval is one hour, including odd-length goals such as 15 h.
+  const intervals = Math.max(1, active.scale.length - 1);
+  const marks = active.scale.map(label => label ? '1' : '0').join('');
+  const ticks = useMemo(() => {
+    const subdivisions = active.key === 'fast' ? (intervals <= 12 ? 6 : 4) : 20;
+    return Array.from({ length: intervals * subdivisions + 1 }, (_, i) => {
+      const mark = i % subdivisions === 0;
+      const kind = mark && marks[i / subdivisions] === '1' ? 'is-major'
+        : mark || (active.key !== 'fast' && i % 5 === 0) ? 'is-mid' : '';
+      const a = START + SWEEP * i / (intervals * subdivisions), r0 = R + size * 0.03;
+      const [x0, y0] = pt(a, r0), [x1, y1] = pt(a, r0 + size * (kind === 'is-major' ? 0.022 : kind ? 0.015 : 0.008));
+      return <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} className={`nx-tick ${kind}`} />;
+    });
+  // pt and R depend only on size.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [size]);
+  }, [size, intervals, marks, active.key]);
   /** Slot 0 is the wide outer arc; the rest keep their order on the thin inner slots. */
   const slotOf = (i: number) => i === index ? 0 : 1 + metrics.filter((_, j) => j !== index).indexOf(metrics[i]!);
   const radius = (slot: number) => slot === 0 ? R : R - size * (0.02 + slot * 0.027);
@@ -139,6 +151,11 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
         <defs>
           <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={size * 0.12} y1={size * 0.85} x2={size * 0.88} y2={size * 0.12}><stop offset="0" stopColor="var(--nx-a2)" /><stop offset="1" stopColor="var(--nx-a)" /></linearGradient>
           <filter id={`${id}b`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={size * 0.028} /></filter>
+          <linearGradient id={id + 'rim'} x1="0" y1="0" x2="0.24" y2="1">
+            <stop offset="0" stopColor="white" stopOpacity=".56" />
+            <stop offset=".42" stopColor="white" stopOpacity=".06" />
+            <stop offset="1" stopColor="black" stopOpacity=".28" />
+          </linearGradient>
         </defs>
         {ticks}
         <g key={`scale-${active.key}`} className="nx-md-scale">{active.scale.map((text, i) => { const [x, y] = pt(START + SWEEP * i / Math.max(1, active.scale.length - 1), R + size * 0.078); return <text key={i} x={x} y={y + 3} textAnchor="middle" className="nx-dial-scale">{text}</text>; })}</g>
@@ -150,6 +167,9 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
             {slot === 0 && f > 0.004 && <path key={`glow-${touched}`} d={arc} pathLength={1} stroke={stroke} strokeWidth={w} strokeDasharray={`${f} 1`} className={`nx-md-glow${touched ? ' is-touched' : ''}`} filter={`url(#${id}b)`} />}
             {f > 0.004 && <path d={arc} pathLength={1} stroke={stroke} strokeWidth={w} strokeDasharray={`${f} 1`} className="nx-md-fill" />}
             {m.over && m.over > 0.004 ? <path d={arc} pathLength={1} strokeWidth={w} strokeDasharray={`${clamp(m.over, 0, 1)} 1`} className="nx-md-over" /> : null}
+            {slot === 0 && m.key === 'fast' && f > .004 && <path d={arc} pathLength={1}
+              stroke={`url(#${id}rim)`} strokeWidth={1.6} strokeDasharray={`${f} 1`}
+              transform={`translate(${cx} ${cy}) scale(${1 + .33 * w / R}) translate(${-cx} ${-cy})`} />}
           </g>;
         })}
         {band && <MealClockDialBand band={band} size={size} radius={mealRadius} onOpenMeal={onOpenMeal}/>}
@@ -170,11 +190,11 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
     <button type="button" className="nx-md-drill" aria-expanded={open} aria-controls={`${id}t`} onClick={() => setOpen(o => !o)}>{open ? 'Less' : 'Details'}<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     </div>
     {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock} onOpenMeal={onOpenMeal}/>}
-    <div className="nx-md-keys" data-count={metrics.length} role="tablist" aria-label="Reading on the dial">
+    {!(fastingFocus && active.key === 'fast' && metrics.length === 1) && <div className="nx-md-keys" data-count={metrics.length} role="tablist" aria-label="Reading on the dial">
       {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} data-highlight={m.highlight} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => { cue('open'); onSelect(m.key); }}>
         <i aria-hidden="true" /><span>{m.label}</span><b>{m.chip}</b>{m.chipNote ? <small>{m.chipNote}</small> : null}
       </button>)}
-    </div>
+    </div>}
     <div id={`${id}t`} className="nx-md-tray" data-open={open || undefined} role="region" aria-label={`${active.label} details`} hidden={!open}>
       <div key={active.key} className="nx-md-tray-in">
         <ReadingFacts metric={active} />

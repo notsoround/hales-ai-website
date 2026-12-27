@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import { ChevronDown, CheckCircle2, MoonStar, Sparkles, Utensils } from 'lucide-react';
 import { rhythmTime, type MealTimer, type DayBalance } from '../mealRhythm';
+import { NUTRITION_TIME_ZONE } from '../nutritionModel';
+import { cue } from '../feedback';
 import { writeSteadyMeals } from '../todayGuidancePreference';
 import './meal-rhythm.css';
+
+const shortDate = new Intl.DateTimeFormat('en-US', { timeZone: NUTRITION_TIME_ZONE, month:'short', day:'numeric' });
+const shortTime = new Intl.DateTimeFormat('en-US', { timeZone: NUTRITION_TIME_ZONE, hour:'numeric', minute:'2-digit' });
 
 type Props = {
   steady: boolean; timer: MealTimer; energy: DayBalance; now: number; hours: number;
@@ -32,23 +37,28 @@ export function MealRhythm({steady,timer,energy,now,hours,pace,credit,balanceIss
   const select = (regular: boolean) => {
     const saved = writeSteadyMeals(regular);
     setSaveFailed(!saved);
-    if (saved) onSelect(regular ? 'cal' : 'fast');
+    if (saved) {
+      if (regular !== steady) cue('tap');
+      onSelect(regular ? 'cal' : 'fast');
+    }
   };
   const phase = steady ? 'steady' : planIssue ? 'paused' : timer.phase;
   const reached = phase === 'reached';
-  const goal = timer.end !== null ? rhythmTime(timer.end, now) : null;
+  const interval = !steady && !planIssue && timer.end !== null && timer.start !== null
+    ? { date:shortDate.format(timer.start), start:shortTime.format(timer.start), end:rhythmTime(timer.end, now),
+        position:Math.max(0, Math.min(1, (now - timer.start) / (timer.end - timer.start))) }
+    : null;
   const balance = energyLabel(energy);
   const onPace = pace !== null && pace >= -0.2 && pace <= 0.12 && energy?.targetLeft != null && energy.targetLeft >= 0;
   const paceLabel = balanceIssue ?? paceMessage(energy, onPace);
-  const heading = steady ? paceLabel : planIssue ?? timer.reason ?? (reached ? 'Nice work! ' + hours + ' h logged' : hours + ' h at ' + goal);
+  const heading = steady ? paceLabel : planIssue ?? timer.reason;
   const crossover = energy?.crossing != null ? 'Even around ' + rhythmTime(energy.crossing, now) + ' if intake stays here' : null;
   const steadyNote = balanceIssue ? 'Balance paused' : crossover ?? balance ??
     (energy?.empty ? 'Your next meal starts today’s total' : energy?.issue ??
       (energy?.hasBurn === false ? 'Set up your burn estimate' : 'Based on logged meals'));
-  const note = steady ? steadyNote : reached ? 'Goal reached at ' + goal : planIssue || timer.reason ? 'Time since your last logged meal'
-    : phase === 'near' ? 'In the final hour' : 'From your last logged meal';
+  const note = steady ? steadyNote : 'Time since your last logged meal';
   const positive = reached || (steady && (onPace || energy?.targetLeft === 0));
-  const Icon = reached ? Sparkles : positive ? CheckCircle2 : steady ? Utensils : MoonStar;
+  const Icon = positive ? CheckCircle2 : steady ? Utensils : MoonStar;
   return <section className="nx-rhythm" aria-label="Meal timing" data-phase={phase} data-positive={positive || undefined}>
     <div className="nx-rhythm-switch" role="group" aria-label="Today’s meal focus">
       <button type="button" aria-pressed={steady} onClick={() => select(true)}><Utensils size={15} aria-hidden="true"/>Steady meals</button>
@@ -56,16 +66,29 @@ export function MealRhythm({steady,timer,energy,now,hours,pace,credit,balanceIss
     </div>
     {saveFailed && <p role="alert">Couldn’t save your choice on this device.</p>}
     <details>
-      <summary>
-        <Icon className="nx-rhythm-mark" size={19} aria-hidden="true"/>
-        <span><strong aria-live="polite">{heading}</strong><small data-deficit={steady && energy?.direction === 'deficit' || undefined}>{note}</small>
-          {!steady && !planIssue && balance && <small data-deficit={energy?.direction === 'deficit' || undefined}>{crossover ?? balance}</small>}
-        </span>
+      <summary data-interval={interval ? true : undefined}>
+        {interval ? <>
+          <span className="nx-rhythm-span">
+            <span><small>Last meal · {interval.date}</small><strong>{interval.start}</strong></span>
+            <span aria-hidden="true" className="nx-rhythm-line">
+              <span style={{ width: (100 * interval.position) + '%' }} />
+            </span>
+            <span aria-live="polite">
+              <small>{reached && <Sparkles size={13} className="nx-rhythm-mark" aria-hidden="true"/>}
+                {hours} h {reached ? 'done!' : 'goal'}</small>
+              <strong>{interval.end}</strong>
+            </span>
+          </span>
+          {balance && <small className="nx-rhythm-energy" data-deficit={energy?.direction === 'deficit' || undefined}>{crossover ?? balance}</small>}
+        </> : <>
+          <Icon className="nx-rhythm-mark" size={19} aria-hidden="true"/>
+          <span><strong aria-live="polite">{heading}</strong><small data-deficit={steady && energy?.direction === 'deficit' || undefined}>{note}</small></span>
+        </>}
         <ChevronDown size={16} aria-hidden="true"/>
       </summary>
       <div className="nx-rhythm-body">
         {!steady && <>
-          {timer.start !== null && <p>Last logged meal · {rhythmTime(timer.start, now)}</p>}
+          {!interval && timer.start !== null && <p>Last logged meal · {rhythmTime(timer.start, now)}</p>}
           <p>New meals and snacks reset this timer. The goal measures elapsed time. It can’t tell when your body changes fuel sources.</p>
           {credit && !planIssue && timer.end !== null &&
             <p>Clock · {Math.floor(credit.progress * 100)}% of overnight timing credit. Credit stops at {credit.hours} h.</p>}

@@ -91,7 +91,7 @@ try {
   await page.evaluate(() => { window.refreshReads = []; window.syncRing(); });
   const homeSteps = page.locator('.nx-steps-mini');
   await homeSteps.getByText('8,218', {exact:true}).waitFor();
-  assert.match(await homeSteps.innerText(), /RingConn · 24m ago/);
+  assert.match(await homeSteps.innerText(), /RingConn · 24m\sago · Higher\sof\s2/);
   assert.deepEqual(await page.evaluate(() => window.refreshReads), [['2026-03-18','2026-03-18']]);
   await page.clock.setFixedTime(new Date('2026-03-18T16:00:06Z'));
   await page.evaluate(() => { window.failSteps = true; window.dispatchEvent(new Event('focus')); });

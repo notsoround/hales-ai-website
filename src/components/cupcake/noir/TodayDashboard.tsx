@@ -7,7 +7,7 @@ import { libraryRequest } from '../library';
 import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
-import { DAILY_STEP_GOAL, stepsDaySource, stepsSourceSummary, stepsUpdatedLabel, type StepsDay } from '../stepsApi';
+import { DAILY_STEP_GOAL, stepsSourceSummary, stepsTodayCaption, type StepsDay } from '../stepsApi';
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
 import { PhotoScanMark } from '../MealPhotoScan';
@@ -76,7 +76,13 @@ const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', curr
 /** "14:05" from the feed becomes "2:05p". Anything else is shown as given. */
 const feedClock = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t); if (!m) return t; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h < 12 ? 'a' : 'p'}`; };
 
-type Nutrition = { history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; refreshing?: boolean; stale?: boolean; historyError?: string; error?: string; reload?: () => void };
+/** Keep custom goals on whole-hour marks. Empty slots retain their true angles. */
+function hourScale(hours: number) {
+  const marks = new Set([0,1,2,3,4].map(n => Math.round(n * hours / 4)));
+  return Array.from({ length: hours + 1 }, (_, h) => h === 0 ? '0' : marks.has(h) ? h + 'h' : '');
+}
+
+type Nutrition = { historyCheckedAt: number | null; refreshSince: (since: number) => void; history: NutritionHistory | null; settings: NutritionSettings; loading: boolean; refreshing?: boolean; stale?: boolean; historyError?: string; error?: string; reload?: () => void };
 type SignalErrors = { weight: boolean; steps: boolean; glucose: boolean; nights: boolean };
 type SignalsState = { weightPage: WeightPage | null; body: BodyWeightSummary | null; loaded: boolean; glucose: GlucoseReading[] | null; nights: RingconnNight[] | null; steps: StepsDay | null; errors: SignalErrors };
 type Signals = SignalsState & { stepsStatus: ReturnType<typeof useStepsHistory>['status']; retrySignals: () => void; retrySteps: () => void };
@@ -213,20 +219,20 @@ function QuickWeighSheet({ open, latestLb, deltaLb, deltaRef, subtitle, trend, o
   </dialog>;
 }
 
-function TodayClockScore({ score, onOpen }: { score:ReturnType<typeof clockScore>; onOpen:()=>void }) {
+function TodayClockScore({ score, onOpen, checking }: { checking: boolean; score:ReturnType<typeof clockScore>; onOpen:()=>void }) {
   const { points, provisional, fasting, foodLogOnly } = score;
   if (points === null) return null;
   const label = foodLogOnly ? 'Food log only, ' + foodLogOnly : fasting?.only ? 'Fasting progress' : provisional ? 'Provisional Clock score' : 'Clock score';
   return <button type="button" className="nx-today-score" onClick={onOpen}
-    aria-label={label + ', ' + points + ' out of 100. Open Clock'}>
+    aria-busy={checking} aria-label={checking ? 'Checking food log. Open Clock' : label + ', ' + points + ' out of 100. Open Clock'}>
     <span>
       <svg viewBox="0 0 44 44" aria-hidden="true">
         <circle cx="22" cy="22" r="19"/>
-        <circle cx="22" cy="22" r="19" pathLength="100" strokeDasharray={points + ' 100'}/>
+        <circle cx="22" cy="22" r="19" pathLength="100" strokeDasharray={(checking ? 0 : points) + ' 100'}/>
       </svg>
-      {points}
+      {checking ? '…' : points}
     </span>
-    {foodLogOnly ? <b>Food log<small>{foodLogOnly}</small></b> :
+    {checking ? <b>Score<small>Checking</small></b> : foodLogOnly ? <b>Food log<small>{foodLogOnly}</small></b> :
       <b>Score<small>{fasting?.only ? 'Fasting' : provisional ? 'So far' : 'Clock'}</small></b>}
     <ChevronRight size={14} aria-hidden="true"/>
   </button>;
@@ -354,16 +360,26 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
   const planned = useMemo(() => schedule.plan ? fastingWindow(schedule.plan,nowMs) : null, [schedule.plan,nowMs]);
   const goalHours = schedule.plan?.hours ?? FAST_GOAL_MIN / 60, FAST_GOAL = goalHours * 60;
   const foodIssue = photoProcessing ? 'Checking your meal photo…' : foodError ? 'Refresh your food log' : null;
-  const planIssue = foodIssue ?? (schedule.enabled && !schedule.ready ? schedule.error ? 'Check your schedule' : 'Loading schedule…' : null);
+  const blocked = foodIssue ?? (schedule.enabled && !schedule.ready ? schedule.error ? 'Check your schedule' : 'Loading schedule…' : null);
   const timer = useMemo(() => mealTimer(nutrition.history, nowMs, goalHours, !!foodError), [nutrition.history, nowMs, goalHours, foodError]);
+  // A snack on another device can reset this interval. Verify the food log once
+  // across the boundary before lighting any ring or publishing the widget score.
+  const { historyCheckedAt, refreshSince } = nutrition;
+  const checkAt = !blocked && timer.phase === 'reached' && (historyCheckedAt === null || historyCheckedAt < timer.end)
+    ? timer.end : null;
+  useEffect(() => {
+    if (checkAt !== null) refreshSince(checkAt);
+  }, [checkAt, refreshSince]);
+  const checking = checkAt !== null || !!nutrition.refreshing;
+  const planIssue = blocked ?? (checking ? 'Checking food log…' : null);
   // A meal can land partway through a minute. Wake at the exact goal as well as on the normal minute tick.
   useEffect(() => {
-    if (timer.end === null || timer.phase === 'reached' || steady || planIssue) return;
+    if (timer.end === null || timer.phase === 'reached' || planIssue) return;
     const id = window.setTimeout(() => setBoundary(t => t + 1), Math.max(0, Math.ceil(timer.end - Date.now())));
     return () => window.clearTimeout(id);
-  }, [timer.end, timer.phase, steady, planIssue]);
-  const lastMealAt = timer.start, activeFastMin = planIssue ? null : timer.minutes;
-  const balanceIssue = foodIssue ?? (nutrition.error ? 'Retry nutrition settings' : null);
+  }, [timer.end, timer.phase, planIssue]);
+  const lastMealAt = timer.start, activeFastMin = blocked ? null : timer.minutes;
+  const balanceIssue = foodIssue ?? (checking ? 'Checking food log…' : nutrition.error ? 'Retry nutrition settings' : null);
   const energy = useMemo(() => dayBalance(nutrition.history, day, nowMs, !!balanceIssue), [nutrition.history, day, nowMs, balanceIssue]);
   // One calculation serves both the visible tile and the optional launcher snapshot.
   const needsScore = Boolean(showScore || widget || scoreShortcut);
@@ -372,7 +388,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
     [report,needsScore,foodError,nutrition.history,today,nowMs]);
   const score = useMemo(() => report && needsScore ? clockScore(report,scoreMeals,FAST_GOAL) : null,
     [report,needsScore,scoreMeals,FAST_GOAL]);
-  const scoreLoading = report===undefined || !!nutrition.loading || !!nutrition.refreshing || dailyGoal.saving ||
+  const scoreLoading = checking || report===undefined || !!nutrition.loading || dailyGoal.saving ||
     (schedule.enabled && !schedule.ready && !schedule.error);
   const freshScore = !scoreLoading && !foodError && !dailyGoal.message && !schedule.error &&
     report?.start===today && report.end===today && today===nutritionDay() &&
@@ -402,14 +418,16 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
       chip: calorieUnavailable ? '—' : fmtInt(eaten), chipNote: calorieUnavailable ? undefined : 'kcal eaten',
       spoken: foodReadStatus ? `Calories. ${foodReadStatus}` : calorieUnavailable && !nutritionError ? 'Calories, no total yet' : !calorieUnavailable && partialIntake ? `${dialLabel}, partial total` : dialLabel, drill: { label: 'Food log', run: onOpenFood },
       facts: foodReadStatus ? [{ k: 'Food log', v: foodReadStatus }] : [{ k: 'Eaten', v: calorieUnavailable ? 'Unknown' : `${fmtInt(eaten)} kcal${partialIntake ? ' logged · partial' : ''}` }, ...(target !== null ? [{ k: 'Target', v: `${fmtInt(target)} kcal` }] : []), ...(left !== null ? [{ k: left >= 0 ? 'Left today' : 'Over today', v: `${fmtInt(Math.abs(left!))} kcal` }] : []), ...(target && expected !== null ? [{ k: 'An even day would be at', v: `${fmtInt(target * expected)} kcal` }] : []), { k: 'Meals logged', v: String(day?.mealCount ?? 0) }] },
-    { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: ['0', ...[1,2,3,4].map(n => `${goalHours*n/4}h`)],
-      eyebrow: activeFastMin === null ? 'Fasting' : steady && energy?.empty ? 'Since last meal' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
-      detail: foodReadStatus ?? planIssue ?? timer.reason ?? (!steady && lastMealAt !== null
-        ? <>Last meal · {clock(lastMealAt)}<br/><em>{timer.phase === 'reached' ? 'Goal reached' : durationLabel(FAST_GOAL - (activeFastMin ?? 0)) + ' left'}</em></>
+    { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : !checking && activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null || checking ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: hourScale(goalHours),
+      eyebrow: activeFastMin === null || !steady ? 'Fasting' : energy?.empty ? 'Since last meal' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
+      detail: foodReadStatus ?? planIssue ?? timer.reason ?? (!steady
+        ? <em>{timer.phase === 'reached' ? 'Goal reached!' : durationLabel(FAST_GOAL - (activeFastMin ?? 0)) + ' left'}</em>
+        : energy?.empty && lastMealAt !== null ? <em>{clock(lastMealAt)} · {shortDate(lastMealAt)}</em>
         : <>Since your last logged meal · <em>{timer.phase === 'reached' ? `${goalHours} h elapsed` : `${durationLabel(FAST_GOAL - (activeFastMin ?? 0))} to ${goalHours} h`}</em></>),
-      chip: activeFastMin === null ? '—' : durationLabel(activeFastMin), chipNote: activeFastMin === null ? undefined : !steady ? `${goalHours} h goal` : 'fasted',
+      chip: activeFastMin === null ? '—' : durationLabel(activeFastMin),
+      chipNote: activeFastMin === null ? undefined : checking ? 'Checking…' : !steady ? `${goalHours} h goal` : 'fasted',
       highlight: !steady && !planIssue ? timer.phase === 'reached' ? 'sparkle' : timer.phase === 'near' ? 'near' : undefined : undefined,
-      spoken: activeFastMin === null ? `Fasting. ${foodReadStatus ?? planIssue ?? timer.reason}` : `Fasted ${durationParts(activeFastMin).h} hours ${durationParts(activeFastMin).m} minutes since your last logged meal`, drill: { label: 'Meals', run: onOpenFood },
+      spoken: planIssue || activeFastMin === null ? `Fasting. ${foodReadStatus ?? planIssue ?? timer.reason}` : `Fasted ${durationParts(activeFastMin).h} hours ${durationParts(activeFastMin).m} minutes since your last logged meal`, drill: { label: 'Meals', run: onOpenFood },
       scheduleLink: schedule.enabled ? () => openFoodSection('fasting-schedule') : undefined,
       facts: [...(planned ? [{k:planned.active ? 'Current planned fast' : 'Next planned fast',v:planned.label+' CT'}] : []),
         ...(activeFastMin !== null ? [{ k: 'Time since last logged meal', v: durationLabel(activeFastMin) }] : []),
@@ -467,7 +485,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
     : stepsShown
       ? stepsStale
         ? `${stepsSourceSummary(stepsShown)} · Last synced ${shortDay(stepsShown.date)} · Open Fitness`
-        : `${stepsDaySource(stepsShown)} · ${stepsUpdatedLabel(stepsShown, Date.now())}`
+        : stepsTodayCaption(stepsShown, Date.now())
       : signals.stepsStatus === 'loading' ? 'Checking steps…'
         : signals.stepsStatus === 'unavailable' ? 'Check connections'
         : 'Check account & sync';
@@ -562,7 +580,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
           className="nx-diary-trigger" onClick={() => setDiaryOpen(value => !value)}>
           <BookOpen size={15} aria-hidden="true"/>Diary<ChevronDown size={13} aria-hidden="true"/>
         </button></div></header>
-      {showScore && onOpenClock && score && <TodayClockScore score={score} onOpen={onOpenClock}/>}
+      {showScore && onOpenClock && score && <TodayClockScore checking={checking && !!score.fasting?.live} score={score} onOpen={onOpenClock}/>}
       <TodayLayout coach={coachPicker} />
     </div>
     {diaryOpen && <DayDiary key={today} today={today} days={intake} foodBusy={nutrition.loading}
@@ -576,7 +594,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
       <div className="nx-today-dial">
         <DialScene tone={metric} {...backdrop} />
         {photoProcessing && metric === 'cal' && <small role="status" className="cc-muted"><PhotoScanMark/>Estimating meal photo…</small>}
-        <MultiDial separateUnavailable={Boolean(more)} metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
+        <MultiDial fastingFocus={!steady && showMeals} separateUnavailable={Boolean(more)} metrics={metrics} selected={metric} onSelect={setMetric} mealClock={mealClock} onOpenMeal={setClockMealId} onOpenMealClock={()=>openFoodSection('meal-energy-clock')} />
       </div>
       <div className="nx-today-plan">
         {showMeals && uncountedPhotos && !photoProcessing && <button className="nx-photo-review" type="button" onClick={onOpenFood}>
@@ -658,7 +676,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
             <span className="nx-steps-mini-copy">
               <small>{stepsToday ? 'Steps today' : stepsShown ? `Steps · ${shortDay(stepsShown.date)}` : 'Steps'}</small>
               <b>{stepsShown ? fmtInt(stepsShown.count) : signals.stepsStatus === 'ready' ? 'No data' : '—'}</b>
-              <span>{stepSub}</span>
+              <span>{stepSub.replace(/\d+[mh] ago|Higher of 2|Both match/g, label => label.replace(/ /g, '\u00a0'))}</span>
             </span>
             {stepsError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>

@@ -167,23 +167,27 @@ export function stepsSourceLabel(source?: string): string {
 
 const stepClock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
 
-/** A late upload or a fresh server read does not make a sensor reading newer. */
-function stepObservation(day: string, sample: Pick<StepsDay, 'windowEnd' | 'capturedAt'>, nowMs: number) {
-  for (const stamp of [sample.windowEnd, sample.capturedAt]) {
+function validStepTime(day: string, nowMs: number, ...stamps: (string | undefined)[]) {
+  for (const stamp of stamps) {
     const ms = Date.parse(stamp ?? '');
     if (Number.isFinite(ms) && ms <= nowMs && nutritionDay(new Date(ms)) === day) return ms;
   }
 }
 
+function shortStepAge(ms: number, nowMs: number) {
+  const minutes = Math.floor((nowMs - ms) / 60000);
+  return minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'm ago'
+    : minutes < 24 * 60 ? Math.floor(minutes / 60) + 'h ago' : null;
+}
+
 export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt' | 'windowEnd' | 'capturedAt' | 'source'>, nowMs = Date.now(), precise = false): string {
   const today = nutritionDay(new Date(nowMs));
   const device = day.source !== 'owner-reported';
-  const observed = device && day.date === today ? stepObservation(day.date, day, nowMs) : undefined;
+  // A late upload or a fresh server read does not make a sensor reading newer.
+  const observed = device && day.date === today ? validStepTime(day.date, nowMs, day.windowEnd, day.capturedAt) : undefined;
   const ms = observed ?? Date.parse(day.updatedAt ?? '');
   if (!Number.isFinite(ms) || ms > nowMs) return day.date === today ? 'Time unavailable' : stepsDayLabel(day.date);
-  const minutes = Math.floor((nowMs - ms) / 60000);
-  const age = minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'm ago'
-    : minutes < 24 * 60 ? Math.floor(minutes / 60) + 'h ago' : null;
+  const age = shortStepAge(ms, nowMs);
   if (precise && observed !== undefined) return 'Through ' + stepClock.format(observed) + ' CT' + (age ? ' · ' + age : '');
   if (age) return (precise ? 'Updated ' : '') + age;
   return 'Updated ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }).format(ms);
@@ -205,6 +209,33 @@ export function stepsDaySource(day: StepsDay): string {
   if (day.deviceSteps == null || day.deviceSteps + day.untrackedSteps !== day.count) return 'Your entries';
   const device = stepsDeviceSource(day);
   return (device ? stepsSourceLabel(device) : 'Device') + ' + entries';
+}
+
+/** Keep Today's counter as returned. Only explain a comparison backed by both samples. */
+export function stepsTodayCaption(day: StepsDay, nowMs = Date.now()): string {
+  const label = stepsDaySource(day);
+  if (day.date !== nutritionDay(new Date(nowMs))) return label + ' · ' + stepsDayLabel(day.date);
+  if (day.source === 'owner-reported') {
+    // The report timestamp may be newer than the winning sensor window.
+    if (day.untrackedSteps && day.deviceSteps != null && day.deviceSteps + day.untrackedSteps === day.count) {
+      const end = validStepTime(day.date, nowMs, day.windowEnd);
+      const age = end === undefined ? null : shortStepAge(end, nowMs);
+      return label + (age ? ' · Device ' + age : ' · Device time unknown');
+    }
+    return label + ' · ' + stepsUpdatedLabel(day, nowMs);
+  }
+  const observed = validStepTime(day.date, nowMs, day.windowEnd, day.capturedAt);
+  const stamp = observed ?? validStepTime(day.date, nowMs, day.updatedAt);
+  const age = stamp === undefined ? null : shortStepAge(stamp, nowMs);
+  const time = age ? (observed === undefined ? 'Synced ' : '') + age : 'Time unavailable';
+  const caption = label + ' · ' + time;
+  if (day.windowBasis !== 'calendar_day' || day.sources?.length !== 2 ||
+      (day.sourcesCount !== undefined && day.sourcesCount !== 2)) return caption;
+  const phone = day.sources.find(s => s.source === 'galaxy_a55');
+  const ring = day.sources.find(s => s.source === 'ringconn');
+  const winner = day.sources.find(s => s.source === (day.winningSource || day.source));
+  if (!phone || !ring || winner?.count !== day.count || Math.max(phone.count, ring.count) !== day.count) return caption;
+  return caption + (phone.count === ring.count ? ' · Both match' : ' · Higher of 2');
 }
 
 /** Concise provenance summary for a multi-device steps record (e.g. "Samsung Health · higher of 2 devices"). */

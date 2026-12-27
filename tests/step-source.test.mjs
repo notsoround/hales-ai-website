@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { importCupcakeSource } from './cupcake-source-fixture.mjs';
 
-const { completeA55Count, parseStepsDay, stepsUpdatedLabel, stepsHistory, stepsDaySource, stepsSourceSummary } = await importCupcakeSource('stepsApi.ts');
+const { completeA55Count, parseStepsDay, stepsUpdatedLabel, stepsHistory, stepsDaySource, stepsSourceSummary, stepsTodayCaption } = await importCupcakeSource('stepsApi.ts');
 const ring = {
   date: '2026-11-01', source: 'ringconn', winningSource: 'ringconn', count: 5100, windowBasis: 'calendar_day',
   windowStart: '2026-11-01T05:00:00Z', windowEnd: '2026-11-02T06:00:00Z',
@@ -27,6 +27,39 @@ test('the step card shows the measurement window, not a later capture or upload'
   assert.equal(stepsUpdatedLabel(parseStepsDay({ ...sample, windowEnd:ring.windowEnd }), now, true), 'Through 12:54 PM CT · 6m ago');
   assert.equal(stepsUpdatedLabel(parseStepsDay({ ...sample, source:'owner-reported' }), now, true), 'Updated just now');
   assert.equal(stepsUpdatedLabel(parseStepsDay(ring), now, true), 'Time unavailable');
+});
+
+test('Today explains overlapping Galaxy and RingConn counts only when the server winner is supported', () => {
+  const now = Date.parse('2026-11-01T19:00:00Z');
+  const day = { ...ring, sourcesCount:2, windowEnd:'2026-11-01T18:36:00Z', updatedAt:'2026-11-01T19:00:00Z' };
+  const caption = changes => stepsTodayCaption(parseStepsDay({ ...day, ...changes }), now);
+  const phone = { source:'galaxy_a55', winningSource:'galaxy_a55' };
+  assert.equal(caption({}), 'RingConn · 24m ago · Higher of 2');
+  assert.equal(caption({ ...phone, count:5400, sources:[{source:'galaxy_a55',count:5400},ring.sources[0]] }),
+    'Galaxy A55 · 24m ago · Higher of 2');
+  assert.equal(caption({ ...phone, sources:[ring.sources[0],{source:'galaxy_a55',count:5100}] }),
+    'Galaxy A55 · 24m ago · Both match');
+  for (const change of [
+    { sourcesCount:3 }, { windowBasis:'reported_day' }, { sources:[ring.sources[0]] }, { count:8450 },
+    { sources:[ring.sources[0],{source:'apple_health', count:4200}] },
+    { sources:[ring.sources[0],{source:'galaxy_a55', count:5400}] },
+  ]) assert.equal(caption(change), 'RingConn · 24m ago');
+  assert.equal(caption({ windowEnd:undefined }), 'RingConn · Synced just now · Higher of 2');
+  assert.equal(caption({ windowEnd:undefined, updatedAt:'2026-11-01T19:01:00Z' }),
+    'RingConn · Time unavailable · Higher of 2');
+  assert.equal(stepsTodayCaption(parseStepsDay(day), Date.parse('2026-11-02T06:15:00Z')), 'RingConn · Sun, Nov 1');
+});
+
+test('Today keeps a recent manual addition separate from the age of the sensor count', () => {
+  const now = Date.parse('2026-11-01T19:00:00Z');
+  const mixed = { ...ring, count:5500, source:'owner-reported', winningSource:'owner-reported',
+    deviceSteps:5100, untrackedSteps:400, stepRevision:3, updatedAt:'2026-11-01T19:00:00Z',
+    sources:[{source:'owner-reported',count:5500},...ring.sources], windowEnd:'2026-11-01T16:30:00Z' };
+  const day = parseStepsDay(mixed);
+  assert.equal(stepsTodayCaption(day, now), 'RingConn + entries · Device 2h ago');
+  assert.equal(day.count, 5500);
+  assert.equal(stepsTodayCaption({ ...day, windowEnd:undefined }, now), 'RingConn + entries · Device time unknown');
+  assert.equal(stepsTodayCaption({ ...day, deviceSteps:null, count:400 }, now), 'Your entries · just now');
 });
 
 test('a malformed or wrong-day foreground sample cannot replace a known reading', async () => {
