@@ -56,7 +56,7 @@ const releaseOldRead = page => page.evaluate(async ()=>{
 async function clarificationRecovery(nested=false) {
   const { page, context, errors } = await open('?layout&detail&count=0&theme=caribbean');
   await page.setViewportSize({width:320,height:580});
-  await page.evaluate(()=>{
+  await page.evaluate(bundled=>{
     const request=window.fetch;
     const jobs=new Map();
     window.adjustments=[];
@@ -87,10 +87,16 @@ async function clarificationRecovery(nested=false) {
         jobs.set(body.request_id,job);
         return Response.json({...job,request:{request_id:body.request_id,status:'queued'}});
       }
+      job.proposal.changes=[
+        {id:'dip',name:'Green chutney',fraction:0,includedInBundle:bundled},
+        {id:'bread',name:'Bread',fraction:0},
+        {id:'drink',name:'Drink',fraction:0.5},
+      ];
+      job.proposal.items=[...job.proposal.changes,{id:'estimate',name:bundled?'Empanadas with chutney':'Empanadas'}];
       jobs.set(body.request_id,job);
       throw new TypeError('Synthetic lost preview response');
     };
-  });
+  },nested);
   await choose(page);
   const sheet=page.getByRole('dialog',{name:'What filling was in the empanadas?',exact:true});
   const details=page.getByRole('dialog',{name:'Meal details',exact:true});
@@ -130,6 +136,9 @@ async function clarificationRecovery(nested=false) {
   await current.getByText(/Checking whether Cupcake received/).waitFor();
   await current.getByText(/Answer received.*recalculating/).waitFor();
   await current.getByText('Review your revised meal').waitFor();
+  const labels=await current.locator('.cc-meal-explanation-items li strong').allTextContents();
+  assert.deepEqual(labels,[nested?'Included in plate':'Skipped','Skipped','50% of original',nested?'Plate estimate':'Added · estimate']);
+  console.log('PASS: meal preview labels',labels.join(', '));
   await checkWidth();
   const [first,lookup,next,...reads]=await rows();
   assert.equal(lookup.request_id,first.request_id);
