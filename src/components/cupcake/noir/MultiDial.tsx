@@ -16,6 +16,7 @@ export type DialMetric = {
   /** 0..1 of the arc to light. null = no data: the ring stays a faint track. */
   fraction: number | null;
   state: DialState;
+  highlight?: 'near' | 'sparkle' | 'balance';
   /** Overshoot arc from zero (calories over target). */
   over?: number;
   /** 0..1 position of a pace notch outside the arc. */
@@ -46,7 +47,7 @@ export function MultiDial({ metrics, selected, onSelect, separateUnavailable, ..
     if (activeKey && activeKey !== selected) onSelect(activeKey);
   }, [activeKey, selected, onSelect]);
 
-  return <div className="nx-md" data-tone={active?.tone} data-state={active?.state ?? 'empty'}>
+  return <div className="nx-md" data-tone={active?.tone} data-highlight={active?.highlight} data-state={active?.state ?? 'empty'}>
     {active ? <AvailableDial {...props} metrics={available} active={active} onSelect={onSelect} /> :
       <p className="nx-md-no-readings" role="status">No readings available</p>}
     {!separateUnavailable && <UnavailableReadings metrics={metrics}/>}
@@ -144,7 +145,7 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
         {metrics.map((m, i) => {
           if (band?.segments.length && m.key !== active.key) return null;
           const slot = slotOf(i), k = radius(slot) / R, w = (slot === 0 ? wide : thin) * (pressed === m.key ? (slot === 0 ? 1.35 : 2.4) : 1) / k, f = clamp(m.fraction ?? 0, 0, 1), stroke = m.tone === 'cal' ? `url(#${id}g)` : undefined;
-          return <g key={m.key} data-state={m.state} className={`nx-md-ring is-${m.tone}${slot === 0 ? ' is-primary' : ''}${m.fraction === null ? ' is-empty' : ''}${pressed === m.key ? ' is-pressed' : ''}`} style={{ transform: `scale(${k})`, transformOrigin: `${cx}px ${cy}px` }}>
+          return <g key={m.key} data-state={m.state} data-highlight={m.highlight} className={`nx-md-ring is-${m.tone}${slot === 0 ? ' is-primary' : ''}${m.fraction === null ? ' is-empty' : ''}${pressed === m.key ? ' is-pressed' : ''}`} style={{ transform: `scale(${k})`, transformOrigin: `${cx}px ${cy}px` }}>
             <path d={arc} className="nx-md-track" strokeWidth={w} />
             {slot === 0 && f > 0.004 && <path key={`glow-${touched}`} d={arc} pathLength={1} stroke={stroke} strokeWidth={w} strokeDasharray={`${f} 1`} className={`nx-md-glow${touched ? ' is-touched' : ''}`} filter={`url(#${id}b)`} />}
             {f > 0.004 && <path d={arc} pathLength={1} stroke={stroke} strokeWidth={w} strokeDasharray={`${f} 1`} className="nx-md-fill" />}
@@ -154,6 +155,11 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
         {band && <MealClockDialBand band={band} size={size} radius={mealRadius} onOpenMeal={onOpenMeal}/>}
         {notch !== null && (() => { const [x0, y0] = pt(notch, R + size * 0.024), [x1, y1] = pt(notch, R + size * 0.058); return <line x1={x0} y1={y0} x2={x1} y2={y1} className="nx-dial-pace" />; })()}
         {active.fraction !== null && <g key={`head-${active.key}`} className="nx-md-headg"><circle cx={hx} cy={hy} r={size * 0.027} className="nx-dial-head-ring" /><circle cx={hx} cy={hy} r={size * 0.015} className="nx-dial-head" /></g>}
+        {active.highlight === 'sparkle' && <g className="nx-rhythm-stars" transform={`translate(${hx} ${hy})`}>
+          <path d="M-13 -10 Q-13 -4 -8 -4 Q-13 -4 -13 2 Q-13 -4 -18 -4 Q-13 -4 -13 -10"/>
+          <path d="M8 -22 Q8 -15 14 -15 Q8 -15 8 -8 Q8 -15 2 -15 Q8 -15 8 -22"/>
+          <path d="M-6 -21 Q-6 -17 -2 -17 Q-6 -17 -6 -13 Q-6 -17 -10 -17 Q-6 -17 -6 -21"/>
+        </g>}
       </svg>
       <span key={active.key} className="nx-md-centre">
         <small>{active.eyebrow}</small>
@@ -165,7 +171,7 @@ function AvailableDial({ metrics, active, onSelect, size = 300, mealClock, onOpe
     </div>
     {band && <MealClockDialSummary id={`${id}meal`} band={band} onOpen={onOpenMealClock} onOpenMeal={onOpenMeal}/>}
     <div className="nx-md-keys" data-count={metrics.length} role="tablist" aria-label="Reading on the dial">
-      {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => { cue('open'); onSelect(m.key); }}>
+      {metrics.map((m,i) => <button key={m.key} type="button" role="tab" tabIndex={m.key === active.key ? 0 : -1} onKeyDown={event => selectWithKeyboard(event,i)} data-state={m.state} data-highlight={m.highlight} aria-selected={m.key === active.key} className={`nx-md-key is-${m.tone}${m.fraction === null ? ' is-empty' : ''}`} onClick={() => { cue('open'); onSelect(m.key); }}>
         <i aria-hidden="true" /><span>{m.label}</span><b>{m.chip}</b>{m.chipNote ? <small>{m.chipNote}</small> : null}
       </button>)}
     </div>
