@@ -1,4 +1,5 @@
-import { addDays, nutritionDay, nutritionDayStart } from './nutritionModel.ts';
+import { addDays, nutritionDay, nutritionDayStart, validDay } from './nutritionModel.ts';
+import { isStepCount, STEP_DEVICES, stepInstant, stepStory, type StepDevice } from './stepStory.ts';
 // Daily Health Connect / Apple Health / multi-device steps from the private library (owner-only steps_list).
 // Multi-device uploads report the daily maximum across sources (never summed across phones).
 // Until the library supports steps_list every call reports `unavailable`.
@@ -8,6 +9,13 @@ import { isUnknownAction } from './exerciseApi.ts';
 export const DAILY_STEP_GOAL = 8000;
 
 export type StepsSourceSample = { source: string; count: number };
+
+export type StepDeviceReading = {
+  source: StepDevice;
+  count: number | null;
+  status: 'verified' | 'missing' | 'partial' | 'review';
+  observedAt: string | null;
+};
 
 export type StepsDay = {
   date: string;
@@ -21,6 +29,7 @@ export type StepsDay = {
   updatedAt?: string;
   capturedAt?: string;
   sources?: StepsSourceSample[];
+  deviceReadings?: StepDeviceReading[];
   stepRevision?: number;
   deviceSteps?: number | null;
   untrackedSteps?: number;
@@ -43,16 +52,37 @@ function parseSources(value: unknown): StepsSourceSample[] | undefined {
     if (!record(item)) continue;
     const source = nonEmptyString(item.source);
     const count = item.count;
-    if (!source || typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 100000) continue;
+    if (!source || !isStepCount(count)) continue;
     out.push({ source, count });
   }
   return out.length ? out : undefined;
 }
 
+// The comparison is private account data. Only show a device when the server
+// supplies it. Keep missing distinct from zero and discard untrusted fields.
+function parseDeviceReadings(value: unknown, date: string): StepDeviceReading[] | undefined {
+  if (!Array.isArray(value) || value.length !== STEP_DEVICES.length) return;
+  const start = nutritionDayStart(date);
+  const end = nutritionDayStart(addDays(date, 1));
+  const readings: StepDeviceReading[] = [];
+  for (const source of STEP_DEVICES) {
+    const item = value.find(row => record(row) && row.source === source);
+    if (!record(item)) return;
+    const { count = null, status, observedAt } = item;
+    if (status !== 'verified' && status !== 'partial' && status !== 'review' && status !== 'missing') return;
+    if (count !== null && !isStepCount(count)) return;
+    if ((status === 'verified' && count === null) || (status === 'missing' && count !== null)) return;
+    const ms = stepInstant(observedAt);
+    readings.push({ source, status, count, observedAt:typeof observedAt === 'string' && status !== 'missing' &&
+      ms >= start && ms <= end ? observedAt : null });
+  }
+  return readings;
+}
+
 export function parseStepsDay(value: unknown): StepsDay | null {
-  if (!record(value) || typeof value.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.date)) return null;
+  if (!record(value) || typeof value.date !== 'string' || !validDay(value.date)) return null;
   const count = value.count;
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 100000) return null;
+  if (!isStepCount(count)) return null;
   const source = nonEmptyString(value.source) ?? 'health_connect';
   const winningSource = nonEmptyString(value.winningSource);
   const sourcesCount = typeof value.sourcesCount === 'number' && Number.isInteger(value.sourcesCount) && value.sourcesCount >= 1
@@ -61,18 +91,20 @@ export function parseStepsDay(value: unknown): StepsDay | null {
   const capturedAt = nonEmptyString(value.capturedAt);
   const updatedAt = nonEmptyString(value.updatedAt) ?? capturedAt ?? nonEmptyString(value.receivedAt);
   const sources = parseSources(value.sources);
+  const deviceReadings = parseDeviceReadings(value.deviceReadings, value.date);
+  if (value.deviceReadings !== undefined && (!deviceReadings || !Array.isArray(value.sources) ||
+      sources?.length !== value.sources.length)) return null;
   const { stepRevision, deviceSteps, untrackedSteps } = value;
   const hasReport = typeof stepRevision === 'number' && Number.isSafeInteger(stepRevision) && stepRevision > 0;
-  const validDevice = deviceSteps === null || (typeof deviceSteps === 'number' && Number.isInteger(deviceSteps)
-    && deviceSteps >= 0 && deviceSteps <= 100000);
+  const validDevice = deviceSteps === null || isStepCount(deviceSteps);
   // The service has already included these steps in count. Never stack them
   // again, or describe an invalid breakdown as a legacy manual total.
   if (untrackedSteps !== undefined && (!hasReport || !validDevice || source !== 'owner-reported'
-    || typeof untrackedSteps !== 'number' || !Number.isInteger(untrackedSteps) || untrackedSteps < 1
+    || !isStepCount(untrackedSteps) || untrackedSteps < 1
     || untrackedSteps + (deviceSteps ?? 0) > count)) return null;
   const windowStart = nonEmptyString(value.windowStart);
   const windowEnd = nonEmptyString(value.windowEnd);
-  return {
+  const day: StepsDay = {
     date: value.date,
     count,
     windowBasis: typeof value.windowBasis === 'string' ? value.windowBasis : 'unknown',
@@ -84,10 +116,13 @@ export function parseStepsDay(value: unknown): StepsDay | null {
     ...(updatedAt ? { updatedAt } : {}),
     ...(capturedAt ? { capturedAt } : {}),
     ...(sources ? { sources } : {}),
+    ...(deviceReadings ? { deviceReadings } : {}),
     ...(hasReport ? { stepRevision } : {}),
     ...(hasReport && validDevice ? { deviceSteps } : {}),
     ...(untrackedSteps !== undefined ? { untrackedSteps } : {}),
   };
+  // Never let a contradictory or partial reading replace a verified total.
+  return deviceReadings && !stepStory(day) ? null : day;
 }
 
 /** All uploaded days in [start, end] (YYYY-MM-DD, Chicago days), sorted newest first. */
@@ -102,7 +137,8 @@ export async function stepsHistory(request: LibraryRequest, start: string, end: 
   }
   days.sort((a, b) => b.date.localeCompare(a.date));
   return { days, phoneAverage: data.averageSource === 'galaxy_a55' || days.some(day =>
-    day.source === 'galaxy_a55' || (day.source === 'ringconn' && day.sources?.some(s => s.source === 'galaxy_a55'))) };
+    day.source === 'galaxy_a55' || ((day.source === 'ringconn' || day.source === 'iphone') &&
+      day.sources?.some(s => s.source === 'galaxy_a55'))) };
 }
 
 export async function listStepsDays(request: LibraryRequest, start: string, end: string): Promise<StepsDay[]> {
@@ -111,15 +147,17 @@ export async function listStepsDays(request: LibraryRequest, start: string, end:
 
 /**
  * The daily winner and the phone average answer different questions.
- * Only a shared calendar window proves that a second device covered
- * the same Chicago midnights. Preserve DST boundaries and reported zero.
+ * Use the Galaxy's own end time, or the shared window on older Android
+ * pairs. Preserve Chicago midnight, DST boundaries and reported zero.
  */
 export function completeA55Count(day: StepsDay): number | null {
+  const end = day.deviceReadings ? day.deviceReadings.find(d => d.source === 'galaxy_a55' && d.status === 'verified')?.observedAt
+    : day.source === 'iphone' ? undefined : day.windowEnd;
   if (day.windowBasis !== 'calendar_day' ||
       Date.parse(day.windowStart ?? '') !== nutritionDayStart(day.date) ||
-      Date.parse(day.windowEnd ?? '') !== nutritionDayStart(addDays(day.date, 1))) return null;
+      Date.parse(end ?? '') !== nutritionDayStart(addDays(day.date, 1))) return null;
   if (day.source === 'galaxy_a55') return day.count;
-  if (day.source !== 'ringconn') return null;
+  if (day.source !== 'ringconn' && day.source !== 'iphone') return null;
   const phones = day.sources?.filter(sample => sample.source === 'galaxy_a55');
   return phones?.length === 1 && phones[0].count <= day.count ? phones[0].count : null;
 }
@@ -146,6 +184,7 @@ export function stepsSourceLabel(source?: string): string {
   if (!raw) return 'Device sync';
   const low = raw.toLowerCase();
   if (low === 'owner-reported') return 'Your entry';
+  if (low === 'iphone') return 'iPhone';
   if (low === 'apple_health' || low.includes('apple')) return 'Apple Health';
   if (low.includes('shealth') || low.includes('samsung')) return 'Samsung Health';
   if (low.includes('google.android.apps.fitness') || low.includes('google_fit')) return 'Google Fit';
@@ -167,6 +206,11 @@ export function stepsSourceLabel(source?: string): string {
 
 const stepClock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
 
+export function stepReadingTime(reading: StepDeviceReading, nowMs = Date.now()): string | null {
+  const ms = Date.parse(reading.observedAt ?? '');
+  return Number.isFinite(ms) && ms <= nowMs ? stepClock.format(ms) + ' CT' : null;
+}
+
 function validStepTime(day: string, nowMs: number, ...stamps: (string | undefined)[]) {
   for (const stamp of stamps) {
     const ms = Date.parse(stamp ?? '');
@@ -180,11 +224,24 @@ function shortStepAge(ms: number, nowMs: number) {
     : minutes < 24 * 60 ? Math.floor(minutes / 60) + 'h ago' : null;
 }
 
-export function stepsUpdatedLabel(day: Pick<StepsDay, 'date' | 'updatedAt' | 'windowEnd' | 'capturedAt' | 'source'>, nowMs = Date.now(), precise = false): string {
+// A shared time is meaningful only if every tied device was read at that instant.
+function leadingTime(day: StepsDay, nowMs: number) {
+  const count = day.source === 'owner-reported' ? day.deviceSteps : day.count;
+  const times = day.deviceReadings?.filter(d => d.status === 'verified' && d.count === count)
+    .map(d => validStepTime(day.date, nowMs, d.observedAt ?? undefined)) ?? [];
+  if (times.includes(undefined)) return undefined;
+  return new Set(times).size > 1 ? 'different' : times[0];
+}
+
+export function stepsUpdatedLabel(day: StepsDay, nowMs = Date.now(), precise = false): string {
   const today = nutritionDay(new Date(nowMs));
   const device = day.source !== 'owner-reported';
   // A late upload or a fresh server read does not make a sensor reading newer.
-  const observed = device && day.date === today ? validStepTime(day.date, nowMs, day.windowEnd, day.capturedAt) : undefined;
+  const individual = device && day.deviceReadings && day.date === today;
+  const observed = individual ? leadingTime(day, nowMs)
+    : device && day.date === today ? validStepTime(day.date, nowMs, day.windowEnd, day.capturedAt) : undefined;
+  if (observed === 'different') return 'Different times';
+  if (individual && observed === undefined) return 'Time unavailable';
   const ms = observed ?? Date.parse(day.updatedAt ?? '');
   if (!Number.isFinite(ms) || ms > nowMs) return day.date === today ? 'Time unavailable' : stepsDayLabel(day.date);
   const age = shortStepAge(ms, nowMs);
@@ -211,37 +268,50 @@ export function stepsDaySource(day: StepsDay): string {
   return (device ? stepsSourceLabel(device) : 'Device') + ' + entries';
 }
 
-/** Keep Today's counter as returned. Only explain a comparison backed by both samples. */
+function tiedLabel(day: StepsDay, short = false): string {
+  if (day.sources?.length === 2) return short ? 'Both match' : 'Both devices agree';
+  if (day.sources?.every(s => s.count === day.count)) return short ? 'All 3 match' : 'All 3 devices agree';
+  return '2 tied for highest';
+}
+
+/** Keep Today's counter as returned. Only compare verified samples. */
 export function stepsTodayCaption(day: StepsDay, nowMs = Date.now()): string {
   const label = stepsDaySource(day);
   if (day.date !== nutritionDay(new Date(nowMs))) return label + ' · ' + stepsDayLabel(day.date);
   if (day.source === 'owner-reported') {
     // The report timestamp may be newer than the winning sensor window.
     if (day.untrackedSteps && day.deviceSteps != null && day.deviceSteps + day.untrackedSteps === day.count) {
-      const end = validStepTime(day.date, nowMs, day.windowEnd);
+      const end = day.deviceReadings ? leadingTime(day, nowMs) : validStepTime(day.date, nowMs, day.windowEnd);
+      if (end === 'different') return label;
       const age = end === undefined ? null : shortStepAge(end, nowMs);
       return label + (age ? ' · Device ' + age : ' · Device time unknown');
     }
     return label + ' · ' + stepsUpdatedLabel(day, nowMs);
+  }
+  const story = stepStory(day);
+  if (day.deviceReadings || story && day.sources?.length === 3) {
+    const age = stepsUpdatedLabel(day, nowMs);
+    const name = story?.result === 'tie' ? tiedLabel(day, true) : label;
+    const rule = story?.result !== 'winner' ? '' : day.sources?.length === 3 ? ' · Highest of 3'
+      : day.sources?.length === 2 ? ' · Higher of 2' : '';
+    return name + (age === 'Different times' ? '' : ' · ' + age) + rule;
   }
   const observed = validStepTime(day.date, nowMs, day.windowEnd, day.capturedAt);
   const stamp = observed ?? validStepTime(day.date, nowMs, day.updatedAt);
   const age = stamp === undefined ? null : shortStepAge(stamp, nowMs);
   const time = age ? (observed === undefined ? 'Synced ' : '') + age : 'Time unavailable';
   const caption = label + ' · ' + time;
-  if (day.windowBasis !== 'calendar_day' || day.sources?.length !== 2 ||
-      (day.sourcesCount !== undefined && day.sourcesCount !== 2)) return caption;
-  const phone = day.sources.find(s => s.source === 'galaxy_a55');
-  const ring = day.sources.find(s => s.source === 'ringconn');
-  const winner = day.sources.find(s => s.source === (day.winningSource || day.source));
-  if (!phone || !ring || winner?.count !== day.count || Math.max(phone.count, ring.count) !== day.count) return caption;
-  return caption + (phone.count === ring.count ? ' · Both match' : ' · Higher of 2');
+  return !story ? caption : caption + (story.result === 'tie' ? ' · Both match' : ' · Higher of 2');
 }
 
 /** Concise provenance summary for a multi-device steps record (e.g. "Samsung Health · higher of 2 devices"). */
 export function stepsSourceSummary(day: StepsDay): string {
   if (day.source === 'owner-reported') return stepsDaySource(day);
   const winner = stepsSourceLabel(day.winningSource || day.source);
+  const story = stepStory(day);
+  if (story?.result === 'tie') return tiedLabel(day);
+  if (story?.winner && day.sources?.length === 3) return winner + ' · highest of 3';
+  if (story?.winner && day.sources?.length === 2) return winner + ' · higher of 2';
   if (day.sourcesCount && day.sourcesCount > 1) return `${winner} · max of ${day.sourcesCount} devices`;
   return winner;
 }

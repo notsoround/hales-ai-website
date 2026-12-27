@@ -7,7 +7,7 @@ import { libraryRequest } from '../library';
 import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
-import { DAILY_STEP_GOAL, stepsSourceSummary, stepsTodayCaption, type StepsDay } from '../stepsApi';
+import { DAILY_STEP_GOAL, stepReadingTime, stepsSourceLabel, stepsSourceSummary, stepsTodayCaption, type StepsDay } from '../stepsApi';
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
 import { useStepsHistory } from './useStepsHistory';
 import { PhotoScanMark } from '../MealPhotoScan';
@@ -23,6 +23,7 @@ import {
 } from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepDuration, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
+import './today-devices.css';
 import { useLab } from '../labsFlags';
 import { callHistoryUrl, openMissedCalls } from '../phoneCallHistory';
 import type { TodayRecapSnapshot } from './WelcomeBack';
@@ -236,6 +237,32 @@ function TodayClockScore({ score, onOpen, checking }: { checking: boolean; score
       <b>Score<small>{fasting?.only ? 'Fasting' : provisional ? 'So far' : 'Clock'}</small></b>}
     <ChevronRight size={14} aria-hidden="true"/>
   </button>;
+}
+
+function deviceStatus(status: string) {
+  return status === 'partial' ? 'Partial' : status === 'review' ? 'Check' : 'No data';
+}
+
+function TodayStepDevices({ day }: { day: StepsDay }) {
+  const readings = day.deviceReadings;
+  if (!readings) return null;
+  const highest = Math.max(0, ...readings.map(r => r.status === 'verified' ? r.count ?? 0 : 0));
+  const applied = day.source === 'owner-reported'
+    ? !!day.untrackedSteps && highest === day.deviceSteps && highest + day.untrackedSteps === day.count
+    : highest === day.count;
+  return <span className="nx-today-devices" aria-hidden="true">
+    {readings.map(r => {
+      const valid = r.status === 'verified' && r.count !== null;
+      const at = stepReadingTime(r);
+      return <span key={r.source} data-source={r.source} data-best={applied && valid && r.count === highest || undefined}>
+        <span>{stepsSourceLabel(r.source)}</span>
+        {valid ? <b>{fmtInt(r.count!)}</b> : <em>{deviceStatus(r.status)}</em>}
+        <i><span style={{ width: (valid && highest ? 100 * r.count! / highest : 0) + '%' }}/></i>
+        <small>{valid ? at ?? 'Time unknown' : r.status === 'missing' ? 'Awaiting sync' :
+          r.status === 'review' ? 'Excluded' : 'Incomplete'}</small>
+      </span>;
+    })}
+  </span>;
 }
 
 export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
@@ -478,6 +505,12 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
   const stepsDay = signals.steps;
   const stepsToday = stepsDay && stepsDay.date === today ? stepsDay : null;
   const stepsShown = stepsToday ?? stepsDay;
+  const deviceText = stepsShown?.deviceReadings?.map(r => {
+    const value = r.status === 'verified' && r.count !== null
+      ? fmtInt(r.count) + ' steps, ' + (stepReadingTime(r) ?? 'time unknown')
+      : deviceStatus(r.status);
+    return stepsSourceLabel(r.source) + ' ' + value;
+  }).join('. ');
   const stepsError = signals.errors.steps && !stepsShown;
   const stepsStale = Boolean(stepsShown && nowMs - Date.parse(`${stepsShown.date}T23:59:59Z`) > 36 * 3600000);
 
@@ -648,6 +681,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
           <button
             type="button"
             className="nx-steps-mini"
+            data-devices={!!deviceText || undefined}
             ref={stepsButton}
             data-goal-met={stepGoalMet}
             style={{ '--step-ink': stepInk(stepsToday ? stepFraction : null) } as CSSProperties}
@@ -657,8 +691,8 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
                 ? "Steps · Couldn't load · Retry"
                 : stepsShown
                   ? stepsToday
-                    ? `Steps today ${fmtInt(stepsShown.count)}, ${stepSub}. Open Fitness`
-                    : `Steps ${shortDay(stepsShown.date)} ${fmtInt(stepsShown.count)}, ${stepSub}. Open Fitness`
+                    ? `Steps today ${fmtInt(stepsShown.count)}, ${stepSub}. ${deviceText ? deviceText + '. ' : ''}Open Fitness`
+                    : `Steps ${shortDay(stepsShown.date)} ${fmtInt(stepsShown.count)}, ${stepSub}. ${deviceText ? deviceText + '. ' : ''}Open Fitness`
                   : `Steps · ${stepProvenance}. Open Fitness`
             }
           >
@@ -680,8 +714,9 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
             <span className="nx-steps-mini-copy">
               <small>{stepsToday ? 'Steps today' : stepsShown ? `Steps · ${shortDay(stepsShown.date)}` : 'Steps'}</small>
               <b>{stepsShown ? fmtInt(stepsShown.count) : signals.stepsStatus === 'ready' ? 'No data' : '—'}</b>
-              <span>{stepSub.replace(/\d+[mh] ago|Higher of 2|Both match/g, label => label.replace(/ /g, '\u00a0'))}</span>
+              <span>{stepSub.replace(/\d+[mh] ago|Highest of 3|Higher of 2|Both match/g, label => label.replace(/ /g, '\u00a0'))}</span>
             </span>
+            {deviceText && stepsShown && <TodayStepDevices day={stepsShown}/>}
             {stepsError ? <RotateCw size={15} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>
         )}
