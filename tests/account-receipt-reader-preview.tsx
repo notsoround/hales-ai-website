@@ -40,4 +40,4 @@ window.fetch = async (input, init) => {
 };
 await restoreSession();
 const autoStart = !new URL(location.href).searchParams.has('manual');
-createRoot(document.getElementById('root')!).render(<AccountReceiptReader receiptId={receiptId} autoStart={autoStart} onFinished={() => state.finished++}/>);
+createRoot(document.getElementById('root')!).render(<AccountReceiptReader receiptId={receiptId} autoStart={autoStart} onFinished={() => { state.finished++; }}/>);

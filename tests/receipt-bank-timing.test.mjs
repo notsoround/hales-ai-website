@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { receiptBankTiming } from '../src/components/cupcake/receiptBankTiming.ts';
+const receipt = { date:'2025-12-13', createdAt:'2025-12-14T01:00:00.000000+00:00' };
+const before = { complete:true, checkedAt:'2025-12-13T14:30:00+00:00' };
+const after = { complete:true, checkedAt:'2025-12-14T05:00:00+00:00' };
+const check = receiptBankTiming(receipt,before);
+assert.equal(check.older,true);
+assert.match(check.stamp,/8:30 AM/);
+assert.match(check.detail,/before this receipt was saved/);
+assert.equal(receiptBankTiming(receipt,after).older,false);
+assert.equal(receiptBankTiming({...receipt,date:'2025-12-11'},before).older,false);
+assert.match(receiptBankTiming(receipt,after).heading,/No matching/);
+assert.match(receiptBankTiming(receipt,{...after,complete:false}).heading,/incomplete/);
+assert.match(receiptBankTiming(receipt,{...before,checkedAt:'broken'}).stamp,/unavailable/);
+assert.match(receiptBankTiming(receipt,null).heading,/incomplete/);
+assert.equal(receiptBankTiming({...receipt,date:null},before).older,true);
+assert.equal(receiptBankTiming({...receipt,createdAt:''},{...before,checkedAt:'2025-12-13T04:00:00Z'}).older,true);
+console.log('PASS bank timestamps, delayed imports, missing coverage, late uploads and midnight in Central time');

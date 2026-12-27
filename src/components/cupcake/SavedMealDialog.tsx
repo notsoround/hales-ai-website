@@ -185,7 +185,9 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         {portionError && <p role="alert" className="cc-error">{portionError}</p>}
       </div>}
       {detailQuestion && <p className="cc-muted">{detailQuestion}</p>}
-      {ACCOUNT_SESSIONS && logged && <MealExplanationEditor key={'meal-explanation-'+currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
+      {/* The question and this editor share one per-meal draft. Re-read it when
+          the sheet closes so a pending answer cannot start a competing job. */}
+      {ACCOUNT_SESSIONS && logged && followupMeal!==currentMeal.id && <MealExplanationEditor key={'meal-explanation-'+currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
         onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
       {!courses && currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
       {question && <button ref={followupButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog"

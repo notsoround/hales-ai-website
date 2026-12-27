@@ -125,3 +125,18 @@
   .cc-app[data-entry=account] .cc-deck-head { order: 1; }
   .cc-app[data-entry=account] .cc-deck-hint { display: none; }
 }
+
+.cc-bank-timing {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--nx-hair, rgba(255,255,255,.22));
+  font-size: .83rem;
+  line-height: 1.45;
+  color: var(--nx-ink-2, inherit);
+  overflow-wrap: anywhere;
+}
+.cc-bank-timing strong { color: var(--nx-ink, inherit); font-weight: 600; }
+.cc-bank-timing .cc-text-button { min-height: 44px; min-width: 44px; }

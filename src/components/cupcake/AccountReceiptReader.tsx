@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { accountData, AccountRequestError, assertGeneration, sessionSnapshot } from './accountSession';
 import { personalStorage } from './personalStorage';
 import { aiSharing } from './accountMode';
+import { ReceiptPhotoScan } from './MealPhotoScan';
 
 type ReadRequest = {
   request_id: string;
@@ -21,11 +22,12 @@ function readId(receiptId: string) {
   return parts.slice(1).join('-');
 }
 
-export function AccountReceiptReader({ receiptId, autoStart, canStart = true, onFinished }: {
+export function AccountReceiptReader({ receiptId, image, autoStart, canStart = true, onFinished }: {
   receiptId: string;
+  image?: string;
   autoStart: boolean;
   canStart?: boolean;
-  onFinished: () => void;
+  onFinished: () => void | Promise<void>;
 }) {
   const [storage] = useState(() => personalStorage('localStorage'));
   const [generation] = useState(() => sessionSnapshot().generation);
@@ -37,7 +39,8 @@ export function AccountReceiptReader({ receiptId, autoStart, canStart = true, on
   const alive = useRef(true);
   const inFlight = useRef(false);
   const cancelReview = useRef<() => void>();
-  const completed = useRef(false);
+  const [details, setDetails] = useState<'idle' | 'checking' | 'failed' | 'verified'>('idle');
+  const verifying = useRef(false);
   const finished = useRef(onFinished);
   finished.current = onFinished;
   const key = 'receipt-read:' + receiptId;
@@ -46,6 +49,22 @@ export function AccountReceiptReader({ receiptId, autoStart, canStart = true, on
     if (!alive.current) throw new DOMException('The receipt was closed.', 'AbortError');
   }, [generation]);
 
+  // Completion of the AI job and a verified receipt are separate. A failed
+  // readback can repeat the receipt lookup without dispatching another job.
+  const verify = useCallback(async () => {
+    if (verifying.current) return;
+    verifying.current = true;
+    setDetails('checking');
+    try {
+      active();
+      await finished.current();
+      storage.removeItem(key);
+      if (alive.current) setDetails('verified');
+    } catch {
+      if (alive.current && sessionSnapshot().generation === generation) setDetails('failed');
+    } finally { verifying.current = false; }
+  }, [active, generation, key, storage]);
+
   const accept = useCallback((data: ReadResponse, id: string) => {
     active();
     const row = data?.request;
@@ -53,21 +72,17 @@ export function AccountReceiptReader({ receiptId, autoStart, canStart = true, on
       throw Error('The receipt reading status could not be confirmed.');
     }
     setRequest(row); setMissing(false); setError('');
-    if (row.status === 'completed' && !completed.current) {
-      completed.current = true;
-      storage.removeItem(key);
-      finished.current();
-    }
-  }, [active, receiptId, storage, key]);
+    if (row.status === 'completed') void verify();
+  }, [active, receiptId, verify]);
 
   const check = useCallback(async (id: string) => {
     if (inFlight.current) return;
-    inFlight.current = true;
+    inFlight.current = true; setMissing(false); setError('');
     try { accept(await accountData<ReadResponse>({ action: 'receipt_read_status', request_id: id }), id); }
     catch (cause) {
       if (alive.current && sessionSnapshot().generation === generation) {
         if (cause instanceof AccountRequestError && cause.code === 'receipt_read_not_found') {
-          setMissing(true); setError('');
+          setRequest(null); setMissing(true); setError('');
         } else setError('Could not check receipt reading. Try checking its status again.');
       }
     } finally { inFlight.current = false; }
@@ -79,7 +94,7 @@ export function AccountReceiptReader({ receiptId, autoStart, canStart = true, on
     try {
       active();
       storage.setItem(key, id);
-      setRequestId(id); setMissing(false);
+      setRequestId(id); setRequest(null); setMissing(false);
       const body = action === 'receipt_read_start'
         ? { action, receiptId, request_id: id }
         : { action, request_id: id };
@@ -108,8 +123,10 @@ export function AccountReceiptReader({ receiptId, autoStart, canStart = true, on
     alive.current = true;
     try {
       const saved = storage.getItem(key);
-      if (saved) { setRequestId(saved); void check(saved); }
-      else if (autoStart && canStart) requestRead(readId(receiptId), 'receipt_read_start');
+      if (saved || !canStart) {
+        const id = saved || readId(receiptId);
+        setRequestId(id); void check(id);
+      } else if (autoStart) requestRead(readId(receiptId), 'receipt_read_start');
     } catch {
       setError('Receipt reading needs browser storage to keep its request safe.');
     }
@@ -122,17 +139,25 @@ export function AccountReceiptReader({ receiptId, autoStart, canStart = true, on
     return () => clearTimeout(timer);
   }, [requestId, request, busy, error, check]);
 
-  if (request?.status === 'completed') return <p role="status">Receipt reading complete.</p>;
+  if (request?.status === 'completed') {
+    if (details === 'verified') return <p role="status">Receipt reading complete.</p>;
+    if (details === 'failed') return <div className="cc-receipt-read">
+      <p role="alert">Cupcake finished reading, but the saved details didn’t load.</p>
+      <button type="button" className="cc-secondary" onClick={() => void verify()}>Reload details</button>
+    </div>;
+    return <ReceiptPhotoScan image={image} phase="completed" />;
+  }
+  const phase = !request ? (busy ? 'starting' : 'checking')
+    : request.status === 'queued' || request.status === 'running' ? request.status : null;
   return <div className="cc-receipt-read">
-    {requestId && !request && !error && !missing && <p role="status">{busy ? 'Requesting receipt reading…' : 'Checking receipt reading…'}</p>}
-    {request?.status === 'queued' && <p role="status">Receipt saved. Waiting to read the photo…</p>}
-    {request?.status === 'running' && <p role="status">Reading your receipt…</p>}
+    {requestId && !error && !missing && phase && <ReceiptPhotoScan image={image} phase={phase} />}
     {request?.status === 'uncertain' && <p role="status">The reading result could not be confirmed. Check its status before trying again.</p>}
     {request?.status === 'failed' && <p role="status">The receipt could not be read. Your saved photo is available.</p>}
     {error && <p role="alert">{error}</p>}
     {!requestId && canStart && <><p role="status">Photo saved. Reading hasn’t started yet.</p>
       <button className="cc-secondary" disabled={busy} onClick={() => requestRead(readId(receiptId), 'receipt_read_start')}>Read receipt photo</button></>}
-    {!requestId && !canStart && <p role="status">Receipt reading is already in progress. Refresh your receipts to check for the result.</p>}
+    {missing && !canStart && <><p role="status">Your photo is saved. The reading status is unavailable on this device.</p>
+      <button type="button" className="cc-secondary" onClick={() => void check(requestId)}>Check reading status</button></>}
     {requestId && (error || request?.status === 'uncertain') && <button className="cc-secondary" disabled={busy} onClick={() => void check(requestId)}>Check reading status</button>}
     {requestId && missing && canStart && <><p role="status">Your photo is saved. No reading request was found.</p>
       <button className="cc-secondary" disabled={busy} onClick={() => requestRead(requestId, 'receipt_read_start')}>Start reading</button></>}
