@@ -1,0 +1,22 @@
+.cc-app .nx-device-week { min-width:0; color:var(--nx-ink-2); font:500 13px/1.4 var(--nx-text); font-variant-numeric:tabular-nums; }
+.cc-app .nx-device-week ol { list-style:none; margin:0; padding:0; }
+.cc-app .nx-device-week .nx-week-labels, .cc-app .nx-device-week li > :is(button,div) {
+  width:100%; box-sizing:border-box; display:grid; align-items:center; text-align:end;
+  grid-template-columns:.85fr 1fr 1.16fr 1fr; column-gap:3px; padding:3px 4px;
+}
+.cc-app .nx-device-week li > :is(button,div) {
+  min-height:44px; font:inherit; color:inherit; border:0; border-top:1px solid var(--nx-hair); background:transparent;
+}
+.cc-app .nx-device-week button { cursor:pointer; }
+.cc-app .nx-device-week .nx-week-labels { margin-top:8px; font-size:11px; }
+.cc-app .nx-device-week span:first-child { text-align:start; }
+.cc-app .nx-device-week span { min-width:0; overflow-wrap:anywhere; }
+.cc-app .nx-device-week [data-device]:not([data-value]) { font-size:11px; }
+.cc-app .nx-device-week [data-best] { color:var(--nx-a); font-weight:700; text-decoration:underline; text-underline-offset:4px; }
+.cc-app .nx-device-week button[aria-pressed=true] { border-radius:7px; background:var(--nx-surface-2); }
+.cc-app .nx-device-week small { grid-column:1/-1; font:400 11px/1.55 var(--nx-text); }
+@media (max-width:360px) {
+  .cc-app .nx-device-week { font-size:12px; }
+  .cc-app .nx-device-week .nx-week-labels { font-size:10.5px; }
+  .cc-app[data-entry=account] .nx-step-history-range button { padding-inline:8px; }
+}

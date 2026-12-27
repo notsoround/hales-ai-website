@@ -39,6 +39,7 @@ function HealthConsent({ pending, identity, appearance, onClose }: Props) {
       <p>Upload to <strong>{identity.name || identity.email}</strong> ({identity.email}) from the {client?.name || 'mobile preview'}.</p>
       <p className="cc-small">{device} app request: <strong>{pending.request?.installation_id.slice(-8)}</strong> · connection version {pending.request?.epoch}. Compare this with the request in your {device} app.</p>
       <p>Choose which {client?.source || 'health'} records this app may upload when you request a sync. {device} permission and upload permission are separate. This does not grant coach access.</p>
+      {device === 'iPhone' && pending.request?.types.includes('steps') && <p className="cc-small">Automatic iPhone step uploads require a separate opt-in on your phone, where available.</p>}
       <p className="cc-small">
         {pending.request?.types.includes('sleep') && (device === 'iPhone' ? 'HealthKit reports sleep categories. These do not verify measured sleep. ' : 'Sleep retains its source’s estimate or manual label. ')}
         {pending.request?.types.includes('steps') && 'Step records from different sources may overlap. Cupcake keeps them separate. '}

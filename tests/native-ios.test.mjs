@@ -43,6 +43,7 @@ try { for(const engine of ['chromium','webkit']) {
 
     const h=await open(browser,link('native_health_connect',health)),q=h.page;
     await q.getByRole('heading',{name:'Allow health uploads',exact:true}).waitFor();
+    await q.getByText(/Automatic iPhone step uploads require a separate opt-in/).waitFor();
     for(const box of await q.getByRole('checkbox').all())assert.equal(await box.isChecked(),false);
     await q.getByText(/empty HealthKit result does not establish/).waitFor();
     await q.getByLabel('Sleep sessions',{exact:true}).check();await q.getByLabel('Step records',{exact:true}).check();

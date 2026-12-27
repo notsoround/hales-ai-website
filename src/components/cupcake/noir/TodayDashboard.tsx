@@ -410,6 +410,9 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
     return () => window.clearTimeout(id);
   }, [timer.end, timer.phase, planIssue]);
   const lastMealAt = timer.start, activeFastMin = blocked ? null : timer.minutes;
+  // Never celebrate while the goal-boundary food check is pending.
+  const pastGoal = !steady && !planIssue ? timer.pastGoalMinutes : null;
+  const goalText = pastGoal === null ? null : pastGoal === 0 ? 'Goal reached!' : durationLabel(pastGoal) + ' past goal';
   const balanceIssue = foodIssue ?? (checking ? 'Checking food log…' : nutrition.error ? 'Retry nutrition settings' : null);
   const energy = useMemo(() => dayBalance(nutrition.history, day, nowMs, !!balanceIssue), [nutrition.history, day, nowMs, balanceIssue]);
   // One calculation serves both the visible tile and the optional launcher snapshot.
@@ -452,13 +455,13 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
     { key: 'fast', label: 'Fasting', tone: 'fast', state: activeFastMin === null ? 'empty' : !checking && activeFastMin >= FAST_GOAL ? 'milestone' : 'normal', fraction: activeFastMin === null || checking ? null : Math.min(1, activeFastMin / FAST_GOAL), scale: hourScale(goalHours),
       eyebrow: activeFastMin === null || !steady ? 'Fasting' : energy?.empty ? 'Since last meal' : 'Fasted so far', value: activeFastMin === null ? '—' : bigDuration(activeFastMin),
       detail: foodReadStatus ?? planIssue ?? timer.reason ?? (!steady
-        ? <em>{timer.phase === 'reached' ? 'Goal reached!' : durationLabel(FAST_GOAL - (activeFastMin ?? 0)) + ' left'}</em>
+        ? <em>{goalText ?? durationLabel(FAST_GOAL - (activeFastMin ?? 0)) + ' left'}</em>
         : energy?.empty && lastMealAt !== null ? <em>{clock(lastMealAt)} · {shortDate(lastMealAt)}</em>
         : <>Since your last logged meal · <em>{timer.phase === 'reached' ? `${goalHours} h elapsed` : `${durationLabel(FAST_GOAL - (activeFastMin ?? 0))} to ${goalHours} h`}</em></>),
       chip: activeFastMin === null ? '—' : durationLabel(activeFastMin),
       chipNote: activeFastMin === null ? undefined : checking ? 'Checking…' : !steady ? `${goalHours} h goal` : 'fasted',
-      highlight: !steady && !planIssue ? timer.phase === 'reached' ? 'sparkle' : timer.phase === 'near' ? 'near' : undefined : undefined,
-      spoken: planIssue || activeFastMin === null ? `Fasting. ${foodReadStatus ?? planIssue ?? timer.reason}` : `Fasted ${durationParts(activeFastMin).h} hours ${durationParts(activeFastMin).m} minutes since your last logged meal`, drill: { label: 'Meals', run: onOpenFood },
+      highlight: pastGoal !== null ? 'sparkle' : !steady && !planIssue && timer.phase === 'near' ? 'near' : undefined,
+      spoken: planIssue || activeFastMin === null ? `Fasting. ${foodReadStatus ?? planIssue ?? timer.reason}` : `Fasted ${durationParts(activeFastMin).h} hours ${durationParts(activeFastMin).m} minutes since your last logged meal${goalText ? '. ' + goalText : ''}`, drill: { label: 'Meals', run: onOpenFood },
       scheduleLink: schedule.enabled ? () => openFoodSection('fasting-schedule') : undefined,
       facts: [...(planned ? [{k:planned.active ? 'Current planned fast' : 'Next planned fast',v:planned.label+' CT'}] : []),
         ...(activeFastMin !== null ? [{ k: 'Time since last logged meal', v: durationLabel(activeFastMin) }] : []),

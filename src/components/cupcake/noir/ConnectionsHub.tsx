@@ -11,12 +11,19 @@ import './noir-connect.css';
 
 type Row = { key: string; icon: ReactNode; title: string; note: string; detail: ReactNode };
 
+function StepSyncHelp() {
+  return <details className="nx-connect-steps"><summary>How step sync works</summary>
+      <p>If Health offers “Sync when Cupcake opens”, you can turn it on for iPhone steps. Otherwise, review and send each preview. Your Health connection stays separate from the account open here.</p>
+    </details>;
+}
+
 function IPhoneHealthSetup({ onIPhone, exporter }: { onIPhone: boolean; exporter: ReactNode }) {
   if (isNativeIPhone()) return <section id="account-health-connection" tabIndex={-1} className="nx-iphone-health" aria-label="Apple Health connection">
     <p className="nx-connect-note">For a smart scale, allow its app to write weight to Apple Health. Check that your latest reading appears there.</p>
-    <p>Tap Health in Cupcake to preview your records. If asked to sign in again, use the same Cupcake email. Check the account before each upload.</p>
+    <p>Tap Health in Cupcake to preview your records. If asked to sign in again, use the same Cupcake email. Check the account before sending.</p>
     <a className="nx-connect-cta" href="ai.hales.cupcake.health.preview.ios:/connect" rel="noreferrer" referrerPolicy="no-referrer">Open Health in Cupcake</a>
     <HealthUploadCheck source="ios_healthkit"/>
+    <StepSyncHelp/>
     <details className="nx-connect-steps"><summary>Other export options</summary>{exporter}</details>
   </section>;
   return <section id="account-health-connection" tabIndex={-1} className="nx-iphone-health" aria-label="Apple Health connection">
@@ -32,6 +39,7 @@ function IPhoneHealthSetup({ onIPhone, exporter }: { onIPhone: boolean; exporter
       {onIPhone && <a className="nx-open-health" href="ai.hales.cupcake.health.preview.ios:/connect" rel="noreferrer" referrerPolicy="no-referrer">Open Cupcake Health</a>}
     </details>
     <HealthUploadCheck source="ios_healthkit"/>
+    <StepSyncHelp/>
     {exporter}
   </section>;
 }

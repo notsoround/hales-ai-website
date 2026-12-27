@@ -71,6 +71,9 @@ async function run(browser, base, width, height, scheme, withBurn) {
   await page.clock.install({ time: new Date('2026-12-09T10:35:17-06:00') });
   await page.addInitScript(prepareAccount, { scheme, withBurn });
   const rhythm = page.locator('.nx-rhythm');
+  const arc = page.locator('.nx-rhythm-arc');
+  const face = page.locator('.nx-md-face');
+  const detail = face.locator('.nx-md-detail');
   const summary = rhythm.locator('summary').first();
   const mode = name => rhythm.getByRole('button', { name, exact: true });
   const fasting = mode('Fasting'), steady = mode('Steady meals');
@@ -89,7 +92,7 @@ async function run(browser, base, width, height, scheme, withBurn) {
     });
     assert.ok(fits, `${width}×${height} ${scheme} ${state} must fit without horizontal clipping`);
     if (process.env.RHYTHM_SHOTS) {
-      if (state === 'reached' || state === 'near') await page.locator('.nx-md').evaluate(el => el.scrollIntoView({ block:'center', behavior:'instant' }));
+      if (['reached','near','elapsed'].includes(state)) await page.locator('.nx-md').evaluate(el => el.scrollIntoView({ block:'center', behavior:'instant' }));
       else await rhythm.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await page.screenshot({ path: join(process.env.RHYTHM_SHOTS, `${engine}-${width}-${scheme}-${state}.png`), animations: 'disabled' });
     }
@@ -112,6 +115,7 @@ async function run(browser, base, width, height, scheme, withBurn) {
       ['0','4h','8h','12h','16h']);
     assert.equal(await page.locator('.nx-md .nx-tick.is-major').count(), 5);
     assert.equal(await page.locator('.nx-md-keys[data-count="1"]').count(), 0, 'No duplicate single-metric tab in fasting focus');
+    assert.equal(await arc.count(),0);
     await verifyLayout('near');
 
     await page.reload();
@@ -124,7 +128,7 @@ async function run(browser, base, width, height, scheme, withBurn) {
     await page.clock.fastForward(44000);
     await summary.filter({ hasText: /Checking food log/i }).waitFor();
     await page.waitForFunction(() => typeof window.releaseGoal === 'function');
-    assert.equal(await page.locator('.nx-rhythm-stars').count(), 0, 'Unverified timer must stay neutral');
+    assert.equal(await page.locator('.nx-rhythm-stars,.nx-rhythm-arc').count(), 0, 'Unverified timer must stay neutral');
     assert.notEqual(await dial('fast').getAttribute('data-state'), 'milestone');
     assert.equal(await page.evaluate(() => window.goalReads), 1);
     await page.evaluate(() => window.releaseGoal());
@@ -134,10 +138,46 @@ async function run(browser, base, width, height, scheme, withBurn) {
     assert.equal(await page.locator('.nx-rhythm-stars').count(),1);
     assert.equal(await page.getByText(/Ready for breakfast/).filter({visible:true}).count(),0);
     if (width === 320) assert.equal(await page.locator('.nx-rhythm-stars path').first().evaluate(el => getComputedStyle(el).animationName),'none');
+    assert.match(await detail.innerText(), /Goal reached!/);
+    assert.match(await face.getAttribute('aria-label'), /Goal reached!/);
+    const sparkle = await arc.evaluate(group => {
+      const stars = [...group.querySelectorAll('path:not(.nx-rhythm-sheen)')];
+      const points = stars.map(p => {
+        const box = p.getBoundingClientRect();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      });
+      const svg = group.ownerSVGElement.getBoundingClientRect();
+      return {
+        left:points.some(([x,y]) => x < svg.left + .33 * svg.width && y > svg.top + .65 * svg.height),
+        top:points.some(([,y]) => y < svg.top + .18 * svg.height),
+        right:points.some(([x,y]) => x > svg.left + .67 * svg.width && y > svg.top + .65 * svg.height),
+        glint:getComputedStyle(stars[0]).animationName,
+        sweep:getComputedStyle(group.querySelector('.nx-rhythm-sheen')).animationName,
+      };
+    });
+    assert.deepEqual(sparkle,{left:true,top:true,right:true,
+      glint:width === 320 ? 'none' : 'nx-rhythm-glint',
+      sweep:width === 320 ? 'none' : 'nx-rhythm-sweep'});
     await verifyLayout('reached');
+    const checkIn = rhythm.getByText('How do you feel?');
+    assert.equal(await checkIn.isVisible(), false);
     await openDetails();
     await rhythm.getByText(/change the duration/i).waitFor();
+    await checkIn.waitFor();
     await summary.click();
+    await page.clock.fastForward(63*60_000);
+    await detail.filter({hasText:/1 h 3 m past goal/}).waitFor();
+    assert.match(await face.getAttribute('aria-label'), /1 h 3 m past goal/);
+    assert.equal(await arc.count(),1);
+    assert.equal(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await verifyLayout('elapsed');
+    await steady.click();
+    await phase('steady');
+    assert.equal(await arc.count(),0);
+    assert.equal(await checkIn.count(),0);
+    await fasting.click();
+    await phase('reached');
+    await page.clock.setSystemTime(new Date('2026-12-09T10:36:15-06:00'));
 
     // A different device can log a snack shortly before the goal. Hold the
     // actual read across another minute to prove there is no loop or flash.
@@ -149,7 +189,7 @@ async function run(browser, base, width, height, scheme, withBurn) {
         window.goalReads = 0; window.holdGoal = true; window.crossDeviceSnack = true;
         window.falseMilestone = false;
         new MutationObserver(() => {
-          if (document.querySelector('.nx-rhythm-stars,.nx-rhythm[data-phase=reached],.nx-md-ring.is-fast[data-state=milestone]')) window.falseMilestone = true;
+          if (document.querySelector('.nx-rhythm-stars,.nx-rhythm-arc,.nx-rhythm[data-phase=reached],.nx-md-ring.is-fast[data-state=milestone]')) window.falseMilestone = true;
         }).observe(document.body, { childList:true, attributes:true, subtree:true });
       });
       await page.clock.fastForward(44000);
@@ -164,6 +204,8 @@ async function run(browser, base, width, height, scheme, withBurn) {
     }
     await scenario('snack');
     await phase('tracking');
+    assert.equal(await arc.count(),0);
+    assert.equal(await checkIn.count(),0);
     await dial('fast').waitFor();
     assert.equal(await fasting.getAttribute('aria-pressed'), 'true');
     assert.notEqual(await dial('fast').getAttribute('data-state'), 'milestone');
@@ -188,6 +230,8 @@ async function run(browser, base, width, height, scheme, withBurn) {
       await summary.filter({ hasText: /paused after 24/i }).waitFor();
       await phase('paused');
       assert.equal(await page.locator('.nx-md-ring.is-fast[data-state="milestone"]').count(), 0);
+      assert.equal(await arc.count(),0);
+      assert.equal(await checkIn.count(),0);
       await verifyLayout('paused');
     } else {
       assert.doesNotMatch(await rhythm.innerText(), /estimated deficit/i);

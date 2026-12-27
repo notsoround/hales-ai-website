@@ -23,6 +23,18 @@ test('last counted course wins once and timestamp is not rounded up before goal'
   assert.equal(mealTimer(log,t,16,true).phase,'paused');
   assert.equal(mealTimer({...log,meals:[...log.meals,meal('snack',t-60000)]},t,16).minutes,1);
 });
+test('time past a chosen goal counts only complete minutes within the verified interval',()=>{
+  assert.equal(mealTimer(history,t-1,16).pastGoalMinutes,null);
+  assert.equal(mealTimer(history,t,16).pastGoalMinutes,0);
+  assert.equal(mealTimer(history,t+59_999,16).pastGoalMinutes,0);
+  assert.equal(mealTimer(history,t+60_000,16).pastGoalMinutes,1);
+  assert.equal(mealTimer(history,t+7*hour,16).pastGoalMinutes,420);
+  assert.equal(mealTimer(history,t,14).pastGoalMinutes,120);
+  assert.equal(mealTimer(history,t,18).pastGoalMinutes,null);
+  assert.equal(mealTimer(history,t,16,true).pastGoalMinutes,null);
+  assert.equal(mealTimer(history,t+8*hour,16).pastGoalMinutes,null);
+  assert.equal(mealTimer({...history,meals:[latest,meal('snack',t)]},t+hour,16).pastGoalMinutes,null);
+});
 test('partial, future and uncertain logs pause progress without allowing old pending photos to block today',()=>{
   for (const unsafe of [
     null,{...history,complete:false},{...history,pendingCount:1},{...history,undatedLoggedCount:1},

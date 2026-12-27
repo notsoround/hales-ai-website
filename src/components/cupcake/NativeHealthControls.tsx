@@ -79,9 +79,9 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
     }
   };
   return <div className="nx-health-check">
-    <p className="nx-connect-note">You send each upload from the app. {source === 'ios_healthkit'
+    <p className="nx-connect-note">{source === 'ios_healthkit'
       ? 'Steps and weight can update your daily recap. Sleep and heart rate stay in your upload history.'
-      : 'Steps can update your daily recap. Android weight, sleep and heart rate stay in your upload history.'}</p>
+      : 'You send each upload from the app. Steps can update your daily recap. Android weight, sleep and heart rate stay in your upload history.'}</p>
     <button type="button" className="cc-text-button" disabled={busy} onClick={read}>
       {busy ? 'Checking…' : 'Check last ' + label + ' app upload'}
     </button>

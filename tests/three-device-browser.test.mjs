@@ -58,6 +58,7 @@ function fixture({scheme, initial}) {
     const row = window.deviceDay;
     if (body.action === 'steps_list') {
       const entries = row.date >= body.start && row.date <= body.end ? [row] : [];
+      for (const item of window.deviceWeek ?? []) if (item.date >= body.start && item.date <= body.end) entries.push(item);
       const result = {entries, averageSource:'galaxy_a55'};
       if (body.includeA55Intervals) {
         // Timed changes belong only to Galaxy, even on days when iPhone wins.
@@ -285,6 +286,33 @@ async function run(browser, base, scheme) {
     assert.equal(await total.innerText(),'9,280');
   }
   assert.deepEqual(await replayReads(),[[today,today],[today,today]]);
+  await page.evaluate(value => {window.deviceWeek=value;}, [
+    reading(4000,null,4500,{date:'2026-03-17'}),
+    reading(5567,8270,9000,{date:'2026-03-16',status:'partial'}),
+    reading(9123,9123,8908,{date:'2026-03-15'}),
+    reading(0,null,null,{date:'2026-03-14'}),
+    reading(10100,10200,10090,{date:'2026-03-13',extra:250}),
+  ]);
+  await refresh(reading(7800,7900,8001));
+  await total.filter({hasText:'8,001'}).waitFor();
+  const history=card.locator('.nx-step-history');
+  await history.locator('summary').click();
+  await history.getByRole('button',{name:'Devices',exact:true}).click();
+  const week=history.locator('.nx-device-week');
+  const dayRow=d => week.locator('button[data-date="2026-03-'+d+'"]');
+  await week.waitFor();
+  assert.equal(await week.locator('li').count(),7);
+  assert.equal(await dayRow(17).locator('[data-best]').getAttribute('data-device'),'iphone');
+  assert.equal(await dayRow(17).locator('[data-device=ringconn]').innerText(),'—');
+  assert.equal(await dayRow(16).locator('[data-best]').getAttribute('data-device'),'ringconn');
+  assert.equal(await dayRow(16).locator('[data-device=iphone]').innerText(),'Partial');
+  assert.equal(await dayRow(15).locator('[data-best]').count(),2);
+  assert.equal(await dayRow(14).locator('[data-best]').innerText(),'0');
+  assert.match(await dayRow(13).locator('small').innerText(),/10,450 total.*250 extra/);
+  assert.equal(await week.locator('li').last().locator('button').count(),0);
+  await layout(week,320,'week');
+  await dayRow(17).click();
+  await total.filter({hasText:'4,500'}).waitFor();
   const audit = await page.evaluate(() => {
     const {requests,blocked,legacyReads} = window.accountFixture;
     const steps = requests.filter(r => /steps?|quick_log/.test(r.body.action));
