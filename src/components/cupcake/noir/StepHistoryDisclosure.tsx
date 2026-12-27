@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { StepDeviceWeek } from './StepDeviceWeek';
 import { libraryRequest } from '../library';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { addDays } from '../nutritionModel';
@@ -36,6 +37,8 @@ export function StepHistoryDisclosure({ today, days, phoneAverage, selectedDate,
   today: string; days: StepsDay[]; phoneAverage: boolean; selectedDate: string; onSelect: (day: StepsDay) => void;
 }) {
   const [period, setPeriod] = useState<7 | 30>(7);
+  const [showDevices, setShowDevices] = useState(false);
+  const hasDevices = days.some(d => d.date >= addDays(today, -6) && d.date <= today && d.deviceReadings);
   const [page, setPage] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const first = addDays(today, -period);
@@ -124,9 +127,13 @@ export function StepHistoryDisclosure({ today, days, phoneAverage, selectedDate,
       </summary>
       <div className="nx-step-history-body">
         <div className="nx-step-history-range" role="group" aria-label="Average period">
-          {([7, 30] as const).map(n => <button key={n} type="button" aria-pressed={n === period}
-            onClick={() => { setPeriod(n); setPage(0); }}>{n} days</button>)}
+          {([7, 30] as const).map(n => <button key={n} type="button" aria-pressed={!(showDevices && hasDevices) && n === period}
+            onClick={() => { setShowDevices(false); setPeriod(n); setPage(0); }}>{n} days</button>)}
+          {hasDevices && <button type="button" aria-pressed={showDevices}
+            onClick={() => { setPage(0); setShowDevices(true); }}>Devices</button>}
         </div>
+        {showDevices && hasDevices ? <StepDeviceWeek days={days} today={today}
+          selectedDate={selectedDate} onSelect={onSelect}/> : <>
         <div className="nx-step-history-stat" aria-live="polite" aria-atomic="true">
           <span>{phoneAverage ? 'Galaxy A55 daily average' : 'Daily average'}</span>
           <strong>{average === null ? '—' : number(average)}{average !== null && <small> steps</small>}</strong>
@@ -165,6 +172,7 @@ export function StepHistoryDisclosure({ today, days, phoneAverage, selectedDate,
           <span>Go to a date</span>
           <input type="date" max={yesterday} onChange={event => jumpTo(event.currentTarget.value)} />
         </label>
+        </>}
       </div>
     </details>
   );

@@ -26,7 +26,7 @@ export function mealTimer(history: NutritionHistory | null, now: number, hours: 
   const today = nutritionDay(new Date(now));
   const expired = start !== null && now - start >= 24 * HOUR;
   const first = last && !expired ? mealDay(last) : today;
-  const paused = (reason: string) => ({ phase:'paused' as const, reason, last, start, minutes:null, end:null });
+  const paused = (reason: string) => ({ phase:'paused' as const, reason, last, start, minutes:null, end:null, pastGoalMinutes:null });
   if (stale) return paused('Refresh the food log');
   if (!history?.complete) return paused('Waiting for the food log');
   if ((history.unknownTimeCount ?? 0) > meals.length - timed.length) return paused('Check missing meal times');
@@ -40,7 +40,8 @@ export function mealTimer(history: NutritionHistory | null, now: number, hours: 
   if (expired) return paused('Paused after 24 h');
   const end = start + hours * HOUR;
   const phase = now >= end ? 'reached' : end - now <= Math.min(HOUR, hours * HOUR / 4) ? 'near' : 'tracking';
-  return { phase, reason:null, last, start, end, minutes: Math.floor((now - start) / MIN) } as const;
+  const pastGoalMinutes = phase === 'reached' ? Math.floor((now - end) / MIN) : null;
+  return { phase, reason:null, last, start, end, minutes: Math.floor((now - start) / MIN), pastGoalMinutes } as const;
 }
 
 export type MealTimer = ReturnType<typeof mealTimer>;

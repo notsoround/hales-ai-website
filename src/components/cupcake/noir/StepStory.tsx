@@ -188,7 +188,7 @@ export function DeviceStory({ day, story }: { day: StepsDay; story: StepStory })
             : eligible.length === 1 ? 'Cupcake uses only the verified daily count.'
             : 'Devices can record the same walk. Cupcake counts ' + (tie && allMatch ? 'the matching total' : 'the highest verified reading') + ' once.'}</p>
           {extra > 0 && <p>{fmt(max)} device steps + {fmt(extra)} extra = <b>{fmt(total)}</b>.</p>}
-          {needsUpload && <p>On iPhone, open <strong>Health → All records</strong> and select <strong>Step records</strong>.
+          {needsUpload && <p>Open Health in Cupcake. If shown, tap <strong>Send iPhone steps now</strong> or turn on <strong>Sync when Cupcake opens</strong>. Otherwise, choose <strong>All records → Step records</strong>.
             {' '}Under <strong>Send to Cupcake</strong>, set up uploads if asked. Read the past 24 hours,
             then tap <strong>Review upload → Upload this preview</strong>. A preview stays on your phone until you send it.</p>}
           {excluded && <p>Partial readings and readings under review stay out of the total.</p>}

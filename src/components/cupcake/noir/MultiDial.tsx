@@ -31,6 +31,9 @@ export type DialMetric = {
 };
 
 const START = 225, SWEEP = 270;
+// Positions along the same 270° arc, independent of the selected duration.
+const glints = [.034,.082,.136,.203,.256,.319,.378,.433,.5,.567,.622,.681,.744,.797,.864,.918];
+const star = 'M0 -1 Q.1 -.14 .85 0 Q.1 .14 0 1 Q-.1 .14 -.85 0 Q-.1 -.14 0 -1Z';
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 type MultiDialProps = {
@@ -172,6 +175,19 @@ function AvailableDial({ metrics, active, fastingFocus, onSelect, size = 300, me
               transform={`translate(${cx} ${cy}) scale(${1 + .33 * w / R}) translate(${-cx} ${-cy})`} />}
           </g>;
         })}
+        {active.key === 'fast' && active.highlight === 'sparkle' && active.fraction === 1 &&
+          // One short sweep on each minute change, then a still, illuminated ring.
+          <g key={active.chip} className="nx-rhythm-arc" pointerEvents="none">
+            <path d={arc} className="nx-rhythm-sheen" pathLength={1} strokeWidth={wide * .7} strokeDasharray=".12 1.1" />
+            {glints.map((position, i) => {
+              const [x, y] = pt(START + SWEEP * position, R + (i % 3 - 1) * wide * .16);
+              const major = i % 2 === 1;
+              return <g key={position} transform={`translate(${x} ${y}) scale(${wide * (major ? .82 : .4)})`}>
+                <path d={star} style={{ animationDelay: position * 3 + 's' }} />
+                {major && <circle cx=".88" cy="-.59" r=".14"/>}
+              </g>;
+            })}
+          </g>}
         {band && <MealClockDialBand band={band} size={size} radius={mealRadius} onOpenMeal={onOpenMeal}/>}
         {notch !== null && (() => { const [x0, y0] = pt(notch, R + size * 0.024), [x1, y1] = pt(notch, R + size * 0.058); return <line x1={x0} y1={y0} x2={x1} y2={y1} className="nx-dial-pace" />; })()}
         {active.fraction !== null && <g key={`head-${active.key}`} className="nx-md-headg"><circle cx={hx} cy={hy} r={size * 0.027} className="nx-dial-head-ring" /><circle cx={hx} cy={hy} r={size * 0.015} className="nx-dial-head" /></g>}

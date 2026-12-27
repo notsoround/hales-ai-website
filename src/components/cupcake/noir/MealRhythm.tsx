@@ -88,6 +88,7 @@ export function MealRhythm({steady,timer,energy,now,hours,pace,credit,balanceIss
       </summary>
       <div className="nx-rhythm-body">
         {!steady && <>
+          {reached && <p><strong>How do you feel?</strong> Hungry, or is it your usual mealtime? You’ve met your goal. Eat when you’re ready.</p>}
           {!interval && timer.start !== null && <p>Last logged meal · {rhythmTime(timer.start, now)}</p>}
           <p>New meals and snacks reset this timer. The goal measures elapsed time. It can’t tell when your body changes fuel sources.</p>
           {credit && !planIssue && timer.end !== null &&
