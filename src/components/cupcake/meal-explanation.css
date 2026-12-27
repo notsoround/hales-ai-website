@@ -76,3 +76,23 @@
     font-size: .875rem;
   }
 }
+
+.cc-app[data-entry=account] .cc-meal-explanation-note strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: .875rem;
+}
+.cc-meal-progress {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cc-meal-progress svg {
+  flex: none;
+  margin-top: .2rem;
+  color: var(--cc-pink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cc-meal-progress svg { animation: cc-meal-progress 1.1s linear infinite; }
+}
+@keyframes cc-meal-progress { to { transform: rotate(1turn); } }

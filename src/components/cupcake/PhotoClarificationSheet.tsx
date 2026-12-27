@@ -135,7 +135,7 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
       ? 'Meal saved. Calories still unknown.' : 'Saved estimate · ' + meal.total.calories + ' kcal'}</p>
     {notice && <p className="cc-photo-clarification__notice" role="status">{notice}</p>}
     {!editing && busy && <p className="cc-photo-clarification__notice" role="status">Checking your saved meal…</p>}
-    {editing && <MealExplanationEditor meal={meal} locked={false} onBusy={setBusy}
+    {editing && <MealExplanationEditor meal={meal} locked={false} onBusy={setBusy} onPause={dismiss}
       onBack={() => { setEditing(false); heading.current?.focus(); }}
       onSaved={updated => {
         callbacks.current.onReadback(updated, 'Estimate updated.');

@@ -14,10 +14,16 @@ const chosen = () => sessionStorage.getItem('synthetic-receipt-match');
 const receipts = () => [{ ...original, reviewArchivedAt: sessionStorage.getItem('synthetic-review-archive') || undefined, ...(partial && {date:null, currency:null}), status: chosen() ? 'matched' : 'extracted', matchedTransactionId: chosen(), matchMethod: chosen() ? 'confirmed' : null },standard];
 const purchases = () => transactions.map((transactionId, index) => ({ transactionId, merchant: index < 2 ? 'Marina Market' : 'Harbor Bakery', date: weak && index < 2 ? oldDay : today, amount:index < 2 ? weak ? 31 : 24 : 8,currency:'USD',pending:false,matchedReceiptId:index === 2 ? matchedAtStart : chosen() === transactionId ? receiptId : null }));
 const confirms: string[] = [];
+const timingFixture = new URLSearchParams(location.search).get('reconcile') === 'timing';
 const noSuggestedMatch = ['empty','weak'].includes(new URLSearchParams(location.search).get('reconcile') || '');
 const scope = new URLSearchParams(location.search).get('syntheticOwner') === 'B' ? 'acc_synthetic_b' : 'acc_synthetic_a';
 function respond(owner: string, body: Record<string, unknown>): object | undefined {
   if (owner !== scope) return;
+  if (timingFixture && body.action === 'receipt_match_candidates') {
+    const checkedAt=today+(sessionStorage.getItem('later-import') ? 'T22:00:00Z' : 'T08:00:00Z');
+    return {receipt:receipts()[0], candidates:[], coverage:{complete:true,checkedAt,startDate:today,endDate:today}};
+  }
+  if (timingFixture && body.action === 'bank_purchase_list') return {purchases:[],nextCursor:null};
   if (body.action === 'bank_connection_status') return { configured:true,connections:[] };
   if (body.action === 'receipt_review_archive') {
     if (JSON.stringify(body.receiptIds) !== JSON.stringify([receiptId]) || typeof body.archived !== 'boolean' || chosen()) throw Error('Unexpected review change');

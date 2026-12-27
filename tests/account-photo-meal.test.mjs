@@ -51,7 +51,114 @@ const releaseOldRead = page => page.evaluate(async ()=>{
   window.photoFixture.release();
   await window.photoFixture.background;
 });
+// Reproduce an accepted answer followed by a terminal invalid AI reply,
+// then a lost acknowledgement on the user-requested replacement.
+async function clarificationRecovery(nested=false) {
+  const { page, context, errors } = await open('?layout&detail&count=0&theme=caribbean');
+  await page.setViewportSize({width:320,height:580});
+  await page.evaluate(()=>{
+    const request=window.fetch;
+    const jobs=new Map();
+    window.adjustments=[];
+    let previews=0, reads=0;
+    window.fetch=async(input,init)=>{
+      const body=typeof init?.body==='string'?JSON.parse(init.body):{};
+      if(body.action?.startsWith('food_adjustment')) window.adjustments.push(body);
+      if(body.action==='food_adjustment_status'){
+        const job=jobs.get(body.request_id);
+        if(!job)throw Error('Unexpected lookup');
+        if(job.request.status==='uncertain')return Response.json(job);
+        if(++reads===1)throw new TypeError('Synthetic network interruption');
+        if(reads===2)return Response.json({...job,proposal:undefined,request:{...job.request,status:'running'}});
+        return Response.json(job);
+      }
+      if(body.action==='food_photo_status'){
+        for(const meal of window.photoFixture.meals()){
+          meal.description='Empanadas';
+          meal.clarification='What filling was in the empanadas?';
+        }
+      }
+      const response=await request(input,init);
+      if(body.action!=='food_adjustment_preview')return response;
+      const job=await response.json();
+      if(++previews===1){
+        delete job.proposal;
+        job.request={request_id:body.request_id,status:'uncertain',error:'invalid_reply'};
+        jobs.set(body.request_id,job);
+        return Response.json({...job,request:{request_id:body.request_id,status:'queued'}});
+      }
+      jobs.set(body.request_id,job);
+      throw new TypeError('Synthetic lost preview response');
+    };
+  });
+  await choose(page);
+  const sheet=page.getByRole('dialog',{name:'What filling was in the empanadas?',exact:true});
+  const details=page.getByRole('dialog',{name:'Meal details',exact:true});
+  if(nested){
+    await sheet.getByRole('button',{name:'Not now'}).click();
+    await page.getByRole('button',{name:'View saved meal',exact:true}).click();
+    await details.getByRole('button',{name:'Quick question',exact:true}).click();
+  }
+  let current=sheet;
+  const tap=name=>current.getByRole('button',{name,exact:true}).click();
+  const rows=()=>page.evaluate(()=>window.adjustments);
+  const checkWidth=async()=>assert.ok(await current.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await tap('Add details');
+  await current.getByRole('textbox',{name:'Your answer'}).fill('Potato empanadas.');
+  await tap('Recalculate meal');
+  await current.getByText(/Answer received.*recalculating/).waitFor();
+  await checkWidth();
+  assert.equal(await current.getByRole('button',{name:'Check estimate'}).count(),0);
+  await tap('Review later');
+  await sheet.waitFor({state:'hidden'});
+  if(nested){
+    current=details;
+    await current.getByRole('button',{name:'Review pending estimate'}).waitFor();
+    assert.ok(await current.getByRole('button',{name:'Quick question'}).isDisabled());
+    await tap('Review pending estimate');
+  }else{
+    await page.getByRole('button',{name:'Quick question',exact:true}).click();
+    await tap('Add details');
+  }
+  await current.getByText(/Answer received.*couldn’t use the estimate/).waitFor();
+  await current.getByText(/Potato empanadas/).waitFor();
+  await checkWidth();
+  if(screenshots&&!nested) await page.screenshot({path:path.join(screenshots,engine.name()+'-new-estimate.png')});
+  assert.deepEqual((await rows()).map(r=>r.action),['food_adjustment_preview','food_adjustment_status']);
+  assert.equal(await current.getByRole('button',{name:'Save revised meal'}).count(),0);
+  await tap('Try a new estimate');
+  await current.getByText(/Checking whether Cupcake received/).waitFor();
+  await current.getByText(/Answer received.*recalculating/).waitFor();
+  await current.getByText('Review your revised meal').waitFor();
+  await checkWidth();
+  const [first,lookup,next,...reads]=await rows();
+  assert.equal(lookup.request_id,first.request_id);
+  assert.notEqual(next.request_id,first.request_id);
+  assert.deepEqual(next,{...first,request_id:next.request_id});
+  assert.equal(next.note,'Potato empanadas.');
+  assert.equal(reads.length,3);
+  assert.ok(reads.every(r=>r.request_id===next.request_id&&r.action==='food_adjustment_status'));
+  assert.equal(await page.evaluate(()=>window.photoFixture.meals()[0].total.calories),null);
+  await tap('Save revised meal');
+  if(nested)await details.getByText(/Meal updated. Food and Today/).waitFor();
+  else {
+    await sheet.waitFor({state:'hidden'});
+    await page.getByText('415 kcal (estimate)',{exact:true}).waitFor();
+  }
+  assert.deepEqual((await rows()).filter(r=>r.action==='food_adjustment_apply'),
+    [{action:'food_adjustment_apply',mealId:next.mealId,request_id:next.request_id}]);
+  const meals=await page.evaluate(()=>window.photoFixture.meals());
+  assert.equal(meals.length,1);
+  assert.equal(meals[0].adjustment.note,next.note);
+  assert.equal(meals[0].id,next.mealId);
+  assert.equal((await uploads(page)).length,1);
+  assert.deepEqual(errors,[]); await context.close();
+  console.log(nested?'Saved meal':'Photo question', 'PASS: queued answer, resume, unusable reply, explicit new ID, lost acknowledgement, interrupted poll and one confirmed save');
+}
+
 async function followupCases() {
+  await clarificationRecovery();
+  await clarificationRecovery(true);
   for (const failure of ['lostSave','wrongSaveTotals','beforeSave']) {
     const {page,context,errors}=await open('?layout&detail=askSize&count=0&theme=caribbean');
     await page.setViewportSize({width:320,height:580});
@@ -556,6 +663,8 @@ async function dinnerCases() {
   }
 }
 try {
+  if(process.argv.includes('--adjustment-only')) { await clarificationRecovery(true); await clarificationRecovery(); }
+  else {
   const dinnerOnly = process.argv.includes('--dinner-only');
   const full = !dinnerOnly && !process.argv.includes('--followup-only') && !process.argv.includes('--snack-only');
   if (dinnerOnly || full) await dinnerCases();
@@ -804,6 +913,7 @@ try {
   console.log('PASS: starting the next photo does not strand earlier completed saves or trigger another estimate');
 
 
+  }
   }
 } catch (error) {
   const page = browser.contexts().at(-1)?.pages().at(-1);

@@ -3,6 +3,7 @@ import { accountData, accountReceiptPhoto, assertGeneration, sessionSnapshot } f
 import { receiptDraftStore, type ReceiptPhotoIntent } from './accountReceiptDraft';
 import { prepareFoodImage } from './prepareFoodImage';
 import { MealCamera } from './MealCamera';
+import { ReceiptPhotoScan } from './MealPhotoScan';
 import { captureLabel, queueAccountMealPhoto, RECEIPT_PHOTO_QUEUED, takeQueuedReceiptPhoto } from './accountMealPhotoHandoff';
 import { removeReviewPhoto } from './camera/localCaptureReview';
 import { Archive, RotateCcw } from 'lucide-react';
@@ -27,7 +28,7 @@ function showReceipt(receiptId: string) {
 
 /** compact: once the account has saved receipts, start as one "Add receipt" button so the list stays above the fold. */
 export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = false, onExpand }: {
-  onSaved: (receiptId: string, receipt: Receipt) => void;
+  onSaved: (receiptId: string, receipt: Receipt, image: string) => void;
   compact?: boolean;
   focusUpload?: boolean;
   onExpand?: (expanded: boolean) => void;
@@ -40,6 +41,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
   const [recoveryNote, setRecoveryNote] = useState('');
   const [intent, setIntent] = useState<ReceiptPhotoIntent | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploadImage, setUploadImage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<{ id: string; image: string } | null>(null);
@@ -98,7 +100,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     // Hand the verified account row to the reader before local cleanup. A
     // recovered upload can also be waiting for its first read.
     setSaved({ id: receiptId, image: original.image });
-    if (!compareOriginal || receipt.status === 'saved_unread') savedCallback.current(receiptId, receipt);
+    if (!compareOriginal || receipt.status === 'saved_unread') savedCallback.current(receiptId, receipt, original.image);
     else showReceipt(receiptId);
     await store.removeConfirmed(original);
     active();
@@ -109,7 +111,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
 
   async function upload(original: ReceiptPhotoIntent) {
     if (sending.current) return;
-    sending.current = true; setBusy(true); setError('');
+    sending.current = true; setBusy(true); setError(''); setSaved(null); setUploadImage(original.image);
     try {
       active();
       if (navigator.onLine === false) throw Error('You’re offline. Your photo is kept on this device.');
@@ -128,7 +130,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       if (alive.current && sessionSnapshot().generation === generation) {
         setError(cause instanceof Error ? cause.message : 'The photo save could not be confirmed. Retry this same photo.');
       }
-    } finally { sending.current = false; if (alive.current) setBusy(false); }
+    } finally { sending.current = false; if (alive.current) { setBusy(false); setUploadImage(''); } }
   }
   async function choose(file?: File, replace?: ReceiptPhotoIntent) {
     if (!file || busy || sending.current) return;
@@ -219,11 +221,13 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       <strong>Add a receipt photo</strong>
       {canCollapse && <button type="button" className="cc-text-button" aria-expanded="true" aria-controls={optionsId} onClick={() => toggle(false)}>Hide</button>}
     </div>
-    <p className="cc-muted">Your photo is saved to your account. If you allow AI sharing, Cupcake reads it so you can compare it with saved transactions.</p>
-    <div className="cc-action-row" id={optionsId}>
-      <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => { setReplacing(null); setCameraOpen(true); }}>Take photo</button>
-      <label className="cc-secondary cc-file">Choose image<input aria-label="Choose receipt image" disabled={busy || checking || loading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; void choose(file); }}/></label>
-    </div>
+    {!busy && <>
+      <p className="cc-muted">Cupcake saves the photo to your account. If you allow AI sharing, Cupcake reads it so you can compare it with bank purchases.</p>
+      <div className="cc-action-row" id={optionsId}>
+        <button type="button" className="cc-primary" aria-label="Take receipt photo" ref={takePhoto} disabled={busy || checking || loading} onClick={() => { setReplacing(null); setCameraOpen(true); }}>Take photo</button>
+        <label className="cc-secondary cc-file">Choose image<input aria-label="Choose receipt image" disabled={busy || checking || loading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; void choose(file); }}/></label>
+      </div>
+    </>}
     </>}
     <MealCamera open={cameraOpen} intent="receipt" replaceReceipt={!!replacing} onClose={() => { setCameraOpen(false); setReplacing(null); }} onPhoto={file => {
       if (replacing) void choose(file, replacing);
@@ -231,7 +235,8 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
       else queueAccountMealPhoto(file);
     }}/>
     {loading && <p role="status">Checking saved photo requests…</p>}
-    {busy && <p role="status">Saving your receipt photo…</p>}
+    {busy && !saved && (uploadImage ? <ReceiptPhotoScan phase="uploading" image={uploadImage} />
+      : <p role="status">Preparing your receipt photo…</p>)}
     {saved && <div className="cc-receipt-photo-saved">
       <p role="status">Receipt photo saved to your account.</p>
       <img className="cc-receipt-photo" src={saved.image} alt="Saved receipt photo" />
@@ -242,7 +247,7 @@ export function AccountReceiptPhoto({ onSaved, compact = false, focusUpload = fa
     </div>}
     {error && <p role="alert" className="cc-error">{error}</p>}
     {!collapsed && recoveryNote && <p className="cc-muted" role="status">{recoveryNote}</p>}
-    {!collapsed && intent && <div className="cc-photo-pending">
+    {!collapsed && !busy && intent && <div className="cc-photo-pending">
       <div className="cc-photo-actions">
         <strong>{drafts.length} pending</strong>
         <button type="button" className="cc-text-button" disabled={checking || busy} onClick={() => void filePhotos([intent], true)}>

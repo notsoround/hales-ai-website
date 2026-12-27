@@ -2,33 +2,50 @@
   border-top: 1px solid var(--nx-hair);
   margin-top: 1rem;
   padding-top: .75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.cc-receipt-meal-link summary {
+.cc-receipt-meal-link > details > summary {
   color: var(--nx-ink-2);
   cursor: pointer;
   min-height: 44px;
   align-content: center;
 }
-.cc-receipt-meal-link label { display: grid; gap: .35rem; margin: .4rem 0 .6rem; }
-.cc-receipt-meal-link select {
+.cc-receipt-meal-link > p { margin: .25rem 0 0; }
+.cc-receipt-meal-link > details > label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; margin: .4rem 0 .6rem; }
+.cc-receipt-meal-picker { position: relative; }
+.cc-receipt-meal-picker svg { position: absolute; top: 50%; transform: translateY(-50%); right: .6rem; pointer-events: none; }
+.cc-receipt-meal-picker select {
+  appearance: none;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+  min-width: 0;
   width: 100%;
   min-height: 44px;
-  padding: .4rem;
+  padding: .5rem 2rem .5rem .6rem;
   color: var(--nx-ink);
   background: var(--nx-bg);
   border: 1px solid var(--nx-hair);
   border-radius: .5rem;
   font-size: 1rem;
 }
-
 .cc-receipt-meal-ask {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: .5rem 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
   padding: .8rem 1rem;
   border: 1px solid var(--nx-hair);
   border-radius: 1rem;
 }
-.cc-receipt-meal-ask p { margin: .2rem 0 0; color: var(--nx-ink-2); }
+.cc-receipt-meal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.cc-receipt-meal-actions button { min-height: 44px; }
+.cc-receipt-meal-link .cc-receipt-meal-actions .cc-secondary { padding-inline: .75rem; }
+.cc-receipt-meal-preview {
+  min-width: 0;
+  margin: .25rem 0 .65rem;
+  padding-left: .75rem;
+  border-left: 2px solid var(--nx-a, var(--nx-hair));
+  line-height: 1.45;
+}
+.cc-receipt-meal-preview ol { list-style: decimal; padding-left: 1.2rem; margin: .25rem 0; }
+.cc-receipt-meal-preview p { margin: .2rem 0 0; color: var(--nx-ink-2); font-size: .82rem; }
