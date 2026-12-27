@@ -4,13 +4,14 @@ import { libraryRequest } from './library';
 import { usePendingMealEstimates } from './usePendingMealEstimates';
 import { nutritionRevision, subscribeDataChanges, useDataChanged } from './dataChanges';
 import { privateAccessHeaders } from './privateAccess';
-import { AccountRequestError, sessionSnapshot, subscribeSession } from './accountSession';
-import { EMPTY_NUTRITION_SETTINGS, mealDay, nutritionDay, validDay, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
+import { AccountRequestError, invalidateNutritionReads, sessionSnapshot, subscribeSession } from './accountSession';
+import { addDays, EMPTY_NUTRITION_SETTINGS, mealDay, nutritionDay, nutritionDayStart, validDay, type FoodHistoryMeal, type NutritionHistory, type NutritionSettings, type NutritionSettingVersion } from './nutritionModel';
 
 type NutritionScope = { generation: number; day: string; revision: number };
-type NutritionState = { history: NutritionHistory | null; settings: NutritionSettings; error: string; historyError: string; stale: boolean };
-const EMPTY: NutritionState = { history: null, settings: EMPTY_NUTRITION_SETTINGS, error: '', historyError: '', stale: false };
+type NutritionState = { history: NutritionHistory | null; historyCheckedAt: number | null; settings: NutritionSettings; error: string; historyError: string; stale: boolean };
+const EMPTY: NutritionState = { history: null, historyCheckedAt: null, settings: EMPTY_NUTRITION_SETTINGS, error: '', historyError: '', stale: false };
 let sharedNutrition: (NutritionScope & NutritionState) | null = null;
+let settingsWritten = 0;
 const nutritionListeners = new Set<() => void>();
 
 function currentScope(): NutritionScope {
@@ -21,7 +22,7 @@ function inScope(scope: NutritionScope) {
     && scope.day === nutritionDay() && scope.revision === nutritionRevision();
 }
 function publishNutrition(scope: NutritionScope, next: NutritionState) {
-  sharedNutrition = { ...scope, ...next };
+  sharedNutrition = { ...next, ...scope };
   for (const listener of nutritionListeners) listener();
 }
 
@@ -175,18 +176,46 @@ export function useNutritionData() {
   const [busy, setBusy] = useState(false);
   usePendingMealEstimates(data.history);
   const generation = useRef(0);
-  const invalidate = useCallback(() => { generation.current++; }, []);
-  const reload = useCallback(async () => {
+  const owner = ACCOUNT_SESSIONS ? sessionSnapshot().generation : 0;
+  const attempted = useRef<{ scope: NutritionScope; startedAt: number; pending: boolean } | null>(null);
+  const invalidate = useCallback(() => { generation.current++; attempted.current = null; }, []);
+  const read = useCallback(async function load(fresh = false, recover = true): Promise<void> {
+    if (ACCOUNT_SESSIONS) {
+      if (!sessionSnapshot().identity || sessionSnapshot().generation !== owner) return;
+      if (fresh || (attempted.current && attempted.current.scope.day !== nutritionDay())) {
+        // A pre-resume or pre-goal request must not satisfy this check, even
+        // when the transport has an identical request in flight. Preserve
+        // only this account's confirmed data for a possible offline fallback.
+        const previous = getNutritionSnapshot();
+        invalidateNutritionReads();
+        if (previous !== EMPTY) publishNutrition(currentScope(), previous);
+      } else if (attempted.current?.pending && inScope(attempted.current.scope)) return;
+    }
     const current = ++generation.current;
     const scope = currentScope();
     const sameScreen = () => current === generation.current && inScope(scope);
+    const savedAtStart = settingsWritten;
+    const attempt = { scope, startedAt: Date.now(), pending: true };
+    attempted.current = attempt;
     setBusy(true);
     // Signed-in reads already have bounded retries at the transport layer.
     const [food, preferences] = await Promise.allSettled([
       ACCOUNT_SESSIONS ? loadNutritionHistory() : loadNutritionHistoryRetrying(loadNutritionHistory, { canRetry: sameScreen }),
       libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_get' }),
     ]);
-    if (!sameScreen()) return;
+    attempt.pending = false;
+    if (!sameScreen()) {
+      // A verification can invalidate reads before emitting a confirmed edit.
+      // If no newer load took over, recover once, then offer an explicit retry.
+      if (current !== generation.current || currentScope().generation !== owner) return;
+      if (ACCOUNT_SESSIONS && recover && document.visibilityState !== 'hidden') return load(false, false);
+      if (ACCOUNT_SESSIONS && getNutritionSnapshot() === EMPTY) {
+        const error = 'Your food log changed while loading. Refresh to check it again.';
+        publishNutrition(currentScope(), { ...EMPTY, error, historyError: error });
+      }
+      setBusy(false);
+      return;
+    }
     const errors: string[] = [];
     let history: NutritionHistory | null = null, historyError = '', stale = false;
     if (food.status === 'fulfilled') {
@@ -201,22 +230,72 @@ export function useNutritionData() {
         stale = true;
       }
     }
-    const settings = preferences.status === 'fulfilled' ? preferences.value.settings : EMPTY_NUTRITION_SETTINGS;
-    if (preferences.status === 'rejected') errors.push('Nutrition settings could not load. Target and energy comparisons are unavailable.');
-    const next = { history, settings, error: errors.join(' '), historyError, stale };
+    // Never let an older GET undo a save confirmed while this read was in flight.
+    const saved = savedAtStart !== settingsWritten;
+    const settings = saved ? getNutritionSnapshot().settings : preferences.status === 'fulfilled' ? preferences.value.settings : EMPTY_NUTRITION_SETTINGS;
+    if (!saved && preferences.status === 'rejected') errors.push('Nutrition settings could not load. Target and energy comparisons are unavailable.');
+    const historyCheckedAt = history?.complete && !stale ? attempt.startedAt : null;
+    const next = { history, historyCheckedAt, settings, error: errors.join(' '), historyError, stale };
     if (!ACCOUNT_SESSIONS) setLocal(next);
     publishNutrition(scope, next);
     setBusy(false);
-  }, []);
+  }, [owner]);
+  const reload = useCallback(() => read(), [read]);
+  // Once per threshold, even after a failed check. An explicit retry, a
+  // confirmed edit or the next foreground transition can try again.
+  const refreshSince = useCallback((since: number) => {
+    if (!ACCOUNT_SESSIONS || !Number.isFinite(since) || since > Date.now() || document.visibilityState === 'hidden') return;
+    const last = attempted.current;
+    if ((last && inScope(last.scope) && last.startedAt >= since) || (getNutritionSnapshot().historyCheckedAt ?? -Infinity) >= since) return;
+    void read(true);
+  }, [read]);
   const day = nutritionDay();
-  useEffect(() => { void reload(); return invalidate; }, [reload, invalidate, day]);
+  useEffect(() => invalidate, [invalidate]);
+  useEffect(() => {
+    // Today’s minute ticker lives in a child. The nutrition owner needs its
+    // own midnight wake, including on 23- and 25-hour Chicago days.
+    const last = attempted.current?.scope;
+    if (!ACCOUNT_SESSIONS || last?.generation !== owner || last.day !== day) void reload();
+    if (!ACCOUNT_SESSIONS) return;
+    const midnight = nutritionDayStart(addDays(day, 1));
+    const wake = window.setTimeout(() => {
+      if (document.visibilityState !== 'hidden' && attempted.current?.scope.day !== nutritionDay()) void reload();
+    }, Math.max(0, midnight - Date.now() + 1));
+    return () => window.clearTimeout(wake);
+  }, [reload, owner, day]);
+  useEffect(() => {
+    if (!ACCOUNT_SESSIONS) return;
+    let away = document.visibilityState === 'hidden';
+    const leave = () => { away = true; };
+    const resume = () => {
+      if (document.visibilityState === 'hidden') { leave(); return; }
+      if (!away) return;
+      away = false;
+      void read(true);
+    };
+    // Run before the shell's long-absence refresh. Its wildcard reload then
+    // joins this check. A focus event alone (e.g. a picker) is not a return.
+    document.addEventListener('visibilitychange', resume, true);
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', resume);
+    window.addEventListener('focus', resume);
+    return () => {
+      document.removeEventListener('visibilitychange', resume, true);
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', resume);
+      window.removeEventListener('focus', resume);
+    };
+  }, [read]);
   useDataChanged(['food', 'food-refresh', 'plan', 'exercise'], () => { void reload(); });
   const saveSettings = useCallback(async (version: NutritionSettingVersion) => {
     const scope = currentScope();
+    if (scope.generation !== owner) return;
     const response = await libraryRequest<{ settings: NutritionSettings }>({ action: 'food_settings_save', calorieTarget: version.calorieTarget, expenditureEstimate: version.expenditureEstimate, effectiveFrom: version.effectiveFrom }, { foodGesture: true });
-    if (!inScope(scope)) return;
+    const now = currentScope();
+    if (now.generation !== owner || now.day !== scope.day) return;
+    settingsWritten++;
     if (!ACCOUNT_SESSIONS) setLocal(prev => ({ ...prev, settings: response.settings }));
-    publishNutrition(scope, { ...getNutritionSnapshot(), settings: response.settings });
-  }, []);
-  return { ...data, loading: busy && !data.history, refreshing: busy && !!data.history, reload, saveSettings };
+    publishNutrition(now, { ...getNutritionSnapshot(), settings: response.settings });
+  }, [owner]);
+  return { ...data, loading: busy && !data.history, refreshing: busy && !!data.history, reload, refreshSince, saveSettings };
 }

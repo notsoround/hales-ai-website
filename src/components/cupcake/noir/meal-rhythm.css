@@ -61,7 +61,7 @@
 .cc-app .nx-md .nx-md-ring[data-highlight=sparkle] .nx-md-glow { opacity: .96; }
 .cc-app .nx-md[data-highlight=sparkle] .nx-big,
 .cc-app .nx-md .nx-md-key[data-highlight=sparkle] small { color: var(--nx-milestone); }
-.cc-app .nx-md .nx-rhythm-stars, .cc-app .nx-md:is([data-highlight=sparkle],[data-highlight=balance]) .nx-dial-head {
+.cc-app .nx-md .nx-rhythm-stars, .cc-app[data-entry=account] .nx-md:is([data-highlight=sparkle],[data-highlight=balance]) .nx-md-headg .nx-dial-head {
   fill: var(--nx-milestone);
   pointer-events: none;
 }
@@ -94,3 +94,43 @@
 @media (min-width: 900px) {
   .cc-app .nx-today-plan .nx-rhythm { max-width: none; }
 }
+
+/* The duration lives on the face. Keep both local times together beneath it. */
+.cc-app .nx-rhythm summary[data-interval] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 8px;
+}
+.cc-app .nx-rhythm summary[data-interval] > svg { grid-column: 2; grid-row: 1; }
+.cc-app .nx-rhythm-span {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: minmax(0, max-content) minmax(22px, 1fr) minmax(0, max-content);
+}
+.cc-app .nx-rhythm .nx-rhythm-span strong { color: var(--nx-ink); text-wrap: balance; }
+.cc-app .nx-rhythm-span > :last-child { text-align: right; }
+.cc-app .nx-rhythm-span > :last-child strong { color: var(--rhythm); }
+.cc-app .nx-rhythm-span .nx-rhythm-mark { display: inline-block; vertical-align: -.14em; margin-right: 4px; }
+.cc-app .nx-rhythm-energy { grid-column: 1 / -1; }
+.cc-app .nx-rhythm-line { height: 2px; margin: 0 3px; border-radius: 2px; background: var(--nx-hair); }
+.cc-app .nx-rhythm-line > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  position: relative;
+  background: linear-gradient(to right, transparent, var(--rhythm));
+}
+.cc-app .nx-rhythm-line > span::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rhythm);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rhythm) 15%, transparent);
+}
+.cc-app .nx-md[data-tone=fast] .nx-tick.is-major { stroke-width: 1.55; }
+.cc-app .nx-md[data-tone=fast] .nx-dial-scale { font-weight: 600; fill: var(--nx-ink-2); }
+.cc-app[data-entry=account] .nx-md[data-tone=fast][data-state=normal] .nx-md-headg .nx-dial-head { fill: var(--md-fast); }

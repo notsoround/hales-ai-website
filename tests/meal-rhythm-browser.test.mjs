@@ -40,6 +40,16 @@ function prepareAccount({ scheme, withBurn }) {
   if (scenario === 'stale') meals[0] = meal('c', 'Oatmeal', '2026-12-08T07:00:00-06:00', 310);
   window.syntheticReceiptNavigation = (account, body) => {
     if (account !== owner) return;
+    if (body.action === 'food_history' && window.holdGoal) {
+      window.goalReads++;
+      return new Promise(resolve => {
+        window.releaseGoal = () => {
+          window.holdGoal = false;
+          if (window.crossDeviceSnack) meals.unshift(meal('d', 'Pear', '2026-12-09T10:28:00-06:00', 95));
+          resolve({ meals, total: meals.length, pendingCount:0, pendingByDay:{}, undatedLoggedCount:0 });
+        };
+      });
+    }
     if (body.action === 'food_history') return {
       meals, total: meals.length, pendingCount: scenario === 'pending' ? 1 : 0, undatedLoggedCount: 0,
       pendingByDay: scenario === 'pending' ? { '2026-12-09':1 } : {},
@@ -98,6 +108,10 @@ async function run(browser, base, width, height, scheme, withBurn) {
     assert.equal(await fasting.getAttribute('aria-pressed'), 'true');
     assert.equal(await steady.getAttribute('aria-pressed'), 'false');
     assert.match(await summary.innerText(), /10:36\s*AM\s*CT/i);
+    assert.deepEqual(await page.locator('.nx-md-scale text').allTextContents().then(labels => labels.filter(Boolean)),
+      ['0','4h','8h','12h','16h']);
+    assert.equal(await page.locator('.nx-md .nx-tick.is-major').count(), 5);
+    assert.equal(await page.locator('.nx-md-keys[data-count="1"]').count(), 0, 'No duplicate single-metric tab in fasting focus');
     await verifyLayout('near');
 
     await page.reload();
@@ -106,7 +120,14 @@ async function run(browser, base, width, height, scheme, withBurn) {
     assert.equal(await fasting.getAttribute('aria-pressed'), 'true', 'Fasting must survive a reload');
     assert.notEqual(await dial('fast').getAttribute('data-state'), 'milestone');
     // Cross the threshold using the actual goal timer, without navigation or another click.
+    await page.evaluate(() => { window.goalReads = 0; window.holdGoal = true; });
     await page.clock.fastForward(44000);
+    await summary.filter({ hasText: /Checking food log/i }).waitFor();
+    await page.waitForFunction(() => typeof window.releaseGoal === 'function');
+    assert.equal(await page.locator('.nx-rhythm-stars').count(), 0, 'Unverified timer must stay neutral');
+    assert.notEqual(await dial('fast').getAttribute('data-state'), 'milestone');
+    assert.equal(await page.evaluate(() => window.goalReads), 1);
+    await page.evaluate(() => window.releaseGoal());
     await phase('reached');
     assert.match(await summary.innerText(), /10:36\s*AM\s*CT/i);
     assert.equal(await dial('fast').getAttribute('data-state'), 'milestone');
@@ -118,6 +139,29 @@ async function run(browser, base, width, height, scheme, withBurn) {
     await rhythm.getByText(/change the duration/i).waitFor();
     await summary.click();
 
+    // A different device can log a snack shortly before the goal. Hold the
+    // actual read across another minute to prove there is no loop or flash.
+    if (width === 384) {
+      await page.clock.setSystemTime(new Date('2026-12-09T10:35:17-06:00'));
+      await page.reload();
+      await phase('near');
+      await page.evaluate(() => {
+        window.goalReads = 0; window.holdGoal = true; window.crossDeviceSnack = true;
+        window.falseMilestone = false;
+        new MutationObserver(() => {
+          if (document.querySelector('.nx-rhythm-stars,.nx-rhythm[data-phase=reached],.nx-md-ring.is-fast[data-state=milestone]')) window.falseMilestone = true;
+        }).observe(document.body, { childList:true, attributes:true, subtree:true });
+      });
+      await page.clock.fastForward(44000);
+      await summary.filter({ hasText: /Checking food log/i }).waitFor();
+      await page.clock.fastForward(61000);
+      await page.waitForFunction(() => typeof window.releaseGoal === 'function');
+      assert.equal(await page.evaluate(() => window.goalReads), 1);
+      await page.evaluate(() => window.releaseGoal());
+      await phase('tracking');
+      assert.equal(await page.evaluate(() => window.falseMilestone), false, 'No false celebration after another device logs food');
+      assert.match(await summary.innerText(), /2:28\s*AM\s*CT.*tomorrow/i);
+    }
     await scenario('snack');
     await phase('tracking');
     await dial('fast').waitFor();
