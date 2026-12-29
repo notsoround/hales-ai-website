@@ -97,6 +97,18 @@ function savedBatch(result: unknown, expected: NativeHealthReceipt): Record<stri
   if (!object(result) || result.ok !== true || !sameReceipt(nativeHealthReceipt(result.receipt),expected) || !object(result.batch)) throw Error('Unconfirmed saved batch');
   const batch = result.batch;
   const fields = ['format','request_id','connection_id','connection_epoch','installation_id','epoch','platform','capturedAt','window','stepTotal','stepTotalStatus','types','deletions'];
+  if ('dailySteps' in batch) {
+    const daily = batch.dailySteps;
+    if (expected.source !== 'android_health_connect' || !object(daily)
+        || Object.keys(daily).length !== 3 || daily.zone !== 'America/Chicago'
+        || (daily.phone === null && daily.ring === null)
+        || [daily.phone, daily.ring].some(value => value !== null && !count(value, 100000))
+        || !object(batch.window) || batch.capturedAt !== batch.window.end
+        || !expected.types.some(row => row.type === 'steps' && row.status === 'complete' && row.record_count > 0)) {
+      throw Error('Unconfirmed saved batch');
+    }
+    fields.push('dailySteps');
+  }
   if (Object.keys(batch).length !== fields.length || fields.some(key => !(key in batch))
       || batch.format !== 'cupcake.health.native-batch.v1' || batch.platform !== expected.source
       || !['request_id','connection_id','connection_epoch','installation_id','epoch'].every(key => batch[key] === expected[key as keyof NativeHealthReceipt])
