@@ -165,7 +165,167 @@ async function clarificationRecovery(nested=false) {
   console.log(nested?'Saved meal':'Photo question', 'PASS: queued answer, resume, unusable reply, explicit new ID, lost acknowledgement, interrupted poll and one confirmed save');
 }
 
+// This photo already counts. A held estimate can be resolved by selecting
+// existing portions without uploading another image or creating a new job.
+async function portionReviewCases() {
+  for (const scenario of ['lostSave','wrongItems','allEaten','stale','cancel']) {
+    const narrow=scenario==='wrongItems';
+    const allEaten=scenario==='allEaten';
+    const expectedKcal=allEaten?900:820;
+    const {page,context,errors}=await open('?layout&detail=portions&count=0&theme=caribbean'+(narrow?'&ambiguous&light':''));
+    await page.setViewportSize(narrow ? {width:320,height:580} : {width:384,height:752});
+    const reads=()=>page.evaluate(()=>window.photoFixture.requests.map(x=>x.body).filter(x=>x.action==='food_get'||x.action?.startsWith('food_adjustment')));
+    const meals=()=>page.evaluate(()=>window.photoFixture.meals());
+    let sheet=page.getByRole('dialog',{name:'What was inside both dishes?',exact:true});
+    const button=(name,scope=sheet)=>scope.getByRole('button',{name,exact:true});
+    const pick=(name,choice)=>button(choice,sheet.getByRole('group',{name,exact:true}));
+    const fits=async()=>assert.ok(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().width<=innerWidth+1 &&
+      el.getBoundingClientRect().height<=innerHeight+1),'dialog must fit the phone');
+    const inView=async name=>assert.ok(await button(name).evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return rect.top>=0 && rect.bottom<=innerHeight && el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    }),name+' must be reachable without scrolling on a 384 × 752 screen');
+    const capture=async key=>{
+      if (screenshots) await page.screenshot({path:path.join(screenshots,engine.name()+'-'+key+'.png')});
+    };
+    await choose(page);
+    await button('Add details').click();
+    const [before]=await meals();
+    assert.equal(before.total.calories,900);
+    const note=allEaten?'Both had beans. I ate everything.':narrow?'Both had beans.':'Both had beans. I finished both dishes, the salsa and half of the chips.';
+    await sheet.getByRole('textbox').fill(note);
+    await button('Recalculate meal').click();
+    await sheet.getByRole('heading',{name:'Check your portions'}).waitFor();
+    await fits();
+    await sheet.getByText('Tacos × 3',{exact:true}).waitFor();
+    await sheet.getByText('Chips · 1 bowl',{exact:true}).waitFor();
+    const job=(await reads()).find(body=>body.action==='food_adjustment_preview');
+    assert.equal(job.note,note);
+    assert.equal(job.mealId,before.id);
+    assert.equal(await button('Save revised meal').count(),0);
+    if (scenario==='cancel') {
+      await button('Edit explanation').click();
+      assert.equal(await sheet.getByRole('textbox').inputValue(),note);
+      await button('Cancel').click();
+      assert.deepEqual(await meals(),[before]);
+      assert.deepEqual((await reads()).filter(body=>body.action.startsWith('food_adjustment')),[job]);
+      assert.deepEqual(errors,[]); await context.close();
+      console.log('PASS: edit or cancel after overlap without another AI request or an accidental save');
+      continue;
+    }
+    const foods=['Tacos','Empanadas','Chips','Salsa'];
+    if (narrow) {
+      assert.ok(await button('Review portions').isDisabled());
+      for (const name of foods) await pick(name,'None').click();
+      assert.ok(await button('Review portions').isDisabled());
+      await button('All listed items').click();
+      await pick('Chips','Half').click();
+    }
+    if (allEaten) {
+      // A different browser can recover the same estimate from food_get
+      // after losing the local draft. Only an explicit tap re-checks it.
+      const removed=await page.evaluate(id=>{
+        const key=Object.keys(sessionStorage).find(k=>k.endsWith('meal-explanation-'+id));
+        if (!key) return false;
+        sessionStorage.removeItem(key);
+        return true;
+      },before.id);
+      assert.ok(removed);
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.getByRole('button',{name:'View saved meal',exact:true}).click();
+      sheet=page.getByRole('dialog',{name:'Meal details',exact:true});
+      await button('Review pending estimate').waitFor();
+      assert.equal((await reads()).filter(row=>row.action.startsWith('food_adjustment')).length,0);
+      await button('Review pending estimate').click();
+      await sheet.getByRole('heading',{name:'Check your portions'}).waitFor();
+      assert.deepEqual((await reads()).at(-1),{action:'food_adjustment_status',request_id:job.request_id});
+      await button('All listed items').click();
+    }
+    for (const name of foods)
+      assert.equal(await pick(name,!allEaten && name==='Chips'?'Half':'All').getAttribute('aria-pressed'),'true');
+    if (scenario==='lostSave' || narrow) {
+      const size=narrow?'320':'384';
+      await capture('choices-'+size);
+      if (!narrow) await inView('Review portions');
+      else if (screenshots) {
+        await button('Review portions').scrollIntoViewIfNeeded();
+        await capture('choices-actions-'+size);
+      }
+    }
+    if (scenario==='lostSave') {
+      await pick('Chips','Quarter').click();
+      await button('Review portions').click();
+      await sheet.getByText('780 kcal',{exact:true}).waitFor();
+      assert.deepEqual(await meals(),[before]);
+      await button('Change portions').click();
+      await pick('Chips','Half').click();
+    }
+    const parts=[1,1,allEaten?1:.5,1].map((fraction,i)=>({id:'p'+(i+1),fraction}));
+    const status={action:'food_adjustment_status',request_id:job.request_id,portions:parts};
+    await button('Review portions').click();
+    await sheet.getByRole('heading',{name:'Review your revised meal'}).waitFor();
+    assert.deepEqual(await sheet.getByRole('row').filter({hasText:'Calories'}).locator('td').allTextContents(),['900 kcal',expectedKcal+' kcal']);
+    await fits();
+    assert.deepEqual((await reads()).at(-1),status);
+    assert.deepEqual(await meals(),[before]);
+    assert.equal((await uploads(page)).length,allEaten?0:1);
+    assert.equal((await reads()).filter(body=>body.action==='food_adjustment_preview').length,allEaten?0:1);
+    if (narrow) {
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.getByRole('button',{name:'View saved meal',exact:true}).click();
+      sheet=page.getByRole('dialog',{name:'Meal details',exact:true});
+      await sheet.getByText('820 kcal',{exact:true}).waitFor();
+      assert.deepEqual((await reads()).filter(body=>body.action.startsWith('food_adjustment')),[status]);
+      assert.equal((await uploads(page)).length,0);
+      await fits();
+    }
+    if (scenario==='lostSave') {
+      await inView('Save revised meal');
+      await capture('portions-preview');
+    }
+    await answerMode(page,scenario);
+    await button('Save revised meal').click();
+    if (scenario==='stale') {
+      await sheet.getByRole('alert').waitFor();
+      assert.deepEqual(await meals(),[before]);
+    } else {
+      if (narrow) {
+        await sheet.getByRole('alert').waitFor();
+        assert.equal(await sheet.getByText(/Meal updated. Food and Today/).count(),0);
+        await answerMode(page,'normal');
+        await button('Check saved meal').click();
+      }
+      if (narrow||allEaten) {
+        await sheet.getByText(/Meal updated. Food and Today/).waitFor();
+      } else {
+        await sheet.waitFor({state:'hidden'});
+        await page.getByText(expectedKcal+' kcal (estimate)',{exact:true}).waitFor();
+      }
+      const savedMeals=await meals();
+      assert.equal(savedMeals.length,1);
+      const [after]=savedMeals;
+      assert.equal(after.id,before.id);
+      assert.equal(after.consumedAt,before.consumedAt);
+      assert.equal(after.adjustment.note,note);
+      assert.equal(after.needsClarification,false);
+      assert.equal(after.total.calories,expectedKcal);
+      assert.deepEqual(after.items.map(item=>item.nutrition.calories),[420,260,allEaten?160:80,60]);
+      assert.equal(await page.getByRole('button',{name:'Quick question',exact:true}).count(),0);
+    }
+    const calls=await reads();
+    assert.deepEqual(calls.filter(req=>req.action==='food_adjustment_apply'),
+      [{action:'food_adjustment_apply',request_id:job.request_id,mealId:before.id,portions:parts}]);
+    assert.equal(calls.filter(req=>req.action==='food_adjustment_preview').length,narrow||allEaten?0:1);
+    if (scenario!=='stale')
+      assert.ok(calls.slice(calls.findIndex(req=>req.action==='food_adjustment_apply')+1)
+        .some(req=>req.action==='food_get'&&req.mealId===before.id),'read back the original meal after applying portions');
+    assert.deepEqual(errors,[]); await context.close();
+    console.log('PASS: one photo, four portions, one explicit write and no repeat AI call · '+scenario);
+  }
+}
+
 async function followupCases() {
+  await portionReviewCases();
   await clarificationRecovery();
   await clarificationRecovery(true);
   for (const failure of ['lostSave','wrongSaveTotals','beforeSave']) {
@@ -672,7 +832,8 @@ async function dinnerCases() {
   }
 }
 try {
-  if(process.argv.includes('--adjustment-only')) { await clarificationRecovery(true); await clarificationRecovery(); }
+  if(process.argv.includes('--portions-only')) await portionReviewCases();
+  else if(process.argv.includes('--adjustment-only')) { await clarificationRecovery(true); await clarificationRecovery(); }
   else {
   const dinnerOnly = process.argv.includes('--dinner-only');
   const full = !dinnerOnly && !process.argv.includes('--followup-only') && !process.argv.includes('--snack-only');
