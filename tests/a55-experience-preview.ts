@@ -20,6 +20,10 @@ const mealTime = today + (params.has('breakfast') ? 'T08:00:00-06:00' : 'T12:00:
 const meal = { id: 'meal_' + '7'.repeat(32), status: 'ready', source: 'account-photo-estimate', description,
   createdAt: mealTime, consumedAt: mealTime, sheetLoggedAt: mealTime,
   countedInTotals: true, total: { calories: 540, protein_g: 23, carbs_g: 67, fat_g: 17, fiber_g: 9 }, totalIsPartial: false, items: [] };
+if (params.has('spokenDrink')) Object.assign(meal, {
+  source: 'manual-entry', description: 'This is a quick note testing my can of soda water',
+  displayTitle: 'Lime sparkling water · 12 oz', nutritionEstimateStatus: 'applied', total: { calories: 0 },
+});
 host.syntheticReceiptNavigation = (owner, body) => {
   state.actions.push(String(body.action));
   if (body.action === 'feed_get' && params.has('talkDeepDetail')) {

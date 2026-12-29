@@ -26,7 +26,7 @@ export function todayGuidance({name,now,history,error,processing=false}: {
     const occasion=eatenHour===null?'Meal':eatenHour>=5&&eatenHour<11?'Breakfast':eatenHour>=11&&eatenHour<16?'Lunch':eatenHour>=16&&eatenHour<22?'Dinner':'Meal';
     const title=latest.nutritionEstimateStatus==='pending'?`${occasion} saved. Estimating nutrition…`:`${occasion} logged.`;
     const protein=latest.total?.protein_g;
-    const detail=[shortMealTitle(latest.description||'Your meal'),typeof protein==='number'&&Number.isFinite(protein)?`${protein.toLocaleString()} g protein recorded`:null,
+    const detail=[shortMealTitle(latest.displayTitle||latest.description||'Your meal'),typeof protein==='number'&&Number.isFinite(protein)?`${protein.toLocaleString()} g protein recorded`:null,
       error?'Showing saved data; refresh is unavailable.':null].filter(Boolean).join(' · ');
     return {state:'saved',title,detail,action:'meal',actionLabel:`Review ${occasion.toLowerCase()}`,mealId:latest.id};
   }

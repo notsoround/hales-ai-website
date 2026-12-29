@@ -114,7 +114,7 @@ function DiaryRows({date,days,foodStale,foodBusy,pending,onMeal,onFood,onFitness
     const amount = meal.nutritionEstimateStatus === 'pending' ? 'Estimating…'
       : typeof kcal === 'number' && Number.isFinite(kcal) ? Math.round(kcal).toLocaleString()+' kcal'+(meal.totalIsPartial ? ' · Partial' : '') : 'Check amount';
     const what = meal.sameMealAs ? 'Course' : meal.mealKind === 'snack' ? 'Snack' : 'Meal';
-    add({key:'food-'+meal.id, at:Date.parse(meal.consumedAt || '') || 0, title:shortMealTitle(meal.description || what),
+    add({key:'food-'+meal.id, at:Date.parse(meal.consumedAt || '') || 0, title:shortMealTitle(meal.displayTitle || meal.description || what),
       detail:what+' · '+amount, icon:meal.imageStored || meal.source==='account-photo-estimate' ? Camera : Utensils, open:()=>onMeal(meal.id)});
   }
   for (const note of notes?.notes ?? []) {

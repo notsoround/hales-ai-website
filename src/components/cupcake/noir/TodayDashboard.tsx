@@ -415,6 +415,7 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, scoreShortcut, sp
     const id = window.setTimeout(() => setBoundary(t => t + 1), Math.max(0, Math.ceil(timer.end - Date.now())));
     return () => window.clearTimeout(id);
   }, [timer.end, timer.phase, planIssue]);
+  const lastMealName = timer.last?.displayTitle || timer.last?.description;
   const lastMealAt = timer.start, activeFastMin = blocked ? null : timer.minutes;
   // Never celebrate while the goal-boundary food check is pending.
   const pastGoal = !steady && !planIssue ? timer.pastGoalMinutes : null;
@@ -471,7 +472,7 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, scoreShortcut, sp
       scheduleLink: schedule.enabled ? () => openFoodSection('fasting-schedule') : undefined,
       facts: [...(planned ? [{k:planned.active ? 'Current planned fast' : 'Next planned fast',v:planned.label+' CT'}] : []),
         ...(activeFastMin !== null ? [{ k: 'Time since last logged meal', v: durationLabel(activeFastMin) }] : []),
-        ...(lastMealAt !== null ? [{ k: 'Last logged meal', v: `${timer.last?.description ? timer.last.description.slice(0, 32) + ' · ' : ''}${shortDate(lastMealAt)} · ${clock(lastMealAt)}` }] : []),
+        ...(lastMealAt !== null ? [{ k: 'Last logged meal', v: `${lastMealName ? lastMealName.slice(0, 32) + ' · ' : ''}${shortDate(lastMealAt)} · ${clock(lastMealAt)}` }] : []),
         ...(timer.end !== null && !planIssue ? [{ k: timer.phase === 'reached' ? `${goalHours} hours reached` : `${goalHours} hours lands at`, v: `${shortDate(timer.end)} · ${clock(timer.end)}` }] : []),
         { k: 'Measured from', v: 'Your food log (elapsed time only)' }] },
     { key: 'glucose', label: 'Glucose', tone: 'glucose', state: freshG ? 'normal' : 'empty', fraction: freshG && inRange !== null ? inRange / 100 : null, scale: ['0', '25%', '50%', '75%', '100%'],
