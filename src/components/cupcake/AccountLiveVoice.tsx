@@ -1005,6 +1005,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
   const verifiedBatch = recap?.review?.receipt?.newlyMarked;
   const recapMessage = [
     callActivityMessage(recap),
+    recap?.suggestedUpdatePreviews.some(line => line.startsWith('Meal: ')) ? 'Meal suggested. Check Food log before adding.' : '',
     (recap?.activityReview?.steps || recap?.activityReview?.exercise) ? 'Check your activity before saving.' : '',
     verifiedBatch !== undefined ? (verifiedBatch === 1 ? '1 missed call marked reviewed.' : `${verifiedBatch} missed calls marked reviewed.`)
       : recap?.review?.state === 'pending_confirmation' ? 'Missed calls still need confirmation.' : '',
@@ -1323,7 +1324,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       {opened && <article ref={savedCard} className="cc-card cc-voice-saved" aria-labelledby={savedHeadingId}><div className="cc-heading-row"><h3 id={savedHeadingId} ref={savedHeading} tabIndex={-1}>Saved conversation</h3><button type="button" className="cc-text-button cc-voice-close" aria-label="Close conversation" onClick={closeConversation}><X size={18} aria-hidden="true"/></button></div>
       {openedDate && <p className="cc-muted cc-small">{dateLabel(openedDate)}</p>}
       {opened.reason==='voice_no_customer_audio'&&<p role="alert">The voice service never received microphone audio. Check Microphone settings and your connection before starting again.</p>}
-      {opened.postCall && <VoicePostCallNote postCall={opened.postCall} canOpenUpdates={!!liveTranscriptText} onCheck={() => void open(opened)}
+      {opened.postCall && <VoicePostCallNote postCall={opened.postCall} canOpenUpdates={opened.purpose !== 'intake' && !opened.includedSetup && !!liveTranscriptText} onCheck={() => void open(opened)}
         onReview={opened.reviewSnapshot && opened.postCall.review?.state === 'pending_confirmation' ? () => {
           setCallReviewIntent({ sessionId: opened.sessionId, generation: sessionSnapshot().generation,
             intent: { kind: 'review', count: opened.postCall?.review?.requestedCount ?? null }, snapshot: opened.reviewSnapshot, openedByOwner: true });
