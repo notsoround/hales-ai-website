@@ -77,7 +77,7 @@ export function AndroidArtwork({ persona, guide }: { persona: Persona; guide?: G
     <a className="cc-text-button" href={intent('settings')} referrerPolicy="no-referrer">Android app settings</a>
     <p>Review the icon, then tap Apply. {extended
       ? 'This portrait needs Android app 0.1.3 or later. Earlier versions support Cupcake and Matthieu.'
-      : 'Requires Android app 0.1.2 or later. You can also hold the app icon and choose App settings.'}</p>
+      : 'Requires Android app 0.1.2 or later.'}</p>
   </div>;
 }
 

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { accountNativeHealth, sessionSnapshot, subscribeSession } from './accountSession';
+import { accountNative, accountNativeHealth, sessionSnapshot, subscribeSession } from './accountSession';
 import { NativeHealthSyncDetail, nativeHealthReceipt, type NativeHealthReceipt } from './NativeHealthSyncDetail';
 import { nativeHealthLabels, validNativeHealthTypes, type NativeHealthType } from './nativeHealthConnectionRequest';
+import { PLAY_CLIENT } from './nativeClients';
+import { installationList } from './nativeInstallationList';
+import { detectPlatform } from './accountDeviceChoice';
+import { notifyDataChanged } from './dataChanges';
 import './native-health.css';
 
 type Connection = { connection_id: string; connection_epoch: number; installation_id: string; epoch: number;
@@ -40,6 +44,33 @@ function syncResult(result: unknown): Sync {
   return { receipts, available:result.coverage.available, truncated:result.coverage.truncated === true };
 }
 
+// Only match a grant and a receipt from the same active installation. A browser
+// cannot tell which phone is in hand, even when launched from a home screen.
+function androidProgress(result: unknown, devices: unknown, receipts: NativeHealthReceipt[]) {
+  const active = installationList(devices).filter(row => row.client_id === PLAY_CLIENT && row.status === 'active');
+  if (!active.length) return { message: 'No Google Play app linked to this account. Open Android app settings and choose Account & Health Connect → Link my Cupcake account.' };
+  const linked = connections(result).filter(row => row.source === 'android_health_connect' &&
+    active.some(device => device.installation_id === row.installation_id && device.epoch === row.epoch));
+  const grants = linked.filter(row => row.status === 'active' && row.types.includes('steps'));
+  if (!grants.length) return { message: linked.length
+    ? 'Step sharing needs approval. Resolve pending uploads first. If the app asks to renew or change access, choose Disconnect health uploads, then approve again with Step records selected.'
+    : 'Play app linked. Select Step records, allow reading in Android and approve sharing in the browser.' };
+  const recent = receipts.find(row => grants.some(grant => grant.connection_id === row.connection_id &&
+    grant.installation_id === row.installation_id && grant.epoch === row.epoch));
+  if (!recent) return { message: 'Step sharing approved. No recent upload for this connection. Tap Send last 24 hours in the Play app.' };
+  return { message: stepMessage(recent), receipt: recent };
+}
+
+function stepMessage(recent: NativeHealthReceipt) {
+  const steps = recent.types.find(item => item.type === 'steps');
+  if (steps?.status === 'permission_required') return 'Android needs permission to read steps. Choose Allow reading in Android.';
+  if (steps?.status === 'not_selected' || !steps) return 'The upload didn’t include steps. Select Step records and send again.';
+  if (steps.status === 'no_data' || (steps.status === 'complete' && !steps.record_count))
+    return 'No step readings in this upload. Check that your tracking app writes steps to Health Connect. Earlier readings are unchanged.';
+  if (steps.status !== 'complete') return 'The step read didn’t finish. Check Health Connect and send again.';
+  return 'Step records received. Check the date on Today for your daily total.';
+}
+
 // Read a receipt only on request, using the same account and validation as Health uploads.
 export function HealthUploadCheck({ source }: { source: NativeHealthReceipt['source'] }) {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot);
@@ -51,26 +82,46 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
   const [message, setMessage] = useState('');
   const [receipt, setReceipt] = useState<NativeHealthReceipt | null>(null);
   const label = source === 'ios_healthkit' ? 'iPhone' : 'Android';
+  const [progress, setProgress] = useState('');
   const read = async () => {
     if (busy) return;
+    const generation = sessionSnapshot().generation;
     setBusy(true);
     setMessage('');
+    setProgress('');
     setReceipt(null);
     try {
-      const result = await withTimeout(accountNativeHealth('sync', {}), REQUEST_TIMEOUT_MS);
+      const play = source === 'android_health_connect' && detectPlatform() === 'android';
+      const [result, devices] = await Promise.all([
+        withTimeout(accountNativeHealth('sync', {}), REQUEST_TIMEOUT_MS),
+        play ? withTimeout(accountNative('installations/list', {}), REQUEST_TIMEOUT_MS).catch(() => null) : null,
+      ]);
+      if (generation !== sessionSnapshot().generation) return;
       const saved = syncResult(result);
       if (!saved.available) throw Error('Upload history unavailable');
-      const latest = saved.receipts.filter(item => item.source === source)
-        .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at))[0];
+      const receipts = saved.receipts.filter(item => item.source === source)
+        .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));
+      let latest: NativeHealthReceipt | undefined = receipts[0];
+      if (play) {
+        latest = undefined;
+        try {
+          const match = androidProgress(result, devices, receipts);
+          setProgress(match.message);
+          latest = match.receipt;
+        }
+        catch { setProgress('Couldn’t check the Play app link. Try again.'); }
+      }
       if (!latest) {
         setMessage(saved.truncated ? 'No ' + label + ' upload in the recent receipts.' :
-          'No saved ' + label + ' upload found. Check sharing in ' +
-            (source === 'ios_healthkit' ? 'Cupcake → Health.' : 'Cupcake by Hales → Sign in & Health Connect.'));
+          source === 'ios_healthkit' ? 'No saved iPhone upload found. Check sharing in Cupcake → Health.' :
+          play ? '' : 'No saved Android upload found. Check Account & Health Connect in the Play app.');
       } else {
         setReceipt(latest);
         const records = latest.types.filter(row => row.record_count > 0).map(row => nativeHealthLabels[row.type]);
         setMessage('Received ' + new Date(latest.received_at).toLocaleString() + ' · ' +
           (records.length ? records.join(', ') : 'No readings in this upload'));
+        if (source === 'android_health_connect' && latest.types.some(item => item.type === 'steps'))
+          notifyDataChanged('steps');
       }
     } catch {
       setMessage('Couldn’t check saved uploads. Try again.');
@@ -85,7 +136,10 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
     <button type="button" className="cc-text-button" disabled={busy} onClick={read}>
       {busy ? 'Checking…' : 'Check last ' + label + ' app upload'}
     </button>
-    <p className="nx-connect-note" role="status">{message}</p>
+    <div className="nx-connect-note" role="status">
+      {progress && <p>{progress}</p>}
+      {message && <p>{message}</p>}
+    </div>
     {receipt && <details className="cc-native-health-proof">
       <summary>View {label} upload details</summary>
       <NativeHealthSyncDetail value={{ receipt }} />
@@ -219,9 +273,15 @@ function HealthControls() {
           {isRenewing && <div className="cc-native-health-renew-steps" role="status">
             <p>Your saved health history is kept. To resume uploads from your {appLabel} app:</p>
             <ol>
+              {appLabel === 'Android' ? <>
+                <li>Open Account &amp; Health Connect in the Play app. Resolve pending uploads first.</li>
+                <li>For expired sharing, choose Disconnect health uploads and select your readings again.</li>
+                <li>Tap Approve sharing in browser. Return to Cupcake and tap Send last 24 hours.</li>
+              </> : <>
               <li>Open the Cupcake {appLabel} preview app on your phone.</li>
               <li>Tap <strong>Reconnect health uploads</strong> to open the approval screen here.</li>
               <li>Approve your health types — this page refreshes automatically when you return.</li>
+              </>}
             </ol>
           </div>}
         </div>}

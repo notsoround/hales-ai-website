@@ -153,7 +153,7 @@ window.fetch=async(input,init)=>{
   if(route==='session')return response(200,{ok:true,identity:owner});
   if(route==='recovery/issue')return response(200,{ok:true,recovery_code:'synthetic-one-time-recovery'});
   if(route==='password'){fixture.serverOwner(null);return response(200,{ok:true});}
-  if(route.startsWith('health/') || route==='native/health/sync') {
+  if(route.startsWith('health/') || route==='native/health/sync' || route==='native/installations/list') {
     if(headers['x-cupcake-account-context']!==owner.account_id)return response(409,{ok:false,error:'account_context_changed'});
     const remote=(window as unknown as {syntheticHealthServer?:(owner:string,route:string,body:Record<string,unknown>)=>Promise<{status:number;value:Record<string,unknown>}>}).syntheticHealthServer;
     if(!remote)throw Error('No synthetic health server for '+route);
@@ -170,6 +170,10 @@ window.fetch=async(input,init)=>{
   if(fixture.delay&&body.action==='fetch'&&body.id==='deferred-test')await new Promise<void>(resolve=>{fixture.release=resolve;});
   const identity=fixture.wrongEcho?(owner===A?B:A):owner;
   const ok=(value:object)=>response(200,{ok:true,...value,identity});
+  if(body.action==='steps_list'){
+    const remote=(window as unknown as {syntheticStepsServer?:(owner:string,body:Record<string,unknown>)=>object}).syntheticStepsServer;
+    if(remote) return ok(remote(owner.account_id,body));
+  }
   if(body.action==='notifications_summary'){
     const remote=(window as unknown as {syntheticTalkBell?:(owner:string)=>Promise<object>}).syntheticTalkBell;
     if(remote) return ok(await remote(owner.account_id));

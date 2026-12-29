@@ -22,6 +22,7 @@ window.fetch = async (input, init) => {
   if (!sessionStorage.getItem('synthetic-native-signed-in')) return Response.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
   if (route === 'native/authorize') {
     if (fixture.mode === 'hold') await new Promise<void>(resolve => { fixture.release = resolve; });
+    if (fixture.mode === 'conflict') return Response.json({ok:false,error:'native_installation_conflict'}, {status:409});
     if (fixture.mode === 'lost') throw TypeError('Synthetic response lost after approval');
     return Response.json({ ok: true, code: 'nc_' + 'C'.repeat(43), state: body.state, redirect_uri: fixture.mode === 'wrong-uri' ? 'https://example.invalid/steal' : body.redirect_uri, expires_in: 120, identity: fixture.wrongOwner ? { ...identity, account_id: 'acc_native_test_b' } : identity });
   }

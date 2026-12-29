@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { accountNative, type AccountIdentity } from './accountSession';
+import { accountNative, AccountRequestError, type AccountIdentity } from './accountSession';
 import { nativeCallback, nativeRequestCurrent, type PendingNativeConnection } from './nativeConnectionRequest';
 import { nativeClient } from './nativeClients';
 import './native-connections.css';
@@ -18,7 +18,11 @@ export function NativeConnectionAuthorize({ pending, identity, appearance, onClo
       const result = await accountNative('authorize', pending.request);
       const target = nativeCallback(result, pending.request, identity.account_id);
       setCallback(target); setExpiresAt(requestedAt + 120000);
-    } catch {
+    } catch (error) {
+      if (error instanceof AccountRequestError && error.code === 'native_installation_conflict') {
+        setError('This installation belongs to a different Cupcake account. Cancel this request and sign in with the original Cupcake email. If you need to change accounts, contact support before disconnecting. Your saved data stays separate.');
+        return;
+      }
       setError(`The connection was not confirmed. Return to the ${device} app and start a fresh connection. Your web account is still signed in.`);
     } finally { setBusy(false); }
   };

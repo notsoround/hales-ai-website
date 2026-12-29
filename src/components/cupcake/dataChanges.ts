@@ -3,7 +3,7 @@ import { invalidateAccountReads, invalidateNutritionReads } from './accountSessi
 
 /** Screens that show account data listen here, so a change confirmed elsewhere (for example a
  *  suggestion saved from the assistant chat) shows up straight away without a page reload. */
-export type DataArea = 'food' | 'food-refresh' | 'exercise' | 'weight' | 'plan' | 'outcome' | 'workout-plan' | 'purchase' | 'glucose' | 'call-review' | 'diary';
+export type DataArea = 'steps' | 'food' | 'food-refresh' | 'exercise' | 'weight' | 'plan' | 'outcome' | 'workout-plan' | 'purchase' | 'glucose' | 'call-review' | 'diary';
 const EVENT = 'cupcake-account-data-changed';
 // A confirmed edit invalidates the pre-edit snapshot, even when the meal screens
 // are unmounted. A read retry or reconnect must keep that evidence available.
@@ -15,6 +15,7 @@ export function subscribeDataChanges(listener: (event: Event) => void) {
 // Match the read sets used by the account screens. Invalidate before listeners
 // run so the first refresh after a save cannot join a pre-save request.
 const affectedReads: Partial<Record<DataArea, readonly string[]>> = {
+  steps: ['steps_list','clock_steps_get','clock_period','daily_recap'],
   exercise: ['steps_list','clock_steps_get','exercise_list','clock_period','daily_recap','feed_get','diary_day','personal_snapshot','notifications_summary'],
   weight: ['weight_list','weight_get','body_headline_get','clock_period','daily_recap','feed_get','personal_snapshot','notifications_summary'],
   'call-review': ['missed_call_review_list','notifications_summary'],

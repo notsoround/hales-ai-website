@@ -34,6 +34,7 @@ const domains=[
   [/OriginalDownloads|ExportBundle/i,['O01'],'the current account export'],
   [/PhoneProof/i,['N04'],'the verified contact'],
   [/AppleHealth|IPhoneHealth|IPhoneSetup/i,['N07','N08'],'the verified Apple Health upload'],
+  [/AndroidStepSetup|Android Step Setup/i,['N10','T01'],'the Android app link, verified upload and Today step count'],
   [/HealthConnect|AndroidHealth/i,['N10'],'the verified Android upload'],
   [/Workout|FitnessActivity|FitnessWorkspace/i,['T01','T03'],'the daily steps and exercise log'],
   [/CashEntries|CashDay|CardActivity/i,['F07','F09'],'the daily purchase and refund totals'],

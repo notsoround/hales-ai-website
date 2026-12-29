@@ -3,6 +3,7 @@ import { ArrowRight, Headphones, BookOpen, Check, ChevronDown, Footprints, Heart
 import { AccountRequestError, assertGeneration } from './accountSession';
 import { saveVerifiedIntake, type Intake } from './useAccountIntake';
 import { createFirstNote, saveFirstNote } from './firstNote';
+import { AndroidStepSetup } from './AndroidStepSetup';
 import { FirstVisitIPhone } from './AccountInstallInstructions';
 import { MeetCupcake } from './MeetCupcake';
 import { detectPlatform } from './accountDeviceChoice';
@@ -238,8 +239,8 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
       {confirmed && <div className="fv-extras cc-phone">
         <FirstVisitIPhone/>
         {detectPlatform()==='android' && <details className="cc-iphone-first">
-          <summary><HeartPulse size={18} aria-hidden/><span>Health Connect<small>Optional Android connection</small></span><ChevronDown size={20} aria-hidden/></summary>
-          <div>In Cupcake by Hales, open Sign in &amp; Health Connect. Check your account and preview steps, sleep, heart rate or weight. You choose what to upload.</div>
+          <summary><HeartPulse size={18} aria-hidden/><span>Health Connect<small>Android steps · Google Play</small></span><ChevronDown size={20} aria-hidden/></summary>
+          <AndroidStepSetup/>
         </details>}
         <details className="cc-iphone-first">
           <summary><PhoneCall size={18} aria-hidden/><span>Phone check-ins<small>Optional · Manage in Settings</small></span><ChevronDown size={20} aria-hidden/></summary>

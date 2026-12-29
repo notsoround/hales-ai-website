@@ -269,10 +269,11 @@ function TodayStepDevices({ day }: { day: StepsDay }) {
   </span>;
 }
 
-export function TodayDashboard({ stepsHistory, coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+export function TodayDashboard({ onAndroidSteps, stepsHistory, coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   scoreShortcut?: ScoreShortcut;
   coachPicker?: CoachPicker;
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: TodayTone | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
+  onAndroidSteps?: () => void;
   stepsHistory: ReturnType<typeof useStepsHistory>;
   more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenClock?: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
@@ -746,6 +747,10 @@ export function TodayDashboard({ stepsHistory, coachPicker, scoreShortcut, spend
           </button>
         </div></TodaySpending>}
     </div>}
+    {showActivity && onAndroidSteps && !stepsToday && ['ready', 'unavailable'].includes(signals.stepsStatus) &&
+      <button type="button" className="cc-text-button cc-step-start" onClick={onAndroidSteps}>
+        {stepsShown ? 'Update Android steps' : 'Set up Android steps'} <ChevronRight size={16} aria-hidden/>
+      </button>}
     {missedCallsCount > 0 && (
       <a className="nx-missed-calls" href={callHistoryUrl} onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;

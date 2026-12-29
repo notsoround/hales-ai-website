@@ -221,9 +221,10 @@ async function firstVisitOnMobile(mode) {
     await page.getByText(/Calls require separate permission.*you choose when to request it/).waitFor();
     await page.locator('.fv-extras summary').filter({hasText:'Phone check-ins'}).click();
     if(mode==='android'){
-      const panel=page.locator('details').filter({hasText:'Optional Android connection'});
-      await panel.locator('summary').click();
-      assert.match(await panel.innerText(),/Sign in & Health Connect/);
+      const panel=page.locator('.fv-extras details').filter({hasText:'Android steps · Google Play'});
+      await panel.locator(':scope > summary').click();
+      assert.match(await panel.innerText(),/Account & Health Connect/);
+      assert.equal(await panel.getByRole('link',{name:'Join the test on Google Play'}).getAttribute('href'),'https://play.google.com/apps/internaltest/4700293362169694661');
       assert.equal(await page.getByText('Apple Health',{exact:true}).count(),0);
       assert.equal(phoneCalls,0);
       await page.getByRole('button',{name:'Open Today',exact:true}).click();

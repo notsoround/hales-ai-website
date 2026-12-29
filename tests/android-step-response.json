@@ -1,0 +1,111 @@
+{
+  "installations": {
+    "installations": [
+      {
+        "absolute_expires": 1801087200.0,
+        "client_id": "cupcake-android-play-v1",
+        "created": 1798495200.0,
+        "epoch": 1,
+        "idle_expires": 1799100000.0,
+        "installation_id": "19a9b567-72f1-4d3a-9485-f7f96d93273b",
+        "refreshed": 1798495200.0,
+        "revoked": null,
+        "scope": "native:profile",
+        "status": "active"
+      }
+    ],
+    "ok": true
+  },
+  "steps_list": {
+    "end": "2026-12-28",
+    "entries": [
+      {
+        "capturedAt": "2026-12-28T21:59:00Z",
+        "count": 1230,
+        "date": "2026-12-28",
+        "receiptId": "native_health:invalid.example.a:2026-12-28",
+        "receivedAt": "2026-12-28T22:00:00+00:00",
+        "source": "native_health:invalid.example.a",
+        "sourceApps": [
+          "invalid.example.a"
+        ],
+        "sources": [
+          {
+            "count": 1230,
+            "source": "native_health:invalid.example.a"
+          },
+          {
+            "count": 1150,
+            "source": "native_health:invalid.example.b"
+          }
+        ],
+        "sourcesCount": 2,
+        "timezone": "America/Chicago",
+        "updatedAt": "2026-12-28T21:59:00Z",
+        "windowBasis": "native_health_records",
+        "windowEnd": "2026-12-28T21:30:00Z",
+        "windowStart": "2026-12-28T21:00:00Z",
+        "winningSource": "native_health:invalid.example.a"
+      }
+    ],
+    "ok": true,
+    "start": "2026-12-28"
+  },
+  "sync": {
+    "connections": [
+      {
+        "connection_epoch": 1,
+        "connection_id": "43e11227-8a20-4272-bf62-1e793acbcb80",
+        "created": 1798495200.0,
+        "epoch": 1,
+        "expires": 1801087200.0,
+        "installation_id": "19a9b567-72f1-4d3a-9485-f7f96d93273b",
+        "last_observed_at": "2026-12-28T21:30:00Z",
+        "last_received_at": 1798495200.0,
+        "revoked": null,
+        "source": "android_health_connect",
+        "status": "active",
+        "types": [
+          "steps"
+        ]
+      }
+    ],
+    "coverage": {
+      "available": true,
+      "historyCoverage": "requested_window_only",
+      "limit": 30,
+      "localComplete": true,
+      "recordCountsAreNotDailyTotals": true,
+      "scope": "owned_native_health",
+      "truncated": false
+    },
+    "ok": true,
+    "receipts": [
+      {
+        "body_sha256": "1c00d728105b6e77a8e03df5aa1bd32b24b283dd11471d0c71634d9a8f4400a9",
+        "connection_epoch": 1,
+        "connection_id": "43e11227-8a20-4272-bf62-1e793acbcb80",
+        "coverage": "requested_window_only",
+        "deleted": 0,
+        "epoch": 1,
+        "estimated_sleep": null,
+        "format": "cupcake.health.native-receipt.v1",
+        "installation_id": "19a9b567-72f1-4d3a-9485-f7f96d93273b",
+        "observed_at": "2026-12-28T21:30:00Z",
+        "ok": true,
+        "received_at": "2026-12-28T22:00:00.000000Z",
+        "record_count": 3,
+        "request_id": "4fff769d-5711-4b56-a967-4a2e5cdb5641",
+        "source": "android_health_connect",
+        "types": [
+          {
+            "record_count": 3,
+            "status": "complete",
+            "type": "steps"
+          }
+        ],
+        "upserted": 3
+      }
+    ]
+  }
+}
