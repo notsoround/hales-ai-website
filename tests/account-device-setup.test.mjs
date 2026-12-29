@@ -36,6 +36,25 @@ const userAgents = {
   ios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
 };
 
+async function checkNativeMedia() {
+  for (const [marker, supported] of [['',false], [' CupcakeTalkMedia/10',false], [' CupcakeTalkMedia/1',true]]) {
+    userAgents.native = userAgents.ios + ' CupcakeNative/0.6.0' + marker;
+    const {context,page,errors}=await open('native');
+    await signIn(page,'a');
+    await openSettings(page);
+    const menu=settings(page);
+    await menu.getByText('AI sharing',{exact:true}).click();
+    await menu.getByRole('button',{name:'Review Talk and voice setup',exact:true}).waitFor();
+    assert.equal(await menu.getByRole('button',{name:'Review Camera during Talk',exact:true}).count(), Number(supported));
+    assert.equal(await menu.getByText(/Reuse approved access in Cupcake/).count(),Number(supported));
+    assert.equal(await menu.getByText(/Camera during Talk is unavailable/).count(),Number(!supported));
+    assert.equal(await page.evaluate(()=>window.accountFixture.micRequests),0);
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
+  console.log('PASS native iPhone version-specific media controls, no automatic capture');
+}
+
 async function open(platform) {
   const context = await browser.newContext({ viewport: { width: platform === 'desktop' ? 1280 : 320, height: 844 }, serviceWorkers: 'block' });
   await context.route('**/*', route => {
@@ -417,7 +436,7 @@ async function checkStepSetup() {
 
 try {
   await checkStepSetup();
-  if (memberPrivacy) { await checkPersistentChoices(); await checkTalkRemember(); }
+  if (memberPrivacy) { await checkNativeMedia(); await checkPersistentChoices(); await checkTalkRemember(); }
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
   await signIn(page, 'a');
   const setup = setupCard(page);

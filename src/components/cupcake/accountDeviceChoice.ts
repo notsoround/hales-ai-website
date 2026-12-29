@@ -17,6 +17,17 @@ export function isNativeIPhone() {
   return detectPlatform() === 'ios' && /(?:^|\s)CupcakeNative\/\d+\.\d+\.\d+(?:\s|$)/.test(navigator.userAgent);
 }
 
+// The marketing version is identical across TestFlight builds. Only wrappers
+// with an updated camera purpose and media controls advertise this UI capability.
+// The marker never grants camera access or authorizes a provider request.
+export function hasNativeTalkMedia() {
+  return isNativeIPhone() && /(?:^|\s)CupcakeTalkMedia\/1(?:\s|$)/.test(navigator.userAgent);
+}
+
+export function supportsTalkCamera() {
+  return !isNativeIPhone() || hasNativeTalkMedia();
+}
+
 export function readDeviceChoice(): DeviceChoice | null {
   try {
     const value = personalStorage('localStorage').getItem(KEY);

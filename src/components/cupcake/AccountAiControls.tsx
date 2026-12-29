@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AI_FEATURES, scopes, type AiScope, type makeAiSharing } from './accountAiSharing';
-import { isNativeIPhone } from './accountDeviceChoice';
+import { hasNativeTalkMedia, isNativeIPhone, supportsTalkCamera } from './accountDeviceChoice';
 import { accountData } from './accountSession';
 import { PilotPrivacy } from './PilotPrivacy';
 import './account-ai-controls.css';
@@ -149,8 +149,9 @@ export function AccountAiControls({guard}:{guard:Guard}) {
   return <section aria-label="AI sharing choices">
     <p>Choose each feature separately. {guard.canKeepDeviceChoice ? 'Always allow remembers this choice for the same account in this browser until you turn it off, clear storage or the sharing notice changes.' : 'Permissions end on reload, sign-out or after 8 hours.'} Turning off Talk also stops camera sharing.</p>
     <p>Remembered permissions are separate from saved conversations. Signing in never starts recording.</p>
-    {isNativeIPhone() && <p>To reuse iOS permissions, open Health → Camera and microphone → Reuse approved access in Cupcake.</p>}
+    {isNativeIPhone() && !hasNativeTalkMedia() && <p>This iPhone version may ask for microphone access again. Camera during Talk is unavailable in this build.</p>}
+    {hasNativeTalkMedia() && <p>To reuse iOS permissions, open Health → Camera and microphone → Reuse approved access in Cupcake.</p>}
     <p>Turning sharing off stops new requests here. Requests already sent may finish. Use deletion help for existing copies.</p>
-    {scopes.filter(scope=>scope!=='camera'||!isNativeIPhone()).map(scope=><Choice key={scope} guard={guard} scope={scope}/>)}
+    {scopes.filter(scope=>scope!=='camera'||supportsTalkCamera()).map(scope=><Choice key={scope} guard={guard} scope={scope}/>)}
   </section>;
 }

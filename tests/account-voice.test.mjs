@@ -20,9 +20,9 @@ const orbOnly = process.argv.includes('--orb-only'), liveOnly = process.argv.inc
 const interviewOnly = interviewE2E || process.argv.includes('--interview-only');
 const orbScreenshots = process.env.CUPCAKE_ORB_SCREENSHOTS;
 if (orbScreenshots) mkdirSync(orbScreenshots, { recursive: true });
-const open = async (query = '', width = 390, { virtualClock = false, iPhone = false } = {}) => {
+const open = async (query = '', width = 390, { virtualClock = false, iPhone = false, talkMedia = false } = {}) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block',
-    ...(iPhone && { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 CupcakeNative/0.6.0' }) });
+    ...(iPhone && { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 CupcakeNative/0.6.0' + (talkMedia ? ' CupcakeTalkMedia/1' : '') }) });
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
   const page = await context.newPage(); page.setDefaultTimeout(10000);
   if (virtualClock) await page.clock.install();
@@ -166,8 +166,8 @@ async function voiceOrbCases() {
   }
 }
 async function liveConsentCases() {
-  for (const action of ['start', 'cost', 'deny', 'tab', '4h', 'account', 'leave']) {
-    const view = await open('liveControl&allowance&voiceCap=200000', 390, { virtualClock: true, iPhone: true });
+  for (const action of ['start', 'media', 'cost', 'deny', 'tab', '4h', 'account', 'leave']) {
+    const view = await open('liveControl&allowance&voiceCap=200000&views', 390, { virtualClock: true, iPhone: true, talkMedia: action === 'media' });
     const { page, controls } = view;
     const live = page.getByRole('button', { name: 'Live call', exact: true });
     const dialog = page.getByRole('dialog');
@@ -187,7 +187,7 @@ async function liveConsentCases() {
       await dialog.getByRole('button', { name: 'Allow for 4 hours', exact: true }).click();
     } else await always.click();
     await dialog.waitFor({ state: 'hidden' });
-    if (action === 'start') {
+    if (action === 'start' || action === 'media') {
       for (const attempt of [1, 2]) {
         if (attempt === 2) {
           await page.reload();
@@ -200,6 +200,9 @@ async function liveConsentCases() {
         assert.equal((await counts(page)).mic, 1);
         assert.equal((await counts(page)).starts, 1);
         assert.equal(await dialog.count(), 0);
+        const camera = page.getByRole('button', {name:'Share camera', exact:true});
+        if (action === 'media') await camera.waitFor({timeout:3000});
+        assert.equal(await camera.count(), Number(action === 'media'));
         await end.click();
         await controls.waitFor({ state: 'hidden' });
       }
