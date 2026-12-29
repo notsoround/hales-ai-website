@@ -515,17 +515,26 @@ export function NotificationsPopover({
     };
   }, [refresh]);
 
-  // A regular phone call can finish outside the app without a local data event.
-  // The transcript may arrive after the owner comes back. Retry just once
-  // after the typical indexing delay, only while this session is visible.
-  const resumeTimer = useRef<number>();
-  useEffect(() => () => clearTimeout(resumeTimer.current), []);
+  // A provider receipt can arrive minutes after the member resumes the app.
+  // Poll only the authenticated summary while visible, never another session's
+  // library. Stop immediately on account change and avoid overlapping reads.
+  const busy = useRef(loading);
+  busy.current = loading;
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false ||
+          !mountedRef.current || busy.current || ownerGeneration.current !== sessionSnapshot().generation) return;
+      void refresh();
+    };
+    const timer = window.setInterval(tick, 60_000);
+    window.addEventListener('online', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', tick);
+    };
+  }, [refresh]);
   useResumed(15_000, () => {
-    void refresh();
-    clearTimeout(resumeTimer.current);
-    resumeTimer.current = window.setTimeout(() => {
-      if (document.visibilityState === 'visible' && ownerGeneration.current === sessionSnapshot().generation) void refresh();
-    }, 105_000);
+    if (!busy.current && navigator.onLine !== false && ownerGeneration.current === sessionSnapshot().generation) void refresh();
   });
 
   useDataChanged(['food', 'weight', 'exercise', 'outcome', 'purchase', 'call-review'], () => {

@@ -1,4 +1,4 @@
-import { callStepMessage, callExerciseMessage } from './accountVoicePostCall';
+import { callStepMessage, callExerciseMessage, memberUpdateMessage } from './accountVoicePostCall';
 import type { CallReviewActivity, VoicePostCall } from './accountVoicePostCall';
 import { missedCallReviewUrl as callsUrl } from './missedCallVoiceReview';
 import ActivityReviewCard from './ActivityReviewCard';
@@ -14,8 +14,10 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
 }) {
   const { note, review, followUpNotes, suggestedUpdatePreviews } = postCall;
   const receipt = review?.receipt;
+  const member = postCall.memberUpdates;
+  const message = memberUpdateMessage(member);
   if (postCall.activityReview && !postCall.activityReview.steps && !postCall.activityReview.exercise &&
-      !postCall.state && !postCall.steps && !postCall.exercise && !note && !review && !followUpNotes.length && !suggestedUpdatePreviews.length) return null;
+      !member && !postCall.state && !postCall.steps && !postCall.exercise && !note && !review && !followUpNotes.length && !suggestedUpdatePreviews.length) return null;
   return <section className="cc-card cc-voice-post-call" aria-label="Post-call note">
     <h4>Post-call note</h4>
     {postCall.state === 'awaiting_evidence' && <>
@@ -25,6 +27,11 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
     {postCall.state === 'unavailable' && <p>A post-call note needs verified speech. The app could not verify this call’s speech.</p>}
     {postCall.steps && <p role="status"><strong>{callStepMessage(postCall.steps)}</strong></p>}
     {postCall.exercise && <p role="status"><strong>{callExerciseMessage(postCall.exercise)}</strong></p>}
+    {message && <p role="status"><strong>{message}</strong></p>}
+    {!!member?.review.length && <details><summary>Check remaining items ({member.review.length})</summary>
+      <ul>{member.review.map(line => <li key={line}>{line}</li>)}</ul>
+      <p className="cc-muted cc-small">Only add what’s missing from your logs.</p>
+    </details>}
     {postCall.activityReview && <ActivityReviewCard review={postCall.activityReview} />}
     {note && <p>{note.summary}</p>}
     {followUpNotes.length > 0 && <>

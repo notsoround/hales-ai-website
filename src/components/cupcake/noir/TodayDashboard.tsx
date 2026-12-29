@@ -19,7 +19,7 @@ import { Sparkline } from '../design/Visuals';
 import { useNowMinute } from '../useNowMinute';
 import {
   dismissWeighReminder, readWeighReminderDismissal, useMorningWeighReminder,
-  useTodayGuidance, useSteadyMeals, useNextStepVisible, useTodayScore, useTodaySection,
+  useTodayGuidance, useNextStepVisible, useTodayScore, useTodaySection,
 } from '../todayGuidancePreference';
 import { useDailySleep, recordedSleepMinutes, sleepDuration, sleepSourceLabel } from '../useDailySleep';
 import './noir-today.css';
@@ -365,8 +365,10 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
         ? `${day.mealCount} ${day.mealCount === 1 ? 'meal' : 'meals'} logged`
         : pace > 0.12 ? 'Ahead of pace' : pace < -0.2 ? 'Room to eat' : 'On pace';
 
-  const steady = useSteadyMeals();
-  const [chosenMetric, setMetric] = useState<DialMetric['tone']>(steady ? 'cal' : 'fast');
+  const schedule = useFastingSchedule(true,true);
+  const { steady, displayPlan } = schedule;
+  const [selectedMetric, setMetric] = useState<DialMetric['tone']>();
+  const chosenMetric = selectedMetric ?? (steady ? 'cal' : 'fast');
   const openFoodSection = (id: 'meal-energy-clock' | 'fasting-schedule' | 'daily-burn') => {
     onOpenFood();
     const url = new URL(location.href);
@@ -381,15 +383,15 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
   const [intakeScrub, setIntakeScrub] = useState<ChartScrub | null>(null);
   const [glucoseScrub, setGlucoseScrub] = useState<ChartScrub | null>(null);
   const [weightScrub, setWeightScrub] = useState<ChartScrub | null>(null);
-  const schedule = useFastingSchedule();
   // Score and pay share the same signed-in Clock snapshot, even with one tile hidden.
   const widget = useApprovedWidget();
   const needsClock = widget || scoreShortcut || (showScore && onOpenClock) || (showSpending && spend);
   const clockScope = needsClock && (dailyGoal.revision !== null || dailyGoal.message)
     ? schedule.generation + '/' + dailyGoal.revision : null;
   const { report, retry: retryClock } = useClockReport(singleDay(today), clockScope);
-  const planned = useMemo(() => schedule.plan ? fastingWindow(schedule.plan,nowMs) : null, [schedule.plan,nowMs]);
-  const goalHours = schedule.plan?.hours ?? FAST_GOAL_MIN / 60, FAST_GOAL = goalHours * 60;
+  const planned = useMemo(() => displayPlan ? fastingWindow(displayPlan,nowMs) : null, [displayPlan,nowMs]);
+  const scoreGoal = schedule.plan ? schedule.plan.hours*60 : FAST_GOAL_MIN;
+  const goalHours = displayPlan?.hours ?? FAST_GOAL_MIN / 60, FAST_GOAL = goalHours * 60;
   const foodIssue = photoProcessing ? 'Checking your meal photo…' : foodError ? 'Refresh your food log' : null;
   const blocked = foodIssue ?? (schedule.enabled && !schedule.ready ? schedule.error ? 'Check your schedule' : 'Loading schedule…' : null);
   const timer = useMemo(() => mealTimer(nutrition.history, nowMs, goalHours, !!foodError), [nutrition.history, nowMs, goalHours, foodError]);
@@ -420,8 +422,8 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
   const scoreMeals = useMemo(() => report && needsScore
     ? clockScoreMeals(foodError ? null : nutrition.history,today,today,nowMs) : null,
     [report,needsScore,foodError,nutrition.history,today,nowMs]);
-  const score = useMemo(() => report && needsScore ? clockScore(report,scoreMeals,FAST_GOAL) : null,
-    [report,needsScore,scoreMeals,FAST_GOAL]);
+  const score = useMemo(() => report && needsScore ? clockScore(report,scoreMeals,scoreGoal) : null,
+    [report,needsScore,scoreMeals,scoreGoal]);
   const scoreLoading = checking || report===undefined || !!nutrition.loading || dailyGoal.saving ||
     (schedule.enabled && !schedule.ready && !schedule.error);
   const freshScore = !scoreLoading && !foodError && !dailyGoal.message && !schedule.error &&
@@ -469,10 +471,10 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
         ...(timer.end !== null && !planIssue ? [{ k: timer.phase === 'reached' ? `${goalHours} hours reached` : `${goalHours} hours lands at`, v: `${shortDate(timer.end)} · ${clock(timer.end)}` }] : []),
         { k: 'Measured from', v: 'Your food log (elapsed time only)' }] },
     { key: 'glucose', label: 'Glucose', tone: 'glucose', state: freshG ? 'normal' : 'empty', fraction: freshG && inRange !== null ? inRange / 100 : null, scale: ['0', '25%', '50%', '75%', '100%'],
-      eyebrow: freshG ? 'Latest glucose' : 'Glucose', value: freshG ? String(freshG.valueMgDl) : '—', unit: freshG ? 'mg/dL' : undefined,
-      detail: freshG ? <>Manual · {clock(freshG.at)} · {gAge}<br /><em>Arc: {inRange}% in range, 14 days</em></> : latestG ? `No reading in the last 24 h · last was ${shortDate(latestG.at)}, ${clock(latestG.at)} (manual)` : signals.errors.glucose ? 'Couldn’t load readings' : 'No readings yet',
+      eyebrow: freshG ? 'Latest manual reading' : 'Manual glucose', value: freshG ? String(freshG.valueMgDl) : '—', unit: freshG ? 'mg/dL' : undefined,
+      detail: freshG ? <>Manual · {clock(freshG.at)} · {gAge}<br /><em>Arc: {inRange}% in range, 14 days</em></> : latestG ? `No reading in the last 24 h · last was ${shortDate(latestG.at)}, ${clock(latestG.at)} (manual)` : signals.errors.glucose ? 'Couldn’t load readings' : 'No manual readings yet',
       chip: freshG ? String(freshG.valueMgDl) : '—', chipNote: freshG ? `mg/dL · ${gAge}` : latestG ? `last ${shortDate(latestG.at)}` : undefined,
-      spoken: freshG ? `Latest glucose ${freshG.valueMgDl} milligrams per deciliter, a manual reading from ${clock(freshG.at)}, ${gAge}. The arc shows ${inRange} percent of readings in range over 14 days` : latestG ? `Glucose, no reading in the last 24 hours, last manual reading ${shortDate(latestG.at)}` : 'Glucose, no recent reading', drill: { label: 'Readings', run: onOpenHistory },
+      spoken: freshG ? `Latest glucose ${freshG.valueMgDl} milligrams per deciliter, a manual reading from ${clock(freshG.at)}, ${gAge}. The arc shows ${inRange} percent of readings in range over 14 days` : latestG ? `Glucose, no reading in the last 24 hours, last manual reading ${shortDate(latestG.at)}` : 'Glucose, no recent manual reading', drill: { label: 'Readings', run: onOpenHistory },
       facts: glucose.length ? [{ k: 'Latest', v: `${latestG!.valueMgDl} mg/dL · ${shortDate(latestG!.at)} ${clock(latestG!.at)}` }, { k: 'Age', v: freshG ? gAge! : `${gAge} · older than 24 h` }, { k: 'Source', v: gSource }, { k: 'Arc: readings in 70–140, 14 days', v: `${inRange}%` }, { k: 'Lowest to highest', v: `${Math.min(...glucose.map(g => g.valueMgDl))} to ${Math.max(...glucose.map(g => g.valueMgDl))} mg/dL` }, { k: 'Readings', v: String(glucose.length) }] : [{ k: 'Readings', v: 'None in 14 days' }] },
     { key: 'sleep', label: 'Sleep', tone: 'sleep', state: duration === null ? 'empty' : sleep?.reached ? 'milestone' : 'normal',
       fraction: sleepMinutes !== null ? Math.min(1, sleepMinutes / SLEEP_GOAL) : null, scale: sessionOnly ? [] : ['0', '2h', '4h', '6h', '8h'],
@@ -645,7 +647,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
             preview={meal ? backdrop.thumbnails.get(meal.id) : undefined}
             incomplete={!completeIntake}
             onMeal={setClockMealId} onFood={onOpenFood} />}
-        {showMeals && <MealRhythm steady={steady} timer={timer} energy={energy} now={nowMs} hours={goalHours}
+        {showMeals && <MealRhythm steady={steady} saveSteady={schedule.saveSteady} loading={schedule.loadingTiming} timer={timer} energy={energy} now={nowMs} hours={goalHours}
           pace={pace} planIssue={planIssue} balanceIssue={balanceIssue} onSelect={setMetric}
           credit={freshScore?.fasting?.live ? { progress:freshScore.fasting.progress, hours:freshScore.timingLimit / 60 } : null}
           onSchedule={schedule.enabled ? () => openFoodSection('fasting-schedule') : undefined}

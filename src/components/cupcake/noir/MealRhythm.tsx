@@ -3,14 +3,13 @@ import { ChevronDown, CheckCircle2, MoonStar, Sparkles, Utensils } from 'lucide-
 import { rhythmTime, type MealTimer, type DayBalance } from '../mealRhythm';
 import { NUTRITION_TIME_ZONE } from '../nutritionModel';
 import { cue } from '../feedback';
-import { writeSteadyMeals } from '../todayGuidancePreference';
 import './meal-rhythm.css';
 
 const shortDate = new Intl.DateTimeFormat('en-US', { timeZone: NUTRITION_TIME_ZONE, month:'short', day:'numeric' });
 const shortTime = new Intl.DateTimeFormat('en-US', { timeZone: NUTRITION_TIME_ZONE, hour:'numeric', minute:'2-digit' });
 
 type Props = {
-  steady: boolean; timer: MealTimer; energy: DayBalance; now: number; hours: number;
+  steady: boolean; saveSteady:(steady:boolean)=>Promise<boolean>; loading:boolean; timer: MealTimer; energy: DayBalance; now: number; hours: number;
   pace: number | null; credit: { progress: number; hours: number } | null; balanceIssue: string | null; planIssue: string | null;
   onSelect: (metric: 'cal' | 'fast') => void; onEstimate: () => void; onSchedule?: () => void;
 };
@@ -32,10 +31,14 @@ function paceMessage(energy: DayBalance, onPace: boolean) {
   return left + (energy.targetLeft > 0 ? ' kcal left today' : ' kcal over target');
 }
 
-export function MealRhythm({steady,timer,energy,now,hours,pace,credit,balanceIssue,planIssue,onSelect,onEstimate,onSchedule}: Props) {
+export function MealRhythm({steady,saveSteady,loading,timer,energy,now,hours,pace,credit,balanceIssue,planIssue,onSelect,onEstimate,onSchedule}: Props) {
   const [saveFailed, setSaveFailed] = useState(false);
-  const select = (regular: boolean) => {
-    const saved = writeSteadyMeals(regular);
+  const [saving,setSaving] = useState(false);
+  const select = async (regular: boolean) => {
+    if (loading || saving) return;
+    setSaving(true);
+    const saved = await saveSteady(regular);
+    setSaving(false);
     setSaveFailed(!saved);
     if (saved) {
       if (regular !== steady) cue('tap');
@@ -61,10 +64,10 @@ export function MealRhythm({steady,timer,energy,now,hours,pace,credit,balanceIss
   const Icon = positive ? CheckCircle2 : steady ? Utensils : MoonStar;
   return <section className="nx-rhythm" aria-label="Meal timing" data-phase={phase} data-positive={positive || undefined}>
     <div className="nx-rhythm-switch" role="group" aria-label="Today’s meal focus">
-      <button type="button" aria-pressed={steady} onClick={() => select(true)}><Utensils size={15} aria-hidden="true"/>Steady meals</button>
-      <button type="button" aria-pressed={!steady} onClick={() => select(false)}><MoonStar size={16} aria-hidden="true"/>Fasting</button>
+      <button type="button" aria-pressed={steady} disabled={loading || saving} onClick={() => void select(true)}><Utensils size={15} aria-hidden="true"/>Steady meals</button>
+      <button type="button" aria-pressed={!steady} disabled={loading || saving} onClick={() => void select(false)}><MoonStar size={16} aria-hidden="true"/>Fasting</button>
     </div>
-    {saveFailed && <p role="alert">Couldn’t save your choice on this device.</p>}
+    {saveFailed && <p role="alert">Couldn’t confirm your choice. Check the selected mode and try again.</p>}
     <details>
       <summary data-interval={interval ? true : undefined}>
         {interval ? <>
@@ -87,6 +90,7 @@ export function MealRhythm({steady,timer,energy,now,hours,pace,credit,balanceIss
         <ChevronDown size={16} aria-hidden="true"/>
       </summary>
       <div className="nx-rhythm-body">
+        <p>Your focus follows your account. Switching changes this view only. Clock still counts overnight gaps in either mode.</p>
         {!steady && <>
           {reached && <p><strong>How do you feel?</strong> Hungry, or is it your usual mealtime? You’ve met your goal. Eat when you’re ready.</p>}
           {!interval && timer.start !== null && <p>Last logged meal · {rhythmTime(timer.start, now)}</p>}

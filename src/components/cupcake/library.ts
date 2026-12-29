@@ -20,6 +20,7 @@ export type PhoneActivity = {
   handledSteps?: true; handledExercise?: true; exerciseDeleted?: true;
 };
 export type Conversation = {
+  voice?: {postCall?: unknown};
   journalCard?: unknown; phoneActivity?: PhoneActivity; phoneMealCorrection?: unknown;
   id: string; title: string; createdAt: string; updatedAt?: string; status: string; kind?: string; sourceApp?: string;
   sourceIds?: string[]; providerEndedReason?: string; excerpt?: string; speakerRole?: string; provenance?: SourceProvenance;

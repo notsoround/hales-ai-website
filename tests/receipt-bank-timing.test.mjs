@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { receiptBankTiming } from '../src/components/cupcake/receiptBankTiming.ts';
 const receipt = { date:'2025-12-13', createdAt:'2025-12-14T01:00:00.000000+00:00' };
-const before = { complete:true, checkedAt:'2025-12-13T14:30:00+00:00' };
-const after = { complete:true, checkedAt:'2025-12-14T05:00:00+00:00' };
+const evaluatedAt='2025-12-14T06:00:00+00:00';
+const before = { complete:true, evaluatedAt, checkedAt:'2025-12-13T14:30:00+00:00' };
+const after = { complete:true, evaluatedAt, checkedAt:'2025-12-14T05:00:00+00:00' };
 const check = receiptBankTiming(receipt,before);
 assert.equal(check.older,true);
 assert.match(check.stamp,/8:30 AM/);
@@ -15,4 +16,12 @@ assert.match(receiptBankTiming(receipt,{...before,checkedAt:'broken'}).stamp,/un
 assert.match(receiptBankTiming(receipt,null).heading,/incomplete/);
 assert.equal(receiptBankTiming({...receipt,date:null},before).older,true);
 assert.equal(receiptBankTiming({...receipt,createdAt:''},{...before,checkedAt:'2025-12-13T04:00:00Z'}).older,true);
+const oldReceipt={date:'2025-12-11',createdAt:'2025-12-11T15:30:00Z'};
+const stale={...before,checkedAt:'2025-12-12T06:00:00Z',newestPurchaseDate:'2025-12-11'};
+assert.match(receiptBankTiming(oldReceipt,stale).heading,/out of date/);
+assert.match(receiptBankTiming(oldReceipt,stale).stamp,/Newest purchase in this search · 2025-12-11/);
+assert.match(receiptBankTiming(oldReceipt,{...after,checkedAt:null,complete:false}).stamp,/unavailable/);
+assert.match(receiptBankTiming(oldReceipt,{...after,checkedAt:'2025-12-15T00:00:00Z'}).stamp,/unavailable/);
+assert.match(receiptBankTiming(oldReceipt,{...after,checkedAt:'2025-12-13T06:00:00Z'}).heading,/No matching/);
+assert.match(receiptBankTiming(oldReceipt,{...after,newestPurchaseDate:null,fetchedTransactions:0}).heading,/No matching/);
 console.log('PASS bank timestamps, delayed imports, missing coverage, late uploads and midnight in Central time');

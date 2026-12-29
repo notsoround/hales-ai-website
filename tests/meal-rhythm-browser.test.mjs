@@ -57,7 +57,14 @@ function prepareAccount({ scheme, withBurn }) {
     if (body.action === 'food_settings_get') return { settings: {
       calorieTarget: 2200, expenditureEstimate: withBurn ? 2600 : null, effectiveFrom: '2026-12-01',
     } };
-    if (body.action === 'coach_plan_get') return { plan: { fasting_schedule: null } };
+    const focusKey='synthetic-meal-focus-'+owner;
+    const timing=JSON.parse(sessionStorage.getItem(focusKey)||'null');
+    if (body.action === 'coach_plan_get') return { plan: { fasting_schedule: JSON.parse(sessionStorage.getItem('synthetic-remote-plan')||'null'), meal_timing:timing } };
+    if (body.action === 'coach_plan_set' && body.kind==='meal_timing') {
+      if (JSON.stringify(body.expected_value)!==JSON.stringify(timing)) throw Error('Stale meal focus');
+      sessionStorage.setItem(focusKey,JSON.stringify(body.value));
+      return {meal_timing:body.value};
+    }
   };
 }
 
@@ -118,10 +125,15 @@ async function run(browser, base, width, height, scheme, withBurn) {
     assert.equal(await arc.count(),0);
     await verifyLayout('near');
 
+    // Model a fresh webview without the previous device's meal preference.
+    await page.evaluate(() => { for (const key of Object.keys(localStorage)) {
+      if (key.endsWith('cupcake-steady-meals')) localStorage.removeItem(key);
+    } });
     await page.reload();
     await phase('near');
     await dial('fast').waitFor();
     assert.equal(await fasting.getAttribute('aria-pressed'), 'true', 'Fasting must survive a reload');
+    assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('synthetic-meal-focus-acc_synthetic_a')).mode),'fasting');
     assert.notEqual(await dial('fast').getAttribute('data-state'), 'milestone');
     // Cross the threshold using the actual goal timer, without navigation or another click.
     await page.evaluate(() => { window.goalReads = 0; window.holdGoal = true; });
@@ -173,6 +185,7 @@ async function run(browser, base, width, height, scheme, withBurn) {
     await verifyLayout('elapsed');
     await steady.click();
     await phase('steady');
+    assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('synthetic-meal-focus-acc_synthetic_a')).mode),'steady');
     assert.equal(await arc.count(),0);
     assert.equal(await checkIn.count(),0);
     await fasting.click();
@@ -233,6 +246,19 @@ async function run(browser, base, width, height, scheme, withBurn) {
       assert.equal(await arc.count(),0);
       assert.equal(await checkIn.count(),0);
       await verifyLayout('paused');
+      if (width===390) {
+        // A saved 18h target should be visible without enabling the editor on this phone.
+        await page.evaluate(()=>sessionStorage.setItem('synthetic-remote-plan',JSON.stringify({days:['mon'],cutoff:'19:00',hours:18})));
+        await scenario('snack');
+        await phase('tracking');
+        await dial('fast').waitFor();
+        await summary.filter({hasText:/4:28\s*AM/}).waitFor();
+        await steady.click();
+        await phase('steady');
+        await page.reload();
+        await dial('cal').waitFor();
+        assert.equal(await steady.getAttribute('aria-pressed'),'true');
+      }
     } else {
       assert.doesNotMatch(await rhythm.innerText(), /estimated deficit/i);
       await mode('Estimate daily burn').click();

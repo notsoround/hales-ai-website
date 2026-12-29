@@ -25,6 +25,7 @@ import VoiceMissedCallReview, { type VoiceCallReviewIntent } from './VoiceMissed
 import VoicePostCallNote from './VoicePostCallNote';
 import { missedCallVoiceIntent, savedMissedCallVoiceIntent } from './missedCallVoiceIntent';
 import { notifyDataChanged } from './dataChanges';
+import { memberReviewPolicy, memberUpdateMessage } from './accountVoicePostCall';
 import { closeVoiceTransport } from './voiceHistory';
 import './account-live-voice.css';
 import './noir/noir-voice.css';
@@ -77,10 +78,11 @@ function TalkUpdates({session, text, useCards}: {session: VoiceSession; text: st
   });
   const recordedAt = session.result?.startedAt || (session.createdAt ? new Date(session.createdAt * 1000).toISOString() : null);
   if (postCall?.state === 'awaiting_evidence') return null;
-  if (ai || useCards) return <VoiceSaveCards sessionId={sessionId} transcriptText={text} recordedAt={recordedAt}
+  const policy = memberReviewPolicy(postCall?.memberUpdates);
+  if (ai || useCards) return <VoiceSaveCards {...policy} sessionId={sessionId} transcriptText={text} recordedAt={recordedAt}
     suppressExercise={!!postCall?.exercise || !!postCall?.activityReview?.handledExercise || !!postCall?.activityReview?.exercise}
     suppressSteps={!!postCall?.steps || !!postCall?.activityReview?.steps} />;
-  return <VoiceUpdatesCard sourceId={sessionId} recordedAt={recordedAt} transcriptText={text}
+  return <VoiceUpdatesCard {...policy} sourceId={sessionId} recordedAt={recordedAt} transcriptText={text}
     onReviewWithAI={() => setAI(true)}
     suppressExercise={postCall?.activityReview?.handledExercise}
     savedExercise={postCall?.exercise?.state === 'saved' ? postCall.exercise : undefined} />;
@@ -923,7 +925,17 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     notifiedActivity.current = activitySessionId;
     notifyDataChanged('exercise');
   }, [activitySessionId]);
-  const finishedStatus = callActivityMessage(settledSession?.postCall) || (savedSpeech ? 'The provider-fetched transcript is saved to your account.'
+  const member = settledSession?.postCall?.memberUpdates;
+  const memberSessionId = settledSession?.sessionId;
+  const notifiedMember = useRef<string | null>(null);
+  useEffect(() => {
+    if (!memberSessionId || !member?.saved.length || memberSessionId === notifiedMember.current) return;
+    notifiedMember.current = memberSessionId;
+    if (member.saved.includes('meal')) notifyDataChanged('food');
+    if (member.saved.some(kind => kind === 'win' || kind === 'loss')) notifyDataChanged('outcome');
+  }, [member,memberSessionId]);
+  const finishedStatus = [callActivityMessage(settledSession?.postCall),memberUpdateMessage(member),
+    member?.review.length ? 'Check the remaining items in your recap.' : ''].filter(Boolean).join(' ') || (savedSpeech ? 'The provider-fetched transcript is saved to your account.'
     : awaitingDetails ? 'The voice service is still preparing the transcript and post-call details.' : 'No speech transcript was returned.');
   const resultMessages = result?.messages || [];
   // History does not carry a speaker identity. Switching coaches must never relabel earlier replies.

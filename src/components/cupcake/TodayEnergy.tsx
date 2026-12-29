@@ -1,7 +1,6 @@
 import { useQuietDuringDictation } from './feedback';
 import { ACCOUNT_SESSIONS, aiSharing } from './accountMode';
 import { invalidateAccountReads, sessionSnapshot } from './accountSession';
-import { useVisibleStepsRefresh } from './noir/useVisibleStepsRefresh';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Mic, Square } from 'lucide-react';
 import { libraryRequest } from './library';
@@ -11,7 +10,8 @@ import { buildMetabolicSeries, monotonePath, sampleNetAt, type BoughtEvent, type
 import { preparedPurchases } from './purchases';
 import { SIX_PM_WINDOW_MS, chicagoHourOnDay, closestReading, loadGlucoseReadings, type GlucoseReading, type LibraryRequest } from './glucoseApi';
 import { ExerciseUnavailableError, burnedLabel, chicagoDate, chicagoTime, chicagoWallTime, deleteExercise, exerciseDescription, exercisePerformedAt, formatExerciseItem, listExercises, logExercise, toStoredItems, type ExerciseEntry, type ExerciseWhen } from './exerciseApi';
-import { StepsUnavailableError, latestSteps, stepsDayLabel, type StepsDay } from './stepsApi';
+import { useVisibleStepsRefresh } from './noir/useVisibleStepsRefresh';
+import { StepsUnavailableError, latestSteps, stepsDayLabel, stepsDaySource, type StepsDay } from './stepsApi';
 import { RingconnUnavailableError, hoursMinutes, latestRingconnNight, nightSummary, type RingconnNight } from './ringconnApi';
 import { estimateExerciseBurn } from './exerciseEstimate';
 import { speechDictationSupported, startDictation, type DictationSession } from './speechDictation';
@@ -216,21 +216,25 @@ function EnergyCurve({ series, day, history, steps, exerciseStatus, unmeasuredWo
 
 type StepsState = { status: 'loading' | 'ready' | 'unavailable' | 'error'; day: StepsDay | null };
 function stepsNote(steps: StepsState): string {
-  if (steps.day) return `Steps: ${steps.day.count.toLocaleString('en-US')} on ${stepsDayLabel(steps.day.date)}, the latest daily Health Connect upload (shown only; not counted as burn).`;
+  if (steps.day) return `Steps: ${steps.day.count.toLocaleString('en-US')} on ${stepsDayLabel(steps.day.date)}, ${stepsDaySource(steps.day)}. Shown separately from calorie burn.`;
   if (steps.status === 'loading') return 'Loading steps…';
   if (steps.status === 'unavailable') return 'Steps are not available from the library yet.';
   if (steps.status === 'error') return 'Steps could not load.';
-  return 'No Health Connect steps uploaded in the last 14 days.';
+  return 'No steps saved in the last 14 days.';
 }
 function useLatestSteps(day: string): StepsState {
   const [state, setState] = useState<StepsState>({ status: 'loading', day: null });
+  const [revision, setRevision] = useState(0);
+  const update = useCallback(() => setRevision(v => v + 1), []);
+  useVisibleStepsRefresh(update, true, 'today');
+  useDataChanged(['exercise', 'call-review'], update);
   useEffect(() => {
     let live = true;
     setState(s => ({ ...s, status: 'loading' }));
     latestSteps(request, addDays(day, -13), day).then(found => { if (live) setState({ status: 'ready', day: found }); })
       .catch(error => { if (live) setState({ status: error instanceof StepsUnavailableError ? 'unavailable' : 'error', day: null }); });
     return () => { live = false; };
-  }, [day]);
+  }, [day, revision]);
   return state;
 }
 

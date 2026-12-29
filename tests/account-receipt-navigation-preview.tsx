@@ -21,7 +21,7 @@ function respond(owner: string, body: Record<string, unknown>): object | undefin
   if (owner !== scope) return;
   if (timingFixture && body.action === 'receipt_match_candidates') {
     const checkedAt=today+(sessionStorage.getItem('later-import') ? 'T22:00:00Z' : 'T08:00:00Z');
-    return {receipt:receipts()[0], candidates:[], coverage:{complete:true,checkedAt,startDate:today,endDate:today}};
+    return {receipt:receipts()[0], candidates:[], coverage:{complete:true,checkedAt,evaluatedAt:today+'T23:00:00Z',newestPurchaseDate:null,startDate:today,endDate:today}};
   }
   if (timingFixture && body.action === 'bank_purchase_list') return {purchases:[],nextCursor:null};
   if (body.action === 'bank_connection_status') return { configured:true,connections:[] };
