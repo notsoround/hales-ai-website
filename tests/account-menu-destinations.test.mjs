@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import { openCustomizeToday } from './account-menu-navigation.mjs';
 
 const cacheDir = mkdtempSync(join(tmpdir(), 'cupcake-menu-destinations-'));
 const server = await createServer({
@@ -53,6 +54,83 @@ async function verifyDestination(page, destination) {
   assert.equal(await page.getByRole('button', { name: 'Talk to Cupcake', exact: true }).getAttribute('aria-expanded'), 'false');
 }
 
+async function checkCustomization(page, today, keyboard) {
+  const start = page.url();
+  const trigger = page.locator('#cupcake-menu-button');
+  const menu = page.getByRole('region', { name: 'Cupcake menu', exact: true });
+  const button = menu.getByRole('button', { name: 'Customize Today', exact: true });
+  const focused = el => el === document.activeElement;
+  const viewport = page.viewportSize();
+  if (viewport.width === 320) await page.setViewportSize({ width: 320, height: 480 });
+
+  await today.waitFor();
+  assert.equal(await today.getByRole('button', { name: /Customize/ }).count(), 0, 'no Today header shortcut');
+  await trigger.click();
+  assert.equal(await page.getByRole('button', { name: 'Customize Today', exact: true }).count(), 1);
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(await menu.getByRole('switch').count(), 0);
+  assert.match(await button.innerText(), /Customize Today/);
+  const group = await openCustomizeToday(page);
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  assert.equal(await button.getAttribute('aria-controls'), await group.getAttribute('id'));
+  assert.ok(await group.evaluate(el => el.closest('#cupcake-menu') && !el.closest('dialog')));
+  assert.ok(await menu.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+      el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('label')].every(row => row.getBoundingClientRect().height >= 44);
+  }), 'dropdown fits a short screen with full-size touch rows');
+  assert.deepEqual(await group.getByRole('switch').evaluateAll(items => items.map(item => item.labels[0].textContent)),
+    ['Next right step','Latest meal & macros','Steps & weight','Spending','Trend charts','Simplified Today']);
+
+  const next = group.getByRole('switch', { name: 'Next right step', exact: true });
+  const previous = await next.isChecked();
+  await next.click();
+  assert.equal(await next.isChecked(), !previous);
+  await group.getByRole('button', { name: 'Done', exact: true }).click();
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await trigger.evaluate(focused));
+  assert.equal(page.url(), start);
+  await page.reload();
+  await today.waitFor();
+  await trigger.press('Enter');
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  await button.press('Space');
+  await group.waitFor();
+  assert.equal(await next.isChecked(), !previous, 'choice survived reload');
+  await next.press('Space');
+  assert.equal(await next.isChecked(), previous);
+  await page.keyboard.press('Escape');
+  await group.waitFor({ state: 'hidden' });
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.ok(await button.evaluate(focused));
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await trigger.evaluate(focused));
+
+  await openCustomizeToday(page);
+  await button.click();
+  await group.waitFor({ state: 'hidden' });
+  await button.click();
+  await group.waitFor();
+  await page.mouse.click(2, 2);
+  await menu.waitFor({ state: 'hidden' });
+  await trigger.click();
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  await trigger.click();
+  await page.setViewportSize(viewport);
+  assert.equal(page.url(), start);
+
+  await choose(page, 'Phone calls', keyboard);
+  await verifyDestination(page, destinations[0]);
+  const away = page.url();
+  await openCustomizeToday(page);
+  assert.equal(await next.isChecked(), previous);
+  await group.getByRole('button', { name: 'Done', exact: true }).click();
+  assert.equal(page.url(), away, 'opening preferences does not change the current page');
+  await page.goBack();
+  await today.waitFor();
+}
+
 async function check(page, base, scheme) {
   const errors = [], external = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -73,6 +151,7 @@ async function check(page, base, scheme) {
   await page.goto(home);
   await page.locator('.cc-account-identity').filter({ hasText: 'Synthetic A' }).waitFor();
   assert.equal(await page.locator('html').getAttribute('data-cc-scheme'), scheme);
+  await checkCustomization(page, today, keyboard);
   for (const destination of destinations) {
     await today.waitFor();
     await choose(page, destination.label, keyboard);
