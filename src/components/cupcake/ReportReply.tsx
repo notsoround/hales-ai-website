@@ -1,3 +1,4 @@
+import { usePopupViewport } from './usePopupViewport';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ACCOUNT_SESSIONS } from './accountMode';
 import { accountReplyReport, AccountRequestError, type ReportableReply } from './accountSession';
@@ -10,6 +11,7 @@ export function ReportReply({ reply }: { reply: ReportableReply }) {
   const heading = useId();
   const inFlight = useRef(false);
   const [open, setOpen] = useState(false);
+  usePopupViewport(dialogRef, open);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reason, setReason] = useState('');

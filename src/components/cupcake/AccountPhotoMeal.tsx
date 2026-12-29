@@ -1,3 +1,4 @@
+import { usePopupViewport } from './usePopupViewport';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, X } from 'lucide-react';
 import { accountData, accountFoodPhoto, AccountRequestError, assertGeneration, invalidateAccountReads, invalidateNutritionReads, sessionSnapshot } from './accountSession';
@@ -71,6 +72,7 @@ function PhotoChoiceSheet({ choice, busy, error, onChoose, onDismiss, onDiscard 
   const label = useId(), description = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  usePopupViewport(dialog, true);
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();

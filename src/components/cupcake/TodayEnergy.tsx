@@ -10,6 +10,7 @@ import { buildMetabolicSeries, monotonePath, sampleNetAt, type BoughtEvent, type
 import { preparedPurchases } from './purchases';
 import { SIX_PM_WINDOW_MS, chicagoHourOnDay, closestReading, loadGlucoseReadings, type GlucoseReading, type LibraryRequest } from './glucoseApi';
 import { ExerciseUnavailableError, burnedLabel, chicagoDate, chicagoTime, chicagoWallTime, deleteExercise, exerciseDescription, exercisePerformedAt, formatExerciseItem, listExercises, logExercise, toStoredItems, type ExerciseEntry, type ExerciseWhen } from './exerciseApi';
+import type { useStepsHistory } from './noir/useStepsHistory';
 import { useVisibleStepsRefresh } from './noir/useVisibleStepsRefresh';
 import { StepsUnavailableError, latestSteps, stepsDayLabel, stepsDaySource, type StepsDay } from './stepsApi';
 import { RingconnUnavailableError, hoursMinutes, latestRingconnNight, nightSummary, type RingconnNight } from './ringconnApi';
@@ -38,9 +39,13 @@ function useMinuteClock() {
 }
 
 /** Today: 6 PM sugar, energy-balance curve and exercise quick-log. `exercise` comes from useTodayExercise() so the Timeline shares it. */
-export function TodayEnergy({ items, nutrition, exercise, openLogRequest = 0, sleepDate }: { sleepDate?: string | null; items: FeedLike; nutrition: NutritionState; exercise: ExerciseState; openLogRequest?: number }) {
+export function TodayEnergy({ stepsHistory, items, nutrition, exercise, openLogRequest = 0, sleepDate }: { stepsHistory?: ReturnType<typeof useStepsHistory>; sleepDate?: string | null; items: FeedLike; nutrition: NutritionState; exercise: ExerciseState; openLogRequest?: number }) {
   const now = useMinuteClock(), day = nutritionDay(now), dayStart = nutritionDayStart(day), dayEnd = nutritionDayStart(addDays(day, 1));
-  const steps = useLatestSteps(day);
+  const localSteps = useLatestSteps(day, !stepsHistory);
+  const steps = stepsHistory ? {
+    status: stepsHistory.status,
+    day: stepsHistory.days.find(d => d.date >= addDays(day, -13) && d.date <= day) ?? null,
+  } : localSteps;
   const bought = useMemo<BoughtEvent[]>(() => preparedPurchases(items, dayStart, now.getTime(), ACCOUNT_SESSIONS).map(p => ({ id: p.id, at: p.at, label: p.merchant, amount: p.amount, currency: p.currency })), [items, dayStart, now]);
   // The Timeline also shows workouts that arrive in the feed. Count those here too, once: a feed row that is one of the
   // logged entries is skipped. If the log could not be read there is nothing to check against, so the card says so instead.
@@ -222,19 +227,20 @@ function stepsNote(steps: StepsState): string {
   if (steps.status === 'error') return 'Steps could not load.';
   return 'No steps saved in the last 14 days.';
 }
-function useLatestSteps(day: string): StepsState {
+function useLatestSteps(day: string, enabled: boolean): StepsState {
   const [state, setState] = useState<StepsState>({ status: 'loading', day: null });
   const [revision, setRevision] = useState(0);
   const update = useCallback(() => setRevision(v => v + 1), []);
-  useVisibleStepsRefresh(update, true, 'today');
+  useVisibleStepsRefresh(update, enabled, 'today');
   useDataChanged(['exercise', 'call-review'], update);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     setState(s => ({ ...s, status: 'loading' }));
     latestSteps(request, addDays(day, -13), day).then(found => { if (live) setState({ status: 'ready', day: found }); })
       .catch(error => { if (live) setState({ status: error instanceof StepsUnavailableError ? 'unavailable' : 'error', day: null }); });
     return () => { live = false; };
-  }, [day, revision]);
+  }, [day, revision, enabled]);
   return state;
 }
 

@@ -1,3 +1,4 @@
+import { useWeighInDraft } from '../useWeighInDraft';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Check, ChevronRight, Dumbbell, Footprints, RefreshCw, Scale } from 'lucide-react';
@@ -28,7 +29,6 @@ import {
 import {
   loadWeightPage,
   normalizeWeightMeasurements,
-  recordQuickWeight,
   resolveHeadlineWeight,
   type BodyWeightSummary,
   type WeightPage,
@@ -154,6 +154,7 @@ export function FitnessWorkspace({
     body: BodyWeightSummary | null;
   }>({ loading: true, error: false, page: null, body: null });
 
+  const weighDraft = useWeighInDraft();
   const [weighOpen, setWeighOpen] = useState(false);
   const [weighRaw, setWeighRaw] = useState('');
   const [weighBusy, setWeighBusy] = useState(false);
@@ -278,13 +279,13 @@ export function FitnessWorkspace({
 
   const submitWeighIn = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!weightValid || weighBusy) return;
+    if (!weightValid || weighBusy || weighDraft.saving) return;
     setWeighBusy(true);
     setWeighErr('');
     setWeighSaved('');
     try {
       // recordQuickWeight notifies the same weight listener as synced edits.
-      await recordQuickWeight(parsedWeight);
+      if (!await weighDraft.save(parsedWeight)) return;
       setWeighRaw('');
       setWeighOpen(false);
       setWeighSaved(`Saved ${parsedWeight.toFixed(1)} lb`);
@@ -512,7 +513,7 @@ export function FitnessWorkspace({
               <button type="submit" className="cc-primary" disabled={!weightValid || weighBusy}>
                 {weighBusy ? 'Saving…' : 'Save weigh-in'}
               </button>
-              <button type="button" className="cc-secondary" disabled={weighBusy} onClick={() => setWeighOpen(false)}>
+              <button type="button" className="cc-secondary" disabled={weighBusy} onClick={() => { weighDraft.reset(); setWeighRaw(''); setWeighErr(''); setWeighOpen(false); }}>
                 Cancel
               </button>
             </div>
@@ -523,6 +524,7 @@ export function FitnessWorkspace({
 
       <SectionBoundary label="Exercise & energy">
         <TodayEnergy
+          stepsHistory={stepsState}
           sleepDate={sleepDate}
           items={items}
           nutrition={nutrition}

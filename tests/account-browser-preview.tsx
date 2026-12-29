@@ -235,6 +235,10 @@ window.fetch=async(input,init)=>{
   }
   if(body.action==='list')return ok({documents:[{id:'doc-'+owner.account_id,title:owner.name+' private document',createdAt:'2026-11-05T12:00:00Z',kind:'note',status:'ready',text:owner.name+' source text'}],projects:[],browseTotal:1,libraryTotal:1,hasMore:false,nextCursor:null});
   if(body.action==='fetch')return ok({document:{id:String(body.id),title:owner.name+' delayed original',kind:'note',status:'ready',text:owner.name+' private source'}});
+  if(body.action==='weight_add'){
+    const remote=(window as unknown as {syntheticWeighIn?:(body:Record<string,unknown>)=>Promise<object>}).syntheticWeighIn;
+    if(remote)return ok(await remote(body));
+  }
   if(body.action==='weight_list')return ok({measurements:[],latestMeasurement:null,total:0,nextCursor:null,coverage:{}});
   if(body.action==='body_headline_get')return ok({body:{weight:null,weight_others:[],body_fat:null,body_fat_others:[]}});
   if(body.action==='food_history')return ok({meals:[],total:0,nextCursor:null,pendingCount:0,undatedLoggedCount:0});

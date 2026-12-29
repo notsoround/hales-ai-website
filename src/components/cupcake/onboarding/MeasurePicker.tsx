@@ -1,3 +1,4 @@
+import { usePopupViewport } from '../usePopupViewport';
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Minus, Pencil, Plus } from 'lucide-react';
 import './measure-picker.css';
@@ -178,6 +179,7 @@ function Entry({ scale, tick, selected, choose, close }: {
   scale: Scale; tick: number; selected: boolean; choose: (tick: number) => void; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  usePopupViewport(dialog, true);
   const id = useId();
   const { label, unit, divisions, start, end, format } = scale;
   const feet = unit === 'in';

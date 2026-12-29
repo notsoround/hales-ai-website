@@ -1,0 +1,35 @@
+/* Only the keyboard / panned viewport needs a smaller containing rectangle.
+   The existing phone bottom sheets keep their corners and safe-area padding. */
+:root dialog[open][data-viewport-inset]:is(.cc-signal-sheet, .cc-meal-dialog, .cc-photo-clarification, .nx-weigh-sheet, .cmp-entry) {
+  position: fixed;
+  inset: var(--popup-top) calc(100% - var(--popup-left) - var(--popup-width))
+    calc(100% - var(--popup-top) - var(--popup-height)) var(--popup-left);
+  max-width: min(var(--popup-width), 100vw);
+  max-height: calc(var(--popup-height) - 24px);
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 12px;
+}
+dialog.cc-meal-dialog[open][data-viewport-inset] {
+  scroll-padding-top: 80px;
+}
+@media (max-width: 600px) {
+  .cc-app[data-entry=account] dialog.nx-weigh-sheet[open][data-viewport-inset],
+  .cc-app[data-entry=account] dialog.cc-meal-dialog[open][data-viewport-inset],
+  .cc-app dialog.cc-signal-sheet[open][data-viewport-inset] {
+    margin-bottom: 0;
+    max-height: calc(var(--popup-height) - 10px);
+  }
+}
+.cc-outcome-overlay .cc-outcome-form[data-viewport-inset] {
+  position: fixed;
+  inset: var(--popup-top) auto auto var(--popup-left);
+  width: min(560px, var(--popup-width));
+  max-height: calc(var(--popup-height) - 16px);
+  left: calc(var(--popup-left) + var(--popup-width) / 2);
+  top: calc(var(--popup-top) + var(--popup-height) / 2);
+  transform: translate(-50%, -50%);
+  margin: 0;
+}

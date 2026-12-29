@@ -1,3 +1,4 @@
+import { usePopupViewport } from './usePopupViewport';
 import { personalStorage } from './personalStorage';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
@@ -80,6 +81,7 @@ export function PersonalOutcomeForm({ onSaved }: { onSaved: (entry: SavedPersona
   const submitting = useRef(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLFormElement>(null);
+  usePopupViewport(dialogRef, open);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const pendingRef = useRef(pending);

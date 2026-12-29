@@ -1,9 +1,11 @@
+import { usePopupViewport } from './usePopupViewport';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import './meal-detail.css';
 
 export function MealDialog({ open, onClose, children, returnFocus, heading = 'Meal details', closeLabel = 'Close meal details' }: { open: boolean; onClose: () => void; children: ReactNode; returnFocus?: { current: HTMLElement | null }; heading?: string; closeLabel?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  usePopupViewport(ref, open);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const dialog = ref.current;

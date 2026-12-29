@@ -109,6 +109,8 @@ import { MealCamera } from '../../../../components/cupcake/MealCamera';
 import { lastLoggedMeal, mealIsCounted } from '../../../../components/cupcake/nutritionModel';
 import { CUPCAKE_VERSION } from '../../../../components/cupcake/appVersion';
 import type { TodayRecapSnapshot } from '../../../../components/cupcake/noir/WelcomeBack';
+import { useStepsHistory } from '../../../../components/cupcake/noir/useStepsHistory';
+import { useNowMinute } from '../../../../components/cupcake/useNowMinute';
 import { TodayDashboard, type TodaySpend } from '../../../../components/cupcake/noir/TodayDashboard';
 import { todayFoodContext } from '../../../../components/cupcake/noir/todayContext';
 import { ConnectionsHub } from '../../../../components/cupcake/noir/ConnectionsHub';
@@ -803,6 +805,8 @@ function TodayHome({coachPicker,scoreShortcut,onOpenSleep,coachingStyle,onRecapS
   const [selectedMeal,setSelectedMeal]=useState<string|null>(null);
   const nutrition=useNutritionData();
   const exercise=useTodayExercise();
+  // The summary and expanded energy chart share the same winner and refresh.
+  const stepHistory = useStepsHistory(nutritionDay(new Date(useNowMinute(null))), 13);
   const [logExerciseRequest,setLogExerciseRequest]=useState(0);
   const [mealCameraOpen,setMealCameraOpen]=useState(false);
   const launchAccountCamera = useAccountCamera();
@@ -847,7 +851,7 @@ function TodayHome({coachPicker,scoreShortcut,onOpenSleep,coachingStyle,onRecapS
   const lastMeal=ACCOUNT_SESSIONS&&nutrition.history?lastLoggedMeal(nutrition.history.meals):null;
   const nextUp=ACCOUNT_SESSIONS&&nutrition.history&&mealWindow&&(!lastMeal||Date.now()-Date.parse(lastMeal.consumedAt||'')>3*36e5)?mealWindow:null;
   return <>
-    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard coachPicker={coachPicker} scoreShortcut={scoreShortcut} coachingStyle={coachingStyle} onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
+    {ACCOUNT_SESSIONS&&<SectionBoundary label="Today at a glance"><TodayDashboard stepsHistory={stepHistory} coachPicker={coachPicker} scoreShortcut={scoreShortcut} coachingStyle={coachingStyle} onRecapSnapshot={onRecapSnapshot} weighRequest={weighRequest} onWeighRequestHandled={onWeighRequestHandled} name={accountName?.split(/[\s@]/)[0]||'there'} assistantName={assistantName} sassy={persona==='cupcake'} spend={todaySpend(items,spendFeed,err,load,()=>openLibraryReceipts({bank:true}))} nutrition={nutrition} mealHint={nextUp||null} missedCallsCount={missedCallsCount}
       more={simpleToday?{open:foldOpen,toggle:toggleDetails}:undefined}
       onCamera={openMealCamera} onTalk={onTalk} talkDisabled={talkDisabled} onRecord={()=>setTab('record')} onExercise={()=>{setFoldOpen(true);setLogExerciseRequest(n=>n+1);}}
       onTip={()=>setQuickAction('tip')} onOpenFood={()=>setTab('snap')} onOpenClock={()=>setTab('clock')} onOpenHistory={()=>setTab('week')} onOpenWeight={onOpenWeight} onOpenSleep={onOpenSleep} onOpenFitness={()=>setTab('fitness')}/></SectionBoundary>}
@@ -869,7 +873,7 @@ function TodayHome({coachPicker,scoreShortcut,onOpenSleep,coachingStyle,onRecapS
       {ACCOUNT_SESSIONS&&coverage&&<details className="cc-coverage-details"><summary>Data coverage</summary><p className="cc-muted cc-small">{coverage}</p></details>}
       {!ACCOUNT_SESSIONS&&!err&&timelineItems&&(exercise.status==='error'||exercise.status==='unavailable')&&<p className="cc-muted cc-small" role="status">{exercise.status==='error'?'Workouts couldn’t load, so any logged today are missing from this timeline.':'Workouts are not available from the library, so they are not shown here.'}</p>}
     </section>
-    <SectionBoundary label="Energy"><TodayEnergy items={items} nutrition={nutrition} exercise={exerciseWithRefresh} openLogRequest={logExerciseRequest}/></SectionBoundary>
+    <SectionBoundary label="Energy"><TodayEnergy stepsHistory={stepHistory} items={items} nutrition={nutrition} exercise={exerciseWithRefresh} openLogRequest={logExerciseRequest}/></SectionBoundary>
     {ACCOUNT_SESSIONS&&<SectionBoundary label="Workout plan"><AccountWorkoutPlan/></SectionBoundary>}
     <SignalSheet open={!!selected} label={selected?.type==='intervention'?'Call details':'Details'} onClose={()=>setSelected(null)}>{selected&&<SignalDetail entry={selected} backLabel="Back to Today" onBack={()=>setSelected(null)} loadMeal={loadMeal} updateIntervention={updateIntervention} onUpdated={()=>{setSelected(null);load();}} onTalkAbout={entry=>{setSelected(null);openTalkAbout(entry);}}/>}</SignalSheet>
     <SavedMealDialog mealId={selectedMeal} meals={nutrition.history?.meals||[]} onSelect={setSelectedMeal} onClose={()=>setSelectedMeal(null)}/>

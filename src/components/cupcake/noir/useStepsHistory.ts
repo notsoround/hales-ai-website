@@ -61,6 +61,6 @@ export function useStepsHistory(today: string, lookbackDays: number) {
     return invalidate;
   }, [reload, invalidate]);
   useVisibleStepsRefresh(refreshToday, true, 'today');
-  useDataChanged(['exercise'], reload);
+  useDataChanged(['exercise', 'call-review'], reload);
   return { ...(history.generation === generation ? history : EMPTY), reload };
 }
