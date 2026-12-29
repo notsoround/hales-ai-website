@@ -461,6 +461,10 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
     if (route === 'data' && typeof body?.action === 'string' && body.action.startsWith('food_adjustment_') &&
         response.status === 409 && result?.error === 'meal_adjustment_source_changed')
       throw new AccountRequestError('This meal changed since your preview.', result.error);
+    if (route === 'data' && (body?.action==='food_adjustment_status' || body?.action==='food_adjustment_apply') &&
+        ((response.status===400 && result?.error==='meal_adjustment_invalid_portions') ||
+        (response.status===409 && result?.error==='meal_adjustment_request_conflict')))
+      throw new AccountRequestError('Check your meal portions.',result.error);
     if (response.status === 409 && result?.error === 'meal_calories_changed') throw new AccountRequestError('This meal’s calories changed.', 'meal_calories_changed');
     if (response.status === 409 && result?.error === 'daily_commitment_conflict') throw new AccountRequestError('Your daily goal changed elsewhere.', 'daily_commitment_conflict');
     if (response.status === 409 && result?.error === 'persona_conflict') throw new AccountRequestError('Your assistant preferences changed elsewhere.', 'persona_conflict');

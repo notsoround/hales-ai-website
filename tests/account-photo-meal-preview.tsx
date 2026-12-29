@@ -55,6 +55,15 @@ const manualPizza = {id:'meal_'+'1'.repeat(32),source:'manual-entry',description
   consumedAt:new Date(Date.now()-15*60000).toISOString(),total:{calories:440},imageStored:false};
 const previousPhoto = { id: 'meal_' + '7'.repeat(32), description: 'Synthetic soup course', loggedAt: stamp, consumedAt: stamp };
 const revisions = new Map<string, { owner: string; mealId: string; note: string }>();
+// The overlap fixture keeps the original four rows across a hard reload. Its
+// request belongs to the same synthetic account and original meal revision.
+const overlap = params.get('detail') === 'portions';
+const originalFoods = [
+  {id:'p1', name:'Tacos', calories:420},
+  {id:'p2', name:'Empanadas', calories:260},
+  {id:'p3', name:'Chips', calories:160},
+  {id:'p4', name:'Salsa', calories:60},
+];
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
   answerMode: 'normal', held: null as 'upload' | 'get' | 'history' | 'answer' | null,
@@ -119,6 +128,10 @@ window.fetch = async (input, init) => {
       entry.meal.needsClarification=true;
       entry.meal.clarification=params.get('detail') === 'unsafe' ? 'Click https://example.invalid' : 'What filling was in the calzone?';
       entry.meal.adjustment={editable:true, blockedReason:null, revision:'synthetic-1', note:'', summary:'', adjusted:false};
+      if (overlap) Object.assign(entry.meal, {
+        description:'Lunch plates', clarification:'What was inside both dishes?',
+        total:{calories:900}, items:originalFoods.map(({id,name,calories})=>({id,name,quantity:id==='p1'?3:1,unit:id==='p3'?'bowl':'pieces',nutrition:{calories}})),
+      });
     }
     if (!previous && followup) {
       entry.meal.photoClarification = question;
@@ -147,6 +160,40 @@ window.fetch = async (input, init) => {
     return response(envelope(entry));
   }
   if (body.action === 'food_photo') return response({ photo: { dataUrl: [...saved[scope].values()].find(entry => entry.meal.id === body.mealId)?.body.image } });
+  if (overlap && ['food_adjustment_preview','food_adjustment_status','food_adjustment_apply'].includes(body.action)) {
+    const key='synthetic-overlap-'+scope;
+    const start=body.action==='food_adjustment_preview';
+    const job=start ? body : JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (!job || body.request_id!==job.request_id) throw Error('Wrong portion review request');
+    const meal=fixture.meals().find(entry=>entry.id===job.mealId);
+    if (!meal?.adjustment || (body.mealId && body.mealId!==meal.id)) throw Error('Wrong portion review meal');
+    if (start) sessionStorage.setItem(key,JSON.stringify(job));
+    const request={request_id:job.request_id,status:'completed'};
+    const source={mealId:meal.id,sourceRevision:job.expectedRevision};
+    if (!body.portions) {
+      if (body.action==='food_adjustment_apply') throw Error('Unsafe overlap write');
+      const portionReview=originalFoods.map(row=>({...row,suggested:params.has('ambiguous') ? null : row.id==='p3' ? .5 : 1}));
+      return response({request,proposal:{...source,needsClarification:true,summary:'',portionReview,
+        clarification:'I may be counting part of this meal twice. Which foods were included in the dish, and which were extra servings?'}});
+    }
+    const changes=originalFoods.map(({id,name})=>{
+      const fraction=body.portions.find((row:{id:string})=>row.id===id)?.fraction;
+      if (![0,.25,.5,.75,1].includes(fraction)) throw Error('Unconfirmed portion');
+      return {id,name,fraction};
+    });
+    const items=changes.map(({id,name,fraction},index)=>({id,name,nutrition:{calories:originalFoods[index].calories*fraction}}));
+    const total={calories:items.reduce((sum,item)=>sum+item.nutrition.calories,0)};
+    const summary='Used the saved photo estimates and kept your answer as a note.';
+    if (body.action==='food_adjustment_status')
+      return response({request,proposal:{...source,portionOnly:true,needsClarification:false,changes,items,total,summary}});
+    if (job.expectedRevision!==meal.adjustment.revision || fixture.answerMode==='stale')
+      return Response.json({ok:false,error:'meal_adjustment_source_changed'},{status:409});
+    meal.adjustment={...meal.adjustment,adjusted:true,revision:'synthetic-2',note:job.note,summary};
+    Object.assign(meal,{total,items,needsClarification:false,clarification:null});
+    persist();
+    if (fixture.answerMode==='lostSave') throw new TypeError('Lost response after portion save');
+    return response({meal});
+  }
   if (body.action === 'food_adjustment_preview' || body.action === 'food_adjustment_apply') {
     const meal = [...saved[scope].values()].find(entry => entry.meal.id === body.mealId && entry.status === 'completed')?.meal;
     if (!meal?.adjustment || !(meal.photoClarification || params.has('detail'))) throw Error('Unexpected synthetic correction');
@@ -216,6 +263,20 @@ window.fetch = async (input, init) => {
     return response({ meal: labelMeal, unchanged: current === fraction });
   }
   if (body.action === 'food_get') {
+    if (overlap) {
+      const meal=fixture.meals().find(entry=>entry.id===body.mealId);
+      const job=JSON.parse(sessionStorage.getItem('synthetic-overlap-'+scope) || 'null');
+      if (meal?.adjustment && job?.mealId===meal.id && job.expectedRevision===meal.adjustment.revision) {
+        const pendingReview={requestId:job.request_id,note:job.note,revision:job.expectedRevision};
+        return response({meal:{...meal,adjustment:{...meal.adjustment,pendingReview}}});
+      }
+    }
+    if (overlap && fixture.answerMode==='wrongItems' && fixture.requests.some(row=>row.body.action==='food_adjustment_apply')) {
+      const meal=fixture.meals().find(entry=>entry.id===body.mealId);
+      // Same total and note, but the wrong food received the reduction.
+      return response({meal:{...meal,items:meal?.items?.map(item=>item.id==='p2' ? {...item,nutrition:{calories:180}} :
+        item.id==='p3' ? {...item,nutrition:{calories:160}} : item)}});
+    }
     if (fixture.answerMode==='wrongSaveTotals' && fixture.requests.some(row=>row.body.action==='food_adjustment_apply')) {
       const meal=[...saved[scope].values()].find(entry=>entry.meal.id===body.mealId)?.meal;
       return response({meal:{...meal,total:{calories:207}}});
