@@ -167,7 +167,7 @@ async function fixture(width, height) {
   page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  return { page, context, phone, width, starts, holdNextStart: () => { hold = true; },
+  return { page, context, phone, width, starts, scenes: () => requests.filter(r => r.route === 'voice/scene'), holdNextStart: () => { hold = true; },
     release: () => { held?.(); },
     endAs: value => { endResult = value; }, linkedSession: () => linkedSessionId,
     releaseEvidence: () => { evidenceReady = true; },
@@ -887,7 +887,7 @@ async function otherModes(view) {
   assert.ok((await metrics(page)).media.every(call => !call.audio), 'camera never opens audio');
 }
 
-async function liveCamera(view) {
+async function liveCamera(view, scenario = 'normal') {
   const {page} = view;
   view.setQuote({cameraAvailable:true, cameraFrameLimit:8, cameraFramesRemaining:8, cameraFrameReserveMicros:6000});
   await visit(view,'tab=feed');
@@ -913,13 +913,46 @@ async function liveCamera(view) {
   const startCamera=orb.getByRole('button',{name:'Share camera',exact:true});
   await startCamera.waitFor();
   assert.ok((await metrics(page)).media.every(m=>!m.video));
+  const talking = ['speaking','stop','background'].includes(scenario);
+  if (talking) await page.evaluate(() => {
+    window.Audio = class { paused = false; async play() {} pause() { this.paused = true; } };
+    const call = window.voiceFixture.calls.at(-1);
+    const track = new AudioContext().createMediaStreamDestination().stream.getAudioTracks()[0];
+    call.emit('track-started', {track, participant:{session_id:'speaker', local:false}});
+    window.fakeSpeech = setInterval(()=>call.emit('remote-participants-audio-level',
+      {participantsAudioLevel: {speaker:0.4}}), 80);
+  });
+  if (scenario === 'failed') await page.evaluate(()=> { window.voiceFixture.failVoiceDelivery = true; });
   await tap(view,startCamera);
-  await page.waitForFunction(()=>window.voiceFixture.voiceAppMessages.some(m=>String(m).includes('jar of salsa')));
-  const seen = await page.evaluate(()=>window.voiceFixture.voiceAppMessages.map(x=>JSON.parse(x)).filter(x=>x.message?.content?.includes('jar of salsa')));
-  assert.equal(seen.length,1);
-  assert.equal(seen[0].triggerResponseEnabled,true);
-  assert.ok(!JSON.stringify(seen).includes('image_base64'));
-  await tap(view,orb.getByRole('button',{name:'Stop sharing camera',exact:true}));
+  const caption = orb.getByText('A jar of salsa and a bag of chips.');
+  const stop = orb.getByRole('button',{name:'Stop sharing camera',exact:true});
+  const messages = () => page.evaluate(()=>window.voiceFixture.voiceAppMessages.filter(x=>String(x).includes('jar of salsa')).map(x=>JSON.parse(x)));
+  await caption.waitFor();
+  if (talking) {
+    await orb.getByText(/Waiting for Cupcake to finish speaking/).waitFor();
+    assert.deepEqual(await messages(), []);
+    if (scenario === 'stop') await tap(view,stop);
+    if (scenario !== 'background') await page.evaluate(()=>clearInterval(window.fakeSpeech));
+  }
+  if (scenario === 'failed') await orb.getByText(/Voice handoff failed/).waitFor();
+  if (scenario === 'stop' || scenario === 'failed') {
+    if (scenario === 'stop') await page.waitForTimeout(800);
+    assert.deepEqual(await messages(), []);
+    assert.equal(await orb.getByText('Reply requested').count(),0);
+  } else {
+    await orb.getByText('Reply requested').waitFor();
+    const seen = await messages();
+    assert.equal(seen.length,1);
+    assert.equal(seen[0].triggerResponseEnabled,true);
+    assert.equal(seen[0].type,'add-message');
+    assert.equal(seen[0].message.role,'user');
+    assert.match(seen[0].message.content,/^Cupcake camera observation, automatically sampled just now\./);
+    assert.ok(!JSON.stringify(seen).includes('image_base64'));
+  }
+  if (scenario === 'background') await page.evaluate(()=>clearInterval(window.fakeSpeech));
+  assert.equal(view.scenes().length,1);
+  if (scenario !== 'stop') await tap(view,stop);
+  await caption.waitFor({state:'hidden'});
   await page.waitForFunction(()=>window.syntheticCameraTrack.readyState==='ended');
   await orb.getByRole('button',{name:'Mute microphone',exact:true}).waitFor();
   await tap(view,end(page));
@@ -985,6 +1018,9 @@ try {
   await check('recovery-cleanup-call-update', 390, 760, recoveryCleanupCallUpdate);
   await check('call-update-account-switch', 390, 760, switchAccountWithCallUpdate);
   await check('live-camera', 390, 760, liveCamera);
+  for (const scenario of ['speaking','stop','failed','background']) {
+    await check('live-camera', 384, 752, view => liveCamera(view,scenario));
+  }
   await check('changed-quote', 390, 760, changedQuote);
   await check('cancel-quote', 390, 760, cancelQuote);
   await check('account-switch', 390, 760, switchAccount);

@@ -3,6 +3,7 @@ import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import CompactVoiceOrb from '../src/components/cupcake/CompactVoiceOrb';
 import LiveCallCamera, { LiveCallCameraUnavailableError } from '../src/components/cupcake/LiveCallCamera';
+import { aiSharing } from '../src/components/cupcake/accountMode';
 import { invalidateSession, restoreSession } from '../src/components/cupcake/accountSession';
 import '../src/index.css';
 import '../src/components/cupcake/assistant-appearance.css';
@@ -83,9 +84,21 @@ async function analyze(jpeg: Blob, signal: AbortSignal, manual:boolean, last:boo
   // Deliberately delay the consumer to test that stopping is safe even while it drains.
   if (fixture.holdAnalysis) await new Promise<void>(resolve => { fixture.releaseAnalysis = resolve; });
   if (!signal.aborted) captured.applied = true;
+  return { observation: 'Image ' + frames.length + ': a simulated covered plate.',
+    dispatch: manual || frames.length === 1 ? 'submitted' : 'context' } as const;
 }
 
 await restoreSession();
+if (!aiSharing) throw Error('The browser permission guard is required in this fixture.');
+if (!aiSharing.allowed('voice')) {
+  aiSharing.review('voice');
+  aiSharing.allowOnDevice('voice');
+}
+if (!params.has('review') && !aiSharing.allowed('camera')) {
+  aiSharing.review('camera');
+  aiSharing.allowOnDevice('camera');
+}
+Object.assign(window, { syntheticGuard: aiSharing });
 function FixtureCall() {
   const [active, setActive] = useState(true);
   const [mounted, setMounted] = useState(true);

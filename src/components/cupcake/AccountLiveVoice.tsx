@@ -14,7 +14,7 @@ import { aiSharing, cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
 import { detectPlatform, isNativeIPhone } from './accountDeviceChoice';
 import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
-import { sceneMessage } from './voiceCameraFrame';
+import { sceneMessage, VOICE_FRAME_GAP_MS } from './voiceCameraFrame';
 import CompactVoiceOrb, { type VoiceOrbPhase } from './CompactVoiceOrb';
 import CompactVoiceReceipt, { type CompactVoiceReceiptHost } from './CompactVoiceReceipt';
 import VoiceInputCheck from './VoiceInputCheck';
@@ -1098,7 +1098,8 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       ? joinedCameraCall(sessionId) : null;
   }
 
-  async function shareCameraFrame(jpeg: Blob, signal: AbortSignal, manual: boolean, last: boolean) {
+  async function shareCameraFrame(jpeg: Blob, signal: AbortSignal, manual: boolean, last: boolean,
+    onWaiting: (observation: string) => void) {
     const owner = client.current;
     const id = session?.sessionId;
     const call = id && liveCameraTransport(id);
@@ -1119,15 +1120,36 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       }
       throw cause;
     }
-    signal.throwIfAborted();
-    owner.assert();
-    if (client.current !== owner || liveCameraTransport(id) !== call) throw new DOMException('Call changed.', 'AbortError');
-    if (aiSharing && !aiSharing.allowed('camera')) throw new DOMException('Sharing stopped.', 'AbortError');
-    const acknowledge = (manual || lastSharedCameraSession.current !== id) && !speaking.current;
-    call.sendAppMessage(sceneMessage(observation, acknowledge, last));
+    const checkSharing = () => {
+      signal.throwIfAborted();
+      owner.assert();
+      if (client.current !== owner || liveCameraTransport(id) !== call) throw new DOMException('Call changed.', 'AbortError');
+      if (aiSharing && !aiSharing.allowed('camera')) throw new DOMException('Sharing stopped.', 'AbortError');
+    };
+    checkSharing();
+    const acknowledge = manual || lastSharedCameraSession.current !== id;
+    // Don't silently discard the first reply request if the analysis came
+    // back mid-sentence. Keep that single frame in flight until a pause.
+    if (acknowledge && speaking.current) {
+      onWaiting(observation);
+      // Sustained background audio can look like speech. It must never
+      // prevent a handoff, or block new views for the rest of the call.
+      const sendBy = performance.now() + VOICE_FRAME_GAP_MS;
+      while (speaking.current && performance.now() < sendBy) {
+        await new Promise(resolve => window.setTimeout(resolve, REMOTE_AUDIO_INTERVAL_MS));
+        checkSharing();
+      }
+    }
+    try {
+      call.sendAppMessage(sceneMessage(observation, acknowledge, last));
+    } catch {
+      return { observation, dispatch: 'failed' } as const;
+    }
     // The final view already reports that sharing has ended. A second message
     // here used to invalidate it before the assistant could answer.
     lastSharedCameraSession.current = last ? null : id;
+    // Daily accepts a local send. This is not a receipt from the voice model.
+    return { observation, dispatch: acknowledge ? 'submitted' : 'context' } as const;
   }
 
   function cameraSharingChanged(sharing: boolean) {
@@ -1216,7 +1238,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     const details = (mediaState === 'live' || canRetryCompact) && <>
       {hold !== undefined && <p>{mediaState === 'live' ? `Held from your shared AI allowance · ${money(hold)}`
         : `Starting temporarily holds up to ${money(hold)}.`}</p>}
-      {!isNativeIPhone() && session?.cameraFrameReserveMicros && <p>Sharing a view uses up to {money(session.cameraFrameReserveMicros)} of this hold. Camera images go to Cupcake’s image provider. The call receives a description.</p>}
+      {!isNativeIPhone() && session?.cameraFrameReserveMicros && <p>{session.cameraFrameLimit ? 'Up to ' + session.cameraFrameLimit + ' views per call. ' : ''}Each view uses up to {money(session.cameraFrameReserveMicros)} of this hold. Selected images go to Cupcake’s image provider. Only the description goes to the call. Use Camera to log meals.</p>}
       <p>{session?.purpose === 'intake' || intakeInterview ? 'Vapi receives your microphone audio for this setup interview.'
         : 'Vapi receives your microphone audio and saved account context.'}</p>
     </>;
