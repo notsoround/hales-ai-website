@@ -76,7 +76,7 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
             <button type="button" disabled={pending} onClick={keep}>{persistentLabel}</button>
             <p>For this account on this device, even after signing back in. Change it in Settings → AI sharing.</p>
           </div>}
-          {(voice || camera) && <p>{start ? camera ? 'Sharing starts now and stops with this call.' : 'Starts this conversation using your voice allowance.' :
+          {(voice || camera) && <p>{start && !remember ? camera ? '“Always allow & share” starts sharing for this call. Temporary access requires another tap.' : '“Always allow & start” uses your voice allowance now. Temporary access requires another tap.' :
             'This choice won’t start your microphone or camera.'} Your device may still ask for access.</p>}
           <details className="cc-ai-explain">
             <summary>Who receives what?</summary>
