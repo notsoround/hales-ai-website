@@ -150,6 +150,57 @@ async function allowSharing(page, feature, countRequests) {
 
 // A new Android shortcut can open a new document in the same browser.
 // Only the explicit Talk opt-in may follow this signed-in account.
+async function checkPersistentChoices() {
+  const {context,page,errors}=await open('android');
+  await page.setViewportSize({width:320,height:568});
+  await signIn(page,'a');
+  const ready=()=>navigation(page).getByRole('button',{name:'Today',exact:true}).waitFor();
+  const state=()=>page.evaluate(async()=>{
+    const g=(await import('/src/components/cupcake/accountMode.ts')).aiSharing;
+    return [g.allowed('voice'),g.keptOnDevice('camera'),g.allowed('meals'),g.allowed('chat'),window.accountFixture.micRequests];
+  });
+  const manage=async()=>{
+    await openSettings(page);
+    await settings(page).getByText('AI sharing',{exact:true}).click();
+  };
+  await manage();
+  for(const feature of ['Talk and voice setup','Camera during Talk','Meal estimates and images']) {
+    await settings(page).getByRole('button',{name:'Review '+feature,exact:true}).click();
+    const review=page.getByRole('dialog',{name:feature,exact:true});
+    await review.getByRole('button',{name:'Always allow',exact:true}).click();
+    await review.waitFor({state:'hidden'});
+  }
+  assert.deepEqual(await state(),[true,true,true,false,0]);
+  await page.reload();await ready();
+  assert.deepEqual(await state(),[true,true,true,false,0]);
+  const login=member=>page.evaluate(async(member)=>{
+    const session=await import('/src/components/cupcake/accountSession.ts');
+    await session.signIn(member+'@example.invalid','Synthetic password 123!',false);
+  },member);
+  await login('b');
+  assert.deepEqual(await state(),[false,false,false,false,0]);
+  await login('a');
+  assert.deepEqual(await state(),[true,true,true,false,0]);
+  await page.reload();await ready();
+  const second=await context.newPage();
+  await second.goto(base);
+  await navigation(second).getByRole('button',{name:'Today',exact:true}).waitFor();
+  await second.evaluate(async()=>{
+    const {aiSharing:g}=await import('/src/components/cupcake/accountMode.ts');
+    window.queued=g.authorize('voice/scene',{},'acc_synthetic_a');
+  });
+  await page.bringToFront();await manage();
+  await settings(page).getByRole('button',{name:'Turn off Talk and voice setup'}).click();
+  await second.waitForFunction(async()=>!(await import('/src/components/cupcake/accountMode.ts')).aiSharing.allowed('voice'));
+  assert.ok(await second.evaluate(()=>{try{window.queued();return false;}catch{return true;}}));
+  await second.close();
+  await page.reload();await ready();
+  assert.deepEqual(await state(),[false,false,true,false,0]);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS persistent per-account choices, no microphone startup, account isolation, withdrawal and queued camera denial.');
+}
+
 async function checkTalkRemember() {
   const {context,page,errors} = await open('android');
   await page.setViewportSize({width:320,height:568});
@@ -353,7 +404,7 @@ async function checkStepSetup() {
 
 try {
   await checkStepSetup();
-  if (memberPrivacy) await checkTalkRemember();
+  if (memberPrivacy) { await checkPersistentChoices(); await checkTalkRemember(); }
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
   await signIn(page, 'a');
   const setup = setupCard(page);

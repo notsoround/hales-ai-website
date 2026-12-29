@@ -18,6 +18,18 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
   const readReceipt = scope === 'receipts' && guard.reviewingReceipt();
   const offerRemember = (voice && guard.canRememberTalk) || guard.canRememberAnalysis(scope);
   const pending = guard.pending(scope);
+  const extending = guard.allowed(scope);
+  const start = guard.startsOnApproval(scope);
+  const camera = scope==='camera';
+  const persistentLabel=start ? (camera?'Always allow & share':'Always allow & start')
+    : readReceipt ? 'Always allow & read' : 'Always allow';
+  const keep = () => {
+    try { guard.allowOnDevice(scope); }
+    catch {
+      setError('Couldn’t save this choice. Check browser storage or allow for this tab.');
+      dialog.current?.querySelector('.cc-ai-content')?.scrollTo(0,0);
+    }
+  };
   useLayoutEffect(() => {
     const sheet = dialog.current!;
     // Android's keyboard can shrink and pan the visual viewport without
@@ -53,31 +65,41 @@ function Review({guard,scope}:{guard:Guard;scope:AiScope}) {
     <dialog className="cc-ai-sheet" ref={dialog} aria-labelledby="cc-ai-title" aria-describedby="cc-ai-details"
       onCancel={event=>{event.preventDefault();guard.dismiss();}}>
       <div className="cc-ai-content" tabIndex={0} role="region" aria-label="Sharing details">
-        <p className="cc-ai-eyebrow">Optional AI sharing</p>
+        <p className="cc-ai-eyebrow">{voice?'Talk permission':camera?'Camera permission':'Optional AI sharing'}</p>
         <h2 id="cc-ai-title">{details.label}</h2>
         {error && <p role="alert">{error}</p>}
-        {offerRemember && <label className="cc-ai-remember">
-          <input type="checkbox" checked={remember} onChange={e=>{setRemember(e.target.checked);setError('');}}/>
-          {voice ? <span><strong>Remember Talk for 4 hours</strong><br/>Use this account’s choice across tabs and reloads in this browser.</span>
-            : <span><strong>Remember on this device</strong><br/>For this feature and account in this browser until you sign out or turn it off in Settings.</span>}
-        </label>}
         <div id="cc-ai-details">
-          <h3>Who receives your data</h3>
-          <p>{details.provider}</p>
-          {details.provider.includes('OpenRouter') && <p>OpenRouter can route the request to a provider hosting the model.</p>}
-          <h3>What they use</h3>
-          <p>{details.details}</p>
-          <p>{remember ? voice ? 'Talk stays on for up to 4 hours across reloads.' : 'This choice stays on across reloads.'
-            : <>Sharing ends on reload or after {guard.hours} hours.</>} Turn it off in <strong>Settings → AI sharing</strong> or sign out.</p>
-          {voice ? <p>Allowing sharing won’t start a call. Your microphone and camera each need separate permission. You can always type instead.</p>
-            : readReceipt ? <p>Allow sharing to read the selected receipt now. If you keep it off, your photo stays saved and you can read it later.</p>
-            : <p>You can still type notes, review your history and log manually. Allowing sharing won’t resend anything. Repeat your action when ready.</p>}
+          {voice ? <p>Daily and Vapi carry your audio. Speech services and xAI help your coach respond. Relevant health, spending and account history may be included. Cupcake can save transcripts and notes.</p>
+            : camera ? <p>Share selected frames with OpenRouter and OpenAI. Vapi and xAI receive descriptions. You choose when to start sharing.</p>
+            : <p>{details.provider}</p>}
+          {guard.canKeepDeviceChoice && !remember && <div className="cc-ai-device">
+            <button type="button" disabled={pending} onClick={keep}>{persistentLabel}</button>
+            <p>For this account on this device, even after signing back in. Change it in Settings → AI sharing.</p>
+          </div>}
+          {(voice || camera) && <p>{start ? camera ? 'Sharing starts now and stops with this call.' : 'Starts this conversation using your voice allowance.' :
+            'This choice won’t start your microphone or camera.'} Your device may still ask for access.</p>}
+          <details className="cc-ai-explain">
+            <summary>Who receives what?</summary>
+            <p>{details.provider}</p>
+            {details.provider.includes('OpenRouter') && <p>OpenRouter can route the request to a provider hosting the model.</p>}
+            <p>{details.details}</p>
+            {voice && <p>This choice controls permission only. Talk can use relevant history from your account. Camera is separate.</p>}
+            {readReceipt && <p>Allowing access reads this selected receipt now. You can also keep it saved for later.</p>}
+            {!voice && !camera && !readReceipt && <p>Repeat your action when ready. You can still log manually.</p>}
+          </details>
+          {!extending && offerRemember && <label className="cc-ai-remember">
+            <input type="checkbox" checked={remember} onChange={e=>{setRemember(e.target.checked);setError('');}}/>
+            {voice ? <span><strong>Remember Talk for 4 hours</strong><br/>Temporary access across tabs and reloads.</span>
+              : <span><strong>Remember on this device</strong><br/>Only until sign-out.</span>}
+          </label>}
+          {!extending && <p>{remember ? voice ? 'Temporary sharing lasts up to 4 hours.' : 'This temporary choice lasts until sign-out.'
+            : <>Tab access ends on reload or after {guard.hours} hours.</>}</p>}
         </div>
         <PilotPrivacy/>
       </div>
       <div className="cc-ai-actions">
-        <button type="button" onClick={()=>guard.dismiss()}>Keep off</button>
-        <button type="button" disabled={pending} onClick={()=>void allow()}>{pending?'Checking…':readReceipt?'Allow and read':remember?voice?'Allow for 4 hours':'Allow and remember':'Allow for this tab'}</button>
+        <button type="button" onClick={()=>guard.dismiss()}>{extending?'Cancel':'Keep off'}</button>
+        {!extending && <button type="button" disabled={pending} onClick={()=>void allow()}>{pending?'Checking…':readReceipt?'Allow and read':remember?voice?'Allow for 4 hours':'Allow and remember':'Allow for this tab'}</button>}
       </div>
     </dialog>, document.body);
 }
@@ -102,7 +124,7 @@ function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
   const failed=guard.withdrawalFailed(scope);
   const enabled=guard.allowed(scope), pending=guard.pending(scope);
   const until=scope==='voice' && guard.rememberedUntil();
-  const status=guard.rememberedAnalysis(scope) ? 'On in this browser until sign-out' : until ? 'On in this browser until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
+  const status=guard.keptOnDevice(scope) ? 'Always allowed on this device' : guard.rememberedAnalysis(scope) ? 'On in this browser until sign-out' : until ? 'On in this browser until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
     : enabled?'On in this tab':'Off';
   const stop = async () => {
     try { await guard.decide(scope,false,submit); }
@@ -115,6 +137,8 @@ function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
       onClick={()=>enabled||failed ? void stop() : guard.review(scope)}>
       {pending?'Checking…':failed?'Retry':enabled?'Turn off':'Review'}
     </button>
+    {guard.canKeepDeviceChoice && enabled && !guard.keptOnDevice(scope) && <button className="cc-secondary cc-keep" type="button"
+      disabled={pending} aria-label={'Remember '+AI_FEATURES[scope].label+' until turned off'} onClick={()=>guard.review(scope)}>Remember until turned off</button>}
     {failed && <p role="alert">Off in this tab. Cupcake couldn’t confirm withdrawal. Please retry before reloading.</p>}
   </div>;
 }
@@ -122,7 +146,9 @@ function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
 export function AccountAiControls({guard}:{guard:Guard}) {
   useSyncExternalStore(guard.subscribe,guard.snapshot);
   return <section aria-label="AI sharing choices">
-    <p>Choose each feature separately. {guard.canRememberTalk ? 'Remembered analysis choices last in this browser until sign-out. Talk can be remembered for 4 hours. Other permissions end on reload or after 4 hours.' : 'Permissions end on reload, sign-out or after 8 hours.'} Turning off Talk also stops camera sharing. Phone check-ins have separate controls.</p>
+    <p>Choose each feature separately. {guard.canKeepDeviceChoice ? 'Always allow remembers this choice for the same account in this browser until you turn it off, clear storage or the sharing notice changes.' : 'Permissions end on reload, sign-out or after 8 hours.'} Turning off Talk also stops camera sharing.</p>
+    <p>Remembered permissions are separate from saved conversations. Signing in never starts recording.</p>
+    {isNativeIPhone() && <p>To reuse iOS permissions, open Health → Camera and microphone → Reuse approved access in Cupcake.</p>}
     <p>Turning sharing off stops new requests here. Requests already sent may finish. Use deletion help for existing copies.</p>
     {scopes.filter(scope=>scope!=='camera'||!isNativeIPhone()).map(scope=><Choice key={scope} guard={guard} scope={scope}/>)}
   </section>;

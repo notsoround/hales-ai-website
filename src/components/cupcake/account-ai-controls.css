@@ -26,3 +26,12 @@
 .cc-ai-choice { display: grid; align-items: center; grid-template-columns: 1fr auto; gap: .65rem; padding: .85rem 0; border-bottom: 1px solid var(--cc-border); }
 .cc-ai-choice span { display: block; font-size: .9rem; margin-top: .15rem; }
 .cc-ai-choice p { grid-column: 1/-1; }
+
+.cc-ai-device { margin: .65rem 0 .85rem; }
+.cc-ai-device button { width:100%; padding:11px; border:0; border-radius:14px; background:#86eadb; color:#102625; font-weight:700; }
+.cc-ai-device p { margin:.5rem 0; color:#bdd6d3; font-size:.9rem; }
+.cc-ai-explain { border-top:1px solid #334c4c; margin-bottom:.6rem; }
+.cc-ai-explain summary { padding:12px 0; color:#90eadb; cursor:pointer; min-height:44px; }
+.cc-ai-sheet:has(.cc-ai-device) .cc-ai-actions button:last-child { background:#203335; color:#f3fbfa; }
+.cc-ai-choice .cc-keep { grid-column:1 / -1; justify-self:start; min-height:44px; }
+.cc-ai-actions button:only-child { grid-column:1 / -1; }

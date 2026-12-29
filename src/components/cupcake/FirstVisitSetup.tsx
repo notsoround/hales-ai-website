@@ -3,6 +3,8 @@ import { ArrowRight, Headphones, BookOpen, Check, ChevronDown, Footprints, Heart
 import { AccountRequestError, assertGeneration } from './accountSession';
 import { saveVerifiedIntake, type Intake } from './useAccountIntake';
 import { createFirstNote, saveFirstNote } from './firstNote';
+import { AccountAiControls } from './AccountAiControls';
+import { aiSharing } from './accountMode';
 import { AndroidStepSetup } from './AndroidStepSetup';
 import { FirstVisitIPhone } from './AccountInstallInstructions';
 import { MeetCupcake } from './MeetCupcake';
@@ -238,6 +240,10 @@ export function FirstVisitSetup({ generation, name, preset, onDone }: {
         <MeetCupcake generation={generation} profile={profile} onSaved={updateCoach}/>}
       {confirmed && <div className="fv-extras cc-phone">
         <FirstVisitIPhone/>
+        {aiSharing && <details className="cc-iphone-first">
+          <summary><Headphones size={18} aria-hidden/><span>Talk &amp; AI permissions<small>Set up once on this device</small></span><ChevronDown size={20} aria-hidden/></summary>
+          <div><AccountAiControls guard={aiSharing}/></div>
+        </details>}
         {detectPlatform()==='android' && <details className="cc-iphone-first">
           <summary><HeartPulse size={18} aria-hidden/><span>Health Connect<small>Android steps · Google Play</small></span><ChevronDown size={20} aria-hidden/></summary>
           <AndroidStepSetup/>
