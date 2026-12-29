@@ -45,11 +45,27 @@ try{for(const engine of ['chromium','webkit']){const browser=await pw[engine].la
     const item=await open(browser,link({...payload,types:'steps,weight'})), page=item.page;
     const weight=page.getByLabel('Weight readings',{exact:true});
     assert.equal(await weight.isChecked(),false);
+    assert.equal(await page.getByLabel('Step records',{exact:true}).isChecked(),false);
+    assert.equal(await page.getByText(/separately turn on automatic steps/).count(),payload === play ? 1 : 0);
     await weight.check();await allow(page).click();
     const target=new URL(await page.getByRole('link',{name:'Return to Android app'}).getAttribute('href'));
     assert.equal(target.protocol+target.pathname,payload.redirect_uri);
     const approved=await page.evaluate(()=>window.nativeFixture.requests.filter(r=>r.route==='native/health/authorize').map(r=>r.body.types));
     assert.deepEqual(approved,[['weight']]);
+    await item.context.close();checks++;
+  }
+  for (const includeSteps of [false,true]) {
+    const item=await open(browser,link({...play,types:includeSteps?'steps':'sleep'})), page=item.page;
+    await page.setViewportSize({width:320,height:650});
+    const option=page.getByLabel(includeSteps?'Step records':'Sleep sessions',{exact:true});
+    assert.equal(await option.isChecked(),false);
+    assert.equal(await page.getByText(/up to 30 days.*closed.*separately turn on automatic steps.*Other records stay manual/).count(),includeSteps?1:0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await option.check();
+    assert.equal(await count(page,'authorize'),0);
+    await allow(page).click();
+    await page.getByRole('link',{name:'Return to Android app'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.nativeFixture.requests.filter(r=>r.route==='native/health/authorize').map(r=>r.body.types)),[[includeSteps?'steps':'sleep']]);
     await item.context.close();checks++;
   }
   for(const bad of [{...play,redirect_uri:request.redirect_uri},{...request,redirect_uri:play.redirect_uri}]){

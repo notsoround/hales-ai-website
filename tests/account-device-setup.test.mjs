@@ -298,8 +298,16 @@ async function checkStepSetup() {
   assert.equal(await panel.getByRole('link',{name:'Open Android app settings'}).getAttribute('href'),
     'intent://device/settings#Intent;scheme=cupcake-app;package=ai.hales.cupcake;end');
   assert.equal(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route.startsWith('native/')).length),0);
+  assert.match(await panel.innerText(),/turn on automatic steps on supported phones/);
   await panel.getByText('Link and send steps').click();
   await panel.getByText('Send last 24 hours',{exact:true}).waitFor();
+  const choices=panel.locator('ol > li > ul > li');
+  assert.equal(await choices.count(),2);
+  assert.match(await choices.first().innerText(),/Turn on automatic steps.*supported phones.*0\.1\.6 \(8\).*background.*24 hours.*15 minutes.*closed.*delay/);
+  assert.match(await choices.last().innerText(),/Send last 24 hours.*once.*0\.1\.5 \(7\).*without background/);
+  assert.match(await panel.innerText(),/Automatic steps on.*setting.*Upload verified.*Last upload confirmed/);
+  assert.match(await panel.innerText(),/Turn off automatic steps.*30 days.*relink/);
+  assert.equal(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route.startsWith('native/')).length),0);
   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await panel.getByText('Link and send steps').click();
   if(process.env.ANDROID_STEP_SHOTS) await page.waitForTimeout(500);
@@ -414,6 +422,7 @@ try {
   assert.equal(await deviceSelect(page).inputValue(), 'android');
   const connectionRows = settings(page).locator('.nx-connect-item > summary');
   assert.match(await connectionRows.first().innerText(), /Health Connect/);
+  assert.match(await connectionRows.first().textContent(), /optional automatic steps/);
   assert.equal(await deviceSelect(page).evaluate(el => el.labels[0].textContent), 'Phone setup instructions');
   const healthConnect = connectionRows.filter({ hasText: 'Health Connect' });
   if (!await healthConnect.evaluate(row => row.parentElement.open)) await healthConnect.click();

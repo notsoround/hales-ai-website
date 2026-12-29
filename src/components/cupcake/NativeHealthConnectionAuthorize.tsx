@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { accountNativeHealth, type AccountIdentity } from './accountSession';
 import { nativeHealthCallback, nativeHealthLabels, nativeHealthRequestCurrent, type PendingNativeHealthConnection, type NativeHealthType } from './nativeHealthConnectionRequest';
-import { nativeClient } from './nativeClients';
+import { nativeClient, PLAY_CLIENT } from './nativeClients';
 import './native-health.css';
 
 type Props = { pending: PendingNativeHealthConnection; identity: AccountIdentity | null; appearance: string; onClose: () => void };
@@ -38,7 +38,8 @@ function HealthConsent({ pending, identity, appearance, onClose }: Props) {
     {pending.error ? <p role="alert">{pending.error}</p> : !identity ? <p>Sign in to choose the account that will receive your health uploads.</p> : <>
       <p>Upload to <strong>{identity.name || identity.email}</strong> ({identity.email}) from the {client?.name || 'mobile preview'}.</p>
       <p className="cc-small">{device} app request: <strong>{pending.request?.installation_id.slice(-8)}</strong> · connection version {pending.request?.epoch}. Compare this with the request in your {device} app.</p>
-      <p>Choose which {client?.source || 'health'} records this app may upload when you request a sync. {device} permission and upload permission are separate. This does not grant coach access.</p>
+      <p>Choose which {client?.source || 'health'} records this app may upload. {device} permission and upload permission are separate. This does not grant coach access.</p>
+      {pending.request?.client_id === PLAY_CLIENT && pending.request.types.includes('steps') && <p className="cc-small">Sharing lasts up to 30 days. To send steps while Cupcake is closed, choose Step records here, then separately turn on automatic steps in the Play app if available. Other records stay manual.</p>}
       {device === 'iPhone' && pending.request?.types.includes('steps') && <p className="cc-small">Automatic iPhone step uploads require a separate opt-in on your phone, where available.</p>}
       <p className="cc-small">
         {pending.request?.types.includes('sleep') && (device === 'iPhone' ? 'HealthKit reports sleep categories. These do not verify measured sleep. ' : 'Sleep retains its source’s estimate or manual label. ')}

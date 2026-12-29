@@ -17,6 +17,13 @@ export async function publicPrivacy(browser, base) {
     const response = await page.goto(base+'/cupcake-privacy.html');
     assert.equal(response.status(), 200);
     await page.getByRole('heading',{name:'Privacy policy',exact:true}).waitFor();
+    await page.getByText('Apple Health, Health Connect and uploads',{exact:true}).click();
+    const policy=await page.locator('main').innerText();
+    assert.match(policy,/Android automatic steps are off by default.*Turn on automatic steps.*background read permission/);
+    assert.match(policy,/last 24 hours of Health Connect steps.*linked account.*closed.*15 minutes.*manual upload/);
+    assert.match(policy,/up to 30 days.*revoke access.*relink.*expires/);
+    assert.match(policy,/Turn off automatic steps.*Disconnect health uploads/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.getByText('AI chat, photos and speech',{exact:true}).click();
     await page.getByText(/Daily carries audio/).waitFor();
     await page.getByRole('link',{name:'Request account and data deletion'}).click();

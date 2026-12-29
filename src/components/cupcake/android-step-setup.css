@@ -18,6 +18,8 @@
 .cc-app .cc-step-setup .cc-step-native { border:1px solid var(--nx-hair,currentColor); color:inherit; }
 .cc-app .cc-step-guide summary { padding:12px 0; font-weight:600; cursor:pointer; }
 .cc-app .cc-step-guide ol { display:grid; gap:10px; padding-left:1.4em; margin:0 0 12px; }
+.cc-app .cc-step-guide ul { display:grid; gap:8px; margin:8px 0 0; padding-left:1em; }
+.cc-app .cc-step-guide p + p { margin-top:10px; }
 .cc-app .cc-step-guide li::marker { font-weight:700; color:var(--nx-a,currentColor); }
 .cc-app .cc-step-setup :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .cc-app .cc-step-start { min-height:44px; display:inline-flex; gap:7px; align-items:center; justify-content:center; }
