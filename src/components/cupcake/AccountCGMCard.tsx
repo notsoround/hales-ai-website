@@ -13,17 +13,18 @@ function CGMCard({ generation }: { generation: number }) {
   const [client] = useState(() => new CGMStatusClient());
   const [data, setData] = useState<CGMStatus | null>(null), [busy, setBusy] = useState(true), [error, setError] = useState(''), [elapsed, setElapsed] = useState(0);
   const alive = useRef(false), pending = useRef<AbortController | null>(null), receivedAt = useRef(0), shown = useRef(false);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     if (pending.current) return;
     const controller = new AbortController(); pending.current = controller;
-    setBusy(true); setError(''); setData(null); setElapsed(0);
+    if (!background) { setBusy(true); setData(null); setElapsed(0); }
+    setError('');
     try {
       const result = await client.read(controller.signal);
       if (alive.current && !controller.signal.aborted) {
         receivedAt.current = performance.now();
         shown.current = result.reason !== 'unsupported_account';
         setCGMSupported(generation, shown.current);
-        setData(result);
+        setData(result); setElapsed(0);
       }
     } catch (cause) {
       if (alive.current && !controller.signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError')) setError('Couldn’t check the saved Libre reading. Your manual readings still count.');
@@ -31,9 +32,17 @@ function CGMCard({ generation }: { generation: number }) {
   }, [client, generation]);
   useEffect(() => {
     alive.current = true; void refresh();
-    const timer = window.setInterval(() => setElapsed(Math.max(0, performance.now() - receivedAt.current)), 60000);
-    return () => { alive.current = false; pending.current?.abort(); pending.current = null; window.clearInterval(timer); };
-  }, [refresh]);
+    const tick = () => {
+      const age = Math.max(0, performance.now() - receivedAt.current);
+      setElapsed(age);
+      if (document.visibilityState === 'visible' && navigator.onLine !== false && shown.current &&
+          age >= 5 * 60_000 && sessionSnapshot().generation === generation) void refresh(true);
+    };
+    const timer = window.setInterval(tick, 60_000);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('online', tick);
+    return () => { alive.current = false; pending.current?.abort(); pending.current = null; window.clearInterval(timer); document.removeEventListener('visibilitychange', tick); window.removeEventListener('online', tick); };
+  }, [refresh, generation]);
   // Unsupported accounts never see another person's source or an irrelevant setup card.
   if (data?.reason === 'unsupported_account' || busy && !shown.current && !error) return null;
   const status = data ? visibleCGMFreshness(data, elapsed) : 'unknown';

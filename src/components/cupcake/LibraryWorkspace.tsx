@@ -7,6 +7,7 @@ import ReceiptWorkspace from './ReceiptWorkspace';
 import PhoneCallArchive from './PhoneCallArchive';
 import ConversationPanel, { AnalysisCard } from './ConversationPanel';
 import VoiceUpdatesCard from './VoiceUpdatesCard';
+import { memberReviewPolicy, readVoicePostCall } from './accountVoicePostCall';
 import { openPhoneResult } from './phoneCallHistory';
 import LibraryFinder from './LibraryFinder';
 import type { SavedTalk } from './voiceHistory';
@@ -342,6 +343,7 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
   // Receipts, purchases and calls carry no project, so they are listed only when no project filter is set.
   const finderOn = ACCOUNT_SESSIONS && !filter;
   const askDetails = <details className="cc-library-ask"><summary>{view === 'Projects' ? 'Compare an idea' : 'Ask across my Library'}</summary>{ACCOUNT_SESSIONS ? <p className="cc-muted cc-small">Library questions and idea comparisons are not available for account sign-in yet. You can search saved sources, open their downloads, or use Assistant → Text for a conversation.</p> : <section className="cc-strategy-box"><span className="cc-eyebrow"><Sparkles size={14} />{view === 'Projects' ? 'TRIAGE THE NEXT IDEA' : 'ASK ACROSS YOUR LIBRARY'}</span><h3>{view === 'Projects' ? 'Before you build it again.' : 'Connect the dots.'}</h3><p className="cc-muted">{view === 'Projects' ? 'Compare an idea with what already exists. Find overlap, blockers, and the smallest useful next step.' : 'Ask about patterns, decisions, promises, or conflicting advice across your selected context.'}</p><form className="cc-ask" onSubmit={e => { e.preventDefault(); void askLibrary(); }}><textarea aria-label={view === 'Projects' ? 'Idea to compare with projects' : 'Question across your library'} value={question} onChange={e => setQuestion(e.target.value)} rows={3} maxLength={4000} disabled={asking} placeholder={view === 'Projects' ? 'I want to build… What do I already have, and should I extend, combine, or start fresh?' : 'What have I committed to, where am I duplicating effort, and what deserves my attention?'} /><button className="cc-primary" aria-label={view === 'Projects' ? 'Triage idea' : 'Ask across library'} disabled={asking || !question.trim()}>{asking ? <Loader2 className="cc-spin" size={18} /> : <Send size={18} />}</button></form>{asking && <p role="status" className="cc-thinking"><Loader2 className="cc-spin" size={17} />Searching your context and weighing the options…</p>}<StrategyRequests active={active} onAnswer={answer=>{setAnswers(current=>[answer,...current.filter(a=>a.id!==answer.id)]);setNotice('Saved answer opened below.');}}/>{answers.map((a, i) => <AnalysisCard analysis={a} key={a.id || i} />)}</section>}</details>;
+  const postCall = ACCOUNT_SESSIONS ? readVoicePostCall(selected?.voice?.postCall) : undefined;
   const selectedTranscript = selected
     ? (selected.transcript || ((selected.status === 'transcribed' || selected.status === 'ready') && (selected.kind === 'recording' || /^(?:rec_)?[a-f0-9]{32}$/.test(selected.id) || selected.sourceApp === 'Cupcake voice' || selected.sourceApp === 'Cupcake phone transcript') ? selected.text : '') || '').trim()
     : '';
@@ -414,7 +416,10 @@ export default function LibraryWorkspace({ active, onOpenRecording, onWork, arch
       <details className="nx-library-updates-dock">
         <summary>Extract &amp; log updates from transcript</summary>
         <div className="nx-library-updates-dock-body">
-          <VoiceUpdatesCard key={selected.id} sourceId={selected.provenance?.sessionId || selected.id} recordedAt={selected.provenance?.occurredAt || selected.createdAt}
+          <VoiceUpdatesCard key={selected.id} {...memberReviewPolicy(postCall?.memberUpdates)}
+            savedExercise={postCall?.exercise?.state === 'saved' ? postCall.exercise : undefined}
+            suppressExercise={postCall?.activityReview?.handledExercise}
+            sourceId={selected.provenance?.sessionId || selected.id} recordedAt={selected.provenance?.occurredAt || selected.createdAt}
             transcriptText={selectedTranscript} onApplied={() => void refresh(true)} />
         </div>
       </details>

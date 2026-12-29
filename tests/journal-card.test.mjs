@@ -38,6 +38,9 @@ try {
           attribution:{participantIdentity:scenario==='coach'?'coach':'owner'}}};
       const review = {version:1,status:'review',revision:'a'.repeat(64),loggedKinds:['loss'],items:[
         {kind:'steps',quantity:112},{kind:'lunges',quantity:7},{kind:'meal',text:'One peach'},{kind:'win'}]};
+      if (scenario==='swim') Object.assign(review, {reviewDay:'2026-04-11',
+        items:[{kind:'other',text:'Swam 10 laps'},{kind:'meal',text:'One peach'}]});
+      if (scenario==='pending') Object.assign(review, {status:'saved',loggedKinds:['meal'],items:[],mealEnergy:{status:'pending'}});
       let waiting = scenario==='checking';
       const get = ()=>JSON.parse(sessionStorage.getItem(scenario)) ||
         (waiting?{...review,status:'checking',items:[],loggedKinds:[]}:
@@ -59,6 +62,7 @@ try {
         if (body.action==='journal_card_save') {
           if (scenario==='retry' && window.writes.length===1) throw Error('No connection');
           const journalCard={...review,status:body.items.length?'saved':'dismissed',items:body.items};
+          if (scenario==='swim') journalCard.mealEnergy={status:'known',calories:body.items[1].calories};
           sessionStorage.setItem(scenario,JSON.stringify(journalCard));
           if(scenario==='lost') throw Error('Reply lost');
           return {journalCard};
@@ -122,6 +126,21 @@ try {
     await visit('checking');
     await card.getByRole('button',{name:'Check again'}).click();
     await card.getByRole('checkbox',{name:'Extra steps'}).waitFor();
+    assert.deepEqual(await writes(),[]);
+    await visit('swim');
+    await card.getByText('Sat, Apr 11, 2026').waitFor();
+    const calories=card.getByRole('textbox',{name:'Meal calories'});
+    const approve=card.getByRole('button',{name:'Save 2 items'});
+    assert.equal(await card.getByRole('textbox',{name:'Other activity description'}).inputValue(),'Swam 10 laps');
+    await calories.fill('20001');
+    assert.ok(await approve.isDisabled());
+    await calories.fill('65');
+    assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=innerWidth+1));
+    await approve.click();
+    await card.getByText('Meal total · 65 kcal').waitFor();
+    assert.deepEqual((await writes())[0].items,[{kind:'other',text:'Swam 10 laps'},{kind:'meal',text:'One peach',calories:65}]);
+    await visit('pending');
+    await card.getByText(/Calories still need an estimate/).waitFor();
     assert.deepEqual(await writes(),[]);
     await visit('expired');
     await card.getByText(/review is closed/).waitFor();

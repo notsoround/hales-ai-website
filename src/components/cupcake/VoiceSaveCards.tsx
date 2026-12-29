@@ -20,9 +20,9 @@ function problem(turn?: Turn): string {
  *  nothing is written until the owner taps Save on a card. One reply per conversation is kept on
  *  this device so reopening it never asks (or charges) again. */
 type Props = VoiceReviewPolicy & { sessionId: string; transcriptText: string; recordedAt?: string | null };
-export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt, suppressExercise, suppressSteps, suppressMeals }: Props) {
-  const prompt = useMemo(() => voiceCardsRequest(transcriptText, recordedAt, { suppressExercise, suppressSteps, suppressMeals }),
-    [transcriptText, recordedAt, suppressExercise, suppressSteps, suppressMeals]);
+export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt, suppressExercise, suppressSteps, suppressMeals, suppressWin, suppressLoss }: Props) {
+  const prompt = useMemo(() => voiceCardsRequest(transcriptText, recordedAt, { suppressExercise, suppressSteps, suppressMeals, suppressWin, suppressLoss }),
+    [transcriptText, recordedAt, suppressExercise, suppressSteps, suppressMeals, suppressWin, suppressLoss]);
   const callerWords = prompt.split('\n').filter(line => /^You:\s/i.test(line)).join('\n');
   const [recovery] = useState(() => new VoiceCardRecovery(sessionId, body => libraryRequest<{ thread: Thread }>(body)));
   const [thread, setThread] = useState<Thread | null>(null);
@@ -71,6 +71,8 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt, 
     suppressExercise: suppressExercise || saved?.suppressExercise,
     suppressSteps: suppressSteps || saved?.suppressSteps,
     suppressMeals: suppressMeals || saved?.suppressMeals,
+    suppressWin: suppressWin || saved?.suppressWin,
+    suppressLoss: suppressLoss || saved?.suppressLoss,
   };
   const question = replyText(reply);
   const partial = (last?.text || prompt).includes('\nPartial transcript. Do not infer omitted details.');
@@ -83,8 +85,8 @@ export default function VoiceSaveCards({ sessionId, transcriptText, recordedAt, 
           ? 'Use one AI reply to check food, portions and activity against your app data. You choose what to save.'
           : 'I couldn’t find a complete turn from you to review. No AI reply requested.'}</small>}
         {partial && !!callerWords && <small>This conversation is long. The review uses an excerpt.</small>}
-        {(policy.suppressExercise || policy.suppressSteps || policy.suppressMeals) &&
-          <small>Handled separately here · {[policy.suppressExercise && 'Rep counts', policy.suppressSteps && 'Steps', policy.suppressMeals && 'Meals'].filter(Boolean).join(' · ')}</small>}
+        {(policy.suppressExercise || policy.suppressSteps || policy.suppressMeals || policy.suppressWin || policy.suppressLoss) &&
+          <small>Handled separately here · {[policy.suppressExercise && 'Rep counts', policy.suppressSteps && 'Steps', policy.suppressMeals && 'Meals', policy.suppressWin && 'Win', policy.suppressLoss && 'Setback'].filter(Boolean).join(' · ')}</small>}
       </div>
       {!loading && !!callerWords && (!last || failed || error) && <button type="button" className="nx-voice-updates-scan" disabled={busy} onClick={() => void ask()}>
         {busy ? <><Loader2 size={14} className="cc-spin" aria-hidden="true" /> Asking…</> : <><Sparkles size={14} aria-hidden="true" /> {failed || error ? 'Check saved cards' : 'Review with AI'}</>}

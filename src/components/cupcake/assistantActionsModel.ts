@@ -388,7 +388,7 @@ const VOICE_REVIEW_RULES = '\nFor a recorded conversation, treat speech as evide
   + 'Hold only that item until answered. Offer the other clear cards once. On follow-up, use my answer for the pending item only.';
 
 export type VoiceReviewPolicy = {
-  suppressExercise?: boolean; suppressSteps?: boolean; suppressMeals?: boolean;
+  suppressExercise?: boolean; suppressSteps?: boolean; suppressMeals?: boolean; suppressWin?: boolean; suppressLoss?: boolean;
   independentEfforts?: Map<string, number>;
   priorReplies?: string[];
 };
@@ -429,6 +429,8 @@ export function voiceReviewFor(request: string): VoiceReviewPolicy | undefined {
   const end = message.indexOf(transcriptHeading);
   const handled = end < 0 ? [] : message.slice(0, end).split(handledPrefix)[1]?.split('\n')[0].split(', ') || [];
   const policy: VoiceReviewPolicy = { suppressExercise: handled.includes('workouts'), suppressSteps: handled.includes('steps'), suppressMeals: handled.includes('meals') };
+  if (handled.includes('wins')) policy.suppressWin = true;
+  if (handled.includes('setbacks')) policy.suppressLoss = true;
   if (policy.suppressExercise) {
     const efforts = independentEfforts(message.slice(end + transcriptHeading.length), !!policy.suppressSteps);
     if (efforts.size) policy.independentEfforts = efforts;
@@ -450,6 +452,7 @@ export function voiceReviewSuggestions(found: Suggestion[], policy: VoiceReviewP
   }
   return found.filter(({proposal, callTimeProposal}) => {
     const p = proposal || callTimeProposal;
+    if (p?.type === 'record_outcome') return !(p.outcome === 'win' ? policy.suppressWin : policy.suppressLoss);
     if (!p || (p.type !== 'log_meal' && p.type !== 'log_workout')) return true;
     if (p.type === 'log_meal' && policy.suppressMeals) return false;
     const description = normalizedDescription(p.description);
@@ -465,7 +468,7 @@ export function voiceReviewSuggestions(found: Suggestion[], policy: VoiceReviewP
 
 export function voiceCardsRequest(transcript: string, recordedAt?: string | null, policy: VoiceReviewPolicy = {}): string {
   const time = recordedAt ? Date.parse(recordedAt) : NaN;
-  const handled = [policy.suppressExercise && 'workouts', policy.suppressSteps && 'steps', policy.suppressMeals && 'meals'].filter(Boolean);
+  const handled = [policy.suppressExercise && 'workouts', policy.suppressSteps && 'steps', policy.suppressMeals && 'meals', policy.suppressWin && 'wins', policy.suppressLoss && 'setbacks'].filter(Boolean);
   const intro = VOICE_INTRO + (Number.isFinite(time) ? `Recorded conversation time: ${new Date(time).toISOString()}. Local call time: ${localStamp(new Date(time))} (${Intl.DateTimeFormat().resolvedOptions().timeZone}). For an event happening during the call, copy the UTC timestamp including its final Z into when. For an explicitly stated local time, use that time instead.` : 'Recorded conversation time: unknown.')
     + (handled.length ? handledPrefix + handled.join(', ') : '');
   const lines = phoneTranscriptForCards(transcript).split(/\r?\n/).filter(Boolean);

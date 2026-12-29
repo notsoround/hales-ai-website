@@ -267,8 +267,8 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
 }
 
 /** 1-tap talk-to-update card: extracts meals, weight, exercise, and wins/setbacks from a transcript for confirmation before logging. */
-export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt, savedExercise, suppressExercise = false, onReviewWithAI, onApplied }: {
-  transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; suppressExercise?: boolean; onReviewWithAI?: () => void; onApplied?: () => void;
+export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt, savedExercise, suppressExercise = false, suppressMeals, suppressWin, suppressLoss, settledActivities, onReviewWithAI, onApplied }: {
+  transcriptText: string; sourceId: string; recordedAt: string|null; savedExercise?: SavedExercise; suppressExercise?: boolean; suppressMeals?: boolean; suppressWin?: boolean; suppressLoss?: boolean; settledActivities?: string[]; onReviewWithAI?: () => void; onApplied?: () => void;
 }) {
   const trimmed = voiceUserSpeech(transcriptText);
   const [origin] = useState(sessionSnapshot);
@@ -335,8 +335,12 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
   };
 
   // A verified receipt can arrive after the suggestions are displayed.
-  const alreadySaved = (item: ExtractedUpdateItem) => item.kind==='exercise' &&
-    ((suppressExercise && item.items.length > 0) || matchesSavedExercise(item,savedExercise));
+  const alreadySaved = (item: ExtractedUpdateItem) =>
+    (item.kind === 'meal' && suppressMeals) ||
+    (item.kind === 'outcome' && (item.outcome === 'win' ? suppressWin : suppressLoss)) ||
+    (item.kind === 'exercise' && ((suppressExercise && item.items.length > 0) ||
+      // A superseded rep count can differ from the corrected, saved count.
+      item.items.some(set => settledActivities?.includes(set.activity)) || matchesSavedExercise(item,savedExercise)));
   const visible = items?.filter(item => !alreadySaved(item));
   const pendingChecked = visible?.filter(item => item.checked && !item.applied) ?? [];
 
@@ -406,7 +410,9 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
 
     {onReviewWithAI && !items && !extracting && <button type="button" className="cc-text-button"
       onClick={onReviewWithAI}>More options for food and other activities</button>}
-    {items?.some(alreadySaved) && <p role="status">{suppressExercise
+    {items?.some(alreadySaved) && <p role="status">{suppressMeals || suppressWin || suppressLoss || settledActivities?.length
+      ? 'Updates already saved from this call are excluded.'
+      : suppressExercise
       ? 'Workouts are reviewed separately for this call.'
       : 'The workout already logged from this call is excluded.'}</p>}
     {visible && visible.length > 0 && <ul className="nx-voice-updates-list">

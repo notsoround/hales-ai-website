@@ -118,7 +118,57 @@ export function callActivityMessage(post?:VoicePostCall) {
   return [callStepMessage(post?.steps),callExerciseMessage(post?.exercise)].filter(Boolean).join(' ');
 }
 
+type MemberTracker = 'meal' | 'win' | 'loss';
+type MemberUpdates = {
+  settledActivities: string[];
+  saved: MemberTracker[];
+  duplicates: MemberTracker[];
+  review: string[];
+};
+
+function readMemberUpdates(value: unknown): MemberUpdates | undefined {
+  if (!record(value) || !Array.isArray(value.saved) || !Array.isArray(value.duplicates)
+    || !Array.isArray(value.review) || !['saved','duplicate','review'].includes(String(value.state))) return;
+  // Step and rep receipts already have validated shapes and labels above.
+  // A suggestion, draft, transcript line or generated summary is not proof.
+  const kinds = (rows: unknown[]): MemberTracker[] => rows.flatMap(row => {
+    if (!record(row) || typeof row.id !== 'string') return [];
+    if (row.kind === 'meal' && /^meal_[a-f0-9]{32}$/.test(row.id)) return ['meal' as const];
+    if ((row.kind === 'win' || row.kind === 'loss') && uuid(row.id)) return [row.kind as MemberTracker];
+    return [];
+  });
+  const saved = kinds(value.saved), duplicates = kinds(value.duplicates);
+  const settledActivities = [...value.saved,...value.duplicates].flatMap(row => {
+    const set = record(row) && row.kind === 'exercise' ? readSet(row) : undefined;
+    return set ? [set.activity] : [];
+  });
+  const review = value.review.flatMap(row => {
+    if (!record(row) || typeof row.reason !== 'string') return [];
+    if (typeof row.text === 'string' && row.text.trim()) return [row.text.trim().slice(0,300)];
+    if (row.reason === 'unverified_session_or_turns' || row.reason === 'unverified_turn')
+      return ['The app could not verify the session or speech timing. Check your logs before saving.'];
+    if (['exercise','steps','meal','win','loss'].includes(String(row.kind)))
+      return [String(row.kind) + ' · check your log before adding it again.'];
+    return ['Check this conversation before adding anything.'];
+  });
+  return settledActivities.length || saved.length || duplicates.length || review.length
+    ? {settledActivities,saved,duplicates,review:[...new Set(review)]} : undefined;
+}
+
+export function memberReviewPolicy(member?: MemberUpdates) {
+  const handled = [...(member?.saved ?? []), ...(member?.duplicates ?? [])];
+  return { settledActivities: member?.settledActivities, suppressMeals: handled.includes('meal'), suppressWin: handled.includes('win'), suppressLoss: handled.includes('loss') };
+}
+
+export function memberUpdateMessage(member?: MemberUpdates): string {
+  if (!member) return '';
+  const names = (items: MemberTracker[]) => items.map(k => k === 'meal' ? 'meal' : k === 'win' ? 'win' : 'setback').join(', ');
+  return [member.saved.length ? 'Saved ' + names(member.saved) + '.' : '',
+    member.duplicates.length ? 'Already logged ' + names(member.duplicates) + '.' : ''].filter(Boolean).join(' ');
+}
+
 export type VoicePostCall = {
+  memberUpdates?: MemberUpdates;
   activityReview?: ActivityReview;
   steps?: CallSteps;
   exercise?: CallExercise;
@@ -168,6 +218,8 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
     : '';
   const review = readReviewActivity(value.review);
   const activityReview = readActivityReview(value);
+  const memberUpdates = readMemberUpdates(value.memberUpdates);
+  const handled = memberReviewPolicy(memberUpdates);
   const updates = record(value.suggestedUpdates) ? value.suggestedUpdates : {};
   const suggestions: string[] = [];
   if (typeof updates.weightLb === 'number' && Number.isFinite(updates.weightLb) && updates.weightLb > 0) {
@@ -178,6 +230,9 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
     if (!Array.isArray(rows)) continue;
     for (const row of rows.slice(0, 6)) {
       const text = record(row) && typeof row[field] === 'string' ? row[field].trim().slice(0, 180) : '';
+      if (label === 'Meal' && handled.suppressMeals) continue;
+      if (label === 'Check-in' && record(row) &&
+        ((row.outcome === 'win' && handled.suppressWin) || (row.outcome === 'loss' && handled.suppressLoss))) continue;
       if (label === 'Exercise' && activityReview?.handledExercise &&
         /\b(?:push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|lunges?|burpees?|jumping jacks?)\b/i.test(text)) continue;
       if (text) suggestions.push(`${label}: ${text}`);
@@ -195,6 +250,6 @@ export function readVoicePostCall(value: unknown): VoicePostCall | undefined {
   }
   const steps = readCallSteps(value.steps);
   const exercise = readCallExercise(value.exercise);
-  if (!activityReview && !exercise && !steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
-  return { version: 1, ...(activityReview ? {activityReview} : {}), ...(exercise ? {exercise} : {}), ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
+  if (!memberUpdates && !activityReview && !exercise && !steps && !summary && !review && !suggestedUpdatePreviews.length && !followUpNotes.length) return;
+  return { version: 1, ...(memberUpdates ? {memberUpdates} : {}), ...(activityReview ? {activityReview} : {}), ...(exercise ? {exercise} : {}), ...(steps ? {steps} : {}), ...(summary ? { note: { summary } } : {}), ...(review ? { review } : {}), followUpNotes, suggestedUpdatePreviews };
 }

@@ -78,6 +78,21 @@ function drainQueueForTransition() {
 // Restoring hides the identity. Pin the previous owner through overlapping
 // restores and transient outages. An explicit lock or sign-in clears the pin.
 let restoringAccount: string | undefined;
+// iOS compares the dashboard with its independent Apple Health connection.
+// This one-way hint never authenticates, switches or grants access to an account.
+function reportDashboard(identity: AccountIdentity | null, checking: boolean) {
+  try {
+    if (!ACCOUNT_SESSIONS || window.top !== window || window.location.origin !== 'https://hales.ai'
+        || !/^\/cupcake\/account\/?$/.test(window.location.pathname)) return;
+    const host = window as Window & {
+      webkit?: { messageHandlers?: { cupcakeAccount?: { postMessage: (message: object) => void } } }
+    };
+    host.webkit?.messageHandlers?.cupcakeAccount?.postMessage({
+      status: checking ? 'checking' : identity ? 'signedIn' : 'signedOut',
+      accountId: checking ? '' : identity?.account_id ?? '',
+    });
+  } catch { /* Native account comparison is optional. Keep the session transition intact. */ }
+}
 function transition(identity: AccountIdentity | null, message = '', checking = false, transient = false, restoreOwner?: string) {
   for (const request of requests) request.abort();
   requests.clear();
@@ -90,6 +105,7 @@ function transition(identity: AccountIdentity | null, message = '', checking = f
   verifying = null;
   restoringAccount = restoreOwner;
   state = { identity, message, checking, transient, generation: state.generation + 1 };
+  reportDashboard(identity, checking || transient);
   aiSharing?.reset(identity?.account_id, !!restoreOwner);
   try { window.speechSynthesis?.cancel(); } catch { /* Media components also stop on keyed unmount. */ }
   listeners.forEach(listener => listener());

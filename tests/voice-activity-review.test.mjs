@@ -32,7 +32,17 @@ const post = {version: 1, activityReview, suggestedUpdates: {exercises: [{descri
 const stats = page => page.evaluate(() => window.reviewStats);
 let browser;
 try {
-  const {readVoicePostCall: read} = await server.ssrLoadModule('/src/components/cupcake/accountVoicePostCall.ts');
+  const {readVoicePostCall: read, memberReviewPolicy, memberUpdateMessage} = await server.ssrLoadModule('/src/components/cupcake/accountVoicePostCall.ts');
+  const memberReceipt = {state:'review',saved:[{kind:'meal',id:'meal_'+'a'.repeat(32)},
+      {kind:'exercise',id,activity:'pushups',reps:8},
+      {kind:'win',id:'bfae7a58-4356-542a-a2bd-400b1cbaa81a'}, {kind:'loss',id:'forged'}],
+    duplicates:[],review:[{kind:'steps',reason:'needs_confirmation',text:'I walked 123 steps'}]};
+  const handled = read({version:1, memberUpdates:memberReceipt,
+    suggestedUpdates:{meals:[{description:'oats'}],outcomes:[{outcome:'win',title:'Work'},{outcome:'loss',title:'Rain'}]}});
+  assert.equal(memberUpdateMessage(handled.memberUpdates),'Saved meal, win.');
+  assert.deepEqual(memberReviewPolicy(handled.memberUpdates),{suppressMeals:true,suppressWin:true,suppressLoss:false,settledActivities:['pushups']});
+  assert.deepEqual(handled.memberUpdates.review,['I walked 123 steps']);
+  assert.deepEqual(handled.suggestedUpdatePreviews,['Check-in: Rain']);
   assert.deepEqual(read(post).activityReview, activityReview);
   assert.deepEqual(read(post).suggestedUpdatePreviews, ['Exercise: Independent run']);
   assert.deepEqual(read({...post, activityReview: {day, handledExercise: true}}).activityReview, {day, handledExercise: true});
@@ -44,7 +54,7 @@ try {
   await server.listen();
   const base = server.resolvedUrls.local[0];
   browser = await engines[process.env.PLAYWRIGHT_BROWSER === 'webkit' ? 'webkit' : 'chromium'].launch();
-  for (const mode of ['add', 'total', 'changed', 'replay', 'missing', 'badReceipt']) {
+  for (const mode of ['add', 'total', 'changed', 'replay', 'missing', 'badReceipt', 'member']) {
     const page = await browser.newPage({viewport: {width: 320, height: 850}, serviceWorkers: 'block'});
     page.setDefaultTimeout(7000);
     const errors = [];
@@ -84,9 +94,22 @@ try {
         return result({...reading, steps: total, recordedTotal: total, duplicate: false, added: body.delta,
           revision: 5, source: 'owner-reported', requestId: mode === 'badReceipt' ? 'wrong' : body.requestId});
       };
-    }, {mode, post, id, day});
+    }, {mode, post: mode === 'member' ? {version:1,memberUpdates:memberReceipt,exercise:{state:'saved',activity:'pushups',reps:8,id}} : post, id, day});
     await history.click();
     await page.getByRole('button', {name: 'Open saved conversation', exact: true}).first().click();
+    if (mode === 'member') {
+      const receipt = page.getByRole('region', {name: 'Post-call note'});
+      await receipt.getByText('Saved meal, win.').waitFor();
+      await receipt.getByText('Saved 8 pushups in Fitness.').waitFor();
+      await receipt.getByText('Check remaining items (1)').click();
+      await receipt.getByText('I walked 123 steps').waitFor();
+      assert.deepEqual((await stats(page)).writes, []);
+      assert.equal(await receipt.evaluate(el=>el.scrollWidth <= el.clientWidth + 1),true);
+      assert.deepEqual(errors,[]);
+      console.log('PASS member saved receipt and unresolved speech');
+      await page.close();
+      continue;
+    }
     const card = page.getByRole('region', {name: 'Activity from this call'});
     const add = card.getByRole('button', {name: /Add extra steps/});
     const total = card.getByRole('button', {name: /Set daily total/});

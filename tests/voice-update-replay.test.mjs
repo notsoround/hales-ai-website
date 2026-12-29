@@ -62,8 +62,8 @@ try {
         if(window.conflict)return {duplicate:true,matchesRequest:false};
         return {created:true};
       };
-      window.mount=(key,sourceId='first')=>window.renderCard.mount(m.default,{key,sourceId,recordedAt:when,
-        transcriptText:'You: I ate a peach. I weigh 156 lb. My win is finishing my paper.\nAssistant: I ate oatmeal.'});
+      window.mount=(key,sourceId='first',policy={})=>window.renderCard.mount(m.default,{key,sourceId,recordedAt:when,
+        transcriptText:'You: I ate a peach. I weigh 156 lb. My win is finishing my paper.\nAssistant: I ate oatmeal.',...policy});
       window.mount(1);
     },when);
     const scan=()=>page.getByRole('button',{name:'Find updates to review'}).click();
@@ -98,8 +98,17 @@ try {
     await page.evaluate(()=>{window.conflict=false;window.session={identity:{account_id:'another-member'},generation:2};window.mount(7);});
     await scan();await apply(3);
     assert.ok((await writes()).slice(-3).every(x=>!prior.has(key(x))));
+    // The verified worker already saved the meal, win and corrected set.
+    // A fresh scan must offer only the remaining weight entry.
+    await page.evaluate(()=>{
+      window.drafts.exercises=[{description:'I did 12 pushups.'}];
+      window.mount(8,'member',{suppressMeals:true,suppressWin:true,settledActivities:['pushups'],
+        transcriptText:'You: I did 12 pushups. I ate a peach. I weigh 156 lb. My win is finishing my paper.'});
+    });
+    await scan();await apply(1);
+    assert.deepEqual((await writes()).slice(-1).map(x=>x.action),['weight_add']);
     const before=(await writes()).length;
-    await page.evaluate(()=>{window.local=false;window.changeAccount=true;window.mount(5,'switch');});
+    await page.evaluate(()=>{delete window.drafts.exercises;window.local=false;window.changeAccount=true;window.mount(5,'switch');});
     await scan();await apply(3);await page.waitForTimeout(80);
     assert.equal((await writes()).length,before+1);
     console.log('PASS',engine.name(),'rescan, retry, re-open, other call, local fallback and account switch');

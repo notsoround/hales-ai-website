@@ -17,7 +17,7 @@ export type Candidate = {
   amountDifference?: number | null; dateDifferenceDays?: number; merchantMatch?: string;
   reasons?: string[]; requiresAcknowledgment?: boolean;
 };
-export type Coverage = { startDate?: string; endDate?: string; checkedAt?: string; complete: boolean; fetchedTransactions?: number | null; reportedTransactions?: number | null; pages?: number | null; warnings?: string[] };
+export type Coverage = { startDate?: string; endDate?: string; checkedAt?: string | null; evaluatedAt?: string; newestPurchaseDate?: string | null; complete: boolean; fetchedTransactions?: number | null; reportedTransactions?: number | null; pages?: number | null; warnings?: string[] };
 export type MatchSummary = { exactCount?: number; exactPostedCount?: number; pendingCount?: number; candidateCount?: number };
 export type MatchResponse = { receipt: Receipt; candidates: Candidate[]; suggestedPurchases?: Purchase[]; coverage?: Coverage; matchSummary?: MatchSummary };
 /** A saved purchase the automatic search did not suggest but that shares the receipt's merchant name or amount. */

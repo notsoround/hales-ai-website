@@ -10,12 +10,16 @@ import { notifyDataChanged } from './dataChanges';
 import './journal-review.css';
 
 type Props = {call:Conversation; onChange:(doc:Conversation)=>void};
-type Row = {kind:Kind; value:string; included:boolean};
+type Row = {kind:Kind; value:string; included:boolean; calories?:string};
 const count = (n:number) => n.toLocaleString('en-US');
-const rowItem = ({kind,value}:Row): Item|null => {
+const invalidEnergy = (calories?:string) => !!calories && (!/^\d{1,5}$/.test(calories) || Number(calories)>20000);
+const displayDay = (day:string) => new Date(day+'T12:00:00Z').toLocaleDateString('en-US',
+  {weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const rowItem = ({kind,value,calories}:Row): Item|null => {
   if (!isCount(kind)) {
     const text = value.trim().replace(/\s+/g,' ');
-    return text && Array.from(text).length <= limit(kind) ? {kind,text} : null;
+    if (!text || Array.from(text).length > limit(kind) || invalidEnergy(calories)) return null;
+    return kind==='meal' && calories ? {kind,text,calories:Number(calories)} : {kind,text};
   }
   return /^[1-9]\d{0,5}$/.test(value) && Number(value)<=limit(kind) ? {kind,quantity:Number(value)} : null;
 };
@@ -23,7 +27,7 @@ function refreshViews(card:Card) {
   invalidateAccountReads(['list','fetch']);
   const kinds = card.items.map(item=>item.kind);
   const logged = card.loggedKinds || [];
-  if (kinds.some(isCount) || logged.includes('workout')) notifyDataChanged('exercise');
+  if (kinds.some(isCount) || kinds.includes('other') || logged.includes('workout')) notifyDataChanged('exercise');
   if (kinds.includes('meal') || logged.includes('meal')) notifyDataChanged('food');
   if ([...kinds,...logged].some(k=>k==='win' || k==='loss')) notifyDataChanged('outcome');
   notifyDataChanged('call-review');
@@ -50,6 +54,8 @@ function Summary({card,call}:{card:Card;call:Conversation}) {
   return <>
     {!!automatic.length && <p className="cc-journal-saved"><CheckCircle2 aria-hidden="true" size={16}/>
       <span>Already logged · {automatic.join(' · ')}</span></p>}
+    {card.mealEnergy?.status==='pending' && <p>Meal saved. Calories still need an estimate. Open the meal in Food to update it.</p>}
+    {card.mealEnergy?.status==='known' && <p>Meal total · {count(card.mealEnergy.calories)} kcal</p>}
     {card.status==='saved' && card.items.length>0 && <div role="status">
       <strong>Saved from this call</strong>
       <ul>{card.items.map(item=><li key={item.kind}>
@@ -65,7 +71,7 @@ function Summary({card,call}:{card:Card;call:Conversation}) {
 function Review({call,card,onChange}:Props & {card:Card}) {
   const [generation] = useState(()=>sessionSnapshot().generation);
   const [rows,setRows] = useState<Row[]>(()=>card.items.map(i=>({
-    kind:i.kind, value:i.quantity?.toString() ?? i.text ?? '', included:i.kind!=='steps',
+    kind:i.kind, calories:i.calories?.toString(), value:i.quantity?.toString() ?? i.text ?? '', included:i.kind!=='steps',
   })));
   const [error,setError] = useState<''|'retry'|'unverified'>('');
   const [busy,setBusy] = useState(false);
@@ -102,7 +108,7 @@ function Review({call,card,onChange}:Props & {card:Card}) {
   const included=rows.filter(row=>row.included);
   const selected=included.map(rowItem).filter((i):i is Item=>!!i);
   const skipped=rows.length-included.length;
-  function edit(kind:Kind, patch:Partial<Pick<Row,'included'|'value'>>) {
+  function edit(kind:Kind, patch:Partial<Pick<Row,'included'|'value'|'calories'>>) {
     setRows(before=>before.map(row=>row.kind===kind?{...row,...patch}:row));
     setSkip(false);
   }
@@ -116,7 +122,7 @@ function Review({call,card,onChange}:Props & {card:Card}) {
       const saved = parseJournalCard(result.journalCard);
       if (!saved || saved.revision!==card.revision || saved.status!==(items.length?'saved':'dismissed')
           || saved.items.length!==items.length || !items.every(item=>saved.items.some(r=>
-            r.kind===item.kind && r.quantity===item.quantity && r.text===item.text))) throw Error('Unverified receipt');
+            r.kind===item.kind && r.quantity===item.quantity && r.text===item.text && r.calories===item.calories))) throw Error('Unverified receipt');
       refreshViews(saved);
       onChange({...call,journalCard:saved});
       lock.current=false; setBusy(false);
@@ -131,7 +137,8 @@ function Review({call,card,onChange}:Props & {card:Card}) {
     {card.status==='checking' && <p role="status">Checking what reached your log…</p>}
     {card.status==='review' && <>
       <h4><ClipboardCheck aria-hidden="true" size={19}/>Review before saving</h4>
-      <p>Check what I heard. Edit anything I missed and uncheck what you want to skip.</p>
+      {card.reviewDay && <p>Saving to <strong>{displayDay(card.reviewDay)}</strong></p>}
+      <p>Edit anything I missed and uncheck what you want to skip.</p>
       {rows.map(row=>{
         const {kind,included,value}=row;
         const name=journalLabels[kind];
@@ -142,12 +149,20 @@ function Review({call,card,onChange}:Props & {card:Card}) {
           {isCount(kind) ? <input type="text" inputMode="numeric" aria-label={name+' count'} autoComplete="off"
             aria-invalid={invalid} disabled={busy || !included || unavailable} value={value}
             onChange={e=>edit(kind,{value:e.target.value})} placeholder={kind==='steps'?'Steps':'Reps'}/>
-          : <textarea rows={2} aria-label={name+' description'} aria-invalid={invalid}
+          : <textarea rows={2} aria-label={name+' description'} aria-invalid={invalid && !invalidEnergy(row.calories)}
             disabled={busy || !included || unavailable} value={value} maxLength={limit(kind)} autoComplete="off"
             onChange={e=>edit(kind,{value:e.target.value})} placeholder={kind==='meal'?'Food and portion':'What happened?'}/>}
           {kind==='steps' && <StepNote at={call.provenance!.occurredAt!}/>}
-          {kind==='meal' && included && <small>Saved as a description. Calories may be unknown.</small>}
-          {invalid && <small className="cc-journal-invalid">{isCount(kind)
+          {kind==='other' && included && <small>Saves to Exercise without estimating calories.</small>}
+          {kind==='meal' && included && <>
+            <span>Calories (optional)</span>
+            <input type="text" inputMode="numeric" aria-label="Meal calories" autoComplete="off"
+              aria-invalid={invalidEnergy(row.calories)} disabled={busy || unavailable} placeholder="kcal"
+              value={row.calories ?? ''} onChange={e=>edit(kind,{calories:e.target.value})}/>
+            {!row.calories && <small>Leave blank to save the meal with calories pending.</small>}
+          </>}
+          {invalid && <small className="cc-journal-invalid">{invalidEnergy(row.calories)
+            ? 'Enter 0 to 20,000 whole calories or leave blank.' : isCount(kind)
             ? 'Enter a whole number from 1 to '+count(limit(kind))+'.' : 'Add a description or skip this item.'}</small>}
         </div>;
       })}
