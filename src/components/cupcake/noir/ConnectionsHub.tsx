@@ -75,7 +75,7 @@ export function ConnectionsHub({ appleHealth, iphoneInstall, canInstall, onInsta
   const installIphone: Row = { key: 'install-ios', icon: <Smartphone size={18} aria-hidden="true" />, title: 'iPhone Home Screen', note: 'Add from Safari', detail: iphoneInstall };
   const health: Row = { key: 'apple-health', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Apple Health', note: 'iPhone · sleep, heart rate, steps and weight',
     detail: <IPhoneHealthSetup onIPhone={browserPlatform === 'ios'} exporter={appleHealth}/> };
-  const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · Google Play app · manual uploads',
+  const android: Row = { key: 'health-connect', icon: <HeartPulse size={18} aria-hidden="true" />, title: 'Health Connect', note: 'Android · Google Play app · optional automatic steps',
     detail: <><AndroidStepSetup/><HealthUploadCheck source="android_health_connect"/></> };
   const cgm: Row = { key: 'cgm', icon: <Droplet size={18} aria-hidden="true" />, title: 'Libre glucose sensor', note: 'Shown on Today when connected', detail: <p className="nx-connect-note">Your latest saved sensor reading appears on Today. Manual readings always work alongside it.</p> };
   const bank: Row = { key: 'bank', icon: <Landmark size={18} aria-hidden="true" />, title: 'Bank connection', note: 'Connect transactions for receipt matching', detail: <AccountBankConnection/> };

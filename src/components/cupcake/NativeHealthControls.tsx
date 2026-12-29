@@ -57,7 +57,7 @@ function androidProgress(result: unknown, devices: unknown, receipts: NativeHeal
     : 'Play app linked. Select Step records, allow reading in Android and approve sharing in the browser.' };
   const recent = receipts.find(row => grants.some(grant => grant.connection_id === row.connection_id &&
     grant.installation_id === row.installation_id && grant.epoch === row.epoch));
-  if (!recent) return { message: 'Step sharing approved. No recent upload for this connection. Tap Send last 24 hours in the Play app.' };
+  if (!recent) return { message: 'Step sharing approved. No recent upload for this connection. In the Play app, check automatic steps if available or tap Send last 24 hours.' };
   return { message: stepMessage(recent), receipt: recent };
 }
 
@@ -132,7 +132,7 @@ function ReceiptCheck({ source }: { source: NativeHealthReceipt['source'] }) {
   return <div className="nx-health-check">
     <p className="nx-connect-note">{source === 'ios_healthkit'
       ? 'Steps and weight can update your daily recap. Sleep and heart rate stay in your upload history.'
-      : 'You send each upload from the app. Steps can update your daily recap. Android weight, sleep and heart rate stay in your upload history.'}</p>
+      : 'Steps can update your daily recap. Android weight, sleep and heart rate stay in your upload history and require a manual upload.'}</p>
     <button type="button" className="cc-text-button" disabled={busy} onClick={read}>
       {busy ? 'Checking…' : 'Check last ' + label + ' app upload'}
     </button>
@@ -276,7 +276,8 @@ function HealthControls() {
               {appLabel === 'Android' ? <>
                 <li>Open Account &amp; Health Connect in the Play app. Resolve pending uploads first.</li>
                 <li>For expired sharing, choose Disconnect health uploads and select your readings again.</li>
-                <li>Tap Approve sharing in browser. Return to Cupcake and tap Send last 24 hours.</li>
+                <li>Tap Approve sharing in browser. Include Step records for automatic steps.</li>
+                <li>Return to Cupcake and choose Turn on automatic steps if available, or tap Send last 24 hours.</li>
               </> : <>
               <li>Open the Cupcake {appLabel} preview app on your phone.</li>
               <li>Tap <strong>Reconnect health uploads</strong> to open the approval screen here.</li>
