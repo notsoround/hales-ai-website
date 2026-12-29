@@ -346,7 +346,8 @@ export function FitnessWorkspace({
         {stepsState.status === 'loading' && !latestSteps ? (
           <p className="cc-muted" role="status">Checking synced steps…</p>
         ) : stepsState.status === 'unavailable' ? (
-          <p className="cc-muted">Steps sync isn’t enabled on this account yet. Connect Apple Health or Health Connect in Settings → Connections.</p>
+          <div><p className="cc-muted">Step history is unavailable. Check Apple Health or Health Connect in Settings → Connections.</p>
+            {onOpenSettings && <button type="button" className="cc-secondary" onClick={() => onOpenSettings('connections')}>Check connections</button>}</div>
         ) : stepsState.status === 'error' && !latestSteps ? (
           <InlineErrorLine message="Couldn't load steps right now." onRetry={stepsState.reload} />
         ) : !activeSteps ? (

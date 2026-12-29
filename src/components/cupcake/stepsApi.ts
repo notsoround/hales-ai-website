@@ -312,6 +312,8 @@ export function stepsSourceSummary(day: StepsDay): string {
   if (story?.result === 'tie') return tiedLabel(day);
   if (story?.winner && day.sources?.length === 3) return winner + ' · highest of 3';
   if (story?.winner && day.sources?.length === 2) return winner + ' · higher of 2';
+  if (day.windowBasis === 'native_health_records' && day.sourcesCount && day.sourcesCount > 1)
+    return `${winner} · highest of ${day.sourcesCount} sources`;
   if (day.sourcesCount && day.sourcesCount > 1) return `${winner} · max of ${day.sourcesCount} devices`;
   return winner;
 }

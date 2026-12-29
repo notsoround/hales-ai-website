@@ -20,10 +20,11 @@ export function AndroidInstallInstructions({ onAndroid, standalone, canInstall, 
 }) {
   const brand = accountHomeScreenBrand();
   return <div className="nx-connect-steps">
+    <p>This shortcut opens the web app. For phone steps, use Health Connect with the Google Play app.</p>
     {!standalone && (onAndroid && brand.namedLink && canInstall
-      ? <button type="button" className="nx-connect-cta" onClick={onInstall}>Install {brand.name}</button>
+      ? <button type="button" className="nx-connect-cta" onClick={onInstall}>Install {brand.name} web shortcut</button>
       : <ol>
-        {(!onAndroid || !brand.namedLink) && <li>On your Android phone, open <a className="cc-text-button" href={brand.url}>{brand.name}’s install page</a> in Chrome.</li>}
+        {(!onAndroid || !brand.namedLink) && <li>On your Android phone, open <a className="cc-text-button" href={brand.url}>{brand.name}’s web install page</a> in Chrome.</li>}
         <li>In Chrome’s menu, choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
       </ol>)}
     <p>Press and hold the installed icon for <strong>Scan food or receipt</strong>, <strong>Talk</strong>, or <strong>Message</strong>.</p>

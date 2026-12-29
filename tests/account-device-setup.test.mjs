@@ -1,6 +1,6 @@
 // Run the normal signed-in routes against browser-generated audio and a fictional account.
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -257,7 +257,94 @@ async function checkTalkRemember() {
   console.log('PASS: remembered Talk, one-tap start, small-screen layout, revocation, reload and isolated accounts.');
 }
 
+// Sanitized response from an isolated HTTP replay of the Play 7 member route.
+// Run with ANDROID_STEP_STATES to use fresh responses for every phase instead.
+async function checkStepSetup() {
+  const {context,page,errors} = await open('android');
+  const sent = JSON.parse(readFileSync('tests/android-step-response.json','utf8'));
+  const states = process.env.ANDROID_STEP_STATES && JSON.parse(readFileSync(process.env.ANDROID_STEP_STATES,'utf8'));
+  await page.clock.setFixedTime(new Date('2026-12-28T22:05:00Z'));
+  await page.evaluate(({sent,states})=>{
+    window.phase='signed-in';
+    window.syntheticHealthServer = async (_,route)=>{
+      const snapshot = states?.[window.phase] || sent;
+      const linked = window.phase !== 'signed-in', approved = linked && window.phase !== 'linked';
+      const posted = ['sent','retried','resent','empty'].includes(window.phase);
+      if(route==='native/installations/list')
+        return {status:200,value:{ok:true,installations:linked?snapshot.installations.installations:[]}};
+      if(route!=='native/health/sync') throw Error(route);
+      if (window.phase==='expired') return {status:200,value:{...snapshot.sync,connections:snapshot.sync.connections.map(g=>({...g,status:'expired'}))}};
+      const receipts=posted ? structuredClone(snapshot.sync.receipts) : [];
+      if(window.phase==='empty'){
+        Object.assign(receipts[0],{record_count:0,observed_at:null,upserted:0,types:[{type:'steps',record_count:0,status:'no_data'}]});
+      }
+      return {status:200,value:{...snapshot.sync,connections:approved?snapshot.sync.connections:[],receipts}};
+    };
+    window.syntheticStepsServer=(_,body)=>{
+      const snapshot=states?.[window.phase] || sent;
+      return {entries: ['signed-in','linked','approved'].includes(window.phase) ? [] :
+        snapshot.steps_list.entries.filter(item=>item.date>=body.start && item.date<=body.end)};
+    };
+  },{sent,states});
+  await signIn(page,'a');
+  const begin=page.getByRole('button',{name:'Set up Android steps'});
+  const total=page.getByRole('button',{name:/Steps today 1,230/});
+  await begin.click({timeout:8000});
+  const panel=settings(page).getByRole('group',{name:'Android step setup'});
+  const optIn=panel.getByRole('link',{name:'Join the test on Google Play'});
+  await optIn.waitFor({timeout:3500});
+  assert.equal(await optIn.getAttribute('href'),'https://play.google.com/apps/internaltest/4700293362169694661');
+  assert.equal(await optIn.getAttribute('referrerpolicy'),'no-referrer');
+  assert.equal(await panel.getByRole('link',{name:'Open Android app settings'}).getAttribute('href'),
+    'intent://device/settings#Intent;scheme=cupcake-app;package=ai.hales.cupcake;end');
+  assert.equal(await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route.startsWith('native/')).length),0);
+  await panel.getByText('Link and send steps').click();
+  await panel.getByText('Send last 24 hours',{exact:true}).waitFor();
+  assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await panel.getByText('Link and send steps').click();
+  if(process.env.ANDROID_STEP_SHOTS) await page.waitForTimeout(500);
+  if(process.env.ANDROID_STEP_SHOTS) await page.screenshot({path:process.env.ANDROID_STEP_SHOTS+'/setup.png'});
+  const read=settings(page).getByRole('button',{name:'Check last Android app upload'});
+  for(const [phase,label] of [
+    ['signed-in','No Google Play app linked'],['linked','Play app linked. Select Step records'],
+    ['expired','Step sharing needs approval'],['approved','Step sharing approved'],['sent','Step records received'],['retried','Step records received'],
+    ['resent','Step records received'],['empty','No step readings in this upload'],
+  ]){
+    await page.evaluate(phase=>{ window.phase=phase; },phase);
+    if(!await read.isVisible()){
+      await openSettings(page);
+      const group=settingsGroup(page,'Connections');
+      if(!await group.evaluate(el=>el.parentElement.open)) await group.click();
+    }
+    const before=await page.evaluate(()=>window.accountFixture.requests.filter(r=>r.route==='native/health/sync').length);
+    await read.click({timeout:4000});
+    await page.waitForFunction(before=>window.accountFixture.requests.filter(r=>r.route==='native/health/sync').length>before,before);
+    await settings(page).getByRole('status').filter({hasText:label}).waitFor({timeout:3500});
+    await closeSettings(page);
+    if(phase==='expired') assert.equal(await settings(page).getByText('View Android upload details').count(),0);
+    if(['signed-in','linked','expired','approved'].includes(phase)){
+      await begin.waitFor({timeout:3000});
+      await begin.click();
+    }else{
+      await total.waitFor({timeout:5000});
+      assert.equal(await begin.count(),0);
+      assert.equal(await total.count(),1);
+      if(phase==='sent' && process.env.ANDROID_STEP_SHOTS){
+        await total.scrollIntoViewIfNeeded();
+        await page.screenshot({path:process.env.ANDROID_STEP_SHOTS+'/today.png'});
+      }
+    }
+  }
+  await total.click();
+  await page.locator('.nx-steps-card .nx-steps-big').filter({hasText:'1,230'}).waitFor({timeout:5000});
+  await assertFit(page);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS Android Play link, native intent, grant, send, retry, resend, empty receipt, Today and Fitness both 1,230.');
+}
+
 try {
+  await checkStepSetup();
   if (memberPrivacy) await checkTalkRemember();
   const { context, page, errors } = await open(engine === webkit ? 'ios' : 'android');
   await signIn(page, 'a');
@@ -326,13 +413,16 @@ try {
   await deviceSelect(page).waitFor();
   assert.equal(await deviceSelect(page).inputValue(), 'android');
   const connectionRows = settings(page).locator('.nx-connect-item > summary');
-  assert.match(await connectionRows.first().innerText(), /Android Home screen/);
+  assert.match(await connectionRows.first().innerText(), /Health Connect/);
   assert.equal(await deviceSelect(page).evaluate(el => el.labels[0].textContent), 'Phone setup instructions');
   const healthConnect = connectionRows.filter({ hasText: 'Health Connect' });
   if (!await healthConnect.evaluate(row => row.parentElement.open)) await healthConnect.click();
-  await settings(page).getByText(/Sign in & Health Connect and choose what to share/).waitFor();
+  await settings(page).getByRole('link',{name:'Join the test on Google Play'}).waitFor();
+  assert.equal(await settings(page).getByRole('link',{name:'Open Android app settings'}).count(), engine === webkit ? 0 : 1);
   await healthConnect.click();
-  await settings(page).getByRole('link', { name: /install page/ }).waitFor({ state: 'attached' });
+  const webShortcut=connectionRows.filter({hasText:'Android web shortcut'});
+  if(!await webShortcut.evaluate(row=>row.parentElement.open)) await webShortcut.click();
+  await settings(page).getByRole('link', { name: /web install page/ }).waitFor();
   assert.equal(await page.evaluate(index => window.accountFixture.requests.slice(index).some(row => /^native\/|^health\/devices\/(create|revoke)$/.test(row.route)), beforeSetup), false);
   await settingsGroup(page, 'Appearance').click();
   const simple = settings(page).getByRole('switch', { name: 'Simplified Today', exact: true });
@@ -373,7 +463,7 @@ try {
   await settings(page).getByRole('link', { name: /^Add .+ to iPhone$/ }).waitFor();
   await settings(page).getByRole('button', { name: 'Create Apple Health connection', exact: true }).waitFor();
   await deviceSelect(page).selectOption('auto');
-  assert.match(await connectionRows.first().innerText(), engine === webkit ? /iPhone Home Screen/ : /Android Home screen/);
+  assert.match(await connectionRows.first().innerText(), engine === webkit ? /iPhone Home Screen/ : /Health Connect/);
   await settings(page).getByRole('button', { name: 'Sign out of Cupcake', exact: true }).click();
   await page.getByRole('alertdialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }).click();
   await signIn(page, 'b');

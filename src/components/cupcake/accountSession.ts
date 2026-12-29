@@ -557,6 +557,8 @@ async function executeSend<T>(route: string, body: Record<string, unknown> | und
       disclosure_required:'Read and accept the pilot disclosure before continuing.',
     };
     if (response.status === 429 && result?.error === 'web_search_daily_limit') throw new AccountRequestError('You have used today’s 10 web searches. Try again tomorrow.', 'web_search_daily_limit');
+    if (route === 'native/authorize' && response.status === 409 && result?.error === 'native_installation_conflict')
+      throw new AccountRequestError('This installation is linked to another account.', result.error);
     if (!response.ok && typeof result?.error === 'string' && invitationErrors[result.error]) throw new AccountRequestError(invitationErrors[result.error],result.error);
     if (!response.ok || !result || result.ok === false) throw Error(response.status === 503 ? ACCOUNT_UNAVAILABLE
       : response.status === 429 ? 'Too many attempts. Please try again later.'
