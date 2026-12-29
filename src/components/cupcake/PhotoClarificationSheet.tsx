@@ -1,3 +1,4 @@
+import { usePopupViewport } from './usePopupViewport';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { accountData, AccountRequestError, invalidateNutritionReads, sessionSnapshot } from './accountSession';
@@ -36,6 +37,7 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
   const [generation] = useState(() => sessionSnapshot().generation);
   const label = useId(), description = useId();
   const dialog = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null);
+  usePopupViewport(dialog, true);
   const pending = useRef<AbortController | null>(null);
   const callbacks = useRef({ onClose, onReadback, returnFocus });
   callbacks.current = { onClose, onReadback, returnFocus };

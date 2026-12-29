@@ -108,8 +108,7 @@ export function resolveHeadlineWeight(page:WeightPage|null|undefined,body:BodyWe
 }
 
 /** Save an explicit owner-entered weigh-in via weight_add and broadcast to all weight listeners. */
-export async function recordQuickWeight(weightLb:number,observedAt=new Date().toISOString()){
-  const id=crypto.randomUUID();
+export async function recordQuickWeight(weightLb:number,observedAt=new Date().toISOString(),id:string=crypto.randomUUID()){
   const result=await libraryRequest<{entry?:{id:string};replayed?:boolean}>({
     action:'weight_add',
     requestId:id,

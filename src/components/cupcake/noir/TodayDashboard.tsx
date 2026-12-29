@@ -1,15 +1,17 @@
+import { useWeighInDraft } from '../useWeighInDraft';
+import { usePopupViewport } from '../usePopupViewport';
 /** Today's readings, next step and optional daily commitment for the account app. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight, Dumbbell, Footprints, Lightbulb, PhoneMissed, Radio, RotateCw, Scale, X } from 'lucide-react';
 import { spendSourceLabel } from '../savesModel';
 import { BarChart, TrendChart, type ChartScrub } from './NoirCharts';
 import { libraryRequest } from '../library';
-import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, recordQuickWeight, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
+import { hasAppleWeighIn, loadWeightPage, normalizeWeightMeasurements, resolveHeadlineWeight, type BodyWeightSummary, type WeightPage } from '../weightApi';
 import { parseGlucoseEntries, type GlucoseReading } from '../glucoseApi';
 import { parseRingconnNight, type RingconnNight } from '../ringconnApi';
 import { DAILY_STEP_GOAL, stepReadingTime, stepsSourceLabel, stepsSourceSummary, stepsTodayCaption, type StepsDay } from '../stepsApi';
 import { addDays, foodDayCoverageReady, uncountedPhotoNotice, lastLoggedMeal, nutritionDay, nutritionDays, type NutritionHistory, type NutritionSettings } from '../nutritionModel';
-import { useStepsHistory } from './useStepsHistory';
+import type { useStepsHistory } from './useStepsHistory';
 import { PhotoScanMark } from '../MealPhotoScan';
 import { useSubmittedMealPhotos } from './useSubmittedMealPhotos';
 import { useDataChanged } from '../dataChanges';
@@ -88,8 +90,7 @@ type SignalErrors = { weight: boolean; steps: boolean; glucose: boolean; nights:
 type SignalsState = { weightPage: WeightPage | null; body: BodyWeightSummary | null; loaded: boolean; glucose: GlucoseReading[] | null; nights: RingconnNight[] | null; steps: StepsDay | null; errors: SignalErrors };
 type Signals = SignalsState & { stepsStatus: ReturnType<typeof useStepsHistory>['status']; retrySignals: () => void; retrySteps: () => void };
 
-function useSignals(): Signals {
-  const steps = useStepsHistory(nutritionDay(), 6);
+function useSignals(steps: ReturnType<typeof useStepsHistory>): Signals {
   const [signals, setSignals] = useState<Omit<SignalsState, 'steps' | 'errors'> & { errors: Omit<SignalErrors, 'steps'> }>({
     weightPage: null,
     body: null,
@@ -126,7 +127,7 @@ function useSignals(): Signals {
     });
     return () => { live = false; };
   }, [version]);
-  return { ...signals, stepsStatus: steps.status, steps: steps.days[0] ?? null, errors: { ...signals.errors, steps: steps.status === 'error' }, retrySteps: steps.reload, retrySignals };
+  return { ...signals, stepsStatus: steps.status, steps: steps.days.find(d => d.date >= addDays(nutritionDay(), -6)) ?? null, errors: { ...signals.errors, steps: steps.status === 'error' }, retrySteps: steps.reload, retrySignals };
 }
 
 function useScrollAtmosphere() {
@@ -156,6 +157,8 @@ function QuickWeighSheet({ open, latestLb, deltaLb, deltaRef, subtitle, trend, o
   onClose: () => void; onOpenHistory: () => void; onSaved: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  usePopupViewport(ref, open);
+  const weighDraft = useWeighInDraft(open);
   const inputRef = useRef<HTMLInputElement>(null);
   const [raw, setRaw] = useState('');
   const [busy, setBusy] = useState(false);
@@ -169,8 +172,9 @@ function QuickWeighSheet({ open, latestLb, deltaLb, deltaRef, subtitle, trend, o
     if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
     const prev = document.body?.style.overflow ?? '';
     if (document.body) document.body.style.overflow = 'hidden';
-    window.setTimeout(() => inputRef.current?.focus(), 40);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 40);
     return () => {
+      window.clearTimeout(focusTimer);
       if (dialog.open) dialog.close();
       if (document.body) document.body.style.overflow = prev;
     };
@@ -178,10 +182,10 @@ function QuickWeighSheet({ open, latestLb, deltaLb, deltaRef, subtitle, trend, o
   const parsed = Number(raw.trim());
   const valid = raw.trim().length > 0 && Number.isFinite(parsed) && parsed >= 40 && parsed <= 999;
   const save = async () => {
-    if (!valid || busy) return;
+    if (!valid || busy || weighDraft.saving) return;
     setBusy(true); setError('');
     try {
-      await recordQuickWeight(parsed);
+      if (!await weighDraft.save(parsed)) return;
       onSaved();
       onClose();
     } catch (e) {
@@ -265,10 +269,11 @@ function TodayStepDevices({ day }: { day: StepsDay }) {
   </span>;
 }
 
-export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+export function TodayDashboard({ stepsHistory, coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   scoreShortcut?: ScoreShortcut;
   coachPicker?: CoachPicker;
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: TodayTone | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
+  stepsHistory: ReturnType<typeof useStepsHistory>;
   more?: { open: boolean; toggle: () => void };
   onCamera: () => void; onTalk: React.MouseEventHandler<HTMLButtonElement>; talkDisabled?:boolean; onRecord: () => void; onExercise: () => void; onTip: () => void; onOpenFood: () => void; onOpenClock?: () => void; onOpenHistory: () => void; onOpenWeight?: () => void; onOpenFitness?: () => void; onOpenSleep?: (date: string) => void;
   onRecapSnapshot?: (snapshot: TodayRecapSnapshot) => void;
@@ -303,7 +308,7 @@ export function TodayDashboard({ coachPicker, scoreShortcut, spend, name, assist
   const [boundary, setBoundary] = useState(0);
   const timeAnchor = useMemo(() => ({ history: nutrition.history, boundary }), [nutrition.history, boundary]);
   const nowMs = useNowMinute(timeAnchor);
-  const signals = useSignals();
+  const signals = useSignals(stepsHistory);
   const [diaryOpen, setDiaryOpen] = useState(false);
   const [clockMealId, setClockMealId] = useState<string | null>(null);
   const [weighOpen, setWeighOpen] = useState(false);
