@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarCheck, History, Library, Menu, MessageCircle, Mic, PhoneIncoming, Settings, UsersRound, Wallet } from 'lucide-react';
+import type { CoachPicker } from './coachDisplay';
+import { TodayLayout } from './noir/TodayLayout';
 import { openQuickLog } from './quickLog';
 import './account-menu.css';
 
@@ -39,7 +41,8 @@ export function QuickNoteButton({ disabled }: { disabled: boolean }) {
   </button>;
 }
 
-export function AccountMenu({ onChat, onHistory, onSettings, onCharacter, logDisabled }: {
+export function AccountMenu({ onChat, onHistory, onSettings, onCharacter, coachPicker, logDisabled }: {
+  coachPicker?: CoachPicker;
   onChat: () => void; onHistory: () => void; onSettings: () => void; onCharacter: () => void; logDisabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -51,7 +54,7 @@ export function AccountMenu({ onChat, onHistory, onSettings, onCharacter, logDis
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.defaultPrevented || event.key !== 'Escape') return;
       event.preventDefault(); setOpen(false); trigger.current?.focus({preventScroll:true});
     };
     document.addEventListener('pointerdown', dismiss);
@@ -63,10 +66,10 @@ export function AccountMenu({ onChat, onHistory, onSettings, onCharacter, logDis
       document.removeEventListener('keydown', escape);
     };
   }, [open]);
-  function choose(action: () => void) {
+  function choose(action?: () => void) {
     setOpen(false);
     trigger.current?.focus({preventScroll:true});
-    action();
+    action?.();
   }
   return <div ref={root} className="cc-account-menu">
     <button ref={trigger} id="cupcake-menu-button" type="button" aria-expanded={open} aria-controls="cupcake-menu"
@@ -86,6 +89,7 @@ export function AccountMenu({ onChat, onHistory, onSettings, onCharacter, logDis
       <button type="button" onClick={() => choose(() => openDestination('planning'))}><CalendarCheck size={19}/>Saved reviews</button>
       <hr/>
       <button type="button" onClick={() => choose(() => openDestination('context'))}><Library size={19}/>Library</button>
+      {open && <TodayLayout coach={coachPicker} onDone={() => choose()}/>}
       <button type="button" aria-haspopup="dialog" onClick={() => choose(onCharacter)}><UsersRound size={19} aria-hidden="true"/>Character &amp; coach</button>
       <button type="button" onClick={() => choose(onSettings)}><Settings size={19}/>Settings</button>
     </section>

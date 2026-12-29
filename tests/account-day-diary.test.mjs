@@ -32,7 +32,7 @@ const today = '2026-12-05', yesterday = '2026-12-04';
 const note = 'doc_' + '1'.repeat(32), prior = 'doc_' + '2'.repeat(32);
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
-async function check(width, height, scheme) {
+async function check(width, height, scheme, drink = false) {
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme: scheme, timezoneId: 'America/Chicago', serviceWorkers: 'block',
   });
@@ -57,8 +57,20 @@ async function check(width, height, scheme) {
       throw Error('Unexpected voice dispatch ' + route);
     };
   }, scheme);
-  await page.goto(origin + '/cupcake/account?tab=feed&breakfast');
+  await page.goto(origin + '/cupcake/account?tab=feed&breakfast' + (drink ? '&spokenDrink' : ''));
   await page.locator('.nx-last-meal').waitFor();
+  if (drink) {
+    const card = page.locator('.nx-last-meal');
+    assert.equal(await card.locator('strong').innerText(), 'Lime sparkling water · 12 oz');
+    assert.match(await card.textContent(), /0 kcal est/);
+    assert.doesNotMatch(await card.textContent(), /quick note testing/i);
+    assert.equal(await card.count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('PASS extracted drink title and zero-calorie estimate at', width);
+    return;
+  }
   const diary = page.getByRole('region', { name: 'Daily diary', exact: true });
   assert.equal(await diary.isVisible(), false);
   assert.equal(await page.evaluate(() => window.a55Fixture.actions.includes('diary_day')), false, 'diary is lazy');
@@ -172,6 +184,7 @@ async function check(width, height, scheme) {
 }
 
 try {
+  await check(320, 640, 'dark', true);
   await check(320, 640, 'dark');
   await check(390, 844, 'light');
 } catch (error) {

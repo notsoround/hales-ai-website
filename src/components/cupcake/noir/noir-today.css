@@ -140,10 +140,4 @@
 .nx-today-score > svg { color: var(--nx-a); margin-inline-start: -3px; }
 @media (max-width: 450px) {
   .cc-app .nx-today .nx-day-heading { gap: 6px; }
-  .cc-app .nx-today .nx-day-heading .nx-today-score + .nx-edit-layout {
-    flex: 0 0 44px;
-    gap: 0;
-    font-size: 0;
-    padding: 0;
-  }
 }

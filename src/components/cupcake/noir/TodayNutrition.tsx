@@ -27,14 +27,14 @@ export function TodayNutrition({ day, latest, preview, incomplete, onMeal, onFoo
   const label = latest?.sameMealAs || group ? 'Latest course' : latest?.mealKind === 'snack' ? 'Latest snack' : 'Latest meal';
   const kcal = latest?.total?.calories;
   const estimate = latest?.nutritionEstimateStatus === 'pending' ? 'Estimating…'
-    : typeof kcal === 'number' && Number.isFinite(kcal) && kcal >= 0 ? Math.round(kcal).toLocaleString() + ' kcal' : null;
+    : typeof kcal === 'number' && Number.isFinite(kcal) && kcal >= 0 ? Math.round(kcal).toLocaleString() + (latest?.nutritionEstimateStatus === 'applied' ? ' kcal est.' : ' kcal') : null;
 
   return <section className="nx-nutrition" aria-label="Food at a glance">
     {latest && <button type="button" className="nx-last-meal" onClick={() => onMeal(latest.id)}>
       {preview ? <img alt="" src={preview}/> : <span className="nx-meal-symbol"><Utensils size={19} aria-hidden="true"/></span>}
       <span className="nx-meal-copy">
         <small>{label}{estimate && ' · ' + estimate}{latest.totalIsPartial && ' · Partial'}</small>
-        <strong>{shortMealTitle(latest.description || 'View meal')}</strong>
+        <strong>{shortMealTitle(latest.displayTitle || latest.description || 'View meal')}</strong>
         {group && <small>Meal · {group.count} · {group.amount}</small>}
       </span>
       <ChevronRight size={16} aria-hidden="true"/>

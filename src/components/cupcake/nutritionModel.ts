@@ -1,6 +1,7 @@
 export const NUTRITION_TIME_ZONE = 'America/Chicago';
 export type NutritionScale = 'day' | 'week' | 'month' | 'year';
 export type FoodHistoryMeal = {
+  displayTitle?: string;
   nutritionEstimateStatus?: 'pending'|'applied'|'unavailable';
   id: string; description: string; consumedAt?: string | null; date?: string; source?: 'food_sheet' | 'manual-entry' | 'account-photo-estimate'; createdAt?: string; photoTakenAt?: string;
   mealKind?: 'snack'; mealGroupId?: string; sameMealAs?: string;

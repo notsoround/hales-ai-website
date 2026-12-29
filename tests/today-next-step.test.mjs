@@ -1,5 +1,5 @@
 // Exercise the signed-in Today route using the shared A55 fixture and no real accounts or devices.
-import { openAccountSettings } from './account-menu-navigation.mjs';
+import { openAccountSettings, openCustomizeToday } from './account-menu-navigation.mjs';
 import assert from 'node:assert/strict';
 import { checkDailyGoalDevices } from './daily-goal-devices.mjs';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -181,8 +181,6 @@ try {
   {
     const { page, context, errors } = await open({width: 320, guidance: false, query: '&mixedMacros'});
     page.setDefaultTimeout(9000);
-    const layout = page.getByRole('dialog', { name: 'Customize Today' });
-    const customize = page.getByRole('button', { name: 'Customize Today' });
     const mealCard = page.locator('.nx-last-meal');
     await mealCard.waitFor();
     assert.equal(await page.locator('.nx-md').getAttribute('data-tone'), 'cal');
@@ -191,7 +189,7 @@ try {
     await mealCard.click();
     await page.getByRole('dialog', {name: 'Meal details'}).waitFor();
     await page.keyboard.press('Escape');
-    await customize.click();
+    const layout = await openCustomizeToday(page);
     assert.equal(await layout.getByRole('switch').count(), 6);
     for (const name of ['Latest meal & macros','Steps & weight','Spending','Trend charts']) {
       await layout.getByRole('switch', {name}).click();
@@ -202,9 +200,9 @@ try {
     assert.equal(await page.locator('.nx-nutrition,.nx-steps-mini,.nx-spend,.nx-charts').count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem('cupcake-account-v1:acc_synthetic_a:cupcake-today-meals')), 'off');
     assert.equal(await page.evaluate(() => localStorage.getItem('cupcake-today-meals')), null);
-    await customize.click();
+    await openCustomizeToday(page);
     await layout.getByRole('switch', { name: 'Latest meal & macros' }).click();
-    await page.keyboard.press('Escape');
+    await layout.getByRole('button', {name: 'Done'}).click();
     await page.locator('.nx-day-totals').click();
     await page.getByRole('group', { name: 'Calendar scale' }).waitFor();
     assert.deepEqual(errors, []);

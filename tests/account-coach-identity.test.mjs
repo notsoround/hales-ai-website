@@ -1,5 +1,6 @@
 // Disposable account data, no microphone, no provider, no external requests.
 import assert from 'node:assert/strict';
+import { openCustomizeToday } from './account-menu-navigation.mjs';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -103,8 +104,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('tab'),'feed');
   console.log('PASS: Today menu opens the coach picker, cancel preserves the current coach without any writes');
   await checkBrand('Matthieu','matthieu-coach');
-  await page.getByRole('button',{name:'Customize Today'}).click();
-  const customize=page.getByRole('dialog',{name:'Customize Today'});
+  const customize=await openCustomizeToday(page);
   await customize.getByText('Chat & Talk · Elliot voice').waitFor();
   assert.equal(await customize.getByRole('switch').count(),6);
   assert.ok(await customize.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -313,7 +313,7 @@ try {
     ['Matthieu','Elliot','matthieu-coach','matthieu'],
   ];
   for (const [name,voice,file,slug] of roster) {
-    await page.getByRole('button',{name:'Customize Today'}).click();
+    await openCustomizeToday(page);
     await customize.getByRole('button',{name:/Change coach/}).click();
     await pick(new RegExp('^'+name+' ·'));
     await modal.getByText(name+' · Talk voice '+voice).waitFor();

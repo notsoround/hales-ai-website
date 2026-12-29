@@ -36,3 +36,10 @@ export async function openAccountLibrary(page) {
 export function openAccountChat(page) {
   return openMenuItem(page, page.locator(menuSelector), 'Text chat');
 }
+
+export async function openCustomizeToday(page) {
+  await openMenuItem(page, page.locator(menuSelector), 'Customize Today');
+  const controls = page.getByRole('group', { name: 'Customize Today', exact: true });
+  await controls.waitFor();
+  return controls;
+}

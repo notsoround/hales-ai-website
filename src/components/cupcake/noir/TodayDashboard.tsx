@@ -38,8 +38,7 @@ import { DialScene } from './DialScene';
 import { useDialMealBackdrop } from './useDialMealPhotos';
 import { LivingSkyCanvas } from './LivingSkyCanvas';
 import { TodayCommitmentBar } from './TodayCommitmentBar';
-import type { CoachPicker } from '../coachDisplay';
-import { TodayLayout } from './TodayLayout';
+import './today-layout.css';
 import { DayDiary } from './DayDiary';
 import { BookOpen, ChevronDown } from 'lucide-react';
 import { TodayNutrition } from './TodayNutrition';
@@ -269,9 +268,8 @@ function TodayStepDevices({ day }: { day: StepsDay }) {
   </span>;
 }
 
-export function TodayDashboard({ onAndroidSteps, stepsHistory, coachPicker, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
+export function TodayDashboard({ onAndroidSteps, stepsHistory, scoreShortcut, spend, name, assistantName, sassy, coachingStyle, nutrition, mealHint, missedCallsCount = 0, more, onCamera, onTalk, talkDisabled = false, onRecord, onExercise, onTip, onOpenFood, onOpenClock, onOpenHistory, onOpenWeight, onOpenFitness, onOpenSleep, onRecapSnapshot, weighRequest = 0, onWeighRequestHandled }: {
   scoreShortcut?: ScoreShortcut;
-  coachPicker?: CoachPicker;
   spend?: TodaySpend; name: string; assistantName: string; sassy: boolean; coachingStyle?: TodayTone | null; nutrition: Nutrition; mealHint: string | null; missedCallsCount?: number;
   onAndroidSteps?: () => void;
   stepsHistory: ReturnType<typeof useStepsHistory>;
@@ -417,6 +415,7 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, coachPicker, scor
     const id = window.setTimeout(() => setBoundary(t => t + 1), Math.max(0, Math.ceil(timer.end - Date.now())));
     return () => window.clearTimeout(id);
   }, [timer.end, timer.phase, planIssue]);
+  const lastMealName = timer.last?.displayTitle || timer.last?.description;
   const lastMealAt = timer.start, activeFastMin = blocked ? null : timer.minutes;
   // Never celebrate while the goal-boundary food check is pending.
   const pastGoal = !steady && !planIssue ? timer.pastGoalMinutes : null;
@@ -473,7 +472,7 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, coachPicker, scor
       scheduleLink: schedule.enabled ? () => openFoodSection('fasting-schedule') : undefined,
       facts: [...(planned ? [{k:planned.active ? 'Current planned fast' : 'Next planned fast',v:planned.label+' CT'}] : []),
         ...(activeFastMin !== null ? [{ k: 'Time since last logged meal', v: durationLabel(activeFastMin) }] : []),
-        ...(lastMealAt !== null ? [{ k: 'Last logged meal', v: `${timer.last?.description ? timer.last.description.slice(0, 32) + ' · ' : ''}${shortDate(lastMealAt)} · ${clock(lastMealAt)}` }] : []),
+        ...(lastMealAt !== null ? [{ k: 'Last logged meal', v: `${lastMealName ? lastMealName.slice(0, 32) + ' · ' : ''}${shortDate(lastMealAt)} · ${clock(lastMealAt)}` }] : []),
         ...(timer.end !== null && !planIssue ? [{ k: timer.phase === 'reached' ? `${goalHours} hours reached` : `${goalHours} hours lands at`, v: `${shortDate(timer.end)} · ${clock(timer.end)}` }] : []),
         { k: 'Measured from', v: 'Your food log (elapsed time only)' }] },
     { key: 'glucose', label: 'Glucose', tone: 'glucose', state: freshG ? 'normal' : 'empty', fraction: freshG && inRange !== null ? inRange / 100 : null, scale: ['0', '25%', '50%', '75%', '100%'],
@@ -629,7 +628,6 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, coachPicker, scor
           <BookOpen size={15} aria-hidden="true"/>Diary<ChevronDown size={13} aria-hidden="true"/>
         </button></div></header>
       {showScore && onOpenClock && score && <TodayClockScore checking={checking && !!score.fasting?.live} score={score} onOpen={onOpenClock}/>}
-      <TodayLayout coach={coachPicker} />
     </div>
     {diaryOpen && <DayDiary key={today} today={today} days={intake} foodBusy={nutrition.loading}
       pending={nutrition.history?.pendingByDay} foodStale={!!foodError || !nutrition.history?.complete}
