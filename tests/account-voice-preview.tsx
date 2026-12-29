@@ -221,6 +221,7 @@ window.fetch = async (input, init) => {
         ...(typeof body.intakeStep==='string' ? {intakeStep:body.intakeStep} : {}),
         ...(body.includeSetup === true ? {includedSetup: true as const} : {}), createdAt: Date.now() / 1000,
         expiresAt: Date.now() / 1000 + (fixture.behavior === 'deadline' ? 1.1 : quote.maxSeconds + 30),
+        ...(params.has('views') ? {cameraAvailable:true,cameraFrameLimit:8,cameraFramesRemaining:8,cameraFrameReserveMicros:6000} : {}),
         webCallUrl: 'https://vapi.daily.co/synthetic-room', callId: CALL } };
       if (fixture.postCallMode) row.session.reviewSnapshot = {requestId:pinnedReviewId, ids:reviewState(identity.account_id).calls.map(call => call.id)};
       rows.push(row); fixture.persist(rows);
