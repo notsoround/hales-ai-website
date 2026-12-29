@@ -93,6 +93,20 @@ try{for(const engine of ['chromium','webkit']){const browser=await pw[engine].la
   for(const mode of ['health-lost-revoke','health-unconfirmed-revoke']){const item=await open(browser,base+'/cupcake/account');await permissions(item.page);await item.page.getByRole('button',{name:'Load upload permissions'}).click();await item.page.evaluate(mode=>{window.nativeFixture.mode=mode;},mode);await item.page.getByRole('button',{name:'Stop health uploads for connection 00000456'}).click();await item.page.getByRole('status').filter({hasText:'permission change could not be confirmed'}).waitFor();assert.equal(await item.page.getByText('Uploads are stopped for this health connection',{exact:false}).count(),0);assert.equal(await count(item.page,'connections/revoke'),1);await item.context.close();checks++;}
   const parent=await open(browser,base+'/cupcake/account');await permissions(parent.page);await parent.page.getByRole('button',{name:'Load upload permissions'}).click();await parent.page.getByRole('button',{name:'Stop health uploads for connection 00000456'}).waitFor();await parent.page.getByRole('button',{name:'Load connected apps'}).click();await parent.page.getByRole('button',{name:'Disconnect Android app 00000123'}).click();await parent.page.getByRole('status').filter({hasText:'This app connection is disconnected'}).waitFor();assert.equal(await parent.page.getByRole('button',{name:'Stop health uploads for connection 00000456'}).count(),0);assert.equal(await count(parent.page,'connections/revoke'),0);await parent.context.close();checks++;
   const malformed=await open(browser,base+'/cupcake/account');await permissions(malformed.page);await malformed.page.evaluate(()=>{window.nativeFixture.mode='health-malformed';});await malformed.page.getByRole('button',{name:'Load saved health syncs'}).click();await malformed.page.getByRole('status').filter({hasText:'Saved health syncs are unavailable'}).waitFor();assert.equal(await malformed.page.getByRole('region',{name:'Saved health sync receipts'}).count(),0);await malformed.context.close();checks++;
+  for (const mode of ['daily-valid', 'daily-invalid']) {
+    const result = await open(browser,base+'/cupcake/account');
+    await result.page.evaluate(m=>{window.nativeFixture.mode=m;},mode);
+    await result.page.getByRole('button',{name:'Load saved original batch'}).click();
+    if (mode === 'daily-invalid') {
+      await result.page.getByRole('alert').filter({hasText:'original batch is unavailable'}).waitFor();
+      assert.equal(await result.page.getByLabel('Saved original health batch JSON').count(),0);
+    } else {
+      await result.page.getByText('Saved original batch (JSON)',{exact:true}).click();
+      const saved=JSON.parse(await result.page.getByLabel('Saved original health batch JSON').innerText());
+      assert.deepEqual(saved.dailySteps,{zone:'America/Chicago',phone:432,ring:null});
+    }
+    await result.context.close(); checks++;
+  }
   const changed=await open(browser,base+'/cupcake/account');await changed.page.evaluate(()=>{window.nativeFixture.mode='health-changed-batch';});await changed.page.getByRole('button',{name:'Load saved original batch'}).click();await changed.page.getByRole('alert').filter({hasText:'saved original batch is unavailable or changed'}).waitFor();assert.equal(await changed.page.getByLabel('Saved original health batch JSON').count(),0);await changed.context.close();checks++;
 }finally{await browser.close();}}}finally{await server.close();rmSync(cacheDir,{recursive:true,force:true});}
 console.log(`PASS: ${checks} Chromium/WebKit native health cases; consent subset/expiry/ambiguity/owner fences, no secret storage, explicit owned receipt and immutable readback, canonical revoke; all data synthetic`);

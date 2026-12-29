@@ -62,6 +62,10 @@ window.fetch = async (input, init) => {
     if(route==='native/health/connections/list')return Response.json({ok:true,identity:own,connections:[connection()]});
     if(route==='native/health/connections/revoke') {healthRevoked=fixture.mode!=='health-unconfirmed-revoke';if(fixture.mode==='health-lost-revoke')throw TypeError('Synthetic lost revoke response');return Response.json({ok:true,identity:own,revoked:true,connection_id:body.connection_id});}
     if(route==='native/health/sync')return Response.json({ok:true,identity:own,connections:[connection()],receipts:[fixture.mode==='health-malformed'?{...receipt,record_count:9}:receipt],coverage:{available:true,scope:'owned_native_health',historyCoverage:'requested_window_only',truncated:false,localComplete:true,limit:30,recordCountsAreNotDailyTotals:true}});
+    if(route==='native/health/batch' && fixture.mode.startsWith('daily-')) {
+      const dailySteps={zone:'America/Chicago',phone:432,ring:fixture.mode==='daily-valid'?null:-10};
+      return Response.json({ok:true,identity:own,receipt,batch:{...batch,capturedAt:batch.window.end,dailySteps}});
+    }
     if(route==='native/health/batch')return Response.json({ok:true,identity:own,receipt:fixture.mode==='health-changed-batch'?{...receipt,body_sha256:'b'.repeat(64)}:receipt,batch});
     throw Error('Unexpected synthetic health route');
   }
