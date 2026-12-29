@@ -645,9 +645,10 @@ async function fullVoiceSuite() {
     await note.getByText('A short saved note from this fictional conversation.', {exact:true}).waitFor();
     assert.equal(await note.getByText('A short saved note from this fictional conversation.', {exact:true}).count(), 1);
     assert.equal(await note.getByRole('listitem').getByText('Remind me to check the fictional plan on Monday.', {exact:true}).count(), 1);
-    await note.getByText('Suggested updates', {exact:true}).click();
-    await note.getByText('Meal: Fictional breakfast', {exact:true}).waitFor();
-    assert.equal(await note.getByRole('link', { name: 'Review other suggested updates', exact: true }).getAttribute('href'), '#voice-suggested-updates');
+    const meal = note.getByRole('region', {name:'Meal suggestions'});
+    await meal.getByText('Fictional breakfast', {exact:true}).waitFor();
+    await meal.getByText(/Saving the conversation doesn’t log food/).waitFor();
+    assert.equal(await meal.getByRole('link', {name:'Review food from this call'}).getAttribute('href'), '#voice-suggested-updates');
     if (mode === 'pending') {
       await note.getByText(/waiting for confirmation/).waitFor();
       assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));

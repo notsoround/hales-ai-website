@@ -13,6 +13,7 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
   onCheck: () => void;
 }) {
   const { note, review, followUpNotes, suggestedUpdatePreviews } = postCall;
+  const mealSuggestions = suggestedUpdatePreviews.filter(line => line.startsWith('Meal: '));
   const receipt = review?.receipt;
   const member = postCall.memberUpdates;
   const message = memberUpdateMessage(member);
@@ -33,6 +34,12 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
       <p className="cc-muted cc-small">Only add what’s missing from your logs.</p>
     </details>}
     {postCall.activityReview && <ActivityReviewCard review={postCall.activityReview} />}
+    {!!mealSuggestions.length && <section aria-label="Meal suggestions">
+      <strong>{mealSuggestions.length === 1 ? 'Meal suggestion' : 'Meal suggestions'}</strong>
+      <ul>{mealSuggestions.map(line => <li key={line}>{line.slice(6)}</li>)}</ul>
+      <p className="cc-small">Saving the conversation doesn’t log food. Check Food log before adding anything.
+        {canOpenUpdates && <> <a href="#voice-suggested-updates">Review food from this call</a></>}</p>
+    </section>}
     {note && <p>{note.summary}</p>}
     {followUpNotes.length > 0 && <>
       <h5>Follow-up notes</h5>
@@ -61,8 +68,8 @@ export default function VoicePostCallNote({ postCall, canOpenUpdates, onReview, 
       {review.state === 'unavailable' && <><p>The app could not check the waiting calls {timing(review.source)}.</p>
         <a className="cc-text-button" href={callsUrl('pending')}>Check missed calls</a></>}
     </section>}
-    {suggestedUpdatePreviews.length > 0 && <>
-      <details><summary>Suggested updates</summary><ul>{suggestedUpdatePreviews.map(line => <li key={line}>{line}</li>)}</ul></details>
+    {suggestedUpdatePreviews.length > mealSuggestions.length && <>
+      <details><summary>Suggested updates</summary><ul>{suggestedUpdatePreviews.filter(line => !line.startsWith('Meal: ')).map(line => <li key={line}>{line}</li>)}</ul></details>
       {canOpenUpdates && <p><a href="#voice-suggested-updates">Review other suggested updates</a> before saving them.</p>}
     </>}
   </section>;
