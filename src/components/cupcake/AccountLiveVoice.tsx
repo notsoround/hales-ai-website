@@ -7,12 +7,12 @@ import { ReportReply } from './ReportReply';
 import type { DailyCall } from '@daily-co/daily-js';
 import { BookOpen, Headphones, Mic, Square, Volume2, X } from 'lucide-react';
 import { AccountRequestError, AccountVoiceClient, interviewControl, voiceError, voiceQuoteFitsDisplayed, type InterviewTurn, type LiveVoiceQuoteState, type VoiceConfig, type VoiceRecovery, type VoiceSession } from './accountVoice';
-import { claimVoiceStartIntent, voiceStartIntentIsCurrent, type VoiceStartIntent } from './accountVoiceStartIntent';
+import { VOICE_QUOTE_FRESHNESS_MS, claimVoiceStartIntent, voiceStartIntentHasOwner, voiceStartIntentIsCurrent, type VoiceStartIntent } from './accountVoiceStartIntent';
 import { accountData, sessionSnapshot, subscribeSession } from './accountSession';
 import { isCallNote, type Conversation } from './library';
 import { aiSharing, cupcakeHref } from './accountMode';
 import { acquireMicrophone, microphoneConstraints, microphoneMessage, readInputDevice, saveInputDevice } from './voiceInput';
-import { isNativeIPhone } from './accountDeviceChoice';
+import { detectPlatform, isNativeIPhone } from './accountDeviceChoice';
 import LiveCallCamera, { LiveCallCameraUnavailableError } from './LiveCallCamera';
 import { sceneMessage } from './voiceCameraFrame';
 import CompactVoiceOrb, { type VoiceOrbPhase } from './CompactVoiceOrb';
@@ -378,7 +378,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     if (!owner) return;
     if (value && !terminal(value)) { changeState('ending'); setNotice(stopCause.current === 'limit' ? LIMIT_CLOSING : 'Microphone off. Confirming the conversation has ended…'); void finish(owner, value); }
     else if (currentRecovery.current && !locallyUnsent.current) { changeState('ending'); setNotice('Microphone off. The saved request is kept; check its status to confirm whether a conversation started.'); }
-    else if (currentRecovery.current) { setMissing(true); changeState('idle'); setNotice('Startup cancelled. Microphone off. No paid voice request was sent; its saved request ID is kept.'); }
+    else if (locallyUnsent.current) { setMissing(true); changeState('idle'); setNotice('Startup cancelled. Microphone off. No paid voice request was sent; its saved request ID is kept.'); }
     else { stopRequested.current = false; changeState('idle'); setNotice('Startup cancelled. Microphone off.'); }
   }, [changeState, finish, stopLocal]);
   const stop = useCallback(() => requestStop('user'), [requestStop]);
@@ -452,7 +452,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
 
   useEffect(() => {
     alive.current = true; const owner = new AccountVoiceClient(); client.current = owner;
-    try { const saved = owner.readRecovery(); currentRecovery.current = saved; setRecovery(saved); }
+    try { const saved = owner.readPending(); currentRecovery.current = saved; setRecovery(saved); }
     catch (cause) { setError(voiceError(cause)); }
     const pagehide = () => {
       if (interview.current.embedded && !currentSession.current && state.current === 'idle') return;
@@ -525,7 +525,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     if (value && !terminal(value)) { changeState('ending'); void finish(owner, value); }
     else void checkCurrent();
   }
-  const connectNow = useRef<(intent: 'start' | 'resume', oneTap?: OneTapStart) => Promise<void>>(async () => {});
+  const connectNow = useRef<(intent: 'start' | 'resume', oneTap?: OneTapStart, approvedQuote?: VoiceConfig) => Promise<void>>(async () => {});
   connectNow.current = connect;
   useEffect(() => {
     if (!fresh.current || mediaState !== 'idle' || !active || !config?.available) return;
@@ -537,10 +537,13 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     if (!active || !owner || !startIntent || !canShowLiveControls) return;
     let mounted = true;
     let cancelQuote: (() => void) | undefined;
-    const stillCurrent = () => mounted && alive.current && client.current === owner
+    const stillPresent = () => mounted && alive.current && client.current === owner
       && entry.current.startIntent === startIntent && entry.current.active && !entry.current.disabled
       && !entry.current.testing && !entry.current.intakeInterview && !entry.current.historyOnly
-      && document.visibilityState === 'visible' && voiceStartIntentIsCurrent(startIntent);
+      && document.visibilityState === 'visible' && voiceStartIntentHasOwner(startIntent);
+    // The tap must be claimed promptly. Reading a system permission sheet
+    // after that claim is not an expired tap. Reprice a delayed grant below.
+    const stillCurrent = () => stillPresent() && voiceStartIntentIsCurrent(startIntent);
     // React's development effect rehearsal finishes before this microtask. A
     // consumed click may never be used again after a remount or recovery.
     queueMicrotask(() => {
@@ -548,7 +551,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       if (!stillCurrent() || state.current !== 'idle' || currentRecovery.current || connecting.current || reading.current) return;
       try {
         if (recoveryCleanup.current && !clearTerminalRecovery(owner, recoveryCleanup.current)) return;
-        if (owner.readRecovery()) return;
+        if (owner.readPending()) return;
         const controller = new AbortController();
         const finishQuote = () => {
           window.clearTimeout(expiry);
@@ -579,7 +582,7 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
               : quote.startError ? 'Check your allowance before starting voice.' : REVIEW_ALLOWANCE);
             return;
           }
-          void connectNow.current('start', { intent: startIntent, quote, stillCurrent });
+          void connectNow.current('start', { intent: startIntent, quote, stillCurrent: stillPresent });
         });
       } catch (cause) { setError(voiceError(cause)); }
     });
@@ -590,7 +593,15 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     };
   }, [active, startIntent, canShowLiveControls, clearTerminalRecovery, reloadAllowance]);
 
-  async function connect(intent: 'start' | 'resume', oneTap?: OneTapStart) {
+  // A consent action belongs to the specific visible Talk entry that
+  // requested it. Changing account, view or coach cancels that action.
+  const cancelVoiceReview = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    cancelVoiceReview.current?.();
+    cancelVoiceReview.current = null;
+  }, [active, compact, canShowLiveControls, disabled, testing, intakeInterview, historyOnly, startIntent, assistantName, setupRevision, includeSetup]);
+
+  async function connect(intent: 'start' | 'resume', oneTap?: OneTapStart, approvedQuote?: VoiceConfig) {
     const owner = client.current;
     const quote = oneTap?.quote ?? config;
     if (!owner || !active || historyOnly || disabled || testing || connecting.current || state.current !== 'idle' || !quote?.available) return;
@@ -602,10 +613,25 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     if (intent === 'resume' && (!currentRecovery.current || !currentSession.current || terminal(currentSession.current))) return;
     if (intent === 'start' && recoveryCleanup.current && !clearTerminalRecovery(owner, recoveryCleanup.current)) return;
     if (oneTap) {
-      try { if (!oneTap.stillCurrent() || owner.readRecovery()) return; }
+      try { if (!oneTap.stillCurrent() || owner.readPending()) return; }
       catch (cause) { setError(voiceError(cause)); return; }
     }
-    if (aiSharing && !aiSharing.check('voice')) {
+    if (approvedQuote && !voiceQuoteFitsDisplayed(quote, approvedQuote)) { setNotice(REVIEW_ALLOWANCE); return; }
+    if (aiSharing && !aiSharing.allowed('voice')) {
+      if (intent === 'start' && !intakeInterview && !approvedQuote) {
+        const guard = aiSharing;
+        const generationAtTap = generation.current;
+        const cancel = guard.reviewVoice(() => {
+          if (cancelVoiceReview.current !== cancel) return;
+          cancelVoiceReview.current = null;
+          if (!alive.current || client.current !== owner || generationAtTap !== generation.current
+            || !entry.current.active || entry.current.disabled || entry.current.testing || entry.current.intakeInterview
+            || entry.current.historyOnly || entry.current.startIntent !== startIntent || document.visibilityState !== 'visible'
+            || !guard.allowed('voice') || (oneTap && !oneTap.stillCurrent())) return;
+          void connectNow.current('start', oneTap, quote);
+        });
+        cancelVoiceReview.current = cancel;
+      } else aiSharing.check('voice');
       if (compact) setExplicitStart(true);
       setNotice(embedded ? 'Microphone off. Tap Start interview when you’re ready.' : 'Microphone off. Tap Start conversation when you’re ready.');
       return;
@@ -614,6 +640,9 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     connecting.current = true; stopRequested.current = false; stopCause.current = null; setError(''); setNotice('Waiting for microphone permission and startup…'); setPolls(0); changeState('connecting');
     const token = ++generation.current, controller = new AbortController(); acquisition.current = controller;
     let dispatched = false;
+    let quoteExpiresAt = oneTap?.intent.expiresAt ?? performance.now() + VOICE_QUOTE_FRESHNESS_MS;
+    let dispatchQuote = quote;
+    const startupCurrent = () => alive.current && client.current === owner && token === generation.current && !controller.signal.aborted;
     const stopUnstartedOneTap = () => {
       if (!oneTap || oneTap.stillCurrent() || dispatched || acquisition.current !== controller || !alive.current) return false;
       stopLocal(); changeState('idle'); setMissing(true); setNotice('Microphone off. No paid voice request was sent.');
@@ -621,33 +650,46 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
     };
     const preparation = oneTap ? { intent: oneTap.intent, cancel: stopUnstartedOneTap } : null;
     if (preparation) preparingOneTap.current = preparation;
+    const refreshTerms = async () => {
+      setNotice('Checking your voice allowance…');
+      const updated = await reloadAllowance(owner);
+      const freshQuote = intakeStep ? updated?.intakeQuote : updated;
+      if (!startupCurrent() || stopUnstartedOneTap()) return false;
+      if (!freshQuote || !voiceQuoteFitsDisplayed(freshQuote, quote)
+        || entry.current.intakeInterview !== intakeInterview || (intakeInterview && !freshQuote.intakeAvailable)
+        || (intakeStep && (freshQuote.maxSeconds !== quote.maxSeconds || freshQuote.reservedMicros !== quote.reservedMicros))
+        || !entry.current.active || entry.current.disabled || entry.current.testing || entry.current.historyOnly
+        || document.visibilityState !== 'visible' || stopRequested.current
+        || (aiSharing && !aiSharing.allowed('voice'))) {
+        stopLocal();
+        changeState('idle');
+        setExplicitStart(true);
+        setNotice(freshQuote?.startError ? voiceBlock(freshQuote) : intakeStep ? 'Microphone off. Check the updated interview time and allowance before starting.'
+          : freshQuote && !voiceQuoteFitsDisplayed(freshQuote, quote) ? REVIEW_ALLOWANCE : REVIEW_VOICE);
+        return false;
+      }
+      quoteExpiresAt = performance.now() + VOICE_QUOTE_FRESHNESS_MS;
+      dispatchQuote = freshQuote;
+      return true;
+    };
     try {
       // The one-tap route has just rechecked its quote. Manual starts and
       // consent retries also need a fresh fit before capturing any audio.
-      if (intent === 'start' && !oneTap && (quote.audioFits === true || intakeStep)) {
-        setNotice('Checking your voice allowance…');
-        const updated = await reloadAllowance(owner);
-        const freshQuote = intakeStep ? updated?.intakeQuote : updated;
-        if (!alive.current || client.current !== owner || token !== generation.current || controller.signal.aborted) return;
-        if (!freshQuote || !voiceQuoteFitsDisplayed(freshQuote, quote)
-          || entry.current.intakeInterview !== intakeInterview || (intakeInterview && !freshQuote.intakeAvailable)
-          || (intakeStep && (freshQuote.maxSeconds !== quote.maxSeconds || freshQuote.reservedMicros !== quote.reservedMicros))
-          || !entry.current.active || document.visibilityState !== 'visible' || stopRequested.current
-          || (aiSharing && !aiSharing.allowed('voice'))) {
-          changeState('idle');
-          setNotice(freshQuote?.startError ? voiceBlock(freshQuote) : intakeStep ? 'Microphone off. Check the updated interview time and allowance before starting.' : REVIEW_VOICE);
-          return;
-        }
-      }
+      if (intent === 'start' && (approvedQuote || (!oneTap && (quote.audioFits === true || intakeStep))) && !(await refreshTerms())) return;
       setExplicitStart(false);
       // The explicit start saves its id before capture; denied permission never sends it.
       const shareSetup = !oneTap && !compact && !intakeInterview && hasCompleteSetup && includeSetup;
       const saved = intent === 'start' ? owner.prepare(intakeInterview ? 'intake' : undefined, shareSetup, missing) : currentRecovery.current!;
-      currentRecovery.current = saved; setRecovery(saved);
-      locallyUnsent.current = intent === 'start';
+      // A prepared request has no server session. Keep it out of recovery UI,
+      // pageshow polling and future one-tap guards until dispatch is possible.
+      locallyUnsent.current = !!saved.localOnly;
       if (intent === 'start' && terminal(currentSession.current)) { currentSession.current = null; setSession(null); }
       if (!navigator.mediaDevices?.getUserMedia) throw Error('Voice needs a supported browser with microphone access over HTTPS.');
-      const mic = await acquireMicrophone(constraints => navigator.mediaDevices.getUserMedia(constraints), microphoneConstraints(inputDevice), 12000, controller.signal);
+      setNotice('Waiting for microphone permission and startup…');
+      // Mobile may show both native and website permission sheets. This is
+      // only the cancellable capture wait, before any paid call is requested.
+      const mic = await acquireMicrophone(constraints => navigator.mediaDevices.getUserMedia(constraints), microphoneConstraints(inputDevice),
+        detectPlatform() === 'desktop' ? 12000 : 60000, controller.signal);
       if (!alive.current || client.current !== owner || token !== generation.current) { mic.getTracks().forEach(track => track.stop()); return; }
       microphone.current = mic;
       if (stopUnstartedOneTap()) return;
@@ -667,10 +709,17 @@ export default function AccountLiveVoice({ assistantName, active, keepMediaOnHid
       } finally { clearTimeout(loadTimer); }
       if (!alive.current || client.current !== owner || token !== generation.current || transport.current !== call || stopRequested.current) return;
       if (stopUnstartedOneTap()) return;
+      // Recheck the original terms after a slow OS permission prompt or
+      // transport load. Never start a larger hold off a stale displayed quote.
+      if (intent === 'start' && performance.now() >= quoteExpiresAt && !(await refreshTerms())) return;
+      if (!startupCurrent() || transport.current !== call || stopRequested.current || stopUnstartedOneTap()) return;
+      if (track.readyState !== 'live') throw Error('The microphone stopped before the call connected.');
+      if (aiSharing && !aiSharing.allowed('voice')) throw Error('Talk permission ended.');
+      currentRecovery.current = saved; setRecovery(saved);
       dispatched = true; locallyUnsent.current = false; setIncludeSetup(false);
       setNotice(intent === 'resume' ? 'Reopening the same saved conversation…' : 'Starting the saved voice request…');
       const value = intent === 'resume' ? await owner.recover(saved.requestId)
-        : await owner.start(saved.requestId, quote.allowanceLimited ? quote.reservedMicros : undefined, oneTap?.intent.clockPeriod, intakeStep);
+        : await owner.start(saved.requestId, dispatchQuote.allowanceLimited ? dispatchQuote.reservedMicros : undefined, oneTap?.intent.clockPeriod, intakeStep);
       if (!alive.current || client.current !== owner || token !== generation.current || stopRequested.current) {
         if (!terminal(value)) { if (alive.current && client.current === owner) { currentSession.current = value; setSession(value); void finish(owner, value); } else owner.endOnPageHide(value.sessionId); }
         return;
