@@ -906,9 +906,11 @@ try {
   else {
   const dinnerOnly = process.argv.includes('--dinner-only');
   const full = !dinnerOnly && !process.argv.includes('--followup-only') && !process.argv.includes('--snack-only');
-  if (dinnerOnly || full) await dinnerCases();
-  if (!dinnerOnly && !process.argv.includes('--snack-only')) await followupCases();
-  if (!dinnerOnly && !process.argv.includes('--followup-only')) await snackCases();
+  if (!process.argv.includes('--upload-only')) {
+    if (dinnerOnly || full) await dinnerCases();
+    if (!dinnerOnly && !process.argv.includes('--snack-only')) await followupCases();
+    if (!dinnerOnly && !process.argv.includes('--followup-only')) await snackCases();
+  }
   if (full) {
   const normal = await open(), page = normal.page;
   await page.evaluate(() => {
@@ -922,8 +924,20 @@ try {
   assert.equal(await page.getByRole('heading', { name: 'Meal saved to your food log', exact: true }).count(), 0);
   assert.equal(await page.evaluate(() => window.photoFixture.savedCallbacks), 0);
   assert.deepEqual(await page.evaluate(() => window.confirmedMealIds), [], 'wait for the saved photo readback');
-  await page.evaluate(() => window.photoFixture.release()); await saved(page);
-  await page.waitForFunction(() => window.confirmedMealIds.length === 1);
+  await page.evaluate(() => {
+    // A verified photo must update Food even when enumerating other drafts fails.
+    const getAll = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function(...args) {
+      if (this.transaction.db.name.endsWith('cupcake-food-photos-v1')) throw new Error('unavailable draft list');
+      return getAll.apply(this, args);
+    };
+    window.restorePhotoList = () => { IDBObjectStore.prototype.getAll = getAll; };
+    window.photoFixture.release();
+  });
+  await saved(page);
+  assert.equal(await page.evaluate(() => window.photoFixture.savedCallbacks), 1);
+  assert.equal(await page.evaluate(() => window.confirmedMealIds.length), 1);
+  await page.evaluate(() => window.restorePhotoList());
   const confirmedId = await page.evaluate(() => window.confirmedMealIds[0]);
   const savedRead = await page.evaluate(() => window.photoFixture.requests.find(row => row.body.action === 'food_get'));
   assert.equal(confirmedId, savedRead.body.mealId);
