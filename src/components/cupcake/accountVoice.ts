@@ -23,7 +23,7 @@ export type LiveVoiceQuoteState =
   | { state: 'unavailable'; message: string }
   | { state: 'ready'; quote: Readonly<VoiceConfig> };
 export type VoiceClockPeriod = Readonly<{start: string; end: string}>;
-export type VoiceRecovery = { includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
+export type VoiceRecovery = { localOnly?: true; includeSetup?: true; purpose?: 'intake'; requestId: string; sessionId?: string };
 export type VoiceMessage = { role: 'user'|'assistant'|'bot'; message: string; time?: unknown; secondsFromStart?: unknown; providerMessageOrdinal?: number; providerMessageId?: string };
 export type VoiceResult = {
   source: 'vapi_authenticated_call_read'; evidenceType: 'speech-to-text estimate'; providerCallId: string;
@@ -81,12 +81,13 @@ export function voiceQuoteBelongsTo(quote: Readonly<VoiceConfig>, generation: nu
 }
 
 function recovery(value: unknown): VoiceRecovery {
-  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose' && k !== 'includeSetup')
+  if (!object(value) || Object.keys(value).some(k => k !== 'requestId' && k !== 'sessionId' && k !== 'purpose' && k !== 'includeSetup' && k !== 'localOnly')
+    || (value.localOnly !== undefined && (value.localOnly !== true || value.sessionId !== undefined))
     || (value.includeSetup !== undefined && (value.includeSetup !== true || value.purpose !== undefined))
     || (value.purpose !== undefined && value.purpose !== 'intake')
     || typeof value.requestId !== 'string' || !UUID.test(value.requestId)
     || (value.sessionId !== undefined && (typeof value.sessionId !== 'string' || !UUID.test(value.sessionId)))) throw invalid();
-  return { requestId: value.requestId, ...(value.includeSetup === true ? {includeSetup: true as const} : {}), ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}) };
+  return { requestId: value.requestId, ...(value.includeSetup === true ? {includeSetup: true as const} : {}), ...(value.purpose === 'intake' ? {purpose: 'intake' as const} : {}), ...(value.sessionId ? { sessionId: value.sessionId as string } : {}), ...(value.localOnly ? {localOnly:true as const} : {}) };
 }
 
 function savedResult(value: unknown): VoiceResult {
@@ -165,7 +166,7 @@ const errors: Record<string,string> = {
   account_budget_unavailable: 'Your AI allowance could not be checked. No new conversation is confirmed.',
   account_budget_reconciliation_required: 'An earlier AI charge needs checking before another conversation can start.',
   voice_dispatch_uncertain: 'The connection result is uncertain. Check the saved request; starting it again automatically could create another charge.',
-  voice_session_not_found: 'This request was not found in the current sign-in. Check your saved conversations before sending the same request.',
+  voice_session_not_found: 'No conversation was found for this attempt. Check saved conversations before retrying.',
   voice_session_expired: 'This conversation reached its time limit. Check its final status and saved transcript.',
   voice_allowance_refresh_required: 'Refresh the app to see your current voice allowance before starting.',
   voice_active_session: 'A voice conversation is already active. Resume or end it before starting another.',
@@ -200,6 +201,12 @@ export class AccountVoiceClient {
     try {const raw=this.storage.getItem(KEY);return raw === null ? null : recovery(JSON.parse(raw));}
     catch {throw new AccountRequestError('Voice recovery could not be read on this browser. Keep this tab open and check saved conversations before starting another call.', 'voice_recovery_unavailable');}
   }
+  // Prepared IDs must survive a denied prompt for retry, but only potentially
+  // dispatched requests can have a server session. Legacy IDs remain recoverable.
+  readPending(): VoiceRecovery|null {
+    const held = this.readRecovery();
+    return held?.localOnly ? null : held;
+  }
   private save(value: VoiceRecovery) {
     this.assert();
     try {this.storage.setItem(KEY,JSON.stringify(value));if (JSON.stringify(this.readRecovery()) !== JSON.stringify(value)) throw Error();}
@@ -208,10 +215,10 @@ export class AccountVoiceClient {
   prepare(purpose?: 'intake', includeSetup = false, missing = false): VoiceRecovery {
     const held = this.readRecovery();
     if (held && held.purpose === purpose && (held.includeSetup === true) === includeSetup) return held;
-    if (held && (held.sessionId || !missing)) {
+    if (held && !held.localOnly && (held.sessionId || !missing)) {
       throw new AccountRequestError('Check the previous voice request before changing its setup options.', 'voice_request_purpose_conflict');
     }
-    const value = { requestId: crypto.randomUUID(), ...(includeSetup ? {includeSetup: true as const} : {}), ...(purpose ? { purpose } : {}) };
+    const value = { requestId: crypto.randomUUID(), ...(includeSetup ? {includeSetup: true as const} : {}), ...(purpose ? { purpose } : {}), localOnly:true as const };
     this.save(value);
     return value;
   }
@@ -287,6 +294,8 @@ export class AccountVoiceClient {
   async start(requestId: string, maxHoldMicros?: number, clockPeriod?: VoiceClockPeriod, intakeStep?: string) {
     const held=this.readRecovery();if (!held || held.requestId!==requestId || !UUID.test(requestId)) throw invalid();
     if (intakeStep !== undefined && (held.purpose !== 'intake' || !fieldKey(intakeStep) || !validHold(maxHoldMicros))) throw invalid();
+    // Mark before sending, so even a lost response recovers the same attempt.
+    if (held.localOnly) { delete held.localOnly; this.save(held); }
     return this.accept(await this.request('start',{request_id:requestId,
       ...(intakeStep ? {intakeStep} : {}),
       ...(clockPeriod && !held.purpose && !held.includeSetup ? {clockPeriod:{start:clockPeriod.start,end:clockPeriod.end}} : {}),

@@ -2,11 +2,10 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent 
 import { Camera, CameraOff, RefreshCw } from 'lucide-react';
 import { aiSharing } from './accountMode';
 import { sessionSnapshot, subscribeSession } from './accountSession';
-import { MAX_VOICE_FRAME_BYTES } from './voiceCameraFrame';
+import { MAX_VOICE_FRAME_BYTES, VOICE_FRAME_GAP_MS as FRAME_GAP_MS } from './voiceCameraFrame';
 import './live-call-camera.css';
 
 const SAMPLE_MS = 500;
-const FRAME_GAP_MS = 8000;
 const PREVIEW_TIMEOUT_MS = 10000;
 const SETTLE_TIMEOUT_MS = 2000;
 const SCENE_WIDTH = 32;
@@ -18,6 +17,13 @@ const CAMERA_CONSTRAINTS: MediaStreamConstraints = {
 };
 
 type PreviewState = 'off' | 'starting' | 'live';
+type CameraResult = { observation: string; dispatch: 'waiting' | 'submitted' | 'context' | 'failed' };
+const dispatchLabel = {
+  waiting: 'Waiting for Cupcake to finish speaking…',
+  submitted: 'Reply requested',
+  context: 'Submitted for your next question',
+  failed: 'Voice handoff failed. You can keep talking.',
+};
 type Sharing = {
   controller: AbortController;
   generation: number;
@@ -100,14 +106,16 @@ export default function LiveCallCamera({
 }: {
   active: boolean;
   frameLimit?: number;
-  onFrame: (jpeg: Blob, signal: AbortSignal, manual: boolean, last: boolean) => Promise<void>;
+  onFrame: (jpeg: Blob, signal: AbortSignal, manual: boolean, last: boolean,
+    onWaiting: (observation: string) => void) => Promise<CameraResult>;
   onSharingChange?: (sharing: boolean) => void;
 }) {
   const [state, setState] = useState<PreviewState>('off');
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState(false);
   const [reading, setReading] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [result, setResult] = useState<CameraResult | null>(null);
+  const cancelReview = useRef<(() => void) | null>(null);
   const [remaining, setRemaining] = useState(frameLimit);
   const [cooldown, setCooldown] = useState(0);
   const description = useId();
@@ -124,6 +132,12 @@ export default function LiveCallCamera({
   callbacks.current = { active, limit, onFrame, onSharingChange };
 
   const stop = useCallback(() => {
+    const cancel = cancelReview.current;
+    cancelReview.current = null;
+    cancel?.();
+    // A last-frame caption can outlive the stream. Clear that as well on lock,
+    // account changes, withdrawal, hide, call end and explicit stop.
+    if (mounted.current) setResult(null);
     const current = share.current;
     if (!current) return;
     share.current = null;
@@ -134,7 +148,6 @@ export default function LiveCallCamera({
     if (mounted.current) {
       setState('off');
       setReading(false);
-      setSent(false);
       setCooldown(0);
     }
     if (current.reported) callbacks.current.onSharingChange?.(false);
@@ -161,22 +174,36 @@ export default function LiveCallCamera({
   }, [stop]);
 
   useLayoutEffect(()=>aiSharing?.subscribe(()=>{
-    if (aiSharing && !aiSharing.allowed('camera') && share.current) stop();
+    if (aiSharing && !aiSharing.allowed('camera') && !cancelReview.current) stop();
   }),[stop]);
   useLayoutEffect(() => { if (!active || limit === 0) stop(); }, [active, limit, stop]);
 
-  async function toggle(event: MouseEvent<HTMLButtonElement>) {
+  function toggle(event: MouseEvent<HTMLButtonElement>) {
     if (share.current) { stop(); return; }
     const owner = sessionSnapshot();
     if (!event.nativeEvent.isTrusted || !active || document.hidden || unavailable || limit === 0 || !owner.identity) return;
-    if (aiSharing && !aiSharing.check('camera')) return;
+    const start = () => {
+      cancelReview.current = null;
+      if (!mounted.current || share.current || !callbacks.current.active || document.hidden ||
+          owner.generation !== sessionSnapshot().generation || (aiSharing && !aiSharing.allowed('camera'))) return;
+      void startCamera(owner.generation);
+    };
+    if (aiSharing && !aiSharing.allowed('camera')) {
+      cancelReview.current?.();
+      cancelReview.current = aiSharing.reviewCamera(start);
+      return;
+    }
+    start();
+  }
+
+  async function startCamera(generation: number) {
     setError('');
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setError('Camera sharing needs a browser with camera access over HTTPS.');
       return;
     }
 
-    const current: Sharing = { controller: new AbortController(), generation: owner.generation, tracks: [], reported: false };
+    const current: Sharing = { controller: new AbortController(), generation, tracks: [], reported: false };
     const { signal } = current.controller;
     share.current = current;
     setState('starting');
@@ -250,6 +277,7 @@ export default function LiveCallCamera({
           }
           candidate = undefined;
           setReading(true);
+          setResult(null);
           setError('');
           const frame = await captureJpeg(preview, signal);
           if (!isCurrent()) return;
@@ -263,10 +291,12 @@ export default function LiveCallCamera({
           frames.attempted++;
           setCooldown(FRAME_GAP_MS / 1000);
           if (limit !== undefined) setRemaining(limit - frames.attempted);
-          await callbacks.current.onFrame(frame, signal, manual, exhausted());
+          const response = await callbacks.current.onFrame(frame, signal, manual, exhausted(), observation => {
+            if (isCurrent()) setResult({ observation, dispatch: 'waiting' });
+          });
           if (isCurrent()) {
             if (exhausted()) finishAtLimit();
-            else setSent(true);
+            setResult(response);
           }
         } catch (cause) {
           if (!isCurrent()) return;
@@ -278,8 +308,8 @@ export default function LiveCallCamera({
             finishAtLimit();
           } else {
             frames.lastSent = performance.now();
-            setSent(false);
-            setError('Couldn’t share this view. Hold still and try again.');
+            setResult(null);
+            setError('No description received. Hold still and tap Look again.');
           }
         } finally {
           if (processing.current === current) processing.current = null;
@@ -313,22 +343,25 @@ export default function LiveCallCamera({
   return <div className="cc-live-camera">
     <button type="button" className="cc-voice-orb__control cc-live-camera__toggle"
       aria-label={sharing ? 'Stop sharing camera' : 'Share camera'} aria-describedby={description}
-      disabled={!active || (!sharing && (unavailable || limit === 0))} onClick={event => void toggle(event)}>
+      disabled={!active || (!sharing && (unavailable || limit === 0))} onClick={toggle}>
       <span aria-hidden="true">{sharing ? <CameraOff size={21} /> : <Camera size={21} />}</span>
       {sharing ? 'Stop camera' : 'Share camera'}
     </button>
     <span className="cc-live-camera__description" id={description}>Shares an image when the camera opens and when the scene changes during this call. {limitText}</span>
     <div className="cc-live-camera__panel" hidden={!sharing && !error && limit !== 0}>
       <video className="cc-live-camera__preview" ref={video} autoPlay muted playsInline aria-label="Your camera preview" hidden={!sharing} />
-      {sharing && <p role="status">{state === 'starting' ? 'Opening camera…' :
-        reading ? 'Checking this view…' : sent ? 'View sent to Cupcake' : 'Sharing camera'}</p>}
+      {result ? <div className="cc-live-camera__result" role="status">
+        <p className="cc-live-camera__caption" key={history.current.attempted} tabIndex={0}>{result.observation}</p>
+        <p className={result.dispatch === 'failed' ? 'cc-live-camera__error' : undefined}>{dispatchLabel[result.dispatch]}</p>
+      </div> : sharing && <p role="status">{state === 'starting' ? 'Opening camera…' :
+        reading ? 'Checking this view…' : 'Sharing camera'}</p>}
       {state === 'live' && <button type="button" className="cc-live-camera__refresh"
         disabled={reading || cooldown > 0 || remaining === 0}
         onClick={event => { if (event.nativeEvent.isTrusted) share.current?.refresh?.(); }}>
         <RefreshCw size={15} aria-hidden/>
         {cooldown > 0 ? 'Look again in ' + cooldown + 's' : 'Look again'}
       </button>}
-      {sharing && remaining !== undefined && <p>{remaining} {remaining === 1 ? 'view' : 'views'} left · Use Camera to log meals.</p>}
+      {sharing && remaining !== undefined && <p>{remaining} {remaining === 1 ? 'view' : 'views'} left · New scenes use a view.</p>}
       {limit === 0 && <p>{limitText}</p>}
       {error && <p className="cc-live-camera__error" role="alert">{error}</p>}
     </div>

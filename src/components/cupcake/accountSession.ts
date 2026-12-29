@@ -640,6 +640,7 @@ export async function signIn(email: string, password: string, remember: boolean)
   const result = await send<{ identity: unknown }>('sign-in', { email, password, remember_me: remember }, generation);
   assertGeneration(generation);
   transition(checkedSession(result.identity, { email })); broadcastLock();
+  aiSharing?.resumeDevices();
 }
 export async function accountControl<T>(route: 'password' | 'recovery/issue' | 'recovery/redeem' | 'sign-out' | 'sign-out-all', body: Record<string, unknown>) {
   const generation = state.generation;

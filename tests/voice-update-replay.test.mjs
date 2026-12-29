@@ -10,7 +10,7 @@ const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE ||
   path.join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-replay-'));
 const stubs = {
-  './accountMode': 'export const ACCOUNT_SESSIONS=true,aiSharing={allowed:()=>false};',
+  './accountMode': 'export const ACCOUNT_SESSIONS=true,aiSharing={allowed:()=>!!window.allowMeals};',
   './accountSession': 'export const sessionSnapshot=()=>window.session,accountData=async()=>{if(window.local)throw Error();return window.drafts;};',
   './library': 'export const libraryRequest=async body=>window.save(body);',
   './labsFlags': 'export const readLab=()=>false;',
@@ -60,6 +60,14 @@ try {
         if(window.changeAccount)window.session={identity:{account_id:'different'},generation:2};
         if(window.drop===body.action){window.drop=null;throw Error('Lost reply');}
         if(window.conflict)return {duplicate:true,matchesRequest:false};
+        if(body.action==='food_manual_log'){
+          const key=body.dedupeKey;
+          const prior=window.meals?.get(key);
+          if(window.meals&&!prior)window.meals.set(key,body);
+          if(window.noReceipt)return {created:true};
+          return {created:!prior,duplicate:!!prior,matchesRequest:!prior||JSON.stringify(body)===JSON.stringify(prior),
+            meal:{id:'meal_example',countedInTotals:true,nutritionEstimateStatus:body.autoApplyEstimate?'pending':undefined,total:body.total}};
+        }
         return {created:true};
       };
       window.mount=(key,sourceId='first',policy={})=>window.renderCard.mount(m.default,{key,sourceId,recordedAt:when,
@@ -107,11 +115,60 @@ try {
     });
     await scan();await apply(1);
     assert.deepEqual((await writes()).slice(-1).map(x=>x.action),['weight_add']);
+    // A conversation is a draft. Make the portion editable, leave supplements
+    // out of the meal and keep one save identity across retries and reopening.
+    await page.setViewportSize({width:320,height:640});
+    const startMeals=(await writes()).length;
+    await page.evaluate(()=>{
+      window.meals=new Map();window.allowMeals=true;
+      window.drafts={meals:[{description:'a half scoop of plant protein and vitamins',calories:null}]};
+      window.mount(10,'food-only',{transcriptText:'You: I had a half scoop of plant protein and vitamins.'});
+    });
+    const edit=page.getByRole('textbox',{name:'Food and portion'});
+    await scan();
+    await page.getByText(/Calories unknown · saving requests an estimate/).waitFor();
+    await page.getByText('Edit food and portion').click();
+    await edit.fill('   ');
+    assert.equal(await page.getByRole('button',{name:/^Apply checked/}).isDisabled(),true);
+    await edit.fill('a half scoop of plant protein');
+    await rescan();
+    await page.getByRole('button',{name:/^Apply checked/,disabled:false}).waitFor();
+    assert.equal(await edit.inputValue(),'a half scoop of plant protein');
+    assert.equal((await writes()).length,startMeals);
+    await page.evaluate(()=>{window.noReceipt=true;});
+    await apply(1);
+    await page.getByText(/Meal save unconfirmed/).waitFor();
+    assert.equal(await page.getByText('Logged',{exact:true}).count(),0);
+    assert.equal(await page.getByText('Edit food and portion').count(),0);
+    const meal=(await writes()).at(-1);
+    assert.equal(meal.description,'a half scoop of plant protein');
+    assert.deepEqual(meal.total,{});
+    assert.equal(meal.consumedAt,when);
+    assert.equal(meal.descriptionEstimateId,meal.dedupeKey);
+    assert.equal(meal.autoApplyEstimate,true);
+    await page.evaluate(()=>{window.noReceipt=false;});
+    await apply(1);
+    await page.getByText(/Calorie estimate pending/).waitFor();
+    assert.deepEqual((await writes()).at(-1),meal);
+    assert.equal(await page.evaluate(()=>window.meals.size),1);
+    await rescan();
+    await page.getByRole('checkbox',{disabled:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/^Apply checked/}).count(),0);
+    await page.evaluate(()=>{window.allowMeals=false;window.mount(11,'food-only',{transcriptText:'You: I had a half scoop of plant protein and vitamins.'});});
+    await scan();
+    await page.getByText(/Calories unknown · no estimate requested/).waitFor();
+    await apply(1);
+    await page.getByText(/This meal was saved differently/).waitFor();
+    assert.equal((await writes()).at(-1).dedupeKey,meal.dedupeKey);
+    assert.equal((await writes()).at(-1).autoApplyEstimate,undefined);
+    assert.equal(await page.evaluate(()=>window.meals.size),1);
+    await page.evaluate(()=>{window.meals=null;window.drafts={meals:[{description:'a peach'}],weightLb:156,
+      outcomes:[{title:'My win is finishing my paper',outcome:'win',note:'My win is finishing my paper.'}]};});
     const before=(await writes()).length;
     await page.evaluate(()=>{delete window.drafts.exercises;window.local=false;window.changeAccount=true;window.mount(5,'switch');});
     await scan();await apply(3);await page.waitForTimeout(80);
     assert.equal((await writes()).length,before+1);
-    console.log('PASS',engine.name(),'rescan, retry, re-open, other call, local fallback and account switch');
+    console.log('PASS',engine.name(),'editable meal, pending estimate, one saved row, rescan, retry, re-open, other call, local fallback and account switch');
     await browser.close(); browser=undefined;
   }
 } finally {await browser?.close();await server.close();rmSync(cacheDir,{recursive:true,force:true});}

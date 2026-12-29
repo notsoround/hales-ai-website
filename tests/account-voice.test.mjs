@@ -11,7 +11,8 @@ const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || path.join(
 const engine = process.env.PLAYWRIGHT_BROWSER === 'webkit' ? webkit : chromium;
 const cacheDir = mkdtempSync(path.join(tmpdir(), 'cupcake-account-voice-'));
 const interviewE2E = process.argv.includes('--interview-e2e');
-const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-voice', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-voice-preview.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''); next(); }); } }], resolve: { alias: { '@daily-co/daily-js': path.resolve('tests/account-voice-daily.ts') } }, define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"', 'import.meta.env.VITE_CUPCAKE_MEMBER_PRIVACY': JSON.stringify(String(interviewE2E)) }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
+const liveConsent = process.argv.includes('--live-consent-only');
+const server = await createServer({ cacheDir, plugins: [{ name: 'local-account-voice', configureServer(server) { server.middlewares.use((req, _res, next) => { if (req.url?.split('?')[0] === '/cupcake/account') req.url = '/tests/account-voice-preview.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''); next(); }); } }], resolve: { alias: { '@daily-co/daily-js': path.resolve('tests/account-voice-daily.ts') } }, define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"', 'import.meta.env.VITE_CUPCAKE_MEMBER_PRIVACY': JSON.stringify(String(interviewE2E || liveConsent)) }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } } });
 await server.listen();
 const base = server.resolvedUrls.local[0], browser = await engine.launch({ headless: true });
 let completed = 0;
@@ -19,8 +20,9 @@ const orbOnly = process.argv.includes('--orb-only'), liveOnly = process.argv.inc
 const interviewOnly = interviewE2E || process.argv.includes('--interview-only');
 const orbScreenshots = process.env.CUPCAKE_ORB_SCREENSHOTS;
 if (orbScreenshots) mkdirSync(orbScreenshots, { recursive: true });
-const open = async (query = '', width = 390, { virtualClock = false } = {}) => {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
+const open = async (query = '', width = 390, { virtualClock = false, iPhone = false } = {}) => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block',
+    ...(iPhone && { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 CupcakeNative/0.6.0' }) });
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
   const page = await context.newPage(); page.setDefaultTimeout(10000);
   if (virtualClock) await page.clock.install();
@@ -163,9 +165,131 @@ async function voiceOrbCases() {
     await finish(view, 'unavailable orb offers a read-only retry and waits for a new explicit tap');
   }
 }
+async function liveConsentCases() {
+  for (const action of ['start', 'cost', 'deny', 'tab', '4h', 'account', 'leave']) {
+    const view = await open('liveControl&allowance&voiceCap=200000', 390, { virtualClock: true, iPhone: true });
+    const { page, controls } = view;
+    const live = page.getByRole('button', { name: 'Live call', exact: true });
+    const dialog = page.getByRole('dialog');
+    const always = dialog.getByRole('button', { name: 'Always allow & start', exact: true });
+    await live.click();
+    await always.waitFor();
+    await page.clock.fastForward(15000);
+    assert.equal((await counts(page)).mic, 0);
+    assert.equal((await counts(page)).starts, 0);
+    if (action === 'cost') await voice(page, () => { window.voiceFixture.quoteCap = 300000; });
+    if (action === 'account') await voice(page, () => window.voiceFixture.switchOwner('B'));
+    else if (action === 'leave') await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.innerText === 'Minimize live controls').click());
+    else if (action === 'deny') await dialog.getByRole('button', { name: 'Keep off', exact: true }).click();
+    else if (action === 'tab') await dialog.getByRole('button', { name: 'Allow for this tab', exact: true }).click();
+    else if (action === '4h') {
+      await dialog.getByRole('checkbox', { name: /Remember Talk/ }).check();
+      await dialog.getByRole('button', { name: 'Allow for 4 hours', exact: true }).click();
+    } else await always.click();
+    await dialog.waitFor({ state: 'hidden' });
+    if (action === 'start') {
+      for (const attempt of [1, 2]) {
+        if (attempt === 2) {
+          await page.reload();
+          await page.getByText(/Vapi · .* micros/).waitFor();
+          assert.equal((await counts(page)).mic, 0);
+          await live.click();
+        }
+        const end = controls.getByRole('button', { name: 'End conversation', exact: true });
+        await end.waitFor();
+        assert.equal((await counts(page)).mic, 1);
+        assert.equal((await counts(page)).starts, 1);
+        assert.equal(await dialog.count(), 0);
+        await end.click();
+        await controls.waitFor({ state: 'hidden' });
+      }
+    } else {
+      if (action === 'cost') await page.getByText('Vapi · 90s · 300000 micros', { exact: true }).waitFor();
+      if (['deny', 'tab', '4h'].includes(action)) await controls.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+      assert.equal((await counts(page)).mic, 0);
+      assert.equal((await counts(page)).starts, 0);
+    }
+    await finish(view, 'iPhone Talk approval action ' + action);
+  }
+}
+
 async function liveControlCases() {
   const live = page => page.getByRole('button', { name: 'Live call', exact: true });
   const confirmedEnds = page => page.getByLabel('Confirmed live ends');
+  for (const change of ['none', 'cost', 'cancel']) {
+    const view = await open('liveControl&allowance&voiceCap=200000', 390, { virtualClock: true, iPhone: true });
+    const { page, controls } = view;
+    await voice(page, () => { window.voiceFixture.micMode = 'hold'; });
+    await live(page).click();
+    await wait(page, () => window.voiceFixture.micRequests === 1);
+    const original = (await counts(page)).recovery;
+    assert.equal(original.localOnly, true);
+    const configs = () => voice(page, () => window.voiceFixture.requests.filter(row => row.route === 'voice/config').length);
+    const before = await configs();
+    await page.clock.fastForward(15000);
+    assert.equal((await counts(page)).starts, 0);
+    if (change === 'cost') await voice(page, () => { window.voiceFixture.quoteCap = 300000; });
+    if (change === 'cancel') await controls.getByRole('button', { name: 'Cancel connection', exact: true }).click();
+    await voice(page, () => window.voiceFixture.releaseMic());
+    if (change === 'none') {
+      await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+      const state = await counts(page);
+      assert.equal(state.mic, 1); assert.equal(state.starts, 1); assert.equal(state.joins.length, 1);
+      assert.equal(state.recovery.requestId, original.requestId);
+      assert.equal(state.recovery.localOnly, undefined);
+      assert.equal(await voice(page, () => window.voiceFixture.requests.find(row => row.route === 'voice/start').recovery.localOnly), undefined);
+      assert.ok(await configs() > before, 'a delayed grant rechecks the quote');
+      await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+      await controls.waitFor({ state: 'hidden' });
+    } else {
+      await wait(page, () => window.voiceFixture.tracksStopped === 1);
+      assert.equal((await counts(page)).starts, 0);
+      assert.equal((await counts(page)).active, 0);
+      assert.equal((await counts(page)).recovery.localOnly, true);
+      if (change === 'cost') await controls.getByRole('button', { name: 'Start conversation', exact: true }).waitFor();
+    }
+    await finish(view, 'iPhone 15-second permission delay, ' + ({none:'unchanged terms', cost:'higher cost', cancel:'user cancelled'})[change]);
+  }
+  {
+    const view = await open('liveControl&allowance', 390, { virtualClock:true, iPhone:true });
+    const { page, controls } = view;
+    await voice(page, () => { window.voiceFixture.micMode = 'hold'; });
+    await live(page).click();
+    await wait(page, () => window.voiceFixture.micRequests === 1);
+    await page.clock.fastForward(61000);
+    await controls.getByText(/did not finish.*iPhone.*Cupcake/).waitFor();
+    await controls.getByRole('button', { name: 'Try live call again', exact: true }).waitFor();
+    assert.equal(await controls.getByRole('button', { name: 'Check status now', exact: true }).count(), 0);
+    await voice(page, () => { window.voiceFixture.releaseMic(); window.dispatchEvent(new Event('pageshow')); });
+    await wait(page, () => window.voiceFixture.tracksStopped === 1);
+    assert.equal((await counts(page)).active, 0);
+    assert.equal((await counts(page)).starts, 0);
+    assert.equal(await voice(page, () => window.voiceFixture.requests.some(row => row.route === 'voice/recover')), false);
+    await finish(view, 'iPhone microphone timeout releases late grant and shows retry without a phantom recovery');
+  }
+  {
+    const view = await open('liveControl&allowance', 390, { iPhone: true });
+    const { page, controls } = view;
+    await voice(page, () => { window.voiceFixture.micMode = 'deny'; });
+    await live(page).click();
+    await controls.getByText(/On your iPhone.*Cupcake/).waitFor();
+    assert.doesNotMatch(await controls.innerText(), /Mac microphone|not found/i);
+    const before = await counts(page);
+    assert.equal(before.starts, 0);
+    assert.equal(before.recovery.localOnly, true);
+    await page.reload();
+    await page.getByText(/Vapi · .* micros/).waitFor();
+    assert.equal((await counts(page)).mic, 0);
+    await live(page).click();
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).waitFor();
+    const retried = await counts(page);
+    assert.equal(retried.recovery.requestId, before.recovery.requestId);
+    assert.equal(retried.starts, 1);
+    assert.equal(await voice(page, () => window.voiceFixture.requests.some(row => row.route === 'voice/recover')), false);
+    await controls.getByRole('button', { name: 'End conversation', exact: true }).click();
+    await controls.waitFor({ state: 'hidden' });
+    await finish(view, 'iPhone denial, reload and explicit retry reuse the local ID with no false session lookup');
+  }
   {
     const view = await open('liveControl&allowance'), { page, controls } = view;
     await page.getByLabel('Library draft').fill('A draft in the source view.');
@@ -521,9 +645,10 @@ async function fullVoiceSuite() {
     await note.getByText('A short saved note from this fictional conversation.', {exact:true}).waitFor();
     assert.equal(await note.getByText('A short saved note from this fictional conversation.', {exact:true}).count(), 1);
     assert.equal(await note.getByRole('listitem').getByText('Remind me to check the fictional plan on Monday.', {exact:true}).count(), 1);
-    await note.getByText('Suggested updates', {exact:true}).click();
-    await note.getByText('Meal: Fictional breakfast', {exact:true}).waitFor();
-    assert.equal(await note.getByRole('link', { name: 'Review other suggested updates', exact: true }).getAttribute('href'), '#voice-suggested-updates');
+    const meal = note.getByRole('region', {name:'Meal suggestions'});
+    await meal.getByText('Fictional breakfast', {exact:true}).waitFor();
+    await meal.getByText(/Saving the conversation doesn’t log food/).waitFor();
+    assert.equal(await meal.getByRole('link', {name:'Review food from this call'}).getAttribute('href'), '#voice-suggested-updates');
     if (mode === 'pending') {
       await note.getByText(/waiting for confirmation/).waitFor();
       assert.ok((await reviewRequests(page)).every(row => !row.body.confirmed));
@@ -1159,9 +1284,10 @@ async function interviewCases() {
 }
 
 try {
-  if (interviewE2E) await interviewSetupCases();
+  if (liveConsent) await liveConsentCases();
+  else if (interviewE2E) await interviewSetupCases();
   else if (!orbOnly && !liveOnly && !process.argv.includes('--saved-only')) await interviewCases();
-  if (!orbOnly && !liveOnly && !interviewOnly) for (const [query, optIn, extra] of [
+  if (!liveConsent && !orbOnly && !liveOnly && !interviewOnly) for (const [query, optIn, extra] of [
     ['intake', false, { purpose: 'intake' }],
     ['setup', false, {}],
     ['setup', true, { includeSetup: true }],
@@ -1180,10 +1306,10 @@ try {
     assert.deepEqual(sent, extra);
     await finish(view, 'Explicit Start with ' + JSON.stringify(extra));
   }
-  if (!orbOnly && !liveOnly && !interviewOnly) await savedConversationCases();
-  if (!orbOnly && !liveOnly && !interviewOnly && !process.argv.includes('--saved-only')) await fullVoiceSuite();
-  if (!orbOnly && !interviewOnly && !process.argv.includes('--saved-only')) await liveControlCases();
-  if (!interviewOnly && !process.argv.includes('--saved-only')) await voiceOrbCases();
+  if (!liveConsent && !orbOnly && !liveOnly && !interviewOnly) await savedConversationCases();
+  if (!liveConsent && !orbOnly && !liveOnly && !interviewOnly && !process.argv.includes('--saved-only')) await fullVoiceSuite();
+  if (!liveConsent && !orbOnly && !interviewOnly && !process.argv.includes('--saved-only')) await liveControlCases();
+  if (!liveConsent && !interviewOnly && !process.argv.includes('--saved-only')) await voiceOrbCases();
   console.log(`PASS ${completed} focused account-voice scenarios on ${engine.name()}. All media, accounts, transcripts and API replies simulated; no live calls, deployment or provider requests.`);
 } catch (error) {
   const page = browser.contexts().at(-1)?.pages().at(-1);

@@ -1,9 +1,17 @@
+import { detectPlatform, isNativeIPhone } from './accountDeviceChoice';
 import { personalStorage } from './personalStorage';
 export type MicFailure = { name?: string; message?: string };
 
+function microphoneHelp() {
+  if (isNativeIPhone()) return 'On your iPhone, check Settings → Privacy & Security → Microphone → Cupcake. If locked, check with your device administrator.';
+  if (detectPlatform() === 'ios') return 'On your iPhone, allow the microphone for hales.ai in your browser’s website settings.';
+  if (detectPlatform() === 'android') return 'Allow microphone access for Cupcake or your browser in Android Settings → Apps → Permissions.';
+  return 'Check the microphone permission for hales.ai and your browser’s microphone access in System Settings.';
+}
+
 export function microphoneMessage(error: MicFailure) {
-  if (error?.name === 'MicrophoneTimeoutError') return 'Microphone permission or startup did not finish. Check the browser permission prompt and Mac microphone access, then try again.';
-  if (error?.name === 'NotAllowedError' || /permission denied|permission dismissed/i.test(error?.message || '')) return 'Microphone is blocked. Allow it for hales.ai in this browser. On Mac, also open System Settings → Privacy & Security → Microphone and allow this browser.';
+  if (error?.name === 'MicrophoneTimeoutError') return 'Microphone permission or startup did not finish. ' + microphoneHelp();
+  if (error?.name === 'NotAllowedError' || /permission denied|permission dismissed/i.test(error?.message || '')) return 'Microphone is blocked. ' + microphoneHelp();
   if (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError') return 'That microphone is unavailable. Connect it or choose another input.';
   if (error?.name === 'NotReadableError' || error?.name === 'AbortError') return 'The microphone is allowed but could not start. Close another app using it, reconnect it, or choose another input.';
   return error?.message || 'The microphone could not start.';

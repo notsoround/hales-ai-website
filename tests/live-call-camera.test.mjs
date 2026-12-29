@@ -19,7 +19,8 @@ const server = await createServer({
       next();
     });
   } }],
-  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"' },
+  define: { 'import.meta.env.VITE_CUPCAKE_ACCOUNT_SESSIONS': '"true"',
+    'import.meta.env.VITE_CUPCAKE_MEMBER_PRIVACY': '"true"' },
   server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
 });
 await server.listen();
@@ -56,6 +57,41 @@ const assertReleased = async page => {
 
 try {
   {
+    const view = await open('review'), { page } = view;
+    await camera(page).click();
+    assert.equal(await page.evaluate(() => window.syntheticGuard.prompt()),'camera');
+    assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length),0);
+    await page.evaluate(() => window.syntheticGuard.allowOnDevice('camera'));
+    await page.getByText('Reply requested').waitFor();
+    assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length),1);
+    await off(page).click();
+    await page.reload();
+    await camera(page).waitFor();
+    assert.equal(await page.evaluate(() => window.syntheticGuard.keptOnDevice('camera')),true);
+    assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length),0);
+    await camera(page).click();
+    await page.getByText('Reply requested').waitFor();
+    await page.evaluate(() => window.syntheticGuard.decide('camera',false));
+    await assertReleased(page);
+    await page.getByText('Reply requested').waitFor({state:'hidden'});
+    await camera(page).click();
+    assert.equal(await page.evaluate(() => window.syntheticGuard.prompt()),'camera');
+    await page.getByRole('button', { name:'Minimize' }).click();
+    assert.equal(await page.evaluate(() => window.syntheticGuard.prompt()),null);
+    assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length),1);
+    await finish(view, 'explicit allow and share opens once, remembered access survives reload, withdrawal and minimizing cancel sharing');
+  }
+  {
+    const view = await open('review'), { page } = view;
+    await camera(page).click();
+    await page.evaluate(() => window.syntheticGuard.decide('camera',true));
+    assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length),0);
+    await camera(page).click();
+    await page.getByText('Reply requested').waitFor();
+    assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length),1);
+    await finish(view, 'temporary permission alone never opens the camera');
+  }
+  {
     const view = await open(), { page } = view;
     await camera(page).evaluate(control => control.click());
     assert.equal(await page.evaluate(() => window.cameraFixture.constraints.length), 0);
@@ -78,6 +114,9 @@ try {
     assert.equal(await page.evaluate(() => window.cameraFixture.frames.length), 1);
     await waitForFrames(page, 2);
     assert.ok(await page.evaluate(() => window.cameraFixture.frames[1].at - window.cameraFixture.frames[0].at >= 8000));
+    await page.getByText('Image 2: a simulated covered plate.').waitFor();
+    await page.getByText('Submitted for your next question').waitFor();
+    assert.equal(await page.getByText('Image 1: a simulated covered plate.').count(), 0);
     await page.evaluate(() => window.cameraFixture.paint('#357787'));
     await page.waitForTimeout(8500);
     assert.equal(await page.evaluate(() => window.cameraFixture.frames.length), 2);
@@ -137,6 +176,7 @@ try {
     else await page.getByRole('button', { name: lifecycle, exact: true }).click();
     await assertReleased(page);
     assert.equal(await page.evaluate(() => window.cameraFixture.frames.length), 1);
+    await page.getByText('Image 1: a simulated covered plate.').waitFor({state:'hidden'});
     await finish(view, lifecycle + ' releases camera tracks without stopping the microphone');
   }
   {
@@ -150,7 +190,8 @@ try {
       };
     });
     await camera(page).click();
-    await page.getByText('View sent to Cupcake').waitFor();
+    await page.getByText('Image 1: a simulated covered plate.').waitFor();
+    await page.getByText('Reply requested').waitFor();
     const first = await page.evaluate(() => {
       const f = window.cameraFixture.frames[0];
       return [f.width, f.height, f.manual, f.last];
@@ -171,6 +212,9 @@ try {
         message.message.content.includes('camera has now closed'), message.message.content.includes('A covered plate')];
     });
     assert.deepEqual(result, [2, true, true, true, true, true, true]);
+    await page.getByText('Image 2: a simulated covered plate.').waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    await page.getByText('Image 2: a simulated covered plate.').waitFor({state:'hidden'});
     await finish(view, 'oversized JPEG fallback preserves aspect, explicit recheck needs a trusted tap, honors cadence and ends at the cap');
   }
   for (const permanent of [false, true]) {

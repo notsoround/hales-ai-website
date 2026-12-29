@@ -56,6 +56,24 @@
   line-height: 1.4;
 }
 
+.cc-live-camera__result {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+}
+
+.cc-live-camera__result .cc-live-camera__caption {
+  max-height: 4.2em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--cc-text);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: start;
+}
+
 .cc-live-camera__panel .cc-live-camera__error {
   color: var(--cc-text);
 }

@@ -13,7 +13,7 @@ type NutrientKey = 'calories' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g' | 
 type MealTotal = Partial<Record<NutrientKey, number>>;
 
 export type ExtractedUpdateItem =
-  | { kind: 'meal'; autoApplyEstimate?: boolean; generateIllustration?: boolean; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
+  | { kind: 'meal'; edited?: boolean; receipt?: string; autoApplyEstimate?: boolean; generateIllustration?: boolean; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; description: string; consumedAt: string; total: MealTotal }
   | { kind: 'weight'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; observedAt: string; weightLb: number }
   | (VoiceExercise & { kind: 'exercise'; id: string; checked: boolean; applied: boolean; error?: string })
   | { kind: 'outcome'; id: string; requestId: string; checked: boolean; applied: boolean; error?: string; title: string; outcome: 'win' | 'loss'; note: string; date: string };
@@ -192,22 +192,25 @@ async function identifyUpdates(rows: ExtractedUpdateItem[], previous: ExtractedU
     const prior = previous?.find(item => item.requestId === requestId);
     // Preserve the original intent after a lost response. A completed item
     // stays disabled even when another item failed in the same batch.
-    result.set(requestId, prior && (prior.applied || prior.error) ? prior :
+    result.set(requestId, prior && (prior.applied || prior.error || (prior.kind === 'meal' && prior.edited)) ? prior :
       {...row, id: requestId, requestId, checked: prior?.checked ?? row.checked});
   }
   return Array.from(result.values());
 }
 
+const allowMealEstimate = () => ACCOUNT_SESSIONS && (aiSharing?.allowed('meals') ?? true);
+const cleanDescription = (text: string) => text.replace(/\s+/g, ' ').trim();
 function itemSummary(item: ExtractedUpdateItem): { badge: string; title: string; detail: string } {
   switch (item.kind) {
     case 'meal': {
       const parts = [
-        item.total.calories != null ? `${Math.round(item.total.calories)} kcal` : '',
+        item.receipt ?? (item.total.calories != null ? `${Math.round(item.total.calories)} kcal` :
+          (item.autoApplyEstimate ?? allowMealEstimate()) ? 'Calories unknown · saving requests an estimate' : 'Calories unknown · no estimate requested'),
         item.total.protein_g != null ? `${Math.round(item.total.protein_g)} g protein` : '',
         item.total.carbs_g != null ? `${Math.round(item.total.carbs_g)} g carbs` : '',
         item.total.fat_g != null ? `${Math.round(item.total.fat_g)} g fat` : '',
       ].filter(Boolean);
-      return { badge: 'Meal', title: item.description, detail: parts.join(' · ') || 'Manual meal log' };
+      return { badge: 'Meal', title: item.description, detail: parts.join(' · ') };
     }
     case 'weight':
       return { badge: 'Weight', title: `${item.weightLb.toFixed(1)} lb`, detail: 'Owner weigh-in' };
@@ -221,22 +224,31 @@ function itemSummary(item: ExtractedUpdateItem): { badge: string; title: string;
   }
 }
 
-async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
+async function applyItem(item: ExtractedUpdateItem): Promise<{area:DataArea; receipt?:string}> {
   switch (item.kind) {
     case 'meal': {
-      const result = await libraryRequest<{matchesRequest?:boolean}>({
+      const result = await libraryRequest<{matchesRequest?:boolean; meal?:{
+        id:string; countedInTotals?: boolean; nutritionEstimateStatus?: string; total?: {calories?:number|null};
+      }}>({
         action: 'food_manual_log',
         ...(item.autoApplyEstimate ? {autoApplyEstimate:true,descriptionEstimateId:item.requestId} : {}),
         ...(item.generateIllustration ? {generateIllustration:true} : {}),
         dedupeKey: item.requestId,
         confirmConsumed: true,
-        description: item.description,
+        description: cleanDescription(item.description),
         consumedAt: item.consumedAt,
         source: 'manual-entry',
         total: item.total,
       }, { foodGesture: true });
       if (result.matchesRequest === false) throw Error('This meal was saved differently. Check the food log before editing.');
-      return 'food';
+      if (result.matchesRequest !== true || !result.meal?.id || result.meal.countedInTotals !== true) {
+        throw Error('Meal save unconfirmed. Check Food log before retrying.');
+      }
+      const calories = finiteIn(result.meal.total?.calories, 0, 20000);
+      const receipt = calories !== undefined ? `${Math.round(calories)} kcal` :
+        result.meal.nutritionEstimateStatus === 'pending' ? 'Calorie estimate pending · see Food log' :
+        result.meal.nutritionEstimateStatus === 'unavailable' ? 'Calorie estimate unavailable · see Food log' : 'Calories unknown';
+      return {area:'food', receipt};
     }
     case 'weight':
       await libraryRequest({
@@ -247,10 +259,10 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
         observedAt: item.observedAt,
         source: { type: 'owner-request', reference: `cupcake-web:${item.requestId}`, description: 'Extracted from voice transcript and confirmed by owner.' },
       });
-      return 'weight';
+      return {area:'weight'};
     case 'exercise':
       await saveVoiceExercise(libraryRequest,item);
-      return 'exercise';
+      return {area:'exercise'};
     case 'outcome':
       await libraryRequest({
         action: 'outcome_record',
@@ -262,7 +274,7 @@ async function applyItem(item: ExtractedUpdateItem): Promise<DataArea> {
         source: { type: 'owner-request', reference: `cupcake-web:${item.requestId}`, description: 'Extracted from voice transcript and confirmed by owner.' },
         metrics: {},
       });
-      return 'outcome';
+      return {area:'outcome'};
   }
 }
 
@@ -344,8 +356,15 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
   const visible = items?.filter(item => !alreadySaved(item));
   const pendingChecked = visible?.filter(item => item.checked && !item.applied) ?? [];
 
+  const invalidMeal = pendingChecked.some(item => item.kind === 'meal' && !cleanDescription(item.description));
+  const editFood = (id:string, description:string) => {
+    // Keep the original call suggestion's identity. A retry must never create a second meal.
+    setItems(rows => rows?.map(row => row.kind === 'meal' && row.id === id && !row.applied && !row.error
+      ? {...row, description, edited:true} : row) ?? null);
+  };
+
   const applyChecked = async () => {
-    if (!items || applying || !pendingChecked.length) return;
+    if (!items || applying || extracting || !pendingChecked.length || invalidMeal) return;
     setApplying(true);
     setStatus('');
     const changedAreas = new Set<DataArea>();
@@ -366,16 +385,16 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
       }
       // Capture the original choice once. Retries must never add AI work to
       // an existing manual save or silently change an uncertain request.
-      const allowMealAI = ACCOUNT_SESSIONS && (aiSharing?.allowed('meals') ?? true);
+      const allowMealAI = allowMealEstimate();
       const intent = item.kind === 'meal' && item.generateIllustration === undefined
         ? {...item, autoApplyEstimate:allowMealAI && item.total.calories==null,
           generateIllustration:allowMealAI && readLab('custom-meal-illustrations')} : item;
       try {
-        const area = await applyItem(intent);
+        const {area, receipt} = await applyItem(intent);
         changedAreas.add(area);
         okCount++;
         labels.push(itemSummary(item).badge);
-        next.push({ ...item, applied: true, error: undefined });
+        next.push({ ...item, applied: true, error: undefined, ...(item.kind === 'meal' ? {receipt} : {}) });
       } catch (err) {
         next.push({ ...intent, error: err instanceof Error ? err.message : 'Could not save this update.' });
       }
@@ -420,7 +439,7 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
         const info = itemSummary(item);
         return <li key={item.id} className={`${item.applied ? 'is-applied' : ''} ${item.error ? 'has-error' : ''}`}>
           <label>
-            <input type="checkbox" checked={item.checked} disabled={item.applied || applying} onChange={() => toggle(item.id)} />
+            <input type="checkbox" checked={item.checked} disabled={item.applied || applying || extracting} onChange={() => toggle(item.id)} />
             <span className="nx-voice-update-body">
               <span className="nx-voice-update-top">
                 <em className={`nx-voice-tag is-${item.kind}`}>{info.badge}</em>
@@ -431,12 +450,21 @@ export default function VoiceUpdatesCard({ transcriptText, sourceId, recordedAt,
               {item.error && <small role="alert" className="nx-voice-update-err">{item.error}</small>}
             </span>
           </label>
+          {item.kind === 'meal' && !item.applied && !item.error && !Object.keys(item.total).length &&
+            <details style={{padding:'0 11px 10px'}}>
+              <summary className="cc-text-button">Edit food and portion</summary>
+              <p className="cc-small">Keep only what belongs in this meal. Other details stay in the transcript.</p>
+              <textarea aria-label="Food and portion" rows={2} maxLength={300} value={item.description}
+                style={{width:'100%', boxSizing:'border-box', fontSize:16}}
+                disabled={applying || extracting} onChange={e => editFood(item.id, e.currentTarget.value)} />
+            </details>}
         </li>;
       })}
     </ul>}
 
     {pendingChecked.length > 0 && <div className="nx-voice-updates-foot">
-      <button type="button" className="cc-primary" disabled={applying} onClick={() => void applyChecked()}>
+      {invalidMeal && <p role="alert">Enter the food or uncheck the meal.</p>}
+      <button type="button" className="cc-primary" disabled={applying || extracting || invalidMeal} onClick={() => void applyChecked()}>
         {applying ? 'Applying…' : `Apply checked updates (${pendingChecked.length})`}
       </button>
     </div>}

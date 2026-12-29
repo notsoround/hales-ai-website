@@ -391,4 +391,4 @@ if(params.has('onboarding')){
     <AccountAiReview guard={aiSharing}/>
   </StrictMode>);
 } else root.render(params.has('embedded') ? <StrictMode><InterviewPreview/></StrictMode> : params.has('liveControl')
-  ? <StrictMode><LiveControlPreview /></StrictMode> : <Preview />);
+  ? <StrictMode><LiveControlPreview />{aiSharing && <AccountAiReview guard={aiSharing}/>}</StrictMode> : <Preview />);
