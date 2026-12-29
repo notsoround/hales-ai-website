@@ -122,9 +122,10 @@ export function AccountAiReview({guard}:{guard:Guard}) {
 
 function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
   const failed=guard.withdrawalFailed(scope);
-  const enabled=guard.allowed(scope), pending=guard.pending(scope);
+  const waiting=scope==='camera' && guard.cameraAwaitingVoice();
+  const enabled=guard.allowed(scope) || waiting, pending=guard.pending(scope);
   const until=scope==='voice' && guard.rememberedUntil();
-  const status=guard.keptOnDevice(scope) ? 'Always allowed on this device' : guard.rememberedAnalysis(scope) ? 'On in this browser until sign-out' : until ? 'On in this browser until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
+  const status=waiting ? 'Remembered · Talk off' : guard.keptOnDevice(scope) ? 'Always allowed on this device' : guard.rememberedAnalysis(scope) ? 'On in this browser until sign-out' : until ? 'On in this browser until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
     : enabled?'On in this tab':'Off';
   const stop = async () => {
     try { await guard.decide(scope,false,submit); }
@@ -137,7 +138,7 @@ function Choice({guard,scope}:{guard:Guard;scope:AiScope}) {
       onClick={()=>enabled||failed ? void stop() : guard.review(scope)}>
       {pending?'Checking…':failed?'Retry':enabled?'Turn off':'Review'}
     </button>
-    {guard.canKeepDeviceChoice && enabled && !guard.keptOnDevice(scope) && <button className="cc-secondary cc-keep" type="button"
+    {guard.canKeepDeviceChoice && enabled && !waiting && !guard.keptOnDevice(scope) && <button className="cc-secondary cc-keep" type="button"
       disabled={pending} aria-label={'Remember '+AI_FEATURES[scope].label+' until turned off'} onClick={()=>guard.review(scope)}>Remember until turned off</button>}
     {failed && <p role="alert">Off in this tab. Cupcake couldn’t confirm withdrawal. Please retry before reloading.</p>}
   </div>;

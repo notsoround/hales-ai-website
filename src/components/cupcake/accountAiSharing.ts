@@ -243,6 +243,9 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
     canRememberTalk: mode === 'tab',
     canKeepDeviceChoice: mode==='tab',
     keptOnDevice: (scope:AiScope)=> !!grants.get(scope)?.device && allowed(scope),
+    // Temporary Talk can end while camera consent remains stored but dormant.
+    // Settings must still offer a way to withdraw it without re-enabling Talk.
+    cameraAwaitingVoice: ()=> mode==='tab' && !!owner && !allowedVoice() && !!deviceChoice(owner,'camera'),
     reviewCamera: (start:()=>void)=>reviewMedia('camera',start),
     reviewVoice: (start:()=>void)=>reviewMedia('voice',start),
     startsOnApproval: (scope:AiScope)=>afterApproval?.scope===scope,
@@ -270,7 +273,10 @@ export function makeAiSharing(mode: 'receipt'|'tab' = 'receipt') {
           publish();
         }
         recheck();
-        if (event.newValue) resumeDevices();
+        if (event.newValue) {
+          resumeDevices();
+          if (persistent==='camera' && !allowedVoice()) publish();
+        }
         return;
       }
       const changed = analysisScopes.find(scope => event.key === choiceKey(account,scope));
