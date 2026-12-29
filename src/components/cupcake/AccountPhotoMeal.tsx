@@ -18,7 +18,7 @@ import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
 import { cue } from './feedback';
 import { notifyMealLogged, notifyDataChanged } from './dataChanges';
-import { photoPrompt, photoDetailQuestion } from './photoClarification';
+import { photoPrompt, photoDetailQuestion, subscribePhotoReadback } from './photoClarification';
 import { shortMealTitle } from './presentationText';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 import type { FoodMeal } from './DashboardView';
@@ -166,6 +166,14 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const [cameraOpen, setCameraOpen] = useState(false);
   const [followupMeal, setFollowupMeal] = useState<string | null>(null);
   const [followupNotice, setFollowupNotice] = useState('');
+  useEffect(() => {
+    if (receipt?.source !== 'account-photo-estimate') return;
+    return subscribePhotoReadback(generation, receipt, updated => {
+      if (sessionSnapshot().generation !== generation) return;
+      setReceipt(previous => previous === receipt ? updated : previous);
+      setFollowupNotice('');
+    });
+  }, [generation, receipt]);
   const [cameraIntent, setCameraIntent] = useState<CaptureIntent>('meal');
   const picker = useRef<HTMLInputElement>(null), sending = useRef(false), alive = useRef(true);
   const completed = useRef(new Set<string>()), terminal = useRef(new Set<string>());

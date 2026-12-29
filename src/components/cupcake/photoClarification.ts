@@ -66,3 +66,18 @@ export function samePhotoMeal(original: FoodMeal, returned: FoodMeal | undefined
     && returned.sameMealAs === original.sameMealAs && returned.mealGroupId === original.mealGroupId
     && returned.logState === 'logged' && returned.countedInTotals === true;
 }
+
+// Share the already verified food_get with the mounted receipt only. No
+// persistent copy, DOM event carrying private data, or second network read.
+type PhotoReadback = (generation: number, meal: FoodMeal) => void;
+const listeners = new Set<PhotoReadback>();
+export function subscribePhotoReadback(generation: number, receipt: FoodMeal, apply: (meal: FoodMeal) => void) {
+  const accept: PhotoReadback = (owner, updated) => {
+    if (generation === owner && samePhotoMeal(receipt, updated)) apply(updated);
+  };
+  listeners.add(accept);
+  return () => { listeners.delete(accept); };
+}
+export function publishPhotoReadback(generation: number, updated: FoodMeal) {
+  for (const accept of listeners) accept(generation, updated);
+}
