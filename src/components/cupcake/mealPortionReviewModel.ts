@@ -29,3 +29,23 @@ export function samePortionItems(expected:FoodMeal['items'],actual:FoodMeal['ite
     expected.every(item=>Number.isFinite(item.nutrition?.calories) && actual.some(other=>
       item.id===other.id && item.nutrition?.calories===other.nutrition?.calories));
 }
+
+export type Change = {id:string;name:string;fraction:number;reason?:string;includedInBundle?:boolean};
+export type Proposal = {
+  mealId:string; sourceRevision:string; summary:string; needsClarification:boolean; clarification?:string|null;
+  total?:Record<string,number|null>; totalIsPartial?:boolean;
+  changes?:Change[];
+  portionReview?:PortionRow[];
+  portionOnly?:boolean;
+  items?:NonNullable<FoodMeal['items']>;
+};
+export type Result = { request:{request_id:string;status:'queued'|'running'|'completed'|'failed'|'uncertain';error?:string}; proposal?:Proposal };
+// A portion request must return precisely those rows and fractions. Never let
+// a cached general estimate be applied in place of a reviewed selection.
+export function matchesPortions(proposal:Proposal, portions:PortionChoice[]) {
+  return proposal.portionOnly===true && proposal.needsClarification===false &&
+    proposal.changes?.length===portions.length && proposal.items?.length===portions.length &&
+    Number.isFinite(proposal.total?.calories) && portions.every(({id,fraction})=>
+      proposal.changes?.some(change=>change.id===id && change.fraction===fraction) &&
+      proposal.items?.some(item=>item.id===id && Number.isFinite(item.nutrition?.calories)));
+}

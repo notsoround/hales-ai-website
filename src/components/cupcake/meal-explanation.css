@@ -97,41 +97,83 @@
 }
 @keyframes cc-meal-progress { to { transform: rotate(1turn); } }
 
-/* Keep all five quantities reachable even on compact phones. */
+/* A single portion button per food. Expand one set of choices at a time. */
 .cc-app[data-entry=account] .cc-meal-portion-review {
   display: grid;
   grid-template-columns: minmax(0,1fr);
   min-width: 0;
-  gap: 10px;
+  gap: 8px;
   font-size: .9rem;
 }
-.cc-meal-portion-review > p,
-.cc-meal-portion-review > [role=status],
-.cc-meal-portion-row span {
+.cc-meal-portion-review > p, .cc-portion-more {
   color: var(--cc-text-2);
-  font-size: .835rem;
+  font-size: .84rem;
 }
-.cc-meal-portion-review [role=status]:empty { display: none; }
-.cc-meal-portion-review .cc-text-button { justify-self: start; padding: 0; }
-.cc-meal-portion-row > div:first-child {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 3px 8px;
-  margin-bottom: 5px;
-  overflow-wrap: anywhere;
-}
-.cc-meal-portion-row span { font-variant-numeric: tabular-nums; }
-.cc-meal-portion-options {
-  display: grid;
-  grid-template-columns: repeat(5,minmax(0,1fr));
-  gap: 4px;
-}
-.cc-app[data-entry=account] .cc-meal-portion-review button {
+.cc-app[data-entry=account] .cc-meal-portion-review button,
+.cc-portion-more summary {
   min-height: 44px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.cc-app[data-entry=account] .cc-meal-portion-review .cc-portion-all,
+.cc-portion-line, .cc-meal-portion-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-app[data-entry=account] .cc-meal-portion-review .cc-portion-all {
+  padding: 0;
+  font-size: .875rem;
+}
+.cc-meal-portion-row {
+  border-top: 1px solid var(--nx-hair);
+  padding: 3px 0;
+}
+.cc-portion-line strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 540;
+}
+.cc-app[data-entry=account] .cc-portion-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 78px;
+  flex: none;
+  padding: 0 3px;
+  border: none;
+  background: none;
+  color: var(--cc-pink);
+  font: 610 .9rem var(--nx-text,system-ui,sans-serif);
+  cursor: pointer;
+}
+.cc-portion-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.cc-meal-portion-total {
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--cc-text-2);
+  min-height: 44px;
+  border-top: 1px solid var(--nx-hair);
+  padding-top: 5px;
+  flex-wrap: wrap;
+}
+.cc-meal-portion-total strong { color: var(--cc-text); font-size: 1.18rem; }
+.cc-portion-more summary {
+  cursor: pointer;
+  text-align: center;
+  line-height: 44px;
+}
+.cc-meal-portion-review button:focus-visible, .cc-portion-more summary:focus-visible {
+  outline: 2px solid var(--cc-pink);
+  outline-offset: 2px;
+}
+.cc-meal-portion-options {
+  padding-block: 3px 7px;
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 4px;
 }
 .cc-app[data-entry=account] .cc-meal-portion-options button {
   min-width: 0;
@@ -185,3 +227,36 @@
 }
 .cc-app[data-entry=account] .cc-meal-explanation[data-portions] .cc-meal-explanation-items li { padding-block: 8px; }
 .cc-app[data-entry=account] .cc-meal-explanation[data-portions] .cc-meal-explanation-actions .cc-primary { width: 100%; }
+
+/* Keep the photo thumbnail from narrowing the entire editor in history. */
+.cc-app[data-entry=account] .cc-meal-dialog .cc-meal-explanation[data-portions] {
+  clear: both;
+  margin-top: 0;
+  border-top: none;
+  padding-top: 0;
+}
+/* One answer field, without a second version of the question. */
+.cc-app[data-entry=account] .cc-meal-explanation[data-direct] textarea {
+  min-height: 76px;
+  font-size: 16px;
+}
+.cc-app[data-entry=account] .cc-meal-explanation[data-direct] > label {
+  font-size: .85rem;
+  color: var(--cc-text-2);
+}
+.cc-app[data-entry=account] .cc-meal-dialog:has(.cc-meal-explanation[data-portions]) .cc-portion,
+.cc-app[data-entry=account] .cc-meal-explanation[data-portions] .cc-meal-explanation-heading {
+  display: none;
+}
+
+@media (max-height: 650px) {
+  .cc-app[data-entry=account] .cc-meal-explanation[data-portions],
+  .cc-app[data-entry=account] .cc-photo-clarification .cc-meal-explanation[data-portions],
+  .cc-app[data-entry=account] .cc-meal-explanation[data-portions] .cc-meal-explanation-preview {
+    gap: 5px;
+    padding-top: 0;
+  }
+  .cc-app[data-entry=account] .cc-meal-portion-review { gap: 4px; }
+  .cc-app[data-entry=account] .cc-meal-portion-row { padding-block: 0; }
+  .cc-app[data-entry=account] .cc-meal-portion-total { padding-top: 0; }
+}

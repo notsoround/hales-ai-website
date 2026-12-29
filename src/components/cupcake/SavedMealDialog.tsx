@@ -20,7 +20,7 @@ import { accountData, AccountRequestError, sessionSnapshot, subscribeSession } f
 import { useSavedMealIllustration } from './noir/useSavedMealIllustration';
 import { mealIllustration } from './noir/mealIllustration';
 import { useLab } from './labsFlags';
-import { photoPrompt, photoDetailQuestion } from './photoClarification';
+import { photoPrompt, photoDetailQuestion, publishPhotoReadback, samePhotoMeal } from './photoClarification';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 
 function SavedMealArtwork({ mealId, description }: { mealId: string; description: string }) {
@@ -155,6 +155,21 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
       setPortionError(cause instanceof AccountRequestError && cause.code === 'account_action_not_ready' ? 'Portion changes aren’t switched on yet. Your meal is unchanged.' : cause instanceof Error ? cause.message : 'The portion could not be saved. Your meal is unchanged.');
     } finally { setPortionBusy(false); }
   };
+  const readbackGeneration = sessionSnapshot().generation;
+  function acceptMealReadback(updated: FoodMeal, notice = '') {
+    if (!currentMeal || currentMeal.id !== updated.id || readbackGeneration !== sessionSnapshot().generation) return;
+    // A verified photo read is the complete record. Merging it into the old
+    // meal would retain an omitted question that the user already answered.
+    const verifiedPhoto = currentMeal.source === 'account-photo-estimate' && samePhotoMeal(currentMeal, updated);
+    setMeal(previous => {
+      if (previous?.id !== updated.id) return previous;
+      return verifiedPhoto ? updated : { ...previous, ...updated };
+    });
+    if (verifiedPhoto) publishPhotoReadback(readbackGeneration, updated);
+    setEditNotice(notice);
+    notifyDataChanged('food');
+    onUpdated?.();
+  }
   const originalPhoto = currentMeal && photo && <figure className="cc-meal-photo"><button className="cc-meal-photo-btn" onClick={() => setPhotoViewerOpen(true)}><img src={photo} alt={`Saved photo: ${currentMeal.description || 'meal'}`}/><span>View full photo</span></button></figure>;
   return <MealDialog open={!!mealId} onClose={onClose} returnFocus={returnFocus}>
     <nav className="cc-meal-navigation" aria-label={navigationNoun === 'entry' ? 'Browse food entries' : 'Browse saved meals'}>
@@ -184,20 +199,17 @@ export function SavedMealDialog({ mealId, meals, onSelect, onClose, returnFocus,
         {!portion.editable && portion.blockedReason && <p id="cc-portion-note" className="cc-muted cc-small">{PORTION_BLOCKED[portion.blockedReason]}</p>}
         {portionError && <p role="alert" className="cc-error">{portionError}</p>}
       </div>}
-      {detailQuestion && <p className="cc-muted">{detailQuestion}</p>}
+      {detailQuestion && !explanationOpen && <p className="cc-muted">{detailQuestion}</p>}
       {/* The question and this editor share one per-meal draft. Re-read it when
           the sheet closes so a pending answer cannot start a competing job. */}
       {ACCOUNT_SESSIONS && logged && followupMeal!==currentMeal.id && <MealExplanationEditor key={'meal-explanation-'+currentMeal.id} meal={currentMeal} locked={portionBusy} onLock={setExplanationOpen}
-        onSaved={updated=>{setMeal(previous=>previous?.id===updated.id?{...previous,...updated}:previous);notifyDataChanged('food');onUpdated?.();}}/>}
+        onSaved={acceptMealReadback}/>}
       {!courses && currentMeal.sameMealAs && <p className="cc-muted cc-small">Logged as another course.</p>}
       {question && <button ref={followupButton} type="button" className="cc-text-button cc-photo-question-trigger" aria-haspopup="dialog"
         disabled={portionBusy || explanationOpen} onClick={() => setFollowupMeal(currentMeal.id)}>Quick question</button>}
       {question && followupMeal === currentMeal.id && <PhotoClarificationSheet meal={currentMeal} prompt={question}
         onClose={() => setFollowupMeal(null)} returnFocus={() => followupButton.current || mealHeading.current}
-        onReadback={(updated, message) => {
-          setMeal(previous => previous?.id === updated.id ? updated : previous);
-          setEditNotice(message || ''); notifyDataChanged('food'); onUpdated?.();
-        }}/>}
+        onReadback={acceptMealReadback}/>}
       {currentMeal.photoTakenAt && currentMeal.photoTakenAt !== currentMeal.consumedAt && <p className="cc-muted cc-small">Photo file time: {mealTimeLabel(currentMeal.photoTakenAt)}</p>}
       {photoBusy && <p role="status">Opening private photo…</p>}
       {photoError && <div role="alert"><p className="cc-error">{photoError}</p><button className="cc-secondary" onClick={() => setPhotoRetry(n => n + 1)}>Retry photo</button></div>}

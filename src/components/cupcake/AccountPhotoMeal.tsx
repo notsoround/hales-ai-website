@@ -18,7 +18,7 @@ import { captureStorageScope } from './personalStorage';
 import { removeReviewPhoto } from './camera/localCaptureReview';
 import { cue } from './feedback';
 import { notifyMealLogged, notifyDataChanged } from './dataChanges';
-import { photoPrompt, photoDetailQuestion } from './photoClarification';
+import { photoPrompt, photoDetailQuestion, subscribePhotoReadback } from './photoClarification';
 import { shortMealTitle } from './presentationText';
 import { PhotoClarificationSheet } from './PhotoClarificationSheet';
 import type { FoodMeal } from './DashboardView';
@@ -166,6 +166,14 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   const [cameraOpen, setCameraOpen] = useState(false);
   const [followupMeal, setFollowupMeal] = useState<string | null>(null);
   const [followupNotice, setFollowupNotice] = useState('');
+  useEffect(() => {
+    if (receipt?.source !== 'account-photo-estimate') return;
+    return subscribePhotoReadback(generation, receipt, updated => {
+      if (sessionSnapshot().generation !== generation) return;
+      setReceipt(previous => previous === receipt ? updated : previous);
+      setFollowupNotice('');
+    });
+  }, [generation, receipt]);
   const [cameraIntent, setCameraIntent] = useState<CaptureIntent>('meal');
   const picker = useRef<HTMLInputElement>(null), sending = useRef(false), alive = useRef(true);
   const completed = useRef(new Set<string>()), terminal = useRef(new Set<string>());
@@ -178,6 +186,13 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
   onSavedRef.current = onSaved;
   const active = useCallback(() => { assertGeneration(generation); if (!alive.current) throw new DOMException('The food screen was closed.', 'AbortError'); }, [generation]);
   const reloadDrafts = useCallback(async () => { const saved = await store.recover(); active(); setDrafts(saved.uploads); setSavedChoices(saved.choices); }, [store, active]);
+
+  // Once store.remove commits, both rows are gone. Don't read every other
+  // draft (including its photo bytes) before notifying Food about a verified save.
+  const dropRemovedDraft = useCallback((id: string) => {
+    setDrafts(rows => rows.filter(row => row.request_id !== id));
+    setSavedChoices(rows => rows.filter(row => row.request_id !== id));
+  }, []);
 
   const accept = useCallback(async (result: PhotoResult, original: PhotoIntent, foreground = true) => {
     active();
@@ -200,7 +215,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
       void removeReviewPhoto(original.request_id,captureStorageScope()).catch(()=>undefined);
       completed.current.add(original.request_id);
       if (current.current?.request_id===original.request_id) setFiledReceipt({requestId:original.request_id,receiptId:correction.receiptId});
-      await reloadDrafts(); notifyDataChanged('food'); return;
+      dropRemovedDraft(original.request_id); notifyDataChanged('food'); return;
     }
     if (result.meal?.id !== row.meal_id) throw Error('The completed photo returned no matching meal. Check the saved request again.');
     invalidateNutritionReads();
@@ -222,8 +237,8 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
           && !document.querySelector('dialog[open], [aria-modal="true"]')) setFollowupMeal(saved.meal.id);
       }
     }
-    await reloadDrafts(); notifyMealLogged(saved.meal.id); onSavedRef.current?.();
-  }, [active, store, reloadDrafts]);
+    dropRemovedDraft(original.request_id); notifyMealLogged(saved.meal.id); onSavedRef.current?.();
+  }, [active, store, dropRemovedDraft]);
   // A lost response can follow a committed upload. Only read the original status.
   // Keep the retry budget per photo even if several successive polls lose connection.
   const recoverConnection = useCallback((original: PhotoIntent, cause: unknown) => {
@@ -324,7 +339,7 @@ export function AccountPhotoMeal({ onSaved, onOpenMeal, compact = false, followu
         if (saved.meal?.id !== result.attachedMealId || !saved.meal.imageStored) throw Error('The original photo is not available yet. Check it again.');
         await store.remove(original.request_id); active();
         void removeReviewPhoto(original.request_id,captureStorageScope()).catch(()=>undefined);
-        completed.current.add(original.request_id); setReceipt(saved.meal); await reloadDrafts(); notifyDataChanged('food'); onSavedRef.current?.();
+        completed.current.add(original.request_id); setReceipt(saved.meal); dropRemovedDraft(original.request_id); notifyDataChanged('food'); onSavedRef.current?.();
       } else await accept(await accountFoodPhoto<PhotoResult>({ ...original }), original);
     }
     catch (cause) {

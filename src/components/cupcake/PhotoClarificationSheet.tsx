@@ -26,7 +26,10 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
 }) {
   const [question, setQuestion] = useState(prompt);
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // A short question about an already logged plate can take an answer directly.
+  // Keep the explicit opt-in before opening a pending server review.
+  const direct=prompt.status==='detail' && meal.total?.calories!=null && !meal.adjustment?.pendingReview;
+  const [editing, setEditing] = useState(direct);
   const [notice, setNotice] = useState('');
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -135,10 +138,13 @@ export function PhotoClarificationSheet({ meal, prompt, onClose, onReadback, ret
       ? 'Meal saved. Calories still unknown.' : 'Saved estimate · ' + meal.total.calories + ' kcal'}</p>
     {notice && <p className="cc-photo-clarification__notice" role="status">{notice}</p>}
     {!editing && busy && <p className="cc-photo-clarification__notice" role="status">Checking your saved meal…</p>}
-    {editing && <MealExplanationEditor meal={meal} locked={false} onBusy={setBusy} onPause={dismiss}
-      onBack={() => { setEditing(false); heading.current?.focus(); }}
-      onSaved={updated => {
-        callbacks.current.onReadback(updated, 'Estimate updated.');
+    {editing && <MealExplanationEditor meal={meal} direct={direct} locked={false} onBusy={setBusy} onPause={dismiss}
+      onBack={() => { if(direct)dismiss();else { setEditing(false); heading.current?.focus(); } }}
+      onSaved={(updated,notice) => {
+        const calories=updated.total?.calories;
+        callbacks.current.onReadback(updated, notice ?? (direct && calories!=null
+          ? 'Answer saved · '+calories.toLocaleString()+' kcal'+(meal.total?.calories===calories?' unchanged':'')
+          : 'Estimate updated.'));
         callbacks.current.onClose();
       }}/>}
     {!editing && question.status === 'detail' && <div className="cc-photo-clarification__choices">

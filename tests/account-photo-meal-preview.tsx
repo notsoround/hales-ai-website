@@ -66,13 +66,13 @@ const originalFoods = [
 ];
 const fixture = {
   mode: 'normal', requests: [] as { owner: string; route: string; body: Record<string, unknown> }[], persistedBeforeUpload: true, savedCallbacks: 0, release: () => {},
-  answerMode: 'normal', held: null as 'upload' | 'get' | 'history' | 'answer' | null,
+  answerMode: 'normal', held: null as 'upload' | 'get' | 'history' | 'answer' | 'portions' | null,
   async switchOwner(value: 'A' | 'B') { invalidateSession('', false); owner = value; await restoreSession(); },
   async drafts() { return await photoDraftStore().list(); },
   async choices() { return (await photoDraftStore().recover()).choices; },
   meals() { return [...saved[owner].values()].map(entry => entry.meal); },
 };
-async function hold(kind: 'upload' | 'get' | 'history' | 'answer') {
+async function hold(kind: NonNullable<typeof fixture.held>) {
   fixture.mode = 'normal';
   await new Promise<void>(resolve => { fixture.release = resolve; fixture.held = kind; });
   fixture.held = null;
@@ -130,6 +130,7 @@ window.fetch = async (input, init) => {
       entry.meal.adjustment={editable:true, blockedReason:null, revision:'synthetic-1', note:'', summary:'', adjusted:false};
       if (overlap) Object.assign(entry.meal, {
         description:'Lunch plates', clarification:'What was inside both dishes?',
+        portion:{editable:true,blockedReason:null,fraction:1,label:'full',choices:[.25,.5,.75,1],adjusted:false},
         total:{calories:900}, items:originalFoods.map(({id,name,calories})=>({id,name,quantity:id==='p1'?3:1,unit:id==='p3'?'bowl':'pieces',nutrition:{calories}})),
       });
     }
@@ -172,7 +173,8 @@ window.fetch = async (input, init) => {
     const source={mealId:meal.id,sourceRevision:job.expectedRevision};
     if (!body.portions) {
       if (body.action==='food_adjustment_apply') throw Error('Unsafe overlap write');
-      const portionReview=originalFoods.map(row=>({...row,suggested:params.has('ambiguous') ? null : row.id==='p3' ? .5 : 1}));
+      const portionReview=originalFoods.map(row=>({...row,suggested:params.has('ambiguous') ? null :
+        row.id==='p3' && job.note.includes('half') ? .5 : 1}));
       return response({request,proposal:{...source,needsClarification:true,summary:'',portionReview,
         clarification:'I may be counting part of this meal twice. Which foods were included in the dish, and which were extra servings?'}});
     }
@@ -184,8 +186,13 @@ window.fetch = async (input, init) => {
     const items=changes.map(({id,name,fraction},index)=>({id,name,nutrition:{calories:originalFoods[index].calories*fraction}}));
     const total={calories:items.reduce((sum,item)=>sum+item.nutrition.calories,0)};
     const summary='Used the saved photo estimates and kept your answer as a note.';
-    if (body.action==='food_adjustment_status')
+    if (body.action==='food_adjustment_status') {
+      // A slow request may finish after the next choice, even if the client
+      // aborted it. Test both response orders without timing sleeps.
+      if (fixture.mode==='holdPortions') await hold('portions');
+      if (fixture.mode==='wrongPortions') changes[2].fraction=.75;
       return response({request,proposal:{...source,portionOnly:true,needsClarification:false,changes,items,total,summary}});
+    }
     if (job.expectedRevision!==meal.adjustment.revision || fixture.answerMode==='stale')
       return Response.json({ok:false,error:'meal_adjustment_source_changed'},{status:409});
     meal.adjustment={...meal.adjustment,adjusted:true,revision:'synthetic-2',note:job.note,summary};

@@ -10,7 +10,7 @@ import { nutritionDay } from './nutritionModel';
 import { MealPhotoDetails } from './MealPhotoDetails';
 import { MealPortionReview } from './MealPortionReview';
 import { completePortions, isPortionDraft, samePortionItems, validPortionRows,
-  type PortionChoice, type PortionDraft, type PortionRow } from './mealPortionReviewModel';
+  matchesPortions, type PortionChoice, type PortionDraft, type Proposal, type Result, type Change } from './mealPortionReviewModel';
 import { samePhotoMeal } from './photoClarification';
 import './meal-explanation.css';
 
@@ -18,27 +18,8 @@ import './meal-explanation.css';
 // The empty string means a receipt has not yet reached this client.
 type Job = { requestId:string; note:string; revision:string; verifyRevision?:string;
   selection?:PortionDraft[]; portions?:PortionChoice[] };
-type Change = {id:string;name:string;fraction:number;reason?:string;includedInBundle?:boolean};
-type Proposal = {
-  mealId:string; sourceRevision:string; summary:string; needsClarification:boolean; clarification?:string|null;
-  total?:Record<string,number|null>; totalIsPartial?:boolean;
-  changes?:Change[];
-  portionReview?:PortionRow[];
-  portionOnly?:boolean;
-  items?:NonNullable<FoodMeal['items']>;
-};
-type Result = { request:{request_id:string;status:'queued'|'running'|'completed'|'failed'|'uncertain';error?:string}; proposal?:Proposal };
 const MAX_POLLS = 20;
 const portionFields = (job:Job) => job.portions ? {portions:job.portions} : {};
-// A portion request must return precisely those rows and fractions. Never let
-// a cached general estimate be applied in place of a reviewed selection.
-function matchesPortions(proposal:Proposal, portions:PortionChoice[]) {
-  return proposal.portionOnly===true && proposal.needsClarification===false &&
-    proposal.changes?.length===portions.length && proposal.items?.length===portions.length &&
-    Number.isFinite(proposal.total?.calories) && portions.every(({id,fraction})=>
-      proposal.changes?.some(change=>change.id===id && change.fraction===fraction) &&
-      proposal.items?.some(item=>item.id===id && Number.isFinite(item.nutrition?.calories)));
-}
 const labels = [['calories','Calories','kcal'],['protein_g','Protein','g'],['carbs_g','Carbs','g'],['fat_g','Fat','g']] as const;
 const amount = (value:number|null|undefined,unit:string) => value==null ? 'Unknown' : `${Number(value.toFixed(1)).toLocaleString()} ${unit}`;
 const includedInPlate = (change:Change) => change.fraction===0 && change.includedInBundle===true;
@@ -55,9 +36,9 @@ const message = (cause:unknown) => cause instanceof AccountRequestError && /budg
   ? 'Meal notes are not available on the server yet. Your saved meal is unchanged.'
   : 'Couldn’t confirm the result. Check the same request before trying a different explanation.';
 
-export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause,onBusy}: {
-  meal:FoodMeal;locked:boolean;onLock?:(value:boolean)=>void;onSaved:(meal:FoodMeal)=>void;
-  onBack?:()=>void; onPause?:()=>void; onBusy?:(value:boolean)=>void;
+export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause,onBusy,direct=false}: {
+  meal:FoodMeal;locked:boolean;onLock?:(value:boolean)=>void;onSaved:(meal:FoodMeal,notice?:string)=>void;
+  onBack?:()=>void; onPause?:()=>void; direct?:boolean; onBusy?:(value:boolean)=>void;
 }) {
   const capability=meal.adjustment;
   const noteId=useId();
@@ -72,7 +53,13 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
            typeof value.job.note==='string' && value.job.note.length<=1000 && typeof value.job.revision==='string' &&
            (value.job.selection===undefined || isPortionDraft(value.job.selection)) &&
            (value.job.portions===undefined || completePortions(value.job.portions)) &&
-           (value.job.verifyRevision===undefined || typeof value.job.verifyRevision==='string'))) return value as {note:string;job?:Job;paused?:boolean};
+           (value.job.verifyRevision===undefined || typeof value.job.verifyRevision==='string'))) {
+        // A pre-upgrade draft can use the compact review, except after a
+        // write where we must verify precisely the original preview.
+        if(value.job?.portions && value.job.verifyRevision===undefined)
+          value.job={...value.job,selection:value.job.portions,portions:undefined};
+        return value as {note:string;job?:Job;paused?:boolean};
+      }
     } catch { /* A fresh draft remains available when a saved draft cannot be read. */ }
     return null;
   });
@@ -85,7 +72,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
     /^[a-f0-9-]{36}$/i.test(remote.requestId) && typeof remote.note==='string' &&
     remote.note.trim() && remote.note.length<=1000
     ? {requestId:remote.requestId,revision:remote.revision,note:remote.note} : null;
-  // Inside Quick question this editor mounts only after Add details was tapped.
+  // Inside a quick question the editor opens in place.
   const [open,setOpen]=useState(!!onBack || !!restored && restored.paused!==true);
   const [note,setNote]=useState(restored?.note??(onBack && offered ? offered.note : capability?.note)??'');
   const [job,setJob]=useState<Job|null>(restored?.job??(onBack ? offered : null));
@@ -100,7 +87,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
   useLayoutEffect(()=>{onLock?.(open||!!job);return()=>onLock?.(false);},[open,job,onLock]);
   useEffect(()=>{onBusy?.(busy);},[busy,onBusy]);
   useEffect(()=>{if(!open&&!job)setNote(capability?.note||'');},[capability?.note,open,job]);
-  useEffect(()=>{if(open&&!job)textarea.current?.focus();},[open,job]);
+  useEffect(()=>{if(open&&!job&&!direct)textarea.current?.focus();},[open,job,direct]);
   const store=(text:string,pending:Job|null)=>{active();storage.setItem(key,JSON.stringify({note:text,...(pending?{job:pending}:{})}));};
   function updateDraft(text:string) {
     setNote(text);setSaved(false);
@@ -135,7 +122,10 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
           cause.code==='meal_adjustment_not_found';
         setMissing(absent);
         if(absent)setError('Cupcake found no preview. Send the same explanation again or edit your note.');
-        else if(manual||failures>=2||cause instanceof AccountRequestError)setError(message(cause));
+        else if(manual||failures>=2||cause instanceof AccountRequestError)
+          setError(pending.verifyRevision!==undefined
+            ? 'The preview is unavailable. Check the saved meal without sending your answer again.'
+            : message(cause));
         else setFailures(count=>count+1);
       }
     }
@@ -151,15 +141,30 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
     // A check is scoped to this meal, account generation and durable request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[autoCheck,job,result,failures]);
-  useEffect(()=>{if(result?.request.status==='completed')review.current?.focus();},[result]);
+  useEffect(()=>{
+    const heading=review.current;
+    if(result?.request.status!=='completed' || !heading)return;
+    const dialog=heading.closest<HTMLElement>('.cc-meal-dialog');
+    const editor=heading.closest<HTMLElement>('[data-portions]');
+    if(dialog && editor) {
+      // Reopened estimates sit below the original photo and its time stamp.
+      // Bring the answer and amount controls up under the sticky header.
+      heading.focus({preventScroll:true});
+      const head=dialog.querySelector('.cc-meal-dialog-head');
+      if(head) {
+        const top=dialog.getBoundingClientRect().top+head.getBoundingClientRect().height+6;
+        dialog.scrollTop+=editor.getBoundingClientRect().top-top;
+      }
+    }else heading.focus();
+  },[result]);
   // The original AI request stays fixed. Only a read computes these totals.
   // Save the selection first so a reload can resume the exact same review.
-  function selectPortions(selection:PortionDraft[],reviewSelection=false) {
+  function selectPortions(selection:PortionDraft[]) {
     if(!job || sending.current || job.verifyRevision!==undefined)return;
-    const next:Job={...job, selection, portions:reviewSelection && completePortions(selection) ? selection : undefined};
+    const next:Job={...job, selection, portions:undefined};
     try {
       store(note,next);setJob(next);setError('');
-      if(reviewSelection || job.portions) {
+      if(job.portions) {
         setChecks(0);setFailures(0);setResult(null);
       }
     } catch { setError('This browser could not keep your selection.'); }
@@ -197,6 +202,24 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
     const {meal:current}=await accountData<{meal:FoodMeal}>({action:'food_get',mealId:meal.id});
     active();
     return current;
+  }
+  // An expired preview cannot prove whether an interrupted write landed.
+  // Leave verification mode only after reading the actual owned meal.
+  async function showSavedMeal() {
+    if(sending.current || job?.verifyRevision===undefined || meal.source!=='account-photo-estimate')return;
+    sending.current=true;setBusy(true);
+    try {
+      const latest=await readSavedMeal();
+      active();
+      if(!samePhotoMeal(meal,latest) || !latest.adjustment?.revision)throw Error('Invalid readback');
+      storage.removeItem(key);
+      setDismissed(true);setOpen(false);setSaved(false);setJob(null);setResult(null);setError('');
+      setFollowup(null);setNote(latest.adjustment.note||'');
+      onSaved(latest,'Showing the latest saved meal.');
+    } catch {
+      if(alive.current&&sessionSnapshot().generation===generation)
+        setError('Couldn’t load the saved meal. Your previous request is still here.');
+    } finally {sending.current=false;if(alive.current)setBusy(false);}
   }
   async function applyPhoto(pending:Job, preview:Proposal) {
     let revision=pending.verifyRevision;
@@ -239,14 +262,16 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
     }
     return current;
   }
-  async function save(restore=false) {
+  async function save(restore=false, portions?:PortionChoice[], estimate?:Proposal) {
     if(sending.current||!capability||!restore&&!job)return;
     sending.current=true;setBusy(true);setError('');
     try{
       active();
       let confirmed:FoodMeal;
       if(!restore && meal.source==='account-photo-estimate' && job && proposal) {
-        confirmed=await applyPhoto(job,proposal);active();
+        if(portions && (!estimate || !matchesPortions(estimate,portions) || estimate.mealId!==meal.id ||
+          estimate.sourceRevision!==job.revision))throw Error('Incomplete selection');
+        confirmed=await applyPhoto(portions?{...job,portions}:job,estimate??proposal);active();
       } else {
         const value=await accountData<{meal:FoodMeal}>(restore?{action:'food_adjustment_restore',mealId:meal.id,expectedRevision:capability.revision}
           :{action:'food_adjustment_apply',mealId:meal.id,request_id:job!.requestId});active();
@@ -261,7 +286,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
   }
   function edit(){
     active();
-    setFollowup(proposal?.needsClarification && job
+    setFollowup(proposal?.needsClarification && !proposal.portionReview && job
       ? {question:proposal.clarification || 'What else should Cupcake know about this meal?',previous:job.note}
       : null);
     setJob(null);setResult(null);setMissing(false);updateDraft(note);
@@ -280,10 +305,11 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
   const additions=proposal?.items?.filter(item=>!proposal.changes?.some(change=>change.id===item.id));
   const plateEstimate=additions?.length===1 && proposal?.changes?.some(includedInPlate);
   const terminal=result?.request.status==='failed'||result?.request.status==='uncertain';
-  const invalidReply=terminal&&result?.request.error==='invalid_reply';
+  const verificationOnly=job?.verifyRevision!==undefined && meal.source==='account-photo-estimate';
+  const invalidReply=!verificationOnly && terminal && result?.request.error==='invalid_reply';
   const paused=checks>=MAX_POLLS;
   const photoDetails=!!onBack && meal.source==='account-photo-estimate' && meal.total?.calories==null;
-  return <section className="cc-meal-explanation" data-portions={portionRows || proposal?.portionOnly ? true : undefined} aria-label="What you actually ate">
+  return <section className="cc-meal-explanation" data-direct={direct||undefined} data-portions={portionRows || proposal?.portionOnly ? true : undefined} aria-label="What you actually ate">
     {!onBack && open && <div className="cc-meal-explanation-heading"><PencilLine size={18} aria-hidden="true"/><h4>What I actually ate</h4></div>}
     {!open ? <>
       {capability.note && capability.note !== capability.summary && <p className="cc-meal-explanation-note">{capability.note}</p>}
@@ -304,15 +330,15 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
             textarea.current?.focus();
           }}/>}
       {!job ? <>
-      <label htmlFor={noteId}>{followup ? followup.question : photoDetails && !meal.photoClarification ? 'Your answer' : 'Tell Cupcake what changed'}</label>
-      <textarea id={noteId} ref={textarea} rows={3} maxLength={1000} value={note} disabled={busy}
-        placeholder={onBack ? "What was in it? How much did you eat?" : "I ate all the chicken and vegetables, but none of the rice. I also had another piece of chicken."}
+      <label htmlFor={noteId}>{followup ? followup.question : (direct || photoDetails && !meal.photoClarification) ? 'Your answer' : 'Tell Cupcake what changed'}</label>
+      <textarea id={noteId} ref={textarea} rows={direct?2:3} maxLength={1000} value={note} disabled={busy}
+        placeholder={direct ? "Add the filling or portion…" : onBack ? "What was in it? How much did you eat?" : "I ate all the chicken and vegetables, but none of the rice. I also had another piece of chicken."}
         aria-describedby={noteId+'-hint'} onChange={event=>updateDraft(event.target.value)}/>
       {photoDetails&&!busy&&<MealPhotoDetails note={note} onChange={text=>{
         updateDraft(text);
         requestAnimationFrame(()=>{if(textarea.current)textarea.current.scrollTop=textarea.current.scrollHeight;});
       }}/>}
-      <p id={noteId+'-hint'} className="cc-muted cc-small">{onBack?'Tap Recalculate meal to send your answer. You’ll review it before saving.':'You’ll preview the new estimate before saving.'}</p>
+      <p id={noteId+'-hint'} className="cc-muted cc-small">{direct?'Preview before saving.':onBack?'Tap Recalculate meal to send your answer. You’ll review it before saving.':'You’ll preview the new estimate before saving.'}</p>
       <div className="cc-meal-explanation-actions"><button type="button" className="cc-primary" disabled={busy||!note.trim()||note.trim()===followup?.previous} onClick={()=>void preview()}><Sparkles size={16} aria-hidden="true"/>Recalculate meal</button><button type="button" className="cc-text-button" onClick={cancel}>Cancel</button></div>
       </> : <>
         <p className="cc-meal-explanation-note"><strong>{onBack?'Your answer':'Your note'}</strong>{job.note}</p>
@@ -320,6 +346,7 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
           {!error&&<div role="status" className="cc-meal-progress">
             {(checking||busy||autoCheck)&&<Loader2 size={18} aria-hidden="true"/>}
             <p>{busy?'Sending your answer…'
+              :verificationOnly&&terminal?'Preview unavailable. Open the saved meal to see the latest total.'
               :job.portions?'Checking your selected portions…'
               :invalidReply?'Answer received. Cupcake couldn’t use the estimate. Your saved meal is unchanged.'
               :terminal?'Cupcake couldn’t confirm an estimate. Your saved meal is unchanged.'
@@ -331,10 +358,12 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
           {invalidReply&&<p className="cc-muted cc-small">A new estimate uses your AI allowance. Your answer stays the same.</p>}
           {!job.portions&&!terminal&&!error&&!paused&&<p className="cc-muted cc-small">You’ll review the estimate before saving. You can reopen this meal in this tab.</p>}
           <div className="cc-meal-explanation-actions">
-            {!busy&&!checking&&(invalidReply
+            {verificationOnly && !checking && (error||terminal||paused) &&
+              <button type="button" className="cc-primary" disabled={busy} onClick={()=>void showSavedMeal()}>Show saved meal</button>}
+            {!verificationOnly&&!busy&&!checking&&(invalidReply
               ? <button type="button" className="cc-primary" onClick={()=>void preview()}>Try a new estimate</button>
               : !terminal&&!autoCheck&&<button type="button" className="cc-secondary" onClick={()=>void (missing?preview(true):check(job,true))}>{missing?'Send same explanation':onBack?'Check request status':'Check estimate'}</button>)}
-            {!busy&&!checking&&(missing||terminal)&&<button type="button" className="cc-text-button" onClick={edit}>Edit explanation</button>}
+            {!verificationOnly&&!busy&&!checking&&(missing||terminal)&&<button type="button" className="cc-text-button" onClick={edit}>Edit explanation</button>}
             {error&&job.portions&&job.verifyRevision===undefined&&!checking&&<button type="button" className="cc-secondary"
               onClick={()=>selectPortions(job.portions!)}>Change portions</button>}
             <button type="button" className="cc-text-button" disabled={busy} onClick={()=>pause(job)}>Review later</button>
@@ -343,8 +372,10 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
       </>}
       {proposal&&<div className="cc-meal-explanation-preview">
         <h5 ref={review} tabIndex={-1}>{portionRows?'Check your portions':proposal.needsClarification?'One detail to clarify':'Review your revised meal'}</h5>
-        {portionRows ? <MealPortionReview rows={portionRows} items={meal.items} selection={job?.selection} disabled={busy||checking}
-          onChange={selectPortions} onReview={portions=>selectPortions(portions,true)}/>
+        {portionRows && job ? <MealPortionReview key={job.requestId} rows={portionRows} selection={job.selection}
+          generation={generation} requestId={job.requestId} revision={job.revision} meal={meal}
+          onChange={selectPortions} busy={busy||checking} verifying={job.verifyRevision!==undefined}
+          onSave={(portions,estimate)=>void save(false,portions,estimate)} onEdit={edit} onCancel={cancel}/>
           : <p>{proposal.needsClarification?proposal.clarification:proposal.summary}</p>}
         {!proposal.needsClarification&&<>
           <table><caption>Estimated nutrition · {job?.verifyRevision!==undefined?'save unconfirmed':'not saved yet'}{proposal.totalIsPartial?' · partial':''}</caption><thead><tr><th scope="col">Nutrient</th><th scope="col">Saved</th><th scope="col">Revised</th></tr></thead>
@@ -352,13 +383,15 @@ export function MealExplanationEditor({meal,locked,onLock,onSaved,onBack,onPause
           <ul className="cc-meal-explanation-items">{proposal.changes?.map(change=><li key={change.id}><span>{change.name}</span><strong>{includedInPlate(change)?'Included in plate':fraction(change.fraction)}</strong>{!proposal.portionOnly && change.reason&&<small>{change.reason}</small>}</li>)}
             {additions?.map(item=><li key={item.id}><span>{item.name}</span><strong>{plateEstimate?'Plate estimate':'Added · estimate'}</strong><small>{item.portionAssumption}</small></li>)}</ul>
         </>}
-        <div className="cc-meal-explanation-actions">{!proposal.needsClarification&&<button type="button" className="cc-primary" disabled={busy} onClick={()=>void save()}>{job?.verifyRevision!==undefined ? (busy?'Checking…':'Check saved meal') : (busy?'Saving…':'Save revised meal')}</button>}
+        {!portionRows&&<div className="cc-meal-explanation-actions">{!proposal.needsClarification&&<button type="button" className="cc-primary" disabled={busy} onClick={()=>void save()}>{job?.verifyRevision!==undefined ? (busy?'Checking…':'Check saved meal') : (busy?'Saving…':'Save revised meal')}</button>}
           {job?.portions && job.verifyRevision===undefined && <button type="button" className="cc-secondary"
             disabled={busy} onClick={()=>selectPortions(job.portions!)}>Change portions</button>}
           {job?.verifyRevision===undefined&&<button type="button" className="cc-secondary" disabled={busy} onClick={edit}>{photoDetails&&proposal.needsClarification&&!portionRows?'Answer question':'Edit explanation'}</button>}
-          <button type="button" className="cc-text-button" disabled={busy} onClick={cancel}>{job?.verifyRevision!==undefined?'Close preview':'Discard preview'}</button></div>
+          <button type="button" className="cc-text-button" disabled={busy} onClick={cancel}>{job?.verifyRevision!==undefined?'Close preview':'Discard preview'}</button></div>}
       </div>}
     </>}
+    {error && verificationOnly && proposal &&
+      <button type="button" className="cc-secondary" disabled={busy} onClick={()=>void showSavedMeal()}>Show saved meal</button>}
     {error&&<p role="alert" className="cc-error">{error}</p>}
   </section>;
 }
