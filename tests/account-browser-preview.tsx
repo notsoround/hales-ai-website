@@ -170,6 +170,12 @@ window.fetch=async(input,init)=>{
   if(fixture.delay&&body.action==='fetch'&&body.id==='deferred-test')await new Promise<void>(resolve=>{fixture.release=resolve;});
   const identity=fixture.wrongEcho?(owner===A?B:A):owner;
   const ok=(value:object)=>response(200,{ok:true,...value,identity});
+  if (body.action === 'talk_meal_list' || body.action === 'talk_meal_answer') {
+    const remote = (window as unknown as { syntheticTalkMeal?: (owner: string, body: Record<string, unknown>) => Promise<object> }).syntheticTalkMeal;
+    if (remote) return ok(await remote(owner.account_id, body));
+    if (body.action === 'talk_meal_list') return ok({ meals: [] });
+    throw Error('Unexpected Talk meal write');
+  }
   if(body.action==='steps_list'){
     const remote=(window as unknown as {syntheticStepsServer?:(owner:string,body:Record<string,unknown>)=>object}).syntheticStepsServer;
     if(remote) return ok(remote(owner.account_id,body));

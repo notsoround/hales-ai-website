@@ -632,8 +632,10 @@ export function NotificationsPopover({
 
   const currentGoal = commitment?.day === day ? commitment : null;
   const offerGoal = nextStepEnabled && message.action === 'meal' && !currentGoal && !food.error && dailyGoal.revision !== null;
-  const previewAfterSave = previewSurface === 'snap' && offerGoal && justLoggedId === message.mealId;
   const snapshot = recap?.snapshot;
+  // Keep the generic meal prompt inside the bell while Today is checking a specific meal.
+  const showEmptyPreview = message.state === 'empty' && !(previewOnToday && snapshot?.talkMealVisible);
+  const previewAfterSave = previewSurface === 'snap' && offerGoal && justLoggedId === message.mealId;
   const suggestions = snapshot?.day === day && (snapshot.mealsToday ?? 0) > 0 ? snapshot.goalSuggestions : undefined;
   const openGoalPicker = () => {
     if (!open) handleToggle();
@@ -692,7 +694,7 @@ export function NotificationsPopover({
           snack.dismiss();
         }}/>, appRoot)}
       {hasMessage && !snack.notice && (!snack.suppressed || message.mealId !== snack.suppressed) && <BellMessagePreview day={day} message={message} assistant={recap.assistantName}
-        anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !nutrition.error && !reviewMealId && (message.state === 'empty' || message.state === 'saved')}
+        anchor={triggerRef} eligible={(previewOnToday || previewAfterSave) && !nutrition.error && !reviewMealId && (showEmptyPreview || message.state === 'saved')}
         centerOpen={open} onAction={actOnMessage} onPickGoal={offerGoal ? openGoalPicker : undefined} />}
       {reviewMealId && appRoot && createPortal(<SavedMealDialog mealId={reviewMealId} meals={nutrition.history?.meals || fallback?.history?.meals || []} onSelect={setReviewMealId}
         returnFocus={triggerRef} onClose={() => setReviewMealId(null)} />, appRoot)}
