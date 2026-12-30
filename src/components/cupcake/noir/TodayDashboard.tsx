@@ -42,6 +42,7 @@ import './today-layout.css';
 import { DayDiary } from './DayDiary';
 import { BookOpen, ChevronDown } from 'lucide-react';
 import { TodayNutrition } from './TodayNutrition';
+import { TalkMealCheck } from './TalkMealCheck';
 import type { TodayTone } from '../onboarding/model';
 import { TodayNextStep } from './TodayNextStep';
 import { commitmentActionKind, commitmentSuggestions, resolveLivingSky } from './livingSky';
@@ -309,6 +310,7 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, scoreShortcut, sp
   const nowMs = useNowMinute(timeAnchor);
   const signals = useSignals(stepsHistory);
   const [diaryOpen, setDiaryOpen] = useState(false);
+  const [talkMealVisible, setTalkMealVisible] = useState(false);
   const [clockMealId, setClockMealId] = useState<string | null>(null);
   const [weighOpen, setWeighOpen] = useState(false);
   const [weighReminderDismissed, setWeighReminderDismissed] = useState(readWeighReminderDismissal);
@@ -611,10 +613,10 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, scoreShortcut, sp
     onRecapSnapshot({
       day: today, lastMealAt, mealsToday: day ? mealsTodayCount : null, loggedCalories: recapCalories,
       weightAt: recapWeightAt, weightWeekChange: headlineW?.isScale ? wDelta : null, weightAvailable: weighHistoryKnown || loggedWeighIn,
-      glucoseAt, glucoseAvailable, sleepLabel: recapSleep, moodLabel: sky.label, photoProcessing, goalSuggestions: skySuggestions,
+      glucoseAt, glucoseAvailable, sleepLabel: recapSleep, moodLabel: sky.label, photoProcessing, talkMealVisible, goalSuggestions: skySuggestions,
     });
   }, [onRecapSnapshot, day, today, signals.loaded, dailySleep.loading, lastMealAt, mealsTodayCount, recapCalories,
-    recapWeightAt, wDelta, headlineW?.isScale, weighHistoryKnown, loggedWeighIn, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, skySuggestions]);
+    recapWeightAt, wDelta, headlineW?.isScale, weighHistoryKnown, loggedWeighIn, glucoseAt, glucoseAvailable, recapSleep, sky.label, photoProcessing, talkMealVisible, skySuggestions]);
   return <section ref={pullArea} className="nx-today" data-compact={more ? true : undefined} aria-label="Today at a glance">
     {scoreShortcut && onOpenClock && <WidgetScore launch={scoreShortcut} score={freshScore} report={report}
       meals={scoreMeals?.[0]?.count??0} sync={scoreSync} openClock={onOpenClock} refresh={refreshScore} loading={scoreLoading}/>}
@@ -629,6 +631,7 @@ export function TodayDashboard({ onAndroidSteps, stepsHistory, scoreShortcut, sp
         </button></div></header>
       {showScore && onOpenClock && score && <TodayClockScore checking={checking && !!score.fasting?.live} score={score} onOpen={onOpenClock}/>}
     </div>
+    <TalkMealCheck onFood={onOpenFood} onVisible={setTalkMealVisible}/>
     {diaryOpen && <DayDiary key={today} today={today} days={intake} foodBusy={nutrition.loading}
       pending={nutrition.history?.pendingByDay} foodStale={!!foodError || !nutrition.history?.complete}
       onMeal={setClockMealId} onFood={onOpenFood} onRetryFood={nutrition.reload} onFitness={onOpenFitness}

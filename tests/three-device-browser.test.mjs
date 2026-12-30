@@ -326,7 +326,7 @@ async function run(browser, base, scheme) {
   const reads = new Set(['session','session/refresh','voice/config','intake_get','daily_commitment_get','steps_list','weight_list',
     'body_headline_get','glucose_manual_list','persona_get','ringconn_night_list','daily_recap','feed_get',
     'health/sync','health/cgm/latest','body_assessment_get','food_history','food_settings_get','exercise_list',
-    'clock_period','food_photo_thumbnail','notifications_summary','list','clock_steps_get']);
+    'clock_period','food_photo_thumbnail','notifications_summary','list','clock_steps_get','coach_plan_get','talk_meal_list']);
   assert.deepEqual(audit.actions.filter(a => !reads.has(a)),[],'Unexpected request outside the read-only account fixture');
   assert.ok(audit.actions.includes('clock_steps_get') && !audit.wrongAccount && !audit.syncPayload);
   assert.equal(audit.legacyReads,0);
